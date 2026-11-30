@@ -29,6 +29,9 @@ asked:
     # SCH-1 gets the exception for a newer version taking over (UP-8), on every system: the question
     # "Restart the scheduler service?" goes on Mac and Linux too.
     words: "Approve both"
+  - date: 2026-11-30
+    # SCH-5 and SCH-9 get the locked server of Credentials on a server (SV-4): its times count as missed.
+    words: "Approve all"
 # The proofs on screen of this feature: the modules in tests/proofs whose names start so.
 proofs: [test_proof_scheduler, test_proof_interval_schedules]
 rows:
@@ -51,7 +54,8 @@ rows:
     asks you to confirm. The tray icon's Turn off shows the same dialog. Flows not listed keep their waiting runs: they
     are saved and start when you turn the service back on.
   SCH-5: >-
-    A run begins at its time: never before it, and at most 5 seconds after it while the service is on.
+    A run begins at its time: never before it, and at most 5 seconds after it while the service is on and not
+    locked (Credentials on a server, SV-4).
   SCH-6: >-
     Each due time runs at most once.
   SCH-7: >-
@@ -61,13 +65,14 @@ rows:
     meanwhile the service is turned off, or its schedule is turned off or changed. One exception: a run that waited
     its turn for a flow you chose Let it finish for still begins, as SCH-4 says.
   SCH-9: >-
-    Times missed while the service was off or the PC was asleep follow the schedule's Misfire setting. Skip runs none
-    of them and tells you how many (a time less than 2 minutes late still runs). Run once runs one, for the latest.
-    Catch up runs every one of them, oldest first, one at a time. When more than 100 were missed, a dialog first says
-    how many and offers Run all of them, or Run only the latest N (N editable, 100 by default; the older ones count as
-    missed and you are told how many). The service shows it even when the editor is closed; until you answer, that
-    schedule's missed runs wait and other flows run as usual. On a server, with no screen, it runs the latest 100 and
-    tells you how many were missed: in the server's log, plus an email if the flow asks for notices.
+    Times missed while the service was off, the PC was asleep or the server was locked (SV-4) follow the schedule's
+    Misfire setting. Skip runs none of them and tells you how many (a time less than 2 minutes late still runs). Run
+    once runs one, for the latest. Catch up runs every one of them, oldest first, one at a time. When more than 100 were
+    missed, a dialog first says how many and offers Run all of them, or Run only the latest N (N editable, 100 by
+    default; the older ones count as missed and you are told how many). The service shows it even when the editor is
+    closed; until you answer, that schedule's missed runs wait and other flows run as usual. On a server, with no
+    screen, it runs the latest 100 and tells you how many were missed: in the server's log, plus an email if the flow
+    asks for notices.
   SCH-10: >-
     A schedule turned off and on again, or changed, starts afresh: times from while it was off neither run nor count as
     missed.
