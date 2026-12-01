@@ -1,7 +1,8 @@
-"""Unlocking a server's scheduler (docs/promises/server-credentials.yaml SV-2, SV-6, SV-7, SV-8, SV-9, SV-14): the real
-`taskloom scheduler --headless` on a server, `taskloom scheduler unlock` and `taskloom secret status | receive |
-change-key` there, the unlock door, and the PC's keeper (Scheduler.check_servers) against the tests' SSH server. Rows
-A1-A3, A7, A8, A9 (keeper), B3, B4, B7, E8 and H1, H3, H4 of stage 6's combinations table.
+"""Unlocking a server's scheduler (docs/promises/server-credentials.yaml SV-2, SV-6, SV-7, SV-8, SV-9, SV-11,
+SV-14): the real `taskloom scheduler --headless` on a server, `taskloom scheduler unlock` and `taskloom secret status |
+receive | change-key | start-over` there, the unlock door, and the PC's keeper (Scheduler.check_servers) against the
+tests' SSH server. Rows A1-A3, A7, A8, A9 (keeper), B3, B4, B7, E8, G7 and H1, H3, H4 of stage 6's combinations
+table.
 
 What the tests take as given (the stage's design contract):
 - `scheduler unlock` takes {"key"} on stdin and replies {"ok": true, "scheduler": "unlocked" | "none"}; a refusal is
@@ -10,6 +11,7 @@ What the tests take as given (the stage's design contract):
 - The heartbeat ends with " locked" while the scheduler is locked.
 - The keeper's messages are those of the design ("Server unlocked", "Cannot unlock server")."""
 
+import contextlib
 import datetime as dt
 import hashlib
 import json
@@ -53,6 +55,7 @@ NO_CARDS = {"ok": False, "why": "no-cards", "message": "there are no cards on th
 WRONG_KEY = {"ok": False, "why": "wrong-key", "message": "wrong key"}
 BAD_LINE = {"ok": False, "why": "bad-input", "message": 'the unlock door takes one line: {"key": ...}'}
 UNLOCKED = {"ok": True, "scheduler": "unlocked"}
+NEW_UAT = {"UAT": {"uses": None, "rows": {"token": None}, "values": {"token": "new-Token-64"}}}
 
 
 # --- the server's side: its scheduler process and the commands -------------------------------------------------
@@ -206,6 +209,117 @@ def test_a_key_changed_while_unlocked_is_the_one_the_scheduler_takes_from_then_o
     assert code == 0 and reply.get("scheduler") == "unlocked", said
     assert unlock(env, KEY)[1].get("message") == "wrong key"
     assert unlock(env, OTHER_KEY)[:2] == (0, {"ok": True, "scheduler": "unlocked"})
+
+
+def reading(*names: str) -> str:
+    """Python that writes to got.json, for each secret of `names` (built while it runs), the sha256 of its value, or
+    null when the run gets none."""
+    return ("import hashlib, json\ngot = {}\n"
+            f"for name in {list(names)!r}:\n"
+            "    try:\n"
+            "        got[name] = hashlib.sha256(ctx.home.get_secret(name).encode()).hexdigest()\n"
+            "    except KeyError:\n"
+            "        got[name] = None\n"
+            "with open('got.json', 'w') as f:\n"
+            "    json.dump(got, f)\n")
+
+
+def read_back(path: Path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+@pytest.mark.invariant("SV-7")
+@pytest.mark.invariant("SV-11")
+@pytest.mark.parametrize("words, payload, wanted", [
+    ("receive", {"key": KEY, "cards": NEW_UAT}, {"UAT.token": "new-Token-64", "PROD.password": "Prod-Pass-8"}),
+    ("start-over", {"new_key": OTHER_KEY, "cards": OPS}, {"OPS.token": "ops-token-9", "UAT.token": None}),
+], ids=["receive", "start over"])
+def test_cards_written_while_the_scheduler_runs_unlocked_are_the_ones_its_next_run_gets(env, on_server, there, words,
+                                                                                        payload, wanted):
+    """G7, A7 U: unlocked with the cards, the scheduler is given the new key by the write (its reply says unlocked):
+    after a receive the next run gets the values sent and the cards left alone; after a start over only the new
+    cards, the old ones gone."""
+    cardfile.write(env.home, CARDS, KEY)
+    scheduler = there()
+    assert scheduler.is_locked() and unlock(env, KEY)[:2] == (0, UNLOCKED), scheduler.said()
+    assert scheduler.is_unlocked(), scheduler.said()
+
+    code, reply, said = command(env, "secret", words, payload=payload)
+    assert code == 0 and reply.get("ok") is True and reply.get("scheduler") == "unlocked", said
+    schedule(env.home, env.root, {"reads": flow_yaml(HOURLY, work=python(reading(*wanted)))})
+
+    got = env.root / "got.json"
+    assert wait_for(lambda: read_back(got) is not None, 120), scheduler.said()
+    assert read_back(got) == {name: value and hashlib.sha256(value.encode()).hexdigest()
+                              for name, value in wanted.items()}
+
+
+@contextlib.contextmanager
+def answering_badly(path: Path, how: str):
+    """A socket of the test's own put in the place of the scheduler's at its door's path (renamed over it, so the
+    scheduler, seeing its door's file there, keeps it): it takes a knock's line, then answers nothing ("no answer in
+    time"), a line that is not JSON ("a bad reply"), or closes ("closes without answering")."""
+    stand_in = path.with_name("stand-in")
+    listening = socket.socket(socket.AF_UNIX)
+    listening.bind(str(stand_in))
+    listening.listen()
+    os.rename(stand_in, path)
+    done = threading.Event()
+
+    def answers():
+        try:
+            connection, _ = listening.accept()
+        except OSError:  # (closed: no knock came)
+            return
+        with connection:
+            got = b""
+            while b"\n" not in got:
+                got += connection.recv(65536) or b"\n"
+            if how == "no answer in time":
+                done.wait(60)
+            elif how == "a bad reply":
+                connection.sendall(b"not a reply\n")
+
+    threading.Thread(target=answers, daemon=True).start()
+    try:
+        yield
+    finally:
+        done.set()
+        listening.close()
+
+
+@pytest.mark.invariant("SV-7")
+@pytest.mark.invariant("SV-11")
+@pytest.mark.parametrize("words, payload, how", [
+    ("receive", {"key": KEY, "cards": OPS}, "no answer in time"),
+    ("change-key", {"key": KEY, "new_key": OTHER_KEY}, "a bad reply"),
+    ("start-over", {"new_key": OTHER_KEY, "cards": OPS}, "closes without answering"),
+], ids=["receive, no answer in time", "change-key, a bad reply", "start over, closes without answering"])
+def test_cards_written_when_the_unlocked_schedulers_door_answers_badly_say_it_is_locked_and_it_is(env, on_server,
+                                                                                                  there, short_home,
+                                                                                                  words, payload, how):
+    """G7: the scheduler was unlocked; the cards are written (receive, change-key, start over) and the knock that
+    would give it the key fails: the reply says the scheduler is locked, never unlocked (exit 0, its other fields as
+    ever), and so it is: `taskloom secret status` says locked."""
+    cardfile.write(short_home, CARDS, KEY)
+    scheduler = there(short_home)
+    assert scheduler.is_locked() and unlock(env, KEY, folder=short_home)[:2] == (0, UNLOCKED), scheduler.said()
+    assert scheduler.is_unlocked(), scheduler.said()
+
+    with answering_badly(short_home / "door" / "scheduler", how):
+        code, reply, said = command(env, "secret", words, payload=payload, folder=short_home)
+
+    wanted = {"ok": True, "scheduler": "locked"}
+    if words == "receive":
+        wanted.update(added=["OPS"], replaced=[], left_alone=sorted(CARDS))
+    assert code == 0 and {k: sorted(v) if isinstance(v, list) else v for k, v in (reply or {}).items()} == wanted, \
+        said
+    assert wait_for(lambda: status(env, folder=short_home)[:2] == (0, {"ok": True, "file": True,
+                                                                        "scheduler": "locked"}), 30), \
+        (status(env, folder=short_home), scheduler.said())
 
 
 @pytest.mark.invariant("SV-8")

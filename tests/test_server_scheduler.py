@@ -1,7 +1,7 @@
-"""A server's scheduler service and its cards (docs/promises/server-credentials.yaml SV-3, SV-4, SV-6, SV-8, SV-14;
-scheduler.yaml SCH-5, SCH-9, SCH-11): locked, held times, the unlock, takeovers and stops, the scheduler's own emails,
-and the cards line a scheduled run reads. Rows A4, A5, A7 (unlocked), A9, B1-B4, B6, E1-E7 and E9 of stage 6's
-combinations table, and H2.
+"""A server's scheduler service and its cards (docs/promises/server-credentials.yaml SV-3, SV-4, SV-6, SV-8, SV-11,
+SV-14; scheduler.yaml SCH-5, SCH-9, SCH-11): locked, held times, the unlock, takeovers and stops, the scheduler's own
+emails, and the cards line a scheduled run reads. Rows A4, A5, A7 (unlocked), A9, B1-B4, B6, E1-E7, E9 and G7 of stage
+6's combinations table, and H2.
 
 The service is checked in this process (Scheduler.tick at chosen clock times, made as `taskloom scheduler` makes it:
 FakeRuns.service), with each run's process a stand-in that records its command line, its environment and what the
@@ -40,7 +40,7 @@ from taskloom.config import Home  # noqa: E402
 from taskloom.flow import real_path  # noqa: E402
 from taskloom.history import History  # noqa: E402
 from test_credentials_refs import python  # noqa: E402
-from test_credentials_store import NO_STORE  # noqa: E402
+from test_credentials_store import NO_STORE, taskloom  # noqa: E402
 from test_server_credentials import CARDS, KEY, OPS, OTHER_KEY, TOKEN  # noqa: E402
 from tests.test_scheduler_new_promises import FakeRun, FakeRuns, drain, hhmm, schedule, seen_then  # noqa: E402
 
@@ -651,6 +651,53 @@ def test_cards_replaced_while_runs_start_give_each_run_the_whole_old_or_the_whol
 
     lines = [first_line(r) for r in box.runs.of("needs")]
     assert len(lines) == 10 and all(line in ({"cards": CARDS}, {"cards": CARDS2}) for line in lines), lines
+
+
+@pytest.mark.invariant("SV-4")
+@pytest.mark.invariant("SV-11")
+@pytest.mark.parametrize("write, new_key, new_cards", [
+    ("receive", KEY, {**CARDS, **CARDS2}), ("change-key", OTHER_KEY, CARDS), ("start over", OTHER_KEY, CARDS2)],
+    ids=["receive", "change-key", "start over"])
+def test_cards_written_without_their_key_reaching_the_unlocked_scheduler_lock_it_until_the_next_unlock(box, write,
+                                                                                                       new_key,
+                                                                                                       new_cards):
+    """G7: unlocked, it ran 06:31 with the cards; the file is then written (receive, change-key, start over) and the
+    key never reaches it (the knock failed). From its next check it is locked: no run starts with the cards it had
+    (06:32 of the flow that needs a secret waits, logged as waiting; the one that needs none starts on time, told it
+    is locked); its heartbeat and `taskloom secret status` say locked. The next unlock opens the new file: 06:32 runs
+    with the cards it holds now."""
+    flows(box, needs=every_minute({"use": NEEDS}, misfire="run_once"), plain=every_minute({"work": PLAIN}))
+    box.seen()
+    cardfile.write(box.home, CARDS, KEY)
+    scheduler = box.service()
+    unlock(scheduler)
+    drain(scheduler, at("06:31:00"), box.runs)
+    assert began(box, "needs") == ["06:31"] and first_line(box.runs.of("needs")[0]) == {"cards": CARDS}
+    before = len(box.runs.started)
+
+    if write == "receive":
+        cardfile.receive(box.home, KEY, CARDS2)
+    elif write == "change-key":
+        cardfile.change_key(box.home, KEY, OTHER_KEY)
+    else:
+        cardfile.write(box.home, CARDS2, OTHER_KEY)
+    drain(scheduler, at("06:32:00"), box.runs)
+
+    assert began(box, "needs") == ["06:31"], [first_line(r) for r in box.runs.of("needs")]
+    assert began(box, "plain") == ["06:31", "06:32"]
+    assert [first_line(r) for r in box.runs.started[before:]] == [{"locked": True}]
+    assert [n for n in box.notes if n.startswith("waiting")] == [waiting("needs", "06:32")], box.notes
+    assert locked(box)
+    box.env.env.update(TEST_ON_A_PC="0", PYTHON_KEYRING_BACKEND=NO_STORE)
+    status = taskloom(box.env, "secret", "status", stdin="{}")
+    assert status.returncode == 0 and json.loads(status.stdout) == {"ok": True, "file": True, "scheduler": "locked"}, \
+        status
+
+    unlock(scheduler, new_key)
+    drain(scheduler, at("06:32:10"), box.runs)
+
+    assert began(box, "needs") == ["06:31", "06:32"] and not locked(box)
+    assert first_line(box.runs.of("needs")[1]) == {"cards": new_cards}
 
 
 # --- E7: the scheduler's own emails -------------------------------------------------------------------------------

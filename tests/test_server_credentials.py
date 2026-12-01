@@ -384,6 +384,25 @@ def test_start_over_replaces_the_file_without_its_key_and_the_servers_old_cards_
     assert sealed(remote).stat().st_mode & 0o777 == 0o600 and leftovers(remote.folder) == []
 
 
+@pytest.mark.invariant("SV-6")
+@pytest.mark.parametrize("words, payload", [("receive", {"key": KEY, "cards": OPS}),
+                                            ("change-key", {"key": KEY, "new_key": OTHER_KEY})])
+def test_cards_sent_to_a_damaged_file_and_a_key_change_of_it_are_refused_saying_so_and_it_is_left_as_it_was(
+        env, remote, words, payload):
+    """G7: the server's file was changed since Taskloom wrote it: receive and change-key, with its key, are refused,
+    saying the file is damaged and naming it; its bytes are as they were."""
+    done(command(remote, "receive", {"key": KEY, "cards": CARDS}))
+    data = bytearray(sealed(remote).read_bytes())
+    data[80] ^= 0xFF
+    sealed(remote).write_bytes(bytes(data))
+
+    answer = command(remote, words, payload)
+
+    refused(answer, f"{sealed(remote)} is damaged or was changed since Taskloom wrote it: it is not used (Start over, "
+                    "in Send to server… on the PC, replaces it)", "damaged")
+    assert sealed(remote).read_bytes() == bytes(data) and leftovers(remote.folder) == []
+
+
 # --- B5: the connection drops ------------------------------------------------------------------------------------
 
 @pytest.mark.invariant("SV-7")
