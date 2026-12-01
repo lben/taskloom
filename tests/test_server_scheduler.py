@@ -274,14 +274,16 @@ def test_each_secret_taskloom_sees_before_the_run_makes_it_wait_while_locked_and
 
 @pytest.mark.invariant("SV-4")
 def test_a_flow_on_a_connection_that_names_no_secret_starts_on_time_on_a_locked_server(box):
-    """E2: a block on a connection that names no secret, and a setting whose text is the name of a connection that
-    does, need no secret: locked, the flow starts on time."""
+    """E2: a block on a connection that names no secret, a setting whose text is the name of a connection that does,
+    and a value typed for an input that names none need no secret: locked, the flow starts on time."""
     (box.home / "connections.yaml").write_text(
         "box:\n  kind: ssh\n  host: 127.0.0.1\n  username: u\n"
         "uat:\n  kind: ssh\n  host: 127.0.0.1\n  username: u\n  password: secret:UAT.token\n", encoding="utf-8")
     make = {"type": "logic.python", "config": {"inputs": [], "outputs": ["output"], "code": "output = 1"}}
     blocks = {"cmd": {"type": "servers.ssh_command", "config": {"connection": "box", "command": "true"}},
-              "make": make, "look": {"type": "logic.inspect", "config": {"message": "uat"}}}
+              "make": make, "look": {"type": "logic.inspect", "config": {"message": "uat"}},
+              "typed": {"type": "logic.python", "config": {"inputs": ["t"], "outputs": [], "code": "pass"},
+                        "inputs": {"t": {"type": "text", "value": "token uat"}}}}
     flows(box, plain=every_minute(blocks, edges=["make.output -> look.value"]))
     box.seen()
     cardfile.write(box.home, CARDS, KEY)
