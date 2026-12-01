@@ -73,13 +73,13 @@ taskloom.scheduler.xǁSchedulerǁ__init____mutmut_21: "Each check first reads wh
 taskloom.scheduler.xǁSchedulerǁ__init____mutmut_22: "off is only read for truth (serve's loop, the tray's check, 'turned off by you'), where None and False are the same; it is set to True only as the service ends."
 taskloom.scheduler.xǁSchedulerǁ__init____mutmut_30: "It is only compared with a mistake about to be told (a non-empty tuple, equal to neither '' nor None) and read for truth (_next_in_line), where '' and None are the same; each read of the list sets it anew."
 taskloom.scheduler.xǁSchedulerǁ__init____mutmut_31: "It is only compared with the bytes of settings.yaml (or b'' when it cannot be read), which equal neither '' nor None: the first mistake is told either way."
-taskloom.scheduler.xǁSchedulerǁ__init____mutmut_42: "The service makes its Scheduler only after taking the Taskloom folder's lock (serve: acquire_lock), which has made the folder with its parents (_taking_turns): the folder exists, so mkdir without parents does the same."
-taskloom.scheduler.xǁSchedulerǁ__init____mutmut_44: "The service makes its Scheduler only after taking the Taskloom folder's lock (serve: acquire_lock), which has made the folder with its parents (_taking_turns): the folder exists, so mkdir without parents does the same."
-taskloom.scheduler.xǁSchedulerǁ__init____mutmut_46: "The service makes its Scheduler only after taking the Taskloom folder's lock (serve: acquire_lock), which has made the folder with its parents (_taking_turns): the folder exists, so mkdir without parents does the same."
-taskloom.scheduler.xǁSchedulerǁ__init____mutmut_53: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
+taskloom.scheduler.xǁSchedulerǁ__init____mutmut_43: "The service makes its Scheduler only after taking the Taskloom folder's lock (serve: acquire_lock), which has made the folder with its parents (_taking_turns): the folder exists, so mkdir without parents does the same."
+taskloom.scheduler.xǁSchedulerǁ__init____mutmut_45: "The service makes its Scheduler only after taking the Taskloom folder's lock (serve: acquire_lock), which has made the folder with its parents (_taking_turns): the folder exists, so mkdir without parents does the same."
+taskloom.scheduler.xǁSchedulerǁ__init____mutmut_47: "The service makes its Scheduler only after taking the Taskloom folder's lock (serve: acquire_lock), which has made the folder with its parents (_taking_turns): the folder exists, so mkdir without parents does the same."
 taskloom.scheduler.xǁSchedulerǁ__init____mutmut_54: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
-taskloom.scheduler.xǁSchedulerǁ__init____mutmut_60: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
+taskloom.scheduler.xǁSchedulerǁ__init____mutmut_55: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
 taskloom.scheduler.xǁSchedulerǁ__init____mutmut_61: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
+taskloom.scheduler.xǁSchedulerǁ__init____mutmut_62: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
 taskloom.scheduler.xǁSchedulerǁ_answer__mutmut_6: "Keeping an answered question's answer function only means a later question about that schedule gets the same function, which sets the same answer for the same schedule (it is that schedule's question then, so its answer applies); the tray uses that identity only to close the window of the question it replaces or that is withdrawn, and an answered one is already closed (only Proceed answers, and it closes it)."
 taskloom.scheduler.xǁSchedulerǁ_answer__mutmut_31: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
 taskloom.scheduler.xǁSchedulerǁ_answer__mutmut_32: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
@@ -203,7 +203,7 @@ taskloom.scheduler.xǁSchedulerǁ__init____mutmut_34: >-
   Each check sets it before anything reads it (tick: _take_unlock sets locked first; _needing is set before _check,
   _hold and _next_in_line read it), and the service's first check comes before any run, email or heartbeat; only
   wait_for_runs, a helper of the tests, could read it before a first check.
-taskloom.scheduler.xǁSchedulerǁ__init____mutmut_38: >-
+taskloom.scheduler.xǁSchedulerǁ__init____mutmut_39: >-
   Each check sets it before anything reads it (tick: _take_unlock sets locked first; _needing is set before _check,
   _hold and _next_in_line read it), and the service's first check comes before any run, email or heartbeat; only
   wait_for_runs, a helper of the tests, could read it before a first check.
