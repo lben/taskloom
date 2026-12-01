@@ -40,8 +40,8 @@ import yaml
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QPoint, QSize, Qt, QTimer  # noqa: E402
-from PySide6.QtGui import QColor, QPalette  # noqa: E402
+from PySide6.QtCore import QPoint, QRect, QSize, Qt, QTimer  # noqa: E402
+from PySide6.QtGui import QColor, QPalette, QRegion  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QComboBox, QLabel, QLineEdit,  # noqa: E402
                                QMessageBox, QScrollArea, QToolButton)
@@ -751,6 +751,63 @@ def test_a_ticked_card_sends_the_cards_it_takes_from_or_points_at_and_theirs_in_
     assert report(result[0], [*CHAIN, *OPS, "appserver"]) == {"Added": set(sent), "Replaced": set(),
                                                                "Left alone": {"OPS"}}, result[0]
     assert opened_with(remote, KEY) == {**OPS, **there(CHAIN, CHAIN_VALUES, sent)}
+
+
+def stops(bar) -> list[int]:
+    """Where a scroll bar can be put, a page apart, from its start to its end."""
+    return [*range(bar.minimum(), bar.maximum(), max(bar.pageStep(), 1)), bar.maximum()]
+
+
+def notes_seen(dialog) -> dict:
+    """What can be seen of each note on a card's row, scrolling the cards' area where you will: all its words, or the
+    first of them followed by "…"."""
+    area = cards_area(dialog)
+    bars = (area.horizontalScrollBar(), area.verticalScrollBar())
+    notes = [label for label in area.findChildren(QLabel) if label.isVisibleTo(dialog) and label.text()]
+    seen = {label: QRegion() for label in notes}
+    for x in stops(bars[0]):
+        for y in stops(bars[1]):
+            bars[0].setValue(x)
+            bars[1].setValue(y)
+            for label in notes:
+                seen[label] += label.visibleRegion()
+    bars[0].setValue(0)
+    bars[1].setValue(0)
+    found = {}
+    for label in notes:
+        text, metrics, inside = label.text(), label.fontMetrics(), label.contentsRect()
+        words = QRect(inside.x(), inside.center().y() - metrics.height() // 2, metrics.horizontalAdvance(text),
+                      metrics.height())  # (where its words are drawn: on the left, in the middle)
+        if QRegion(words).subtracted(seen[label]).isEmpty():
+            found[text] = text
+        else:
+            width = seen[label].intersected(QRegion(words)).boundingRect().right() + 1 - words.x()
+            found[text] = next(text[:n] for n in range(len(text), -1, -1)
+                               if metrics.horizontalAdvance(text[:n]) <= width) + "…"
+    return found
+
+
+@SERVER
+@pytest.mark.invariant("SV-7")
+def test_every_note_on_a_cards_row_shows_whole_in_the_window_as_it_opens_and_made_narrow(env, remote, win):
+    """Why a card is sent too, said on its row once the cards that need it are ticked, can be read whole, the cards'
+    area scrolled to it if need be: in the window at the size it opens at, and made as narrow as it goes."""
+    pc_cards(win, CHAIN, CHAIN_VALUES)
+    notes = ["sent too: DEFAULT takes its values from it", "sent too: DEFAULT.archive takes its value from it",
+             "sent too: NIGHTLY.batch takes its value from it", "sent too: BATCH takes its values from it"]
+    seen = {}
+
+    def steps(dialog):
+        state(dialog)
+        tick_only(dialog, ["DEFAULT", "NIGHTLY"])
+        seen["as it opens"] = notes_seen(dialog)
+        dialog.resize(0, dialog.height())
+        W.settle()
+        seen["narrow"] = notes_seen(dialog)
+
+    in_send_dialog(win, steps)
+
+    assert seen == {size: {note: note for note in notes} for size in ("as it opens", "narrow")}, seen
 
 
 @SERVER
