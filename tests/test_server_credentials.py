@@ -404,7 +404,7 @@ class Terminal:
                 os.execve(sys.executable, [sys.executable, "-m", "taskloom.cli", *map(str, args)], env.env)
             finally:
                 os._exit(127)
-        self.pid, self.fd, self.shown = pid, fd, b""
+        self.pid, self.fd, self.shown, self.asked = pid, fd, b"", []
 
     @property
     def screen(self) -> str:
@@ -415,12 +415,13 @@ class Terminal:
 
     def type_when_asked(self, typed: list[str], timeout: float = 120) -> int | None:
         """Types each of `typed` and Enter, each only once the program has asked for the key, and reads all it shows
-        until it ends. Its exit code; None if it asked once more than there was to type or did not end in time (then
-        it is stopped)."""
+        until it ends; each time it asks, what the screen shows then is kept in `asked`. Its exit code; None if it
+        asked once more than there was to type or did not end in time (then it is stopped)."""
         deadline, answered, code = time.monotonic() + timeout, 0, None
         try:
             while time.monotonic() < deadline:
                 if self.prompts() > answered:
+                    self.asked.append(self.screen)
                     if answered == len(typed):
                         break
                     os.write(self.fd, typed[answered].encode("utf-8") + b"\n")
@@ -494,6 +495,28 @@ def test_three_wrong_keys_stop_the_flow_with_wrong_key_and_an_empty_one_counts_a
     assert terminal.screen.count("wrong key") >= 3, terminal.screen
     assert got(env) is None and runs(env) == 0
     assert (env.home / "cards.sealed").read_bytes() == before
+
+
+@pytest.mark.invariant("SV-5")
+def test_after_each_wrong_key_the_terminal_shows_wrong_key_before_it_asks_again(on_server):
+    """F3 in the order you see it: when the key is asked again, "wrong key" is already on the screen below the prompt
+    before; after the third wrong try it stops with "wrong key" and asks no fourth time. What the program writes to
+    the terminal itself and what it prints reach the screen in an order of their own unless it keeps them in order,
+    so a wrong one shows only now and then (most often after a first try answered at once: an empty one): the flow is
+    started 10 times, each with two chances to show it."""
+    env = on_server
+    cardfile.write(env.home, CARDS, KEY)
+    path = needs_a_secret(env)
+
+    for start in range(1, 11):
+        terminal = Terminal(env, "run", path)
+        code = terminal.type_when_asked(["", "not the key", ""])
+
+        for tries, screen in enumerate(terminal.asked[1:], 1):  # (the screen as the key is asked again)
+            assert "wrong key" in screen.split(PROMPT)[tries], \
+                f"start {start}: no 'wrong key' after try {tries} when the key was asked again; the screen:\n{screen}"
+        assert code == 1 and terminal.prompts() == 3, terminal.screen
+        assert "wrong key" in terminal.screen.split(PROMPT)[3], terminal.screen
 
 
 @pytest.mark.invariant("SV-5")
