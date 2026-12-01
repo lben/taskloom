@@ -1809,7 +1809,7 @@ value), `{{secret:UAT.password}}` inside a text that takes placeholders, and
 `secret("UAT.password")` in Python Code. Names are letters, digits, `_` and `-`; upper and lower
 case make no other name. `credentials.yaml` in the Taskloom folder lists the cards and their
 keys, never a value: the values are in the system's credential store (Windows Credential
-Manager, macOS Keychain; on Linux, a private `secrets.yaml` when there is none).
+Manager, macOS Keychain). A server keeps its cards in one encrypted file instead (below).
 
 Store a value with `taskloom secret set UAT.password`: it asks for the value without showing
 it (`--stdin` reads it from standard input instead), never takes it on the command line, and
@@ -1866,7 +1866,9 @@ cards with the ones you tick, under a new key. While the server's scheduler runs
 the card values are in its memory. Anyone with admin rights on the server, or signed in there as
 your user, can read that memory, or can replace the Taskloom program there to catch the key the
 next time the PC unlocks it. The encrypted file protects the values on disk, in backups and from
-other users, not from those people.
+other users, not from those people. A `secrets.yaml` or `credentials.yaml` left on a server by
+an older Taskloom is not read: send its cards from the PC, then delete both files (the server's
+`scheduler.log` and a flow started by hand there say they are there).
 
 **Secrets stored before version 0.42.0** are not read any more. Enter each again as a card's
 row, e.g. `taskloom secret set WAREHOUSE.password` (or in Tools → Credentials), and write the
@@ -1879,8 +1881,8 @@ entries, which nothing reads now:
 - On macOS: open Keychain Access and delete the items named `taskloom` (their Account is an
   old secret's name), or in Terminal run `security delete-generic-password -s taskloom` until
   it finds none.
-- On Linux: delete the old secrets' lines (names without a card) from `secrets.yaml` in the
-  Taskloom folder.
+- On a server: delete `secrets.yaml` and `credentials.yaml` in the Taskloom folder once its
+  cards are sent from the PC (see Cards on a server).
 
 ## Writing a block
 
