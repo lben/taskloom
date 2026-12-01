@@ -306,7 +306,11 @@ def type_into(edit: QLineEdit, text: str, paste: bool = False):
         QApplication.clipboard().setText(text)
         QTest.keyClick(edit, Qt.Key_V, Qt.ControlModifier)
     elif text:
-        QTest.keyClicks(edit, text)
+        for c in text:  # (QTest.keyClicks stops on a letter outside ASCII; a keyboard sends it as the key's text)
+            if c.isascii():
+                QTest.keyClicks(edit, c)
+            else:
+                QTest.sendKeyEvent(QTest.KeyAction.Click, edit, Qt.Key_unknown, c, Qt.NoModifier)
     else:
         QTest.keyClick(edit, Qt.Key_Backspace)
     QTest.keyClick(edit, Qt.Key_Tab)
