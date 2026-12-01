@@ -195,3 +195,27 @@ not_tested:
   taskloom.scheduler.xǁSchedulerǁ_start__mutmut_60: "Windows only: CREATE_NO_WINDOW is in subprocess only on Windows (elsewhere getattr gives 0, as Popen's default), so the change shows only there (a console window for each scheduled run), where no mutation run is made; on macOS and Linux it changes nothing."
   taskloom.scheduler.xǁ_Adoptedǁkill__mutmut_4: "Windows only: signal has SIGKILL everywhere but Windows, so the SIGTERM default is taken only there (getattr without it fails), where no mutation run is made; on macOS and Linux it changes nothing."
   taskloom.scheduler.xǁ_Adoptedǁkill__mutmut_7: "Windows only: signal has SIGKILL everywhere but Windows, so the SIGTERM default is taken only there (getattr without it fails), where no mutation run is made; on macOS and Linux it changes nothing."
+taskloom.scheduler.xǁSchedulerǁ__init____mutmut_33: >-
+  Each check sets it before anything reads it (tick: _take_unlock sets locked first; _needing is set before _check,
+  _hold and _next_in_line read it), and the service's first check comes before any run, email or heartbeat; only
+  wait_for_runs, a helper of the tests, could read it before a first check.
+taskloom.scheduler.xǁSchedulerǁ__init____mutmut_34: >-
+  Each check sets it before anything reads it (tick: _take_unlock sets locked first; _needing is set before _check,
+  _hold and _next_in_line read it), and the service's first check comes before any run, email or heartbeat; only
+  wait_for_runs, a helper of the tests, could read it before a first check.
+taskloom.scheduler.xǁSchedulerǁ__init____mutmut_38: >-
+  Each check sets it before anything reads it (tick: _take_unlock sets locked first; _needing is set before _check,
+  _hold and _next_in_line read it), and the service's first check comes before any run, email or heartbeat; only
+  wait_for_runs, a helper of the tests, could read it before a first check.
+taskloom.scheduler.xǁSchedulerǁ_start__mutmut_116: >-
+  The thread writes a server run's first line (its cards) and ends as soon as the run has read it, which a run does
+  first thing, or when the run has ended; daemon or not differs only if the scheduler process ends in that moment, when
+  it ends that much later, with the same last line, runs and files.
+taskloom.scheduler.xǁSchedulerǁ_start__mutmut_119: >-
+  The thread writes a server run's first line (its cards) and ends as soon as the run has read it, which a run does
+  first thing, or when the run has ended; daemon or not differs only if the scheduler process ends in that moment, when
+  it ends that much later, with the same last line, runs and files.
+taskloom.scheduler.xǁSchedulerǁ_start__mutmut_120: >-
+  The thread writes a server run's first line (its cards) and ends as soon as the run has read it, which a run does
+  first thing, or when the run has ended; daemon or not differs only if the scheduler process ends in that moment, when
+  it ends that much later, with the same last line, runs and files.

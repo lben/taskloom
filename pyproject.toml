@@ -128,6 +128,9 @@ pytest_add_cli_args_test_selection = [
     "tests/test_server_scheduler.py::test_a_newer_scheduler_taking_over_is_locked_inherits_the_held_times_and_runs_each_once",
     "tests/test_server_scheduler.py::test_cards_replaced_while_runs_start_give_each_run_the_whole_old_or_the_whole_new_set",
     "tests/test_server_scheduler.py::test_the_schedulers_own_emails_wait_while_locked_and_are_sent_in_order_at_the_unlock",
+    "tests/test_server_scheduler.py::test_times_missed_after_the_unlock_are_not_said_to_be_locked",
+    "tests/test_server_scheduler.py::test_a_run_waiting_its_turn_whose_flow_now_needs_a_secret_waits_for_the_unlock",
+    "tests/test_server_scheduler.py::test_a_run_that_crashes_while_locked_is_told_at_once_and_emailed_at_the_unlock",
     "-k", """not (tray or editor or countdown or when_builders or stays_a_custom or while_the_service_is_off \
         or saving_a_flow or clicking_run or stops_the_flows_runs_and_drops or process_is_gone or real_service \
         or headless or saved_while_the_service_is_on or keeps_the_starting_point or misfire_policy or on_time_runs \
