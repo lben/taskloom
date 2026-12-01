@@ -3,7 +3,8 @@ those of an earlier run whose results can still be downloaded, and uses those re
 (packaging/ci_reuse.py key) changes when one of those files changes and only then (A4 of the CI speed-up). The
 records taken from the earlier run are marked with the run, its date and its commit (ci_reuse.py mark), so that the
 proof PDF can name them (A5). Every other feature's mutation testing is reused the same way, its key over the whole
-files it reads (key feature:<f>, B1); an earlier run's stored results are taken only when none is expired, none comes
+files it reads (key feature:<f>, B1), and with it a model checker of the feature that names the files it reads
+(reads:), which the key then covers too; an earlier run's stored results are taken only when none is expired, none comes
 from a fork and none is 30 days old or more, and of those runs the newest (ci_reuse.py pick, B4). A run by hand may name
 the features whose mutation testing it runs: ci_reuse.py select lists them, each with the parts its mutation testing
 runs in and the check whose key keeps its result (I1, W2, W6 of the CI work). An edit to a test's body in
@@ -12,8 +13,10 @@ runs it, on a copy of the repository's files or on a made-up repository."""
 
 import ast
 import datetime as dt
+import hashlib
 import itertools
 import json
+import os
 import re
 import shlex
 import shutil
@@ -413,6 +416,62 @@ def test_a_features_key_changes_with_the_salt(made_up):
         key(FEATURE, made_up, "--salt", "java 17 python 3.13")
 
 
+# A model checker of the made-up feature beside its mutation testing, as server-credentials' runs TLC: a test file that
+# runs TLC on a spec and its config. Its entry names the files it reads under reads:, which the key then covers.
+PLANS_MODEL_FILES = {
+    "specs/formal/Planner.tla": "---- MODULE Planner ----\nVARIABLE day\nInit == day = 1\nNext == day' = day\n====\n",
+    "specs/formal/Planner.cfg": "INIT Init\nNEXT Next\n",
+    "tests/test_planner_model.py": "def test_the_model_keeps_its_invariants():\n    pass\n",
+}
+MODEL_ENTRY = """  - name: TLA+ model check
+    kind: model
+    command: python -m pytest tests/test_planner_model.py -q
+    key: '^[0-9]+ passed'
+"""
+PLANS_MODEL = MODEL_ENTRY + "    reads:\n" + "".join(f"      - {name}\n" for name in PLANS_MODEL_FILES)
+
+
+def add_model(root: Path, checker: str = PLANS_MODEL, left_out: str = ""):
+    """Give the made-up feature `checker` under checkers: in its evidence, after its mutation testing, and the files
+    its model checker reads (but `left_out`)."""
+    for name, text in PLANS_MODEL_FILES.items():
+        if name != left_out:
+            write(root / name, text)
+    evidence = root / "docs/promises/plans.evidence.yaml"
+    write(evidence, evidence.read_text(encoding="utf-8") + checker)
+
+
+@pytest.fixture
+def with_model(made_up) -> Path:
+    add_model(made_up)
+    return made_up
+
+
+def test_files_lists_what_a_features_model_checker_reads_beside_what_its_mutation_testing_reads(with_model):
+    """The files under the model checker's reads:, and still every file its mutation testing reads."""
+    printed = listed(FEATURE, with_model)
+    assert len(printed) == len(set(printed)), printed
+    assert set(printed) >= set(PLANS_READS.values()) | set(PLANS_MODEL_FILES), sorted(printed)
+
+
+@pytest.mark.parametrize("name", PLANS_MODEL_FILES)
+def test_a_features_key_changes_when_one_byte_of_a_file_its_model_checker_reads_changes(with_model, name):
+    """A feature's old result, its model check's with its mutation testing's, is never taken when its spec, its config
+    or the test that runs TLC changed: its checkers run."""
+    before = key(FEATURE, with_model)
+    one_byte(with_model, name)
+    assert key(FEATURE, with_model) != before, f"{name} did not change the key"
+
+
+def test_the_server_credentials_features_key_reads_its_model():
+    """Its model checker (tests/test_server_lock_model.py runs TLC on specs/formal/ServerLock.tla, and on a trace of
+    the real scheduler on a server, TraceServerLock.tla): a changed spec, config or test reruns it."""
+    model = {"specs/formal/ServerLock.tla", "specs/formal/ServerLock.cfg", "specs/formal/TraceServerLock.tla",
+             "specs/formal/TraceServerLock.cfg", "tests/test_server_lock_model.py"}
+    printed = listed("feature:server-credentials", REPO)
+    assert model <= set(printed), sorted(model - set(printed))
+
+
 MODEL_CHECKER = """  - name: TLA+ model check
     kind: model
     command: java -jar tla2tools.jar -workers auto specs/formal/Planner.tla
@@ -424,9 +483,15 @@ REFUSED = {
     "no mutants yaml": (lambda root: (root / "docs/promises/plans.mutants.yaml").unlink(), "plans.mutants.yaml"),
     "a mutants yaml with no scope": (lambda root: write(root / "docs/promises/plans.mutants.yaml",
                                                         "not_tested: {}\n"), "scope"),
-    "a checker that is not mutation testing": (lambda root: write(
+    "a model checker with no reads:": (lambda root: write(
         root / "docs/promises/plans.evidence.yaml", FEATURE_REPO["docs/promises/plans.evidence.yaml"] + MODEL_CHECKER),
         "model"),
+    "a model checker whose reads: names no file": (lambda root: add_model(root, MODEL_ENTRY + "    reads: []\n"),
+                                                   "model"),
+    "a checker of another kind, though it names what it reads": (lambda root: add_model(root, PLANS_MODEL.replace(
+        "name: TLA+ model check\n    kind: model", "name: TLA+ trace validation\n    kind: trace")), "trace"),
+    "a file under a model checker's reads: that is not there": (
+        lambda root: add_model(root, left_out="specs/formal/Planner.cfg"), "Planner.cfg"),
     "a mutated file that is not there": (lambda root: (root / "taskloom/keeper.py").unlink(), "keeper.py"),
     "a named test file that is not there": (lambda root: (root / "tests/test_dates.py").unlink(), "test_dates.py"),
     "a file under reads: that is not there": (lambda root: (root / "docs/guide.md").unlink(), "guide.md"),
@@ -572,13 +637,72 @@ def test_on_a_tag_release_and_pages_run_also_when_a_long_check_was_taken_from_an
             assert f"needs.{need}.result == 'success'" in condition, (name, need, condition)
 
 
+STAND_IN_GH = """#!/bin/sh
+# gh, standing in: records its arguments and writes the bytes of $JAR_GIVEN where -O says.
+printf '%s\\n' "$*" >> "$GH_CALLS"
+previous=
+for arg in "$@"; do
+  [ "$previous" != -O ] || cp "$JAR_GIVEN" "$arg"
+  previous=$arg
+done
+"""
+
+
+def fetch_tlc(job: str, tmp_path: Path, given: bytes, sha256: str) -> tuple[subprocess.CompletedProcess, Path, str]:
+    """Run the job's step that fetches tla2tools.jar as GitHub runs it (bash, -e, pipefail), with a stand-in gh that
+    downloads `given` and TLC_SHA256 set to `sha256`; return what it did, where the jar should be ($HOME's
+    .local/share/tlaplus/1.7.4/tla2tools.jar, where packaging/tla_trace.py and the model-check job's command look for
+    it) and gh's arguments."""
+    steps = yaml.safe_load((REPO / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8"))["jobs"][job][
+        "steps"]
+    fetch = [i for i, step in enumerate(steps) if "tla2tools.jar" in step.get("run", "")]
+    checkers = [i for i, step in enumerate(steps) if "packaging/checkers.py" in step.get("run", "")]
+    assert fetch and checkers and fetch[0] < checkers[0], \
+        f"{job}: no step fetches tla2tools.jar before its checkers run"
+    step = steps[fetch[0]]
+    assert "gh release download" in step["run"], step["run"]  # (else it would reach the network here)
+    home, bin_ = tmp_path / "home", tmp_path / "bin"
+    write(bin_ / "gh", STAND_IN_GH)
+    (bin_ / "gh").chmod(0o755)
+    (tmp_path / "given.jar").write_bytes(given)
+    env = {**os.environ, **{name: str(value) for name, value in (step.get("env") or {}).items()},
+           "HOME": str(home), "PATH": f"{bin_}{os.pathsep}{os.environ['PATH']}", "TLC_SHA256": sha256,
+           "GH_CALLS": str(tmp_path / "gh-calls"), "JAR_GIVEN": str(tmp_path / "given.jar")}
+    done = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]], cwd=tmp_path,
+                          env=env, capture_output=True, encoding="utf-8", errors="replace", timeout=60)
+    calls = (tmp_path / "gh-calls").read_text(encoding="utf-8") if (tmp_path / "gh-calls").is_file() else ""
+    return done, home / ".local" / "share" / "tlaplus" / "1.7.4" / "tla2tools.jar", calls
+
+
+@pytest.mark.parametrize("sha256_right", [True, False], ids=["its sha256", "other bytes"])
+def test_the_checkers_features_job_fetches_tlc_1_7_4_and_checks_its_sha256(tmp_path, sha256_right):
+    """A feature's model checker runs TLC 1.7.4 (server-credentials': tests/test_server_lock_model.py, whose tests are
+    all skipped, and pass, without tla2tools.jar where packaging/tla_trace.py looks). The checkers-features job fetches
+    it there before it runs the feature's checkers, and checks its sha256 (TLC_SHA256, which the key's salt names), as
+    the model-check job does: a jar of other bytes stops the job. Its step runs here as GitHub runs it, with a
+    stand-in gh."""
+    if sys.platform == "win32":
+        pytest.skip("the job's step is run here by bash, as on GitHub")
+    given = b"PK\x03\x04 tla2tools.jar, standing in"
+    sha256 = hashlib.sha256(given if sha256_right else given + b"!").hexdigest()
+    done, jar, calls = fetch_tlc("checkers-features", tmp_path, given, sha256)
+    asked = shlex.split(calls.splitlines()[0]) if calls else []
+    assert asked[:3] == ["release", "download", "v1.7.4"] and {("-R", "tlaplus/tlaplus"), ("-p", "tla2tools.jar")} <= \
+        set(zip(asked, asked[1:])), f"gh was asked: {calls!r}"
+    if sha256_right:
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert jar.read_bytes() == given
+    else:
+        assert done.returncode != 0, f"a jar of other bytes was taken:\n{done.stdout}{done.stderr}"
+
+
 # --- select: the features a run by hand names, each with its parts and its check (I1; W2, W6 of the CI work) ---------
 
 # The jobs each feature's mutation testing runs in at once (`parts:` in its mutants yaml; without it, 1): the
 # scheduler's 3 as before, and the three that took longest whole in stage 3's full runs, updates (168-178 minutes),
-# braces (76-99) and rows (77 and 103), and credentials' 4, set from its size before its first full run. Every other
-# feature: 1.
-SPLIT = {"scheduler": 3, "updates": 4, "braces": 2, "rows": 2, "credentials": 4}
+# braces (76-99) and rows (77 and 103), and credentials' 4 and server-credentials' 4, each set from its size before its
+# first full run. Every other feature: 1.
+SPLIT = {"scheduler": 3, "updates": 4, "braces": 2, "rows": 2, "credentials": 4, "server-credentials": 4}
 LISTING = re.compile(r"^\S+ \d+ (mutation|feature:\S+)\s*$", re.M)
 
 
