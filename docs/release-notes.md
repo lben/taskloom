@@ -1,5 +1,26 @@
 # Release notes
 
+## 0.43.0
+
+Credentials on a server. A server's cards are kept in one encrypted file, `cards.sealed` in its
+Taskloom folder, sent from the PC: in Tools → Credentials, save your changes, then press
+**Send to server…**, choose the server (an SSH connection) and tick the cards to send; a card
+they take values from, or one their rows point at, is sent too. The first send chooses the
+file's key, typed twice, and the PC keeps it in its credential store. The key is never written
+on the server: the PC gives it to the server's scheduler, which keeps it in memory only, and a
+run it starts gets its values through a pipe. Until then the server's scheduler is locked: a run
+that needs a secret waits ("waiting: locked" in its `scheduler.log`), and at the unlock those
+times count as missed times. List the server in the `keeper` setting so your PC's scheduler
+unlocks it; a flow started by hand on the server asks for the key. The guide's "Cards on a
+server" tells it all, with what the encrypted file does not protect against.
+
+### Secrets on a server before this version
+
+A `secrets.yaml` or `credentials.yaml` on a server is not read any more. Send its cards from
+the PC (Tools → Credentials → Send to server…), then delete both files from the server's
+Taskloom folder; until then the server's `scheduler.log` and a flow started by hand there say
+they are there.
+
 ## 0.42.1
 
 On Windows, the scheduler service no longer tells you that the list of scheduled flows cannot be
