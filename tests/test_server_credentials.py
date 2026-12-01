@@ -617,10 +617,56 @@ def test_a_flow_started_by_another_program_that_builds_a_secrets_name_stops_sayi
 
 @pytest.mark.invariant("SV-5")
 @pytest.mark.invariant("SV-6")
+def test_a_flow_started_by_hand_with_a_damaged_cards_file_stops_once_the_key_is_typed_saying_so(on_server):
+    """F1 with cards.sealed changed since Taskloom wrote it: the key is asked once (a damaged file is not a wrong
+    key, so it is not asked again); the flow stops with exit 1, its last line saying the file is damaged, naming it;
+    it does not run."""
+    env = on_server
+    cardfile.write(env.home, CARDS, KEY)
+    path = env.home / "cards.sealed"
+    data = bytearray(path.read_bytes())
+    data[80] ^= 0xFF
+    path.write_bytes(bytes(data))
+    damaged = (f"{path} is damaged or was changed since Taskloom wrote it: it is not used (Start over, in Send to "
+               "server… on the PC, replaces it)")
+
+    terminal = Terminal(env, "run", needs_a_secret(env))
+    code = terminal.type_when_asked([KEY])
+
+    assert code == 1 and terminal.prompts() == 1, terminal.screen
+    assert terminal.screen.splitlines()[-1] in (damaged, f"error: {damaged}"), terminal.screen
+    assert got(env) is None and runs(env) == 0
+
+
+@pytest.mark.invariant("SV-5")
+def test_a_flow_started_by_hand_with_notify_asks_for_the_key_its_notice_email_needs_and_sends_it(on_server, smtp):
+    """F1 for the notice email: a flow that uses no secret, started on a terminal with --notify, its notice sent
+    through a connection whose sender is a secret: the key is asked once; with it the flow runs and the notice goes
+    out from the sender the cards give."""
+    env = on_server
+    connections = env.home / "connections.yaml"
+    connections.write_text(connections.read_text(encoding="utf-8").replace(
+        "sender: taskloom@example.com", "sender: secret:MAIL.sender"), encoding="utf-8")
+    (env.home / "settings.yaml").write_text(json.dumps(
+        {"notify_email": "ops@example.com", "smtp_connection": "mailer", "notify_on": ["success"]}), encoding="utf-8")
+    mail = {"MAIL": {"uses": None, "rows": {"sender": None}, "values": {"sender": "robot@example.com"}}}
+    cardfile.write(env.home, {**CARDS, **mail}, KEY)
+
+    terminal = Terminal(env, "run", needs_nothing(env), "--notify")
+    code = terminal.type_when_asked([KEY])
+
+    assert code == 0 and terminal.prompts() == 1, terminal.screen
+    assert (env.root / "ran.txt").read_text() == "ran"
+    assert [message["From"] for message in smtp.messages] == ["robot@example.com"], terminal.screen
+
+
+@pytest.mark.invariant("SV-5")
+@pytest.mark.invariant("SV-6")
 def test_three_wrong_keys_stop_the_flow_with_wrong_key_and_an_empty_one_counts_as_a_wrong_try(on_server):
     """F3 (and C3 at the prompt): a wrong key, an empty one and the key in other case: each answered "wrong key";
     after the third it stops with exit 1 and "wrong key", asks no fourth time; the flow does not run and the file is
-    as it was."""
+    as it was. Each time it asks, the screen shows, line by line, the prompt alone the first time, then "wrong key"
+    and the prompt again; its last line is "wrong key"."""
     env = on_server
     cardfile.write(env.home, CARDS, KEY)
     before = (env.home / "cards.sealed").read_bytes()
@@ -631,6 +677,9 @@ def test_three_wrong_keys_stop_the_flow_with_wrong_key_and_an_empty_one_counts_a
     assert code == 1, terminal.screen
     assert terminal.prompts() == 3, terminal.screen
     assert terminal.screen.count("wrong key") >= 3, terminal.screen
+    assert [screen.splitlines() for screen in terminal.asked] == [
+        [PROMPT], [PROMPT, "wrong key", PROMPT], [PROMPT, "wrong key", PROMPT, "wrong key", PROMPT]], terminal.asked
+    assert terminal.screen.splitlines()[-1] in ("wrong key", "error: wrong key"), terminal.screen
     assert got(env) is None and runs(env) == 0
     assert (env.home / "cards.sealed").read_bytes() == before
 
