@@ -25,6 +25,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -34,6 +35,10 @@ if sys.platform == "win32":
     pytest.skip("a server is never Windows", allow_module_level=True)
 
 from taskloom import cardfile, credentials  # noqa: E402
+from taskloom.blocks.logic import write_reusable_block  # noqa: E402
+from taskloom.config import Home  # noqa: E402
+from taskloom.flow import real_path  # noqa: E402
+from taskloom.history import History  # noqa: E402
 from test_credentials_refs import python  # noqa: E402
 from test_credentials_store import NO_STORE  # noqa: E402
 from test_server_credentials import CARDS, KEY, OPS, OTHER_KEY, TOKEN  # noqa: E402
@@ -47,6 +52,7 @@ BUILT = python('v = ctx.home.get_secret("UAT." + "token")')  # (a name Taskloom 
 CARDS2 = {"UAT": {"uses": None, "rows": {"token": None, "host": None},
                   "values": {"token": "new-Token-2", "host": "uat-host-8"}}}
 VALUES = [KEY, TOKEN, "uat-host-7", "Prod-Pass-8"]
+UNLOCKED_NOTE = "Scheduler unlocked: the PC gave it the key: the runs that need a secret run from now on"
 
 
 def at(clock: str) -> dt.datetime:
@@ -65,12 +71,37 @@ class Kept(io.StringIO):
         self.closed_by_service = True
 
 
+class Crashes(FakeRun):
+    """A stand-in run that begins (it records so in the run history, as the real run does, and says its run id) and
+    ends without finishing: it crashed."""
+
+    def reach_its_time(self) -> bool:
+        self.beginning = []
+        began = super().reach_its_time()
+        if began:
+            history = History(self.home / "history.db")
+            try:
+                run_id = history.start_run(self.flow, str(real_path(Path(self.args[self.args.index("run") + 1]))), {},
+                                           dt.datetime.now().isoformat(timespec="seconds"),
+                                           schedule=self.args[self.args.index("--scheduled") + 1])
+            finally:
+                history.close()
+            self.stdout.say(json.dumps({"event": "run_started", "run_id": run_id}) + "\n")
+        return began
+
+
 class ServerRuns(FakeRuns):
-    """FakeRuns that also keep each run's environment."""
+    """FakeRuns that also keep each run's environment; the runs of a flow in `crashing` crash once begun."""
+
+    def __init__(self):
+        super().__init__()
+        self.crashing: set[str] = set()
 
     def popen(self, args, *rest, **kwargs):
         run = super().popen(args, *rest, **kwargs)
         if isinstance(run, FakeRun):
+            if run.flow in self.crashing:
+                run.__class__ = Crashes
             run.env, run.stdin = dict(kwargs.get("env") or os.environ), Kept()
         return run
 
@@ -182,11 +213,18 @@ def test_a_run_gets_the_cards_on_its_input_pipe_never_on_its_command_line_or_in_
 
 @pytest.mark.invariant("SV-4")
 @pytest.mark.parametrize("where", ["a setting's text", "a connection", "the notice email's connection",
-                                   "secret() in Python"])
+                                   "the notice email the flow's own notify asks for", "a value typed for an input",
+                                   "a block of your own", "a Local block of the flow's own", "secret() in Python",
+                                   "after a block of a type there is not", "after a block with a setting it has not"])
 def test_each_secret_taskloom_sees_before_the_run_makes_it_wait_while_locked_and_run_after_the_unlock(box, where):
-    """E1: the flow waits while locked (its time logged as waiting), and runs once for that time after the unlock."""
-    blocks, edges = {"use": NEEDS}, []
-    if where == "a setting's text":
+    """E1: the flow waits while locked (its time logged as waiting), and runs once for that time after the unlock. A
+    block before it that validate refuses (its run would stop before its first block) does not hide it."""
+    blocks, edges, top = {"use": NEEDS}, [], {}
+    if where == "after a block of a type there is not":
+        blocks = {"odd": {"type": "logic.no_such_block", "config": {}}, "use": NEEDS}
+    elif where == "after a block with a setting it has not":
+        blocks = {"odd": {"type": "logic.inspect", "config": {"message": "hello", "no_such_setting": 1}}, "use": NEEDS}
+    elif where == "a setting's text":
         make = {"type": "logic.python", "config": {"inputs": [], "outputs": ["output"], "code": "output = 1"}}
         blocks = {"make": make,
                   "look": {"type": "logic.inspect", "config": {"message": "token {{secret:UAT.token}} {{value}}"}}}
@@ -202,7 +240,24 @@ def test_each_secret_taskloom_sees_before_the_run_makes_it_wait_while_locked_and
         (box.home / "settings.yaml").write_text(yaml.safe_dump(
             {"notify_email": "ops@example.com", "smtp_connection": "mail", "notify_on": ["failure"]}), encoding="utf-8")
         blocks = {"work": PLAIN}
-    flows(box, needs=every_minute(blocks, misfire="run_once", edges=edges))
+    elif where == "the notice email the flow's own notify asks for":  # (the settings name no one to tell)
+        (box.home / "connections.yaml").write_text(
+            "mail:\n  kind: smtp\n  host: 127.0.0.1\n  port: 1\n  sender: t@example.com\n  username: t\n"
+            "  password: secret:UAT.token\n", encoding="utf-8")
+        (box.home / "settings.yaml").write_text(yaml.safe_dump({"smtp_connection": "mail"}), encoding="utf-8")
+        blocks, top = {"work": PLAIN}, {"notify": {"when": ["failure"], "to": ["ops@example.com"]}}
+    elif where == "a value typed for an input":
+        blocks = {"use": {"type": "logic.python", "config": {"inputs": ["t"], "outputs": [], "code": "pass"},
+                          "inputs": {"t": {"type": "text", "value": "token {{secret:UAT.token}}"}}}}
+    elif where == "a block of your own":
+        write_reusable_block(Home(box.home).blocks_dir, "Fetch token", "Made for this test", "",
+                             {"inputs": [], "outputs": [], "use_environment": False, "code": 'v = secret("UAT.token")'})
+        blocks = {"use": {"type": "user.fetch_token", "config": {}}}
+    elif where == "a Local block of the flow's own":
+        top = {"local_blocks": {"fetch_token": {"inputs": [], "outputs": [], "use_environment": False,
+                                                "code": 'v = secret("UAT.token")'}}}
+        blocks = {"use": {"type": "local.fetch_token"}}
+    flows(box, needs=every_minute(blocks, misfire="run_once", edges=edges, **top))
     box.seen()
     cardfile.write(box.home, CARDS, KEY)
     scheduler = box.service()
@@ -215,6 +270,84 @@ def test_each_secret_taskloom_sees_before_the_run_makes_it_wait_while_locked_and
 
     assert began(box, "needs") == ["06:31"]
     assert first_line(box.runs.of("needs")[0]) == {"cards": CARDS}
+
+
+@pytest.mark.invariant("SV-4")
+def test_a_flow_on_a_connection_that_names_no_secret_starts_on_time_on_a_locked_server(box):
+    """E2: a block on a connection that names no secret, and a setting whose text is the name of a connection that
+    does, need no secret: locked, the flow starts on time."""
+    (box.home / "connections.yaml").write_text(
+        "box:\n  kind: ssh\n  host: 127.0.0.1\n  username: u\n"
+        "uat:\n  kind: ssh\n  host: 127.0.0.1\n  username: u\n  password: secret:UAT.token\n", encoding="utf-8")
+    make = {"type": "logic.python", "config": {"inputs": [], "outputs": ["output"], "code": "output = 1"}}
+    blocks = {"cmd": {"type": "servers.ssh_command", "config": {"connection": "box", "command": "true"}},
+              "make": make, "look": {"type": "logic.inspect", "config": {"message": "uat"}}}
+    flows(box, plain=every_minute(blocks, edges=["make.output -> look.value"]))
+    box.seen()
+    cardfile.write(box.home, CARDS, KEY)
+    scheduler = box.service()
+
+    drain(scheduler, at("06:31:00"), box.runs)
+
+    assert began(box, "plain") == ["06:31"] and not [n for n in box.notes if n.startswith("waiting")], box.notes
+    assert first_line(box.runs.of("plain")[0]) == {"locked": True}
+
+
+@pytest.mark.invariant("SV-4")
+def test_a_flow_whose_only_secret_is_in_a_block_validate_refuses_starts_on_time_on_a_locked_server(box):
+    """E2: a Local block with the name of a Global block is refused (validate: rename one of them), so its run stops
+    before its first block and uses no secret, not even the one its code names: locked, the flow starts on time."""
+    write_reusable_block(Home(box.home).blocks_dir, "Fetch token", "Made for this test", "",
+                         {"inputs": [], "outputs": [], "use_environment": False, "code": "pass"})
+    top = {"local_blocks": {"fetch_token": {"inputs": [], "outputs": [], "use_environment": False,
+                                            "code": 'v = secret("UAT.token")'}}}
+    flows(box, plain=every_minute({"use": {"type": "local.fetch_token"}}, **top))
+    box.seen()
+    cardfile.write(box.home, CARDS, KEY)
+    scheduler = box.service()
+
+    drain(scheduler, at("06:31:00"), box.runs)
+
+    assert began(box, "plain") == ["06:31"] and not [n for n in box.notes if n.startswith("waiting")], box.notes
+    assert first_line(box.runs.of("plain")[0]) == {"locked": True}
+
+
+@pytest.mark.invariant("SV-4")
+def test_a_flow_whose_need_of_a_secret_cannot_be_told_waits_for_the_unlock(box):
+    """E1: connections.yaml has a mistake, so whether the flow's runs need a secret cannot be told: locked, it waits
+    as one that needs one; unlocked, it runs."""
+    (box.home / "connections.yaml").write_text("box:\n  host: 127.0.0.1\n", encoding="utf-8")
+    flows(box, plain=every_minute({"work": PLAIN}, misfire="run_once"))
+    box.seen()
+    cardfile.write(box.home, CARDS, KEY)
+    scheduler = box.service()
+    drain(scheduler, at("06:31:00"), box.runs)
+
+    assert began(box, "plain") == [] and any(waiting("plain", "06:31") in n for n in box.notes), box.notes
+
+    unlock(scheduler)
+    drain(scheduler, at("06:31:30"), box.runs)
+
+    assert began(box, "plain") == ["06:31"]
+
+
+@pytest.mark.invariant("SV-4")
+def test_a_flow_first_seen_while_locked_holds_its_first_time_and_runs_it_after_the_unlock(box):
+    """E1: a flow that needs a secret, scheduled while the server is locked: its schedule counts from then; its first
+    time waits, and runs after the unlock."""
+    flows(box, needs=every_minute({"use": NEEDS}, misfire="run_once"))
+    cardfile.write(box.home, CARDS, KEY)
+    scheduler = box.service()
+    drain(scheduler, at("06:30:30"), box.runs)
+    drain(scheduler, at("06:31:00"), box.runs)
+
+    assert began(box, "needs") == [] and [n for n in box.notes if n.startswith("waiting")] == \
+        [waiting("needs", "06:31")], box.notes
+
+    unlock(scheduler)
+    drain(scheduler, at("06:31:30"), box.runs)
+
+    assert began(box, "needs") == ["06:31"]
 
 
 # --- E4, E5, E6, A9: held times at the unlock --------------------------------------------------------------------
@@ -264,6 +397,34 @@ def test_more_than_100_times_held_run_the_latest_100_with_no_one_to_ask_and_say_
 
 
 @pytest.mark.invariant("SV-4")
+@pytest.mark.invariant("SCH-9")
+@pytest.mark.parametrize("misfire", ["skip", "catch_up"])
+def test_times_missed_after_the_unlock_are_not_said_to_be_locked(box, misfire):
+    """E4: the times held while locked are told missed with the locked wording at the unlock; times missed later,
+    while the unlocked scheduler was off, are told without it (Skip; Catch up over 100 times, no one to ask)."""
+    flows(box, needs=every_minute({"use": NEEDS}, misfire=misfire))
+    box.seen()
+    cardfile.write(box.home, CARDS, KEY)
+    scheduler = box.service()
+    unlocked_at, later = ("06:35", "06:40") if misfire == "skip" else ("08:31", "10:33")
+    drain(scheduler, at(f"{unlocked_at}:00"), box.runs)
+    unlock(scheduler)
+    drain(scheduler, at(f"{unlocked_at}:10"), box.runs)
+    drain(scheduler, at(f"{later}:00"), box.runs)
+
+    told = [n for n in box.notes if n.startswith("Missed runs skipped")]
+    if misfire == "skip":
+        assert told == [f"Missed runs skipped: {held_note('needs', 4)}",
+                        "Missed runs skipped: needs: 4 run(s) were due while the scheduler was off"], box.notes
+    else:
+        assert told == [
+            "Missed runs skipped: needs: 119 runs were due while the scheduler was off or the server was locked, more "
+            "than 100: the latest 100 run, oldest first, and the other 19 are missed (missed: locked)",
+            "Missed runs skipped: needs: 120 runs were due while the scheduler was off, more than 100: the latest 100 "
+            "run, oldest first, and the other 20 are missed"], box.notes
+
+
+@pytest.mark.invariant("SV-4")
 @pytest.mark.invariant("SCH-11")
 @pytest.mark.parametrize("overlap", ["skip", "queue"])
 def test_a_held_run_and_the_next_time_after_the_unlock_follow_the_flows_overlap(box, overlap):
@@ -286,6 +447,34 @@ def test_a_held_run_and_the_next_time_after_the_unlock_follow_the_flows_overlap(
     assert began(box, "needs") == (["06:31"] if overlap == "skip" else ["06:31", "06:32"])
     assert all("needs" not in r.alongside for r in box.runs.of("needs"))
     assert any(n.startswith("Run skipped") for n in box.notes) == (overlap == "skip"), box.notes
+
+
+@pytest.mark.invariant("SV-4")
+@pytest.mark.invariant("SCH-11")
+def test_a_run_waiting_its_turn_whose_flow_now_needs_a_secret_waits_for_the_unlock(box):
+    """E5: locked, a flow that needs no secret runs at 06:31 and is still going at 06:32 (Overlap queue: 06:32 waits
+    its turn); it is changed to need one: once the first has ended, 06:32 does not start while locked; unlocked, it
+    starts, with the cards."""
+    flows(box, needs=every_minute({"work": PLAIN}, misfire="run_once", overlap="queue"))
+    box.seen()
+    cardfile.write(box.home, CARDS, KEY)
+    box.runs.holding.add("needs")
+    scheduler = box.service()
+    drain(scheduler, at("06:31:00"), box.runs)
+    drain(scheduler, at("06:32:00"), box.runs)
+    assert began(box, "needs") == ["06:31"]
+
+    flows(box, needs=every_minute({"use": NEEDS}, misfire="run_once", overlap="queue"))
+    box.runs.holding.discard("needs")
+    drain(scheduler, at("06:32:10"), box.runs)
+
+    assert began(box, "needs") == ["06:31"] and locked(box)
+
+    unlock(scheduler)
+    drain(scheduler, at("06:32:20"), box.runs)
+
+    assert began(box, "needs") == ["06:31", "06:32"]
+    assert first_line(box.runs.of("needs")[1]) == {"cards": CARDS}
 
 
 @pytest.mark.invariant("SCH-5")
@@ -368,13 +557,14 @@ def test_two_unlocks_at_once_are_both_fine_it_is_unlocked_once_and_an_unlock_lat
 
     assert [isinstance(r, dict) and r.get("ok") for r in replies] == [True, True], replies
     assert first_line(box.runs.of("needs")[0]) == {"cards": CARDS}
+    assert [n for n in box.notes if "unlocked" in n] == [UNLOCKED_NOTE], box.notes
 
     cardfile.write(box.home, CARDS2, KEY)
     unlock(scheduler)
     drain(scheduler, at("06:32:00"), box.runs)
 
     assert first_line(box.runs.of("needs")[1]) == {"cards": CARDS2}
-    assert sum("Scheduler unlocked" in n for n in box.notes) == 1, box.notes
+    assert [n for n in box.notes if "unlocked" in n] == [UNLOCKED_NOTE], box.notes
 
 
 @pytest.mark.invariant("SV-6")
@@ -463,14 +653,37 @@ def test_cards_replaced_while_runs_start_give_each_run_the_whole_old_or_the_whol
 
 # --- E7: the scheduler's own emails -------------------------------------------------------------------------------
 
+def emails(smtp, count: int) -> list[str]:
+    """The bodies of the emails received, once there are `count` (or after 30 seconds)."""
+    deadline = time.monotonic() + 30
+    while len(smtp.messages) < count and time.monotonic() < deadline:
+        time.sleep(0.1)
+    return [m.get_body(("html", "plain")).get_content() for m in smtp.messages]
+
+
 @pytest.mark.invariant("SV-14")
-def test_the_schedulers_own_emails_wait_while_locked_and_are_sent_in_order_at_the_unlock(box, smtp):
-    """E7: a flow that needs no secret misses times twice while locked (Skip): each notice is told at once, no email
-    is sent; at the unlock both are sent, in order."""
-    (box.home / "settings.yaml").write_text(yaml.safe_dump(
-        {"notify_email": "ops@example.com", "smtp_connection": "mailer", "notify_on": ["skipped"]}), encoding="utf-8")
+@pytest.mark.parametrize("asked", ["by the settings", "by the flow's notify", "not asked: another event",
+                                   "not asked: no one to tell", "not asked: no mail connection"])
+def test_the_schedulers_own_emails_wait_while_locked_and_are_sent_in_order_at_the_unlock(box, smtp, asked):
+    """E7, E8: a flow that needs no secret misses times twice while locked (Skip): each notice is told at once, no
+    email is sent, and both wait (the scheduler's last line would count 2 if it stopped now); at the unlock both are
+    sent, in order; unlocked, the next is sent at once. The settings ask for it, or the flow's own notify does. Not
+    asked (another event only, no one to tell, or no mail connection), none waits (the last line would count none)
+    and none is ever sent. (Settings that cannot be read keep it: test_a_run_that_crashes_while_locked_...)"""
+    settings = {"notify_email": "ops@example.com", "smtp_connection": "mailer", "notify_on": ["skipped"]}
+    top = {}
+    if asked == "by the flow's notify":
+        settings["notify_on"] = ["failure"]
+        top = {"notify": {"when": ["skipped"], "to": ["ops@example.com"]}}
+    elif asked == "not asked: another event":
+        settings["notify_on"] = ["failure"]
+    elif asked == "not asked: no one to tell":
+        del settings["notify_email"]
+    elif asked == "not asked: no mail connection":
+        del settings["smtp_connection"]
+    (box.home / "settings.yaml").write_text(yaml.safe_dump(settings), encoding="utf-8")
     cardfile.write(box.home, CARDS, KEY)
-    flows(box, plain=every_minute({"work": PLAIN}, misfire="skip"))
+    flows(box, plain=every_minute({"work": PLAIN}, misfire="skip", **top))
     scheduler = box.service()
     drain(scheduler, at("06:30:30"), box.runs)
     drain(scheduler, at("06:35:00"), box.runs)
@@ -478,17 +691,93 @@ def test_the_schedulers_own_emails_wait_while_locked_and_are_sent_in_order_at_th
 
     told = [n for n in box.notes if n.startswith("Missed runs skipped")]
     assert len(told) == 2, box.notes
+    assert len(scheduler.held_mails) == (0 if asked.startswith("not asked") else 2)  # (what the last line counts)
+    time.sleep(1.5)
+    assert smtp.messages == []
+
+    if asked.startswith("not asked"):
+        unlock(scheduler)
+        drain(scheduler, at("06:42:10"), box.runs)
+        drain(scheduler, at("06:50:00"), box.runs)
+        time.sleep(1.5)
+        assert smtp.messages == [] and len([n for n in box.notes if n.startswith("Missed runs skipped")]) == 3, \
+            box.notes
+        assert not [n for n in box.notes if n.startswith("Cannot send email")], box.notes
+        return
+    unlock(scheduler)
+    drain(scheduler, at("06:42:10"), box.runs)
+
+    bodies = emails(smtp, 2)
+    assert len(bodies) == 2 and "4 run(s)" in bodies[0] and "6 run(s)" in bodies[1], bodies
+
+    drain(scheduler, at("06:50:00"), box.runs)
+
+    bodies = emails(smtp, 3)
+    assert len(bodies) == 3 and "7 run(s)" in bodies[2], bodies
+    assert not [n for n in box.notes if n.startswith("Cannot send email")], box.notes
+
+
+@pytest.mark.invariant("SV-14")
+@pytest.mark.parametrize("mistake", [False, True],
+                         ids=["settings as they are", "settings with a mistake as it crashes"])
+def test_a_run_that_crashes_while_locked_is_told_at_once_and_emailed_at_the_unlock(box, smtp, mistake):
+    """E7: a run of a flow that needs no secret crashes while locked: you are told at once, its email waits for the
+    unlock and is sent then; unlocked, a crash is emailed at once. The settings have a mistake as it crashes (fixed
+    before the unlock): its email is kept all the same."""
+    settings = {"notify_email": "ops@example.com", "smtp_connection": "mailer", "notify_on": ["failure"]}
+    (box.home / "settings.yaml").write_text(yaml.safe_dump(settings), encoding="utf-8")
+    cardfile.write(box.home, CARDS, KEY)
+    flows(box, plain=every_minute({"work": PLAIN}, misfire="run_once"))
+    box.seen()
+    box.runs.crashing.add("plain")
+    box.runs.holding.add("plain")
+    scheduler = box.service()
+    drain(scheduler, at("06:31:00"), box.runs)
+    if mistake:
+        (box.home / "settings.yaml").write_text(yaml.safe_dump({**settings, "bogus": 1}), encoding="utf-8")
+    box.runs.holding.discard("plain")
+    drain(scheduler, at("06:31:05"), box.runs)
+    (box.home / "settings.yaml").write_text(yaml.safe_dump(settings), encoding="utf-8")
+
+    assert began(box, "plain") == ["06:31"] and len([n for n in box.notes if n.startswith("plain crashed")]) == 1, \
+        box.notes
     time.sleep(1.5)
     assert smtp.messages == []
 
     unlock(scheduler)
-    drain(scheduler, at("06:42:10"), box.runs)
-    deadline = time.monotonic() + 30
-    while len(smtp.messages) < 2 and time.monotonic() < deadline:
-        time.sleep(0.1)
+    drain(scheduler, at("06:31:10"), box.runs)
 
-    bodies = [m.get_body(("html", "plain")).get_content() for m in smtp.messages]
-    assert len(bodies) == 2 and "4 run(s)" in bodies[0] and "6 run(s)" in bodies[1], bodies
+    assert len(emails(smtp, 1)) == 1 and smtp.messages[0]["Subject"] == "[Taskloom] plain crashed"
+    drain(scheduler, at("06:32:00"), box.runs)
+
+    assert len(emails(smtp, 2)) == 2 and smtp.messages[1]["Subject"] == "[Taskloom] plain crashed"
+
+
+@pytest.mark.invariant("SV-14")
+@pytest.mark.invariant("SV-4")
+def test_the_schedulers_email_whose_connection_names_a_secret_is_sent_with_the_cards_of_the_unlock(box, smtp):
+    """E7, E1: the notice email's connection names a secret (its sender): the flow waits while locked; at the unlock
+    the times it missed are told and emailed, from the sender the cards give."""
+    connections = box.home / "connections.yaml"
+    connections.write_text(connections.read_text(encoding="utf-8").replace(
+        "sender: taskloom@example.com", "sender: secret:MAIL.sender"), encoding="utf-8")
+    (box.home / "settings.yaml").write_text(yaml.safe_dump(
+        {"notify_email": "ops@example.com", "smtp_connection": "mailer", "notify_on": ["skipped"]}), encoding="utf-8")
+    cards = {**CARDS, "MAIL": {"uses": None, "rows": {"sender": None}, "values": {"sender": "robot@example.com"}}}
+    cardfile.write(box.home, cards, KEY)
+    flows(box, plain=every_minute({"work": PLAIN}, misfire="skip"))
+    box.seen()
+    scheduler = box.service()
+    drain(scheduler, at("06:35:00"), box.runs)
+    assert began(box, "plain") == [] and any(waiting("plain", "06:35") in n for n in box.notes), box.notes
+
+    unlock(scheduler)
+    drain(scheduler, at("06:35:10"), box.runs)
+
+    bodies = emails(smtp, 1)
+    assert len(bodies) == 1 and "4 run(s)" in bodies[0] and smtp.messages[0]["From"] == "robot@example.com", \
+        (bodies, box.notes)
+    assert began(box, "plain") == ["06:35"]
 
 
 # --- the run's side: `taskloom run --scheduled` on a server reads its cards line ----------------------------------
