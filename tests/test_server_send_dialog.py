@@ -25,28 +25,34 @@ What the tests take as given of the dialog (the stage's design contract and its 
   server that cannot be reached: the dialog opens, and it is said in a message box or in a label.
 """
 
+import json
 import os
 import re
 import shlex
+import socket
 import sys
+import threading
 import time
 
+import paramiko
 import pytest
 import yaml
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QPoint, Qt, QTimer  # noqa: E402
+from PySide6.QtCore import QPoint, QSize, Qt, QTimer  # noqa: E402
+from PySide6.QtGui import QColor, QPalette  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QComboBox, QLabel, QLineEdit,  # noqa: E402
-                               QMessageBox)
+                               QMessageBox, QScrollArea, QToolButton)
 from shiboken6 import isValid  # noqa: E402
 
 import test_credentials_window as W  # noqa: E402
 from conftest import REPO  # noqa: E402
-from sshserver import PASSWORD, free_port  # noqa: E402
+from sshserver import PASSWORD, USER, SSHTestServer, free_port  # noqa: E402
 from taskloom import cardfile, credentials  # noqa: E402
 from taskloom.config import Home  # noqa: E402
+from taskloom.editor.canvas import STATUS_COLORS  # noqa: E402
 from test_credentials_gaps import GUIDE, headings, section  # noqa: E402
 
 if sys.platform != "win32":  # (a server is never Windows: these modules skip there)
@@ -66,8 +72,14 @@ STATES = (NO_CARDS_YET, LOCKED, UNLOCKED, NOT_RUNNING)
 SENT = "appserver has the cards you sent."
 UNSAVED = "You have changes not saved: save them first, then send."
 NO_SERVER = "No server in Connections: add an SSH connection to the server first"
-CANNOT_REACH = r"Cannot reach appserver: .+; nothing was sent"
 CONFIRM = "The server's cards will be gone and cannot be recovered"
+# The dialog's words, as the stage's design and mockup have them
+TITLE = "Send cards to the server"
+INTRO = ("The cards you tick go over the server's SSH connection, encrypted, into its file of cards, where the flows it "
+         "runs find them.")
+NOTE = ("A card used by a ticked card is sent too: the card it takes its values from, and each card one of its rows "
+        "points at.")
+SHOW_KEY, HIDE_KEY = "Show the key (until you press it again or close the window)", "Hide the key"
 
 KEY, OTHER_KEY = "Server-Schlüssel 42", "another Key 43"
 NEW_KEY, OTHER_NEW_KEY, LOST_KEY = "neuer Schlüssel 44", "neuer Schlüssel 45", "a key nobody kept 46"
@@ -113,10 +125,19 @@ def flat(text: str) -> str:
 # --- the windows, as a person sees and uses them -------------------------------------------------------------------
 
 EXPECTED: list = []  # (is it the window?, its steps): windows waited for, in the order they open
+BOXES: list = []  # (title, the window it shows over, its buttons' words) of each message box that waits for a click
 
 
 def _look():
-    """Every 20 ms: a window waited for is handed to its steps; then the Credentials window's watch."""
+    """Every 20 ms: a window waited for is handed to its steps; a message box is noted in BOXES; then the
+    Credentials window's watch."""
+    box = QApplication.activeModalWidget()
+    if isinstance(box, QMessageBox) and box.isVisible() and not box.property("noted_by_test"):
+        box.setProperty("noted_by_test", True)
+        # (the window, found now: the QWindow's Python wrapper goes invalid with the box, the window itself does not)
+        under = next((w for w in QApplication.topLevelWidgets() if w.windowHandle() is owner(box)), None)
+        BOXES.append((box.windowTitle(), under,
+                      {W.plain(b.text()) for b in box.findChildren(QAbstractButton) if b.isVisible()}))
     if W.WATCH is not None and EXPECTED:
         for widget in QApplication.topLevelWidgets():
             if (widget.isVisible() and not widget.property("seen_by_test") and not W.is_credentials(widget)
@@ -132,6 +153,7 @@ def _look():
 def watch(qtbot, monkeypatch):
     W.WATCH = W.Watch()
     EXPECTED.clear()
+    BOXES.clear()
     monkeypatch.setattr(QMessageBox, "critical", staticmethod(
         lambda *a, **k: W.WATCH.said.append("\n".join(map(str, a[1:3]))) or QMessageBox.Ok))
     timer = QTimer()
@@ -145,6 +167,64 @@ def watch(qtbot, monkeypatch):
     assert left == [], f"message boxes no step of the test expected: {left}"
 
 
+@pytest.fixture
+def over(win, monkeypatch) -> list:
+    """The window each message box the editor shows (information, warning) shows over, in turn."""
+    found = []
+    for name in ("information", "warning"):
+        monkeypatch.setattr(QMessageBox, name, staticmethod(
+            lambda parent, *a, _shown=getattr(QMessageBox, name), **k: found.append(parent) or _shown(parent, *a, **k)))
+    return found
+
+
+def owner(window):
+    """The window a window or box shows over (its transient parent), as the window system has it."""
+    return window.windowHandle().transientParent()
+
+
+def in_colour(label: QLabel, status: str) -> bool:
+    """The label's words in the colour the editor gives `status` (canvas.STATUS_COLORS: failed is red)."""
+    label.ensurePolished()
+    return label.palette().color(QPalette.WindowText).rgb() == QColor(STATUS_COLORS[status]).rgb()
+
+
+def label_of(window, text: str) -> QLabel:
+    found = [label for label in window.findChildren(QLabel)
+             if label.window() is window and label.isVisibleTo(window) and label.text() == text]
+    assert len(found) == 1, f"{len(found)} labels show {text!r}"
+    return found[0]
+
+
+def lines(label: QLabel) -> int:
+    """How many lines the label's words take, as shown."""
+    return label.height() // label.fontMetrics().lineSpacing()
+
+
+def cards_area(dialog) -> QScrollArea:
+    return next(a for a in dialog.findChildren(QScrollArea) if a.window() is dialog)
+
+
+def red(dialog, said) -> QLabel:
+    """The label saying `said` (the words, or a pattern they match whole), shown in red under the cards."""
+    found = [t for t in labels(dialog) if (said.fullmatch(t) if isinstance(said, re.Pattern) else t == said)]
+    assert len(found) == 1, f"{said!r} is not said; the window shows {labels(dialog)}"
+    label = label_of(dialog, found[0])
+    area = cards_area(dialog)
+    assert in_colour(label, "failed"), f"{found[0]!r} is not said in red"
+    assert label.mapTo(dialog, QPoint(0, 0)).y() >= area.mapTo(dialog, QPoint(0, area.height())).y(), found[0]
+    return label
+
+
+def the_eye(dialog) -> QToolButton:
+    found = [b for b in dialog.findChildren(QToolButton) if b.window() is dialog and b.isVisibleTo(dialog)]
+    assert len(found) == 1, f"{len(found)} eyes show"
+    return found[0]
+
+
+def icon_of(button):
+    return button.icon().pixmap(QSize(18, 18)).toImage()
+
+
 def is_send(widget) -> bool:
     return any(found.window() is widget for found in widget.findChildren(QComboBox, "server"))
 
@@ -153,9 +233,9 @@ def is_new_key_box(widget) -> bool:
     return any(found.window() is widget for found in widget.findChildren(QLineEdit, "new_key"))
 
 
-def opened(is_it, trigger, steps, what: str):
-    """trigger(), then steps(window) in the window it opens (it may wait for you inside trigger, as exec() does). A
-    window the steps leave open is closed (rejected)."""
+def opened(is_it, trigger, steps, what: str, seconds: float = 120):
+    """trigger(), then steps(window) in the window it opens (it may wait for you inside trigger, as exec() does), all
+    within `seconds`. A window the steps leave open is closed (rejected)."""
     outcome = []
 
     def run(window):
@@ -173,7 +253,7 @@ def opened(is_it, trigger, steps, what: str):
     EXPECTED.append(entry)
     try:
         trigger()
-        W.wait_for(lambda: outcome, 120, what)
+        W.wait_for(lambda: outcome, seconds, what)
     finally:
         if entry in EXPECTED:
             EXPECTED.remove(entry)
@@ -181,12 +261,21 @@ def opened(is_it, trigger, steps, what: str):
         raise outcome[0]
 
 
-def in_send_dialog(win, steps):
-    """Tools > Credentials…, then Send to server… and steps(dialog) in the dialog."""
+def in_send_dialog(win, steps, card: str | None = None):
+    """Tools > Credentials…, `card` chosen there (else the card chosen as it opens), then Send to server… and
+    steps(dialog) in the dialog, which shows over the Credentials window."""
     def in_window(window):
-        opened(is_send, lambda: W.press(window, SEND_TO_SERVER), steps, "Send to server… opened no Send dialog")
+        if card:
+            W.choose(window, card)
+        opened(is_send, lambda: W.press(window, SEND_TO_SERVER), lambda dialog: over_it(window, dialog, steps),
+               "Send to server… opened no Send dialog")
 
     W.open_credentials(win, in_window)
+
+
+def over_it(window, dialog, steps):
+    assert owner(dialog) is window.windowHandle(), "the Send dialog does not show over the Credentials window"
+    steps(dialog)
 
 
 def shown_field(window, name: str) -> QLineEdit | None:
@@ -306,13 +395,17 @@ def report(text: str, names) -> dict:
     return {h: found.get(h, set()) for h in ("Added", "Replaced", "Left alone")}
 
 
-def new_key(win, dialog, button: str, first: str, again: str) -> list[str]:
+def new_key(win, dialog, button: str, first: str, again: str, seen: list | None = None) -> list[str]:
     """`button` pressed in the Send dialog; in the box that asks for the new key, `first` and `again` typed and Enter
-    pressed. When the two differ: what was told then."""
+    pressed. When the two differ: what was told then. Added to `seen`: the box's title, its words (each with the
+    lines it takes), and whether it shows over the Send dialog."""
     told = []
 
     def steps(box):
         before = labels(box)
+        if seen is not None:
+            seen.append((box.windowTitle(), {t: lines(label_of(box, t)) for t in before},
+                         owner(box) is dialog.windowHandle()))
         W.type_into(field(box, "new_key"), first)
         W.type_into(field(box, "again"), again)
         QTest.keyClick(field(box, "again"), Qt.Key_Return)
@@ -320,7 +413,7 @@ def new_key(win, dialog, button: str, first: str, again: str) -> list[str]:
         if first != again:
             told.extend(wait_new(win, box, before))
 
-    opened(is_new_key_box, lambda: W.press(dialog, button), steps, f"{button} opened no box asking the new key")
+    opened(is_new_key_box, lambda: W.press(dialog, button), steps, f"{button} opened no box asking the new key", 30)
     return told
 
 
@@ -360,38 +453,129 @@ def remote(env, server):
     end(folder)
 
 
+@pytest.fixture
+def drops():
+    """A port where something answers as an SSH server begins to, then hangs up: its number."""
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen()
+    listener.settimeout(0.2)
+    stop = threading.Event()
+
+    def serve():
+        while not stop.is_set():
+            try:
+                conn, _ = listener.accept()
+                with conn:
+                    conn.settimeout(10)
+                    conn.sendall(b"SSH-2.0-test\r\n")
+                    conn.shutdown(socket.SHUT_WR)  # (then all the PC sends is read: it sees the end, not a reset)
+                    while conn.recv(4096):
+                        pass
+            except OSError:
+                continue
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    yield listener.getsockname()[1]
+    stop.set()
+    thread.join(5)
+    listener.close()
+
+
+NO_ANSWER = (127, "", "sh: 1: taskloom: not found\n")  # (no Taskloom at the command the PC runs there)
+
+
+def answer(reply: dict) -> tuple[int, str, str]:
+    return 0, json.dumps(reply) + "\n", ""
+
+
+class Stand:
+    """Taskloom on the server as the dialog sees it over SSH: what each of `secret status | receive | change-key |
+    start-over` answers, as the test sets it."""
+
+    def __init__(self):
+        self.replies = {"status": NO_ANSWER}
+
+    def answer(self, command: str, environment: dict, given) -> tuple[int, str, str]:
+        given()
+        return self.replies.get(command.rsplit(" ", 1)[-1], NO_ANSWER)
+
+
 # --- the tests -------------------------------------------------------------------------------------------------
 
 @SERVER
 @pytest.mark.invariant("SV-7")
 def test_a_first_send_chooses_the_servers_key_typed_twice_and_keys_that_differ_are_refused_writing_nothing(
-        env, remote, win):
+        env, server, remote, win):
     """A7 N, A8 N, C4: a server with no cards: you choose its key, typed twice; typed differently it is refused and
-    nothing is written; alike, the cards go and the PC keeps the key. No key change is offered before."""
+    nothing is written; alike, the cards go, into the folder the keeper setting names for that server, and the PC
+    keeps the key. No key change is offered before. The dialog as the design has it: its words, the State in colour,
+    the key's eye, what is refused in red under the cards; the cards' area grows with the window."""
+    elsewhere = server.home_path / "elsewhere"
+    elsewhere.mkdir()
+    (env.home / "settings.yaml").write_text(yaml.safe_dump({"keeper": [
+        {"connection": "standby", "command": "no-such-taskloom"},
+        {"connection": "appserver", "command": THERE, "home": "~/elsewhere"}]}), encoding="utf-8")
     pc_cards(win, LISTED, VALUES)
     result = []
 
     def steps(dialog):
-        assert state(dialog) == NO_CARDS_YET
+        assert state(dialog) == NO_CARDS_YET and in_colour(label_of(dialog, NO_CARDS_YET), "running")
+        assert dialog.windowTitle() == TITLE
+        assert sorted(labels(dialog)) == sorted([INTRO, "Server:", "127.0.0.1", "State:", NO_CARDS_YET, "Key:",
+                                                 "Again:", "Cards to send:", NOTE]), labels(dialog)
+        assert lines(label_of(dialog, INTRO)) >= 2 and lines(label_of(dialog, NOTE)) >= 2  # (wrapped to the window)
+        assert {W.plain(b.text()) for b in dialog.findChildren(QAbstractButton) if b.window() is dialog
+                and b.isVisibleTo(dialog) and not isinstance(b, (QCheckBox, QToolButton))} == {
+            "Close", "Change key…", "Start over…", "Send"}
+        area = cards_area(dialog)
+        assert area.frameWidth() == 0  # (the cards on the window's own colour)
+        dialog.resize(dialog.width() + 300, dialog.height() + 200)
+        W.settle()
+        assert not area.verticalScrollBar().isVisible() and not area.horizontalScrollBar().isVisible()
         key, again = field(dialog, "key"), field(dialog, "again")
         assert key.echoMode() == again.echoMode() == QLineEdit.Password
         assert not offered(dialog, "Change key…")
         tick_only(dialog, ["REPORTS"])
-        before = labels(dialog)
+
+        W.press(dialog, "Send")
+        red(dialog, "Type a key: an empty key cannot be chosen. Nothing was sent.")
         W.type_into(key, KEY)
         W.type_into(again, OTHER_KEY)
+        eye = the_eye(dialog)
+        assert eye.autoRaise() and eye.toolTip() == SHOW_KEY and W.dots(key.displayText())
+        shut = icon_of(eye)
+        eye.click()
+        W.settle()
+        assert (key.displayText(), again.displayText(), eye.toolTip()) == (KEY, OTHER_KEY, HIDE_KEY)
+        assert icon_of(eye) != shut
+        eye.click()
+        W.settle()
+        assert W.dots(key.displayText()) and W.dots(again.displayText()) and eye.toolTip() == SHOW_KEY
+        assert icon_of(eye) == shut
         W.press(dialog, "Send")
-        refused = wait_new(win, dialog, before)
-        assert not [t for t in refused if SENT in t], refused
-        assert not cardfile.exists(remote) and credentials.server_key("appserver") is None
+        red(dialog, "The two keys differ: type the same key in both. Nothing was sent.")
+        assert not cardfile.exists(elsewhere) and credentials.server_key("appserver") is None
         W.type_into(again, KEY)
         result.append(send(win, dialog))
+        assert credentials.server_key("appserver") == KEY
+        assert shown_field(dialog, "key") is None and shown_field(dialog, "again") is None
+        assert state(dialog) == NOT_RUNNING
 
-    in_send_dialog(win, steps)
+        credentials.set_server_key("appserver", OTHER_KEY)  # (a key the server does not take: the PC asks for its own)
+        W.press(dialog, "Send")
+        red(dialog, "wrong key: it is not the key of appserver's cards; type its key in Key. Nothing was changed.")
+        W.type_into(field(dialog, "key"), KEY)
+        assert W.dots(field(dialog, "key").displayText()), field(dialog, "key").displayText()
+        send(win, dialog)
+
+    in_send_dialog(win, steps, card="MAIL")
 
     assert report(result[0], [*LISTED, "appserver"]) == {"Added": {"REPORTS", "WAREHOUSE"}, "Replaced": set(),
                                                           "Left alone": set()}, result[0]
-    assert opened_with(remote, KEY) == there(LISTED, VALUES, ["REPORTS", "WAREHOUSE"])
+    assert opened_with(elsewhere, KEY) == there(LISTED, VALUES, ["REPORTS", "WAREHOUSE"])
+    assert not cardfile.exists(remote)
     assert credentials.server_key("appserver") == KEY
 
 
@@ -399,25 +583,26 @@ def test_a_first_send_chooses_the_servers_key_typed_twice_and_keys_that_differ_a
 @pytest.mark.invariant("SV-7")
 @pytest.mark.invariant("SV-9")
 def test_send_uses_the_kept_key_asking_nothing_and_says_which_cards_were_added_replaced_and_left_alone(
-        env, remote, win):
-    """The mockup's send: only ssh connections are offered, with the host; ticking REPORTS ticks WAREHOUSE, which it
-    takes its values from; the server's WAREHOUSE is replaced whole, MAIL and ARCHIVE left alone. No key or value
-    shows anywhere."""
+        env, remote, win, over):
+    """The mockup's send: only ssh connections are offered, with the host; the card chosen in the Credentials window,
+    REPORTS, is ticked, and so is WAREHOUSE, which it takes its values from; the server's WAREHOUSE is replaced whole,
+    MAIL and ARCHIVE left alone, as the box over the dialog says. No key or value shows anywhere."""
     with open(env.home / "connections.yaml", "a", encoding="utf-8") as f:
         f.write("warehouse-db:\n  kind: jdbc\n  driver: org.h2.Driver\n  url: 'jdbc:h2:mem:warehouse'\n  username: sa\n")
     cardfile.write(remote, BEFORE, KEY)
     credentials.set_server_key("appserver", KEY)
     pc_cards(win, LISTED, VALUES)
     secrets = [KEY, *VALUES.values(), *(v for card in BEFORE.values() for v in card["values"].values())]
-    result, seen = [], []
+    result, seen, dialogs = [], [], []
 
     def steps(dialog):
+        dialogs.append(dialog)
         server = next(c for c in dialog.findChildren(QComboBox, "server") if c.window() is dialog)
         assert [server.itemText(i) for i in range(server.count())] == ["appserver"]
         assert any("127.0.0.1" in t for t in labels(dialog)), labels(dialog)
         assert state(dialog) == NOT_RUNNING
         assert shown_field(dialog, "key") is None and shown_field(dialog, "again") is None
-        tick_only(dialog, ["REPORTS"])
+        assert {name for name, box in ticks(dialog).items() if box.isChecked()} == {"REPORTS", "WAREHOUSE"}
         warehouse = ticks(dialog)["WAREHOUSE"]
         assert warehouse.isChecked() and not warehouse.isEnabled()
         assert note_of(dialog, warehouse) == "sent too: REPORTS takes its values from it"
@@ -425,8 +610,12 @@ def test_send_uses_the_kept_key_asking_nothing_and_says_which_cards_were_added_r
         result.append(send(win, dialog))
         seen.extend(everything(dialog))
 
-    in_send_dialog(win, steps)
+    in_send_dialog(win, steps, card="REPORTS")
 
+    assert ("Sent to appserver\nappserver has the cards you sent.\n\nAdded: REPORTS, which it did not have.\n"
+            "Replaced: WAREHOUSE, which it had; now as on this PC.\n"
+            "Left alone: MAIL, ARCHIVE, which it has and you did not send.") in result[0], result[0]
+    assert over == dialogs
     assert report(result[0], [*LISTED, *BEFORE, "appserver"]) == {
         "Added": {"REPORTS"}, "Replaced": {"WAREHOUSE"}, "Left alone": {"MAIL", "ARCHIVE"}}, result[0]
     assert opened_with(remote, KEY) == {**BEFORE, **there(LISTED, VALUES, ["REPORTS", "WAREHOUSE"])}
@@ -439,13 +628,13 @@ CHAIN = {
     "UAT": {"uses": None, "rows": {"host": None, "password": None}},
     "PROD": {"uses": None, "rows": {"password": None}},
     "NIGHTLY": {"uses": None, "rows": {"token": None, "batch": "BATCH.password"}},
-    "BATCH": {"uses": "BASE", "rows": {"password": None}},
-    "BASE": {"uses": None, "rows": {"host": None}},
+    "BATCH": {"uses": "XXXX", "rows": {"password": None}},
+    "XXXX": {"uses": None, "rows": {"host": None}},
     "LONER": {"uses": None, "rows": {"pin": None}},
 }
 CHAIN_VALUES = {"DEFAULT.user": "svc_default", "UAT.host": "uat-db.example.test", "UAT.password": "made-up-pass-6",
                 "PROD.password": "made-up-pass-7", "NIGHTLY.token": "made-up-token-8",
-                "BATCH.password": "made-up-pass-9", "BASE.host": "base-db.example.test", "LONER.pin": "made-up-pin-10"}
+                "BATCH.password": "made-up-pass-9", "XXXX.host": "base-db.example.test", "LONER.pin": "made-up-pin-10"}
 OPS = {"OPS": {"uses": None, "rows": {"token": None}, "values": {"token": "ops-token-11"}}}
 
 
@@ -453,7 +642,8 @@ OPS = {"OPS": {"uses": None, "rows": {"token": None}, "values": {"token": "ops-t
 @pytest.mark.invariant("SV-7")
 def test_a_ticked_card_sends_the_cards_it_takes_from_or_points_at_and_theirs_in_turn(env, remote, win):
     """G1: DEFAULT takes its values from UAT and a row of it points at PROD's; NIGHTLY's row points at BATCH's, which
-    takes its values from BASE: all are sent, and shown ticked and fixed while a card that needs them is ticked."""
+    takes its values from XXXX: all are sent, and shown ticked and fixed while a card that needs them is ticked. With
+    DEFAULT alone ticked, NIGHTLY's cards are free and say nothing (a card that takes from none needs no other)."""
     cardfile.write(remote, OPS, KEY)
     credentials.set_server_key("appserver", KEY)
     pc_cards(win, CHAIN, CHAIN_VALUES)
@@ -462,11 +652,14 @@ def test_a_ticked_card_sends_the_cards_it_takes_from_or_points_at_and_theirs_in_
     def steps(dialog):
         state(dialog)
         tick_only(dialog, ["DEFAULT", "NIGHTLY"])
-        for name in ("UAT", "PROD", "BATCH", "BASE"):
+        for name in ("UAT", "PROD", "BATCH", "XXXX"):
             box = ticks(dialog)[name]
             assert box.isChecked() and not box.isEnabled(), name
-            assert note_of(dialog, box).startswith("sent too: "), (name, note_of(dialog, box))
-        assert note_of(dialog, ticks(dialog)["UAT"]) == "sent too: DEFAULT takes its values from it"
+        assert {name: note_of(dialog, ticks(dialog)[name]) for name in ("UAT", "PROD", "BATCH", "XXXX")} == {
+            "UAT": "sent too: DEFAULT takes its values from it",
+            "PROD": "sent too: DEFAULT.archive takes its value from it",
+            "BATCH": "sent too: NIGHTLY.batch takes its value from it",
+            "XXXX": "sent too: BATCH takes its values from it"}
         loner = ticks(dialog)["LONER"]
         assert loner.isEnabled() and not loner.isChecked() and note_of(dialog, loner) == ""
 
@@ -475,16 +668,19 @@ def test_a_ticked_card_sends_the_cards_it_takes_from_or_points_at_and_theirs_in_
         for name in ("UAT", "PROD"):
             box = ticks(dialog)[name]
             assert box.isEnabled() and note_of(dialog, box) == "", name
-        for name in ("BATCH", "BASE"):
+        for name in ("BATCH", "XXXX"):
             box = ticks(dialog)[name]
             assert box.isChecked() and not box.isEnabled(), name
-        ticks(dialog)["DEFAULT"].click()
-        W.settle()
+        tick_only(dialog, ["DEFAULT"])
+        for name in ("NIGHTLY", "BATCH", "XXXX"):
+            box = ticks(dialog)[name]
+            assert box.isEnabled() and not box.isChecked() and note_of(dialog, box) == "", name
+        tick_only(dialog, ["DEFAULT", "NIGHTLY"])
         result.append(send(win, dialog))
 
     in_send_dialog(win, steps)
 
-    sent = ["DEFAULT", "UAT", "PROD", "NIGHTLY", "BATCH", "BASE"]
+    sent = ["DEFAULT", "UAT", "PROD", "NIGHTLY", "BATCH", "XXXX"]
     assert report(result[0], [*CHAIN, *OPS, "appserver"]) == {"Added": set(sent), "Replaced": set(),
                                                                "Left alone": {"OPS"}}, result[0]
     assert opened_with(remote, KEY) == {**OPS, **there(CHAIN, CHAIN_VALUES, sent)}
@@ -508,7 +704,7 @@ def test_the_key_is_asked_when_the_pc_has_none_or_a_wrong_one_and_typing_it_also
     result = []
 
     def steps(dialog):
-        assert state(dialog) == LOCKED
+        assert state(dialog) == LOCKED and in_colour(label_of(dialog, LOCKED), "running")
         if pc_key is None:
             W.type_into(field(dialog, "key"), OTHER_KEY)
         else:
@@ -523,6 +719,7 @@ def test_the_key_is_asked_when_the_pc_has_none_or_a_wrong_one_and_typing_it_also
         W.type_into(key, KEY)
         assert key.echoMode() == QLineEdit.Password and W.dots(key.displayText()), key.displayText()
         result.append(send(win, dialog))
+        assert state(dialog) == UNLOCKED and in_colour(label_of(dialog, UNLOCKED), "success")
 
     try:
         assert waited(lambda: beat(remote).endswith(" locked"), 30), beat(remote)
@@ -540,28 +737,36 @@ def test_the_key_is_asked_when_the_pc_has_none_or_a_wrong_one_and_typing_it_also
 @pytest.mark.invariant("SV-11")
 @pytest.mark.invariant("SV-6")
 @pytest.mark.parametrize("current", ["kept", "typed"])
-def test_change_key_needs_the_current_key_seals_the_file_again_and_the_pc_keeps_the_new_one(env, remote, win,
+def test_change_key_needs_the_current_key_seals_the_file_again_and_the_pc_keeps_the_new_one(env, remote, win, over,
                                                                                              current):
     """A8 L/U: the current key is the one the PC keeps, or typed in the Key field when it keeps none; the new one is
-    typed twice (differently: refused, nothing changes). After it the old key gets "wrong key"."""
+    typed twice, in a box over the dialog saying what it does (differently: refused, nothing changes). After it the
+    old key gets "wrong key"."""
     cardfile.write(remote, BEFORE, KEY)
     if current == "kept":
         credentials.set_server_key("appserver", KEY)
     pc_cards(win, LISTED, VALUES)
     kept = KEY if current == "kept" else None
+    dialogs, seen = [], []
+    text = "The new key of appserver's cards, typed twice: its file is sealed again with it, and this PC keeps it."
 
     def steps(dialog):
+        dialogs.append(dialog)
         assert state(dialog) == NOT_RUNNING
         if current == "typed":
             W.type_into(field(dialog, "key"), KEY)
-        assert new_key(win, dialog, "Change key…", NEW_KEY, OTHER_NEW_KEY)
+        told = new_key(win, dialog, "Change key…", NEW_KEY, OTHER_NEW_KEY, seen)
+        assert told == ["The two keys differ: type the same key in both."], told
+        assert seen[0][0] == "Change the key of appserver" and seen[0][2], seen
+        assert sorted(seen[0][1]) == sorted([text, "New key:", "Again:"]) and seen[0][1][text] >= 2, seen
         assert opened_with(remote, KEY) == BEFORE and credentials.server_key("appserver") == kept
         new_key(win, dialog, "Change key…", NEW_KEY, NEW_KEY)
         W.wait_for(lambda: credentials.server_key("appserver") == NEW_KEY, 60, "the PC does not keep the new key")
-        assert not [t for t in drained(win) if "wrong key" in t]
+        assert drained(win) == ["Key changed\nappserver's cards have the new key, and this PC keeps it."]
 
     in_send_dialog(win, steps)
 
+    assert over == dialogs
     assert opened_with(remote, NEW_KEY) == BEFORE
     assert opened_with(remote, KEY) == "wrong-key"
 
@@ -569,41 +774,52 @@ def test_change_key_needs_the_current_key_seals_the_file_again_and_the_pc_keeps_
 @SERVER
 @pytest.mark.invariant("SV-11")
 def test_start_over_asks_first_then_replaces_the_servers_file_with_a_new_key_and_its_old_cards_are_gone(
-        env, remote, win):
-    """G7 from the PC: the server's key is lost (the PC keeps none, nobody knows it). Start over asks first;
-    cancelled, nothing changes; confirmed, the ticked cards are the server's only cards, under a new key typed twice,
-    which the PC keeps."""
+        env, remote, win, over):
+    """G7 from the PC: the server's key is lost (the PC keeps none, nobody knows it). Start over asks first, in a box
+    over the dialog; cancelled, nothing changes; confirmed, the ticked cards are the server's only cards, under a new
+    key typed twice, which the PC keeps."""
     cardfile.write(remote, BEFORE, LOST_KEY)
     pc_cards(win, LISTED, VALUES)
     sealed = (remote / cardfile.NAME).read_bytes()
+    titled = "" if sys.platform == "darwin" else "Start over"  # (macOS shows a box with no title: Qt leaves it out)
+    question = "\n".join(filter(None, [titled, "Start over on appserver? The server's cards will be gone and cannot be "
+                                       "recovered: it gets only the cards ticked here, under a new key."]))
+    text = "The new key of appserver's cards, typed twice; this PC keeps it."
+    dialogs, seen = [], []
 
     def steps(dialog):
+        dialogs.append(dialog)
         assert state(dialog) == NOT_RUNNING
         tick_only(dialog, ["MAIL"])
         asked = W.answer_next_box("Cancel")
         W.press(dialog, "Start over…")
         W.wait_for(lambda: asked, 30, "Start over… asked nothing first")
-        assert CONFIRM in flat(asked[0]), asked
+        assert asked == [question] and CONFIRM in flat(asked[0]), asked
         W.settle()
         assert (remote / cardfile.NAME).read_bytes() == sealed and credentials.server_key("appserver") is None
 
         asked = W.answer_next_box("Start over")
-        new_key(win, dialog, "Start over…", NEW_KEY, NEW_KEY)
-        assert CONFIRM in flat(asked[0]), asked
+        new_key(win, dialog, "Start over…", NEW_KEY, NEW_KEY, seen)
+        assert asked == [question], asked
+        assert BOXES == [(titled, dialog, {"Start over", "Cancel"})] * 2, BOXES
+        assert [(title, sorted(words), over_dialog) for title, words, over_dialog in seen] == [
+            ("Start over on appserver", sorted([text, "New key:", "Again:"]), True)], seen
         W.wait_for(lambda: credentials.server_key("appserver") == NEW_KEY, 60, "the PC does not keep the new key")
-        assert not [t for t in drained(win) if "wrong key" in t]
+        assert drained(win) == [
+            "Started over on appserver\nappserver has only the cards you sent, under the new key, which this PC keeps."]
 
     in_send_dialog(win, steps)
 
+    assert over == dialogs
     assert opened_with(remote, NEW_KEY) == there(LISTED, VALUES, ["MAIL"])
     assert opened_with(remote, LOST_KEY) == "wrong-key"
 
 
 @SERVER
 @pytest.mark.invariant("SV-7")
-def test_with_changes_not_saved_send_asks_to_save_first_and_sends_what_is_saved_after(env, remote, win):
-    """G3: a value changed and not saved: Send to server… says to save first and sends nothing; saved, the new value
-    is what the server gets."""
+def test_with_changes_not_saved_send_asks_to_save_first_and_sends_what_is_saved_after(env, remote, win, over):
+    """G3: a value changed and not saved, still being typed (the box not left): Send to server… says to save first,
+    in a box over the Credentials window, and sends nothing; saved, the new value is what the server gets."""
     cardfile.write(remote, BEFORE, KEY)
     credentials.set_server_key("appserver", KEY)
     pc_cards(win, LISTED, VALUES)
@@ -612,9 +828,13 @@ def test_with_changes_not_saved_send_asks_to_save_first_and_sends_what_is_saved_
 
     def change_then_send(window):
         W.choose(window, "MAIL")
-        W.type_into(W.value_box(W.row(window, "password")), changed)
+        box = W.value_box(W.row(window, "password"))
+        QTest.mouseClick(box, Qt.LeftButton)
+        QTest.keyClick(box, Qt.Key_A, Qt.ControlModifier)
+        QTest.keyClicks(box, changed)
         told = told_instead(win, window)
-        assert len(told) == 1 and UNSAVED in flat(told[0]), told
+        assert told == ["Send to server\n" + UNSAVED], told
+        assert over == [window]
         assert (remote / cardfile.NAME).read_bytes() == sealed
         W.press(window, "Save")
 
@@ -631,42 +851,189 @@ def test_with_changes_not_saved_send_asks_to_save_first_and_sends_what_is_saved_
 
 
 @pytest.mark.invariant("SV-7")
-def test_with_no_ssh_connection_send_says_to_add_one_and_opens_nothing(env, win, credential_store):
-    """G4: Connections has a database and no server."""
+def test_with_no_ssh_connection_send_says_to_add_one_and_opens_nothing(env, win, credential_store, over):
+    """G4: Connections has a database and no server. A card with a row holding no value yet is no change not saved."""
     (env.home / "connections.yaml").write_text(
         "warehouse-db:\n  kind: jdbc\n  driver: org.h2.Driver\n  url: 'jdbc:h2:mem:warehouse'\n  username: sa\n",
         encoding="utf-8")
-    pc_cards(win, LISTED, VALUES)
+    pc_cards(win, {**LISTED, "SPARE": {"uses": None, "rows": {"pin": None}}}, VALUES)
     before = W.files(win, credential_store)
 
     def steps(window):
         told = told_instead(win, window)
-        assert len(told) == 1 and NO_SERVER in flat(told[0]), told
+        assert told == ["Send to server\n" + NO_SERVER], told
+        assert over == [window]
 
     W.open_credentials(win, steps)
 
     assert W.files(win, credential_store) == before
 
 
+def store_says() -> str:
+    """What the credential store says when it cannot be used (as the tests' store does in its unavailable mode)."""
+    try:
+        credentials.server_key("appserver")
+    except credentials.CredentialError as e:
+        return str(e)
+    raise AssertionError("the credential store answered")
+
+
+def choose_server(dialog, name: str):
+    server = next(c for c in dialog.findChildren(QComboBox, "server") if c.window() is dialog)
+    server.setCurrentIndex(server.findText(name))
+    W.settle()
+
+
 @pytest.mark.invariant("SV-7")
-def test_a_server_that_cannot_be_reached_is_named_with_why_and_nothing_changes(env, win, credential_store):
-    """G4: the server's connection leads nowhere (nothing listens at its port)."""
+def test_a_server_that_cannot_be_reached_is_named_with_why_and_nothing_changes(env, win, credential_store, drops,
+                                                                               monkeypatch, over):
+    """G4: each server's connection leads nowhere: nothing listens at its port, what answers there hangs up at once,
+    it names no host. Each, when chosen, is named in red with why; so is a credential store that cannot be used, and
+    then nothing can be sent. A connections file with a mistake: Send to server… says so, and where, and opens
+    nothing. Nothing is sent or kept."""
+    port = free_port()
     (env.home / "connections.yaml").write_text(
-        f"appserver:\n  kind: ssh\n  host: 127.0.0.1\n  port: {free_port()}\n  username: tester\n"
-        f"  password: 'secret:appserver.password'\n", encoding="utf-8")
+        f"appserver:\n  kind: ssh\n  host: 127.0.0.1\n  port: {port}\n  username: {USER}\n"
+        f"  password: 'secret:appserver.password'\n"
+        f"backup:\n  kind: ssh\n  host: 127.0.0.1\n  port: {drops}\n  username: {USER}\n  password: {PASSWORD}\n"
+        f"nohost:\n  kind: ssh\n  username: {USER}\n  password: {PASSWORD}\n", encoding="utf-8")
     Home(env.home).set_secret("appserver.password", PASSWORD)
     pc_cards(win, LISTED, VALUES)
     before = W.files(win, credential_store)
-    told = []
 
-    def steps(dialog):
-        told.extend(wait_told(win, dialog, CANNOT_REACH, 60))
+    def in_window(window):
+        monkeypatch.setenv("TEST_CREDENTIAL_STORE_MODE", "unavailable")
+        cannot = store_says()
 
-    in_send_dialog(win, steps)
+        def steps(dialog):
+            said = red(dialog, cannot)
+            assert sorted(t for t in labels(dialog) if not t.startswith("sent too: ")) == sorted(
+                [INTRO, "Server:", "127.0.0.1", "State:", "Cards to send:", NOTE, cannot]), labels(dialog)
+            assert [b for b in ("Send", "Change key…", "Start over…") if offered(dialog, b)] == []
+            monkeypatch.delenv("TEST_CREDENTIAL_STORE_MODE")
+            choose_server(dialog, "backup")
+            red(dialog, "Cannot reach backup: EOFError; nothing was sent")
+            choose_server(dialog, "nohost")
+            red(dialog, "Cannot reach nohost: SSH connection needs 'host'; nothing was sent")
+            assert sorted(t for t in labels(dialog) if not t.startswith("sent too: ")) == sorted(
+                [INTRO, "Server:", "State:", "Cards to send:", NOTE, said.text()]), labels(dialog)
+            choose_server(dialog, "appserver")
+            red(dialog, re.compile(rf"Cannot reach appserver: \[Errno None\] Unable to connect to port {port} on "
+                                   r"127\.0\.0\.1; nothing was sent"))
 
-    assert not [t for t in told if SENT in t], told
+        opened(is_send, lambda: W.press(window, SEND_TO_SERVER), lambda dialog: over_it(window, dialog, steps),
+               "Send to server… opened no Send dialog")
+        with open(env.home / "connections.yaml", "a", encoding="utf-8") as f:
+            f.write("broken:\n  host: 127.0.0.1\n")
+        told = told_instead(win, window)
+        assert told == [f"Send to server\nconnections.yaml: connection 'broken' needs a 'kind'\n\nIt is in "
+                        f"{win.home.root}: put it right, then try again."], told
+        assert over == [window]
+
+    W.open_credentials(win, in_window)
+
     assert W.files(win, credential_store) == before
     assert credentials.server_key("appserver") is None
+
+
+@pytest.mark.invariant("SV-7")
+@pytest.mark.invariant("SV-11")
+def test_what_the_server_refuses_or_fails_to_answer_is_said_in_red_with_why_and_what_became_of_its_file(
+        env, win, monkeypatch, over):
+    """Taskloom on the server stands in (it answers as the test sets it): with no card on the PC, nothing to send;
+    then a reply that never comes, to each of Send, Change key… and Start over…; a refusal; "wrong key" and no key
+    typed; a credential store that cannot be used, before a send and after the server took a key; a connection lost on
+    the way; a server gone. Each is said in red under the cards, word for word, with what became of its file."""
+    stand = Stand()
+    (env.root / "server").mkdir()
+    srv = SSHTestServer(env.root / "server", answer=stand.answer).start()
+    stopped = []
+    (env.home / "connections.yaml").write_text("".join(
+        f"{name}:\n  kind: ssh\n  host: 127.0.0.1\n  port: {srv.port}\n  username: {USER}\n  password: {PASSWORD}\n"
+        for name in ("appserver", "standby")), encoding="utf-8")
+    no_answer = "Taskloom on the server did not answer (sh: 1: taskloom: not found)"
+    newer = (f"/home/{USER}/.taskloom/{cardfile.NAME} was made by a newer Taskloom: this one (0.1.0) cannot read it; "
+             "update Taskloom here")
+
+    def no_cards(dialog):
+        red(dialog, f"Cannot reach appserver: {no_answer}; nothing was sent")
+        stand.replies["status"] = answer({"ok": True, "file": False, "scheduler": "none"})
+        choose_server(dialog, "standby")
+        choose_server(dialog, "appserver")
+        assert state(dialog) == NO_CARDS_YET and ticks(dialog) == {}
+        W.press(dialog, "Send")
+        red(dialog, "Tick the cards to send.")
+
+    def steps(dialog):
+        assert state(dialog) == NOT_RUNNING and shown_field(dialog, "key") is None
+        tick_only(dialog, ["MAIL"])
+        width = dialog.width()
+        W.press(dialog, "Send")
+        said = red(dialog, f"Sending to appserver failed: {no_answer}. Its file is as it was, or has all you sent: "
+                           "send again to be sure.")
+        W.settle()
+        assert dialog.width() == width and lines(said) >= 2  # (long words wrap: the window keeps its width)
+        stand.replies["receive"] = answer({"ok": False, "why": "newer", "message": newer})
+        W.press(dialog, "Send")
+        red(dialog, f"appserver: {newer}")
+        new_key(win, dialog, "Change key…", NEW_KEY, NEW_KEY)
+        red(dialog, f"Changing the key on appserver failed: {no_answer}. Its file has the old key or the new one.")
+        W.answer_next_box("Start over")
+        new_key(win, dialog, "Start over…", NEW_KEY, NEW_KEY)
+        red(dialog, f"Starting over on appserver failed: {no_answer}. Its file is as it was, or has only the cards "
+                    "you sent: start over again to be sure.")
+        assert credentials.server_key("appserver") == KEY
+
+        monkeypatch.setenv("TEST_CREDENTIAL_STORE_MODE", "unavailable")
+        cannot = store_says()
+        W.press(dialog, "Send")
+        red(dialog, cannot)
+        monkeypatch.delenv("TEST_CREDENTIAL_STORE_MODE")
+        stand.replies["receive"] = answer({"ok": False, "why": "wrong-key", "message": "wrong key"})
+        W.press(dialog, "Send")
+        red(dialog, "wrong key: it is not the key of appserver's cards; type its key in Key. Nothing was changed.")
+        W.press(dialog, "Send")
+        red(dialog, "Type the key of appserver's cards in Key.")
+        W.type_into(field(dialog, "key"), KEY)
+        monkeypatch.setenv("TEST_CREDENTIAL_STORE_MODE", "unavailable")
+        W.press(dialog, "Send")
+        red(dialog, f"{cannot}; nothing was sent")
+        W.answer_next_box("Start over")
+        new_key(win, dialog, "Start over…", NEW_KEY, NEW_KEY)
+        red(dialog, f"{cannot}; nothing was sent")
+        tick_only(dialog, ["EMPTY"])  # (a card with no values: sent with the store unusable)
+        stand.replies["receive"] = answer({"ok": True, "added": ["EMPTY"], "replaced": [], "left_alone": [],
+                                           "scheduler": "none"})
+        send(win, dialog)
+        red(dialog, f"appserver took the key, but this PC cannot keep it ({cannot}): type it here next time.")
+        monkeypatch.delenv("TEST_CREDENTIAL_STORE_MODE")
+
+        tick_only(dialog, ["MAIL"])
+        sendall = paramiko.Channel.sendall
+        monkeypatch.setattr(paramiko.Channel, "sendall", lambda *a: (_ for _ in ()).throw(OSError("Socket is closed")))
+        W.press(dialog, "Send")
+        monkeypatch.setattr(paramiko.Channel, "sendall", sendall)
+        red(dialog, "Sending to appserver failed: Socket is closed. Its file is as it was, or has all you sent: send "
+                    "again to be sure.")
+        srv.stop()
+        stopped.append(srv)
+        W.press(dialog, "Send")
+        red(dialog, re.compile(rf"Cannot reach appserver: \[Errno None\] Unable to connect to port {srv.port} on "
+                               r"127\.0\.0\.1; nothing was sent"))
+
+    try:
+        in_send_dialog(win, no_cards)
+        stand.replies["status"] = answer({"ok": True, "file": True, "scheduler": "none"})
+        pc_cards(win, {**LISTED, "EMPTY": {"uses": None, "rows": {}}}, VALUES)
+        credentials.set_server_key("appserver", KEY)
+        dialogs = []
+        in_send_dialog(win, lambda dialog: dialogs.append(dialog) or steps(dialog))
+    finally:
+        if not stopped:
+            srv.stop()
+
+    assert over == dialogs  # (the one send done: its box shows over the dialog)
+    assert credentials.server_key("appserver") == KEY
 
 
 PROMISES = REPO / "docs" / "promises" / "server-credentials.yaml"
@@ -684,3 +1051,4 @@ def test_the_credentials_docs_state_the_limits_of_the_servers_file_in_the_agreed
 
     assert on_credentials, "the guide has no section on credentials"
     assert any(agreed.group(1) in s for s in on_credentials), agreed.group(1)
+

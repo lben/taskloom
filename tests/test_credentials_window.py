@@ -478,6 +478,34 @@ def test_save_stores_every_change_at_once_and_cancel_stores_none(win, monkeypatc
                                               "PROD.host": "prod-db.example.test", "PROD.password": PROD_PASSWORD}
 
 
+@pytest.mark.invariant("CR-1")
+@pytest.mark.invariant("SV-7")
+def test_send_to_server_shows_under_the_cards_as_wide_as_its_words_with_its_tip_and_enter_on_it_is_save(
+        win, credential_store):
+    """"Send to server…" shows lined up with the cards' left edge, as wide as its words, its tip saying what it does.
+    Enter in the window is Save's, also with the focus on Send to server… (tabbed to): the value typed is stored and
+    the window closes; nothing is sent or said."""
+    cards(win, {"UAT": {"rows": {"host": None}}}, {"UAT.host": UAT_HOST})
+
+    def steps(window):
+        send = next(b for b in window.findChildren(QAbstractButton) if plain(b.text()) == "Send to server…")
+        cards_ = card_list(window)
+        assert send.toolTip() == "Send the chosen cards to a server, into its encrypted file, for the flows it runs"
+        assert send.mapTo(window, QPoint(0, 0)).x() == cards_.mapTo(window, QPoint(0, 0)).x()
+        assert send.width() == send.sizeHint().width() < cards_.width(), (send.width(), cards_.width())
+        choose(window, "UAT")
+        type_into(value_box(row(window, "host")), "new-host.example.test")
+        send.setFocus(Qt.TabFocusReason)
+        QTest.keyClick(send, Qt.Key_Return)
+        settle()
+        assert messages(win) == []
+        assert not window.isVisible(), "Enter on Send to server… did not save"
+
+    open_credentials(win, steps)
+
+    assert card_entries(credential_store) == {"UAT.host": "new-host.example.test"}
+
+
 # --- values hidden; the eye (CR-2) -------------------------------------------------------------------------------
 
 EYE_CARDS = {"UAT": {"rows": {"host": None, "username": None, "password": None, "pin": None}}}
