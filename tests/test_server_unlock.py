@@ -178,8 +178,10 @@ def test_cards_received_while_the_scheduler_runs_unlock_it(env, on_server, there
     code, reply, said = command(env, "secret", "receive", payload={"key": KEY, "cards": CARDS})
 
     assert code == 0 and reply.get("ok") is True and reply.get("scheduler") == "unlocked", said
-    assert scheduler.is_unlocked(), scheduler.said()
-    assert status(env)[1] == {"ok": True, "file": True, "scheduler": "unlocked"}
+    # (the key applies from the scheduler's next check, and status reads what a check wrote: with no file before, a
+    # check between the file's write and the key's arrival may write "locked" once)
+    assert wait_for(lambda: status(env)[1] == {"ok": True, "file": True, "scheduler": "unlocked"}, 30), \
+        (status(env), scheduler.said())
 
 
 @pytest.mark.invariant("SV-7")
