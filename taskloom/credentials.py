@@ -377,6 +377,19 @@ def users(listed: dict, card: str, row: str | None = None) -> list[str]:
     return found
 
 
+def sent_with(listed: dict, ticked) -> list[str]:
+    """The cards sent to a server with the cards `ticked` (SV-7): they, the card each takes its values from and the
+    card of each row one points at, and theirs in turn; in listed spelling and order. A name not listed is left out."""
+    found, todo = set(), list(ticked)
+    while todo:
+        name = _find(listed, todo.pop())
+        if name is None or name in found:
+            continue
+        found.add(name)
+        todo += [listed[name]["uses"] or "", *(split(p)[0] for p in listed[name]["rows"].values() if p)]
+    return [name for name in listed if name in found]
+
+
 def listing(root: Path) -> list[str]:
     """`taskloom secret list`'s lines: each card (and the card it takes its values from), each of its keys, a pointer
     as key -> CARD.key, and "no value stored" for a key whose value is not there. Never a value."""

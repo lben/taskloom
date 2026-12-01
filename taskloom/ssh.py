@@ -60,7 +60,7 @@ def run(client: paramiko.SSHClient, command: str, check_cancelled=lambda: None,
                 break
             check_cancelled()
             time.sleep(0.05)
-        return channel.recv_exit_status(), out.decode(errors="replace"), err.decode(errors="replace")
+        return channel.recv_exit_status(), out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
     finally:
         channel.close()  # some servers allow only one open session per connection
 

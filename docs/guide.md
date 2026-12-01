@@ -1852,6 +1852,22 @@ key listed with no value in the credential store says *no value stored*.
 - **Save** stores every change at once, the values and the list, or none if one cannot be
   stored, and says why; **Cancel** stores nothing.
 
+**Cards on a server.** A server has no credential store: its cards are in one encrypted file,
+`cards.sealed` in its Taskloom folder, sent from the PC. In Tools → Credentials, save your
+changes, then press **Send to server…**, choose the server (an SSH connection) and tick the cards
+to send; a card a ticked one takes its values from, or one of its rows points at, is sent too.
+The first send chooses the key of the server's file, typed twice; the PC keeps it, so later sends
+ask for it only when the PC has none or it is wrong. A card the server has is replaced whole,
+and its other cards are left alone. A server's scheduler starts locked: runs that need a secret
+wait until your PC's scheduler gives it the key (list the server in the `keeper` setting), or
+until a send gives it; a flow started by hand there asks for the key. **Change key…**
+seals the file again with a new key; **Start over…**, when the key is lost, replaces the server's
+cards with the ones you tick, under a new key. While the server's scheduler runs, the key and
+the card values are in its memory. Anyone with admin rights on the server, or signed in there as
+your user, can read that memory, or can replace the Taskloom program there to catch the key the
+next time the PC unlocks it. The encrypted file protects the values on disk, in backups and from
+other users, not from those people.
+
 **Secrets stored before version 0.42.0** are not read any more. Enter each again as a card's
 row, e.g. `taskloom secret set WAREHOUSE.password` (or in Tools → Credentials), and write the
 new CARD.key where your flows and `connections.yaml` named the old secret. Then remove the old

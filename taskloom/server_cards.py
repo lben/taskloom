@@ -28,9 +28,26 @@ def unlock(session, command: str, home: str, key: str) -> dict:
     return _call(session, command, home, "scheduler unlock", {"key": key})
 
 
+def send(session, command: str, home: str, key: str, cards: dict) -> dict:
+    """`cards` ({CARD: {"uses", "rows", "values"}}) merged into the server's file opened with `key`, or a new file
+    sealed with it when there is none: {"ok": true, "added": [..], "replaced": [..], "left_alone": [..], "scheduler"}."""
+    return _call(session, command, home, "secret receive", {"key": key, "cards": cards})
+
+
+def change_key(session, command: str, home: str, key: str, new_key: str) -> dict:
+    """The server's file, opened with `key`, sealed again with `new_key` (SV-11): {"ok": true, "scheduler"}."""
+    return _call(session, command, home, "secret change-key", {"key": key, "new_key": new_key})
+
+
+def start_over(session, command: str, home: str, new_key: str, cards: dict) -> dict:
+    """The server's file replaced, unopened, by `cards` sealed with `new_key`: {"ok": true, "scheduler"}."""
+    return _call(session, command, home, "secret start-over", {"new_key": new_key, "cards": cards})
+
+
 def _call(session, command: str, home: str, words: str, given: dict) -> dict:
+    # (UTF-8 both ways, whatever the PC's locale: a key or value in any alphabet arrives as typed)
     code, out, err = session.run(f"env TASKLOOM_HOME={ssh.remote_path(home)} {command} {words}",
-                                 input=json.dumps(given).encode())
+                                 input=json.dumps(given).encode("utf-8"))
     try:
         reply = json.loads(out.strip().splitlines()[-1])
     except (IndexError, ValueError):
