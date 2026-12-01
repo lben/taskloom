@@ -249,6 +249,23 @@ def test_a_file_changed_on_purpose_with_its_checksum_made_right_is_refused_as_da
     assert refused(tmp_path, KEY, "damaged").message == damaged(path)
 
 
+AS_A_WRONG_KEY = {"salt": (9, None), "log2 n 15": (25, 15), "r 7": (26, 7), "p 2": (27, 2), "key check": (28, None)}
+
+
+@pytest.mark.invariant("SV-6")
+@pytest.mark.parametrize("at, byte", list(AS_A_WRONG_KEY.values()), ids=list(AS_A_WRONG_KEY))
+def test_a_change_on_purpose_to_the_salt_a_setting_or_the_key_check_reads_as_a_wrong_key_and_gives_no_cards(
+        tmp_path, at, byte):
+    """SV-6's limit: the salt, an scrypt setting within its range or the key check changed on purpose, the checksum
+    computed again. The right key then fails the key check, which nothing can tell apart from a wrong key: refused
+    as wrong key, never cards, and the file is left as it is."""
+    planted = checksum_fixed(changed(make(CARDS, KEY), at, byte))
+    path = plant(tmp_path, planted)
+
+    assert refused(tmp_path, KEY, "wrong-key").message == "wrong key"
+    assert path.read_bytes() == planted
+
+
 @pytest.mark.invariant("SV-6")
 @pytest.mark.parametrize("cut", [8, 87], ids=["the magic alone", "one byte shorter than the shortest file"])
 @pytest.mark.parametrize("key", [KEY, "not the key"], ids=["the key", "a wrong key"])
