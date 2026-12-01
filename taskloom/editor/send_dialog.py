@@ -156,11 +156,8 @@ class SendDialog(QDialog):
         self.send.clicked.connect(self._send)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
-        # Enter is Send's wherever the focus is. Set once Send is in the dialog: before, showing the dialog makes the
-        # first button (Close) the default; and no other button takes it when Tab gives it the focus.
+        # (set once Send is in the dialog: before, showing the dialog makes the first button, Close, the default)
         self.send.setDefault(True)
-        for button in (buttons.button(QDialogButtonBox.Close), self.change, self.start_over):
-            button.setAutoDefault(False)
 
         self._eye(False)
         self._show_ticks()
