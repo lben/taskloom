@@ -207,6 +207,13 @@ taskloom.scheduler.xǁSchedulerǁ__init____mutmut_39: >-
   Each check sets it before anything reads it (tick: _take_unlock sets locked first; _needing is set before _check,
   _hold and _next_in_line read it), and the service's first check comes before any run, email or heartbeat; only
   wait_for_runs, a helper of the tests, could read it before a first check.
+taskloom.scheduler.xǁSchedulerǁ__init____mutmut_36: >-
+  The stamp is read only while the scheduler holds cards (_take_unlock: self._cards is not None and ...), and it
+  is set only with them, from the same unlock (self._cards, self._stamp = opened): whatever it starts as is
+  never read.
+taskloom.scheduler.xǁSchedulerǁ_write_heartbeat__mutmut_17: >-
+  The error's number is read by no one: the one place that catches a failed check (_check_once, for both
+  services) tells its reason and its file (strerror and filename), which the mutant leaves as they were.
 taskloom.scheduler.xǁSchedulerǁ_start__mutmut_116: >-
   The thread writes a server run's first line (its cards) and ends as soon as the run has read it, which a run does
   first thing, or when the run has ended; daemon or not differs only if the scheduler process ends in that moment, when
