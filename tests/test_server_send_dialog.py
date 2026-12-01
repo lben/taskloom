@@ -385,6 +385,31 @@ def send(win, dialog) -> str:
     return "\n".join(wait_told(win, dialog, re.escape(SENT)))
 
 
+def tab_to(widget):
+    """Tab pressed, as a person presses it, until `widget` has the focus."""
+    for _ in range(40):
+        if widget.hasFocus():
+            return
+        QTest.keyClick(QApplication.focusWidget() or widget.window(), Qt.Key_Tab)
+        W.settle()
+    raise AssertionError(f"Tab never gives {widget.objectName()} the focus")
+
+
+def enter_in(win, dialog, widget) -> tuple[bool, str]:
+    """Enter pressed, as a person presses it, in `widget`, which has the focus: whether the dialog is still open once
+    a send's result is told or the dialog has closed, and all that was told (message boxes, the dialog's labels)."""
+    assert widget.hasFocus(), f"{widget.objectName()} does not have the focus"
+    QTest.keyClick(widget, Qt.Key_Return)
+    told = []
+
+    def done():
+        told.extend(W.messages(win))
+        return any(SENT in t for t in told) or not (isValid(dialog) and dialog.isVisible())
+
+    W.wait_for(done, 90, f"Enter in {widget.objectName()}: the dialog is open and nothing was told")
+    return isValid(dialog) and dialog.isVisible(), "\n".join(told + labels(dialog))
+
+
 def report(text: str, names) -> dict:
     """The cards named on each line of a send's result."""
     found = {}
@@ -577,6 +602,48 @@ def test_a_first_send_chooses_the_servers_key_typed_twice_and_keys_that_differ_a
     assert opened_with(elsewhere, KEY) == there(LISTED, VALUES, ["REPORTS", "WAREHOUSE"])
     assert not cardfile.exists(remote)
     assert credentials.server_key("appserver") == KEY
+
+
+@SERVER
+@pytest.mark.invariant("SV-7")
+def test_enter_presses_send_not_close_in_the_second_key_field_and_on_the_server_list(env, remote, win):
+    """Enter does what Send does: a server with no cards, cards ticked and its key typed in Key and Again, Enter in
+    Again sends them, and the dialog stays open, telling what was added; then, the PC keeping the key, Enter on the
+    server list sends the card ticked next."""
+    pc_cards(win, LISTED, VALUES)
+    result = []
+
+    def steps(dialog):
+        assert state(dialog) == NO_CARDS_YET
+        tick_only(dialog, ["REPORTS"])
+        W.type_into(field(dialog, "key"), KEY)
+        again = field(dialog, "again")
+        W.type_into(again, KEY)
+        QTest.mouseClick(again, Qt.LeftButton)
+        still_open, told = enter_in(win, dialog, again)
+        assert still_open and SENT in told, (
+            f"Enter in Again: the dialog is {'open' if still_open else 'closed'}, the server's file "
+            f"{'written' if cardfile.exists(remote) else 'not written'}; told: {told!r}")
+        result.append(told)
+        assert opened_with(remote, KEY) == there(LISTED, VALUES, ["REPORTS", "WAREHOUSE"])
+        assert credentials.server_key("appserver") == KEY and shown_field(dialog, "key") is None
+
+        tick_only(dialog, ["MAIL"])
+        server = next(c for c in dialog.findChildren(QComboBox, "server") if c.window() is dialog)
+        tab_to(server)
+        still_open, told = enter_in(win, dialog, server)
+        assert still_open and SENT in told, (
+            f"Enter on the server list: the dialog is {'open' if still_open else 'closed'}; told: {told!r}")
+        result.append(told)
+
+    in_send_dialog(win, steps)
+
+    names = [*LISTED, "appserver"]
+    assert report(result[0], names) == {"Added": {"REPORTS", "WAREHOUSE"}, "Replaced": set(),
+                                        "Left alone": set()}, result[0]
+    assert report(result[1], names) == {"Added": {"MAIL"}, "Replaced": set(),
+                                        "Left alone": {"REPORTS", "WAREHOUSE"}}, result[1]
+    assert opened_with(remote, KEY) == there(LISTED, VALUES, ["REPORTS", "WAREHOUSE", "MAIL"])
 
 
 @SERVER
