@@ -3,7 +3,14 @@ server…), and opened by the key the PC keeps: the server's scheduler starts lo
 README.md here. Made-up cards, values and keys only, in the tests' stand-in credential store (never the real one); the
 server is the tests' SSH server on this computer, running this Taskloom."""
 
+import contextlib
+import datetime as dt
+import hashlib
+import json
+import re
+import sqlite3
 import sys
+from types import SimpleNamespace
 
 import pytest
 from PySide6.QtWidgets import QLabel, QMessageBox
@@ -14,9 +21,12 @@ from proofs.test_proof_line_failures import box_text
 from taskloom import cardfile, credentials
 
 if sys.platform != "win32":  # (a server is never Windows: these modules skip there)
+    from test_credentials_refs import python
     from test_keeper_lock import RESTARTED, end, told
     from test_paths_scheduler import check_servers, service, stop_service, stop_services
-    from test_server_unlock import beat, by_hand_there, unlocked
+    from test_server_credentials import PROMPT, Terminal
+    from test_server_unlock import beat, by_hand_there, server_env, unlocked
+    from tests.test_scheduler_new_promises import flow_yaml, schedule
 
 ASKED = ("Credentials on a server: the server's cards in an encrypted file; the PC hands over the key when it starts "
          "the server's scheduler (memory only); a flow started by hand there asks for it; \"send cards to the server\" "
@@ -25,6 +35,13 @@ NOT_ON_WINDOWS = ("A server is never Windows: the server's scheduler takes its k
                   "tests' SSH server of this proof runs the server's commands in a POSIX shell on the computer the "
                   "proof runs on.")
 REAL_INFORMATION = QMessageBox.information  # (the `win` fixture records boxes in its place: here they are shown)
+PASSWORD, USERNAME = D.VALUES["WAREHOUSE.password"], D.VALUES["REPORTS.username"]
+SIGNS_IN = "signing in to the warehouse with the password"
+FINGERPRINT = "its fingerprint (the first digits of its SHA-256):"
+READS_PASSWORD = (f'import hashlib\npassword = secret("WAREHOUSE.password")\nprint({SIGNS_IN!r}, password)\n'
+                  f'print({FINGERPRINT!r}, hashlib.sha256(password.encode()).hexdigest()[:12])')
+READS_USERNAME = 'print("the report is made as", secret("REPORTS.username"))'
+EVERY_HOUR = {"every": "60 minutes", "misfire": "run_once"}  # (its first run: as soon as a scheduler sees it)
 
 
 def in_send_dialog(p, win, card: str, then):
@@ -85,6 +102,36 @@ def as_bytes(data: bytes, count: int = 96) -> str:
         letters = "".join(chr(b) if 32 <= b < 127 else "." for b in part)
         lines.append(f"{at:08x}  {part.hex(' '):<47}  {letters}")
     return "\n".join(lines + [f"… {len(data)} bytes in all"])
+
+
+def fingerprint(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()[:12]
+
+
+def runs_there(folder, flow: str) -> list[dict]:
+    """The runs of `flow` in the server's history (history.db in its Taskloom folder), oldest first: its number, its
+    as-of time, the schedule it was started for (None: started by hand), its status, when it began, and its Log."""
+    with contextlib.closing(sqlite3.connect(folder / "history.db", timeout=30)) as db:
+        rows = db.execute("SELECT id, params, schedule, status, started FROM runs WHERE flow=? ORDER BY id",
+                          (flow,)).fetchall()
+        return [{"id": i, "when": str(json.loads(params).get("when")).replace("T", " "), "schedule": schedule,
+                 "status": status, "started": dt.datetime.fromisoformat(started),
+                 "log": [m for (m,) in db.execute("SELECT message FROM logs WHERE run_id=? ORDER BY rowid", (i,))]}
+                for i, params, schedule, status, started in rows]
+
+
+def shown(run: dict) -> str:
+    """A run as the history has it: who started it, how it ended, and its Log."""
+    by = f"the server's scheduler, for its schedule ({run['schedule']})" if run["schedule"] else "hand"
+    return "\n".join([f"run #{run['id']} · as of {run['when'][:19]} · began {run['started']:%Y-%m-%d %H:%M:%S} · "
+                      f"started by {by} · {run['status']}", "Log:", *(f"  {line}" for line in run["log"])])
+
+
+def as_there(text: str, server) -> str:
+    """`text` with the server's home folder written as ~, as it is there."""
+    for home in dict.fromkeys([str(server.home_path.resolve()), str(server.home_path)]):
+        text = text.replace(home, "~")
+    return text
 
 
 @pytest.mark.linux_proof(NOT_ON_WINDOWS)
@@ -223,10 +270,30 @@ def test_cards_sent_to_a_server_are_sealed_there_and_its_scheduler_waits_for_the
         p.check("the server's scheduler runs unlocked: its heartbeat says locked no more", unlocked(folder))
         p.text("scheduler.heartbeat on appserver", beat(folder))
 
-        # --- 4. The PC's scheduler starts the server's and gives it the key ------------------------------------------
-        p.step("The server's scheduler is stopped. The PC's scheduler, at its check of the servers it keeps running, "
-               "starts a new one there and gives it the key at once.")
+        # --- 4. A scheduled run on the server reads a card value: *** where it is shown ------------------------------
+        p.step("On appserver, nightly_export is scheduled every 60 minutes: its Python reads WAREHOUSE.password and "
+               "prints it, then prints the first digits of its SHA-256 (which tell the value it got without showing "
+               "it). Its first run is as soon as the server's scheduler sees it.")
+        flows = server.home_path / "flows"
+        schedule(folder, flows, {"nightly_export": flow_yaml(EVERY_HOUR, work=python(READS_PASSWORD))})
+        p.check("the server's scheduler starts its run, and the run succeeds",
+                D.waited(lambda: [r["status"] for r in runs_there(folder, "nightly_export")] == ["success"], 120))
+        nightly = runs_there(folder, "nightly_export")[0]
+        p.text("nightly_export's run in appserver's history", shown(nightly))
+        p.check("the run was started by the server's scheduler, for nightly_export's schedule",
+                nightly["schedule"] == "every 60 minutes")
+        p.check("its Log shows *** where the password was printed, and the password is nowhere in it",
+                f"{SIGNS_IN} ***" in nightly["log"] and not [line for line in nightly["log"] if PASSWORD in line])
+        p.check("it read the value sent from the PC: the fingerprint it printed is that of WAREHOUSE.password",
+                f"{FINGERPRINT} {fingerprint(PASSWORD)}" in nightly["log"])
+
+        # --- 5. The server's scheduler restarted: locked, a run waits, the PC unlocks it -----------------------------
+        p.step("The server's scheduler is stopped, as when the server restarts. Meanwhile morning_report is scheduled "
+               "there: every 60 minutes, Misfire Run once; its Python reads REPORTS.username, so it needs the key.")
         stop_service(folder, by_hand)
+        schedule(folder, flows, {"morning_report": flow_yaml(EVERY_HOUR, work=python(READS_USERNAME))})
+        p.step("The PC's scheduler, at its check of the servers it keeps running, starts a new one there, which starts "
+               "locked, and gives it the key at once.")
         scheduler, notes = service(env, {})
         check_servers(scheduler)
         p.text("What the PC's scheduler told", "\n".join(f"{title}: {message}" for title, message in notes
@@ -234,7 +301,47 @@ def test_cards_sent_to_a_server_are_sealed_there_and_its_scheduler_waits_for_the
         p.check("the PC says only that it restarted the server's scheduler", told(notes) == [RESTARTED])
         p.check("the new scheduler on the server is unlocked: its heartbeat says locked no more", unlocked(folder))
         p.text("scheduler.heartbeat on appserver", beat(folder))
-        p.check("the key is in no file of the server's Taskloom folder", holding(folder, D.KEY) == [])
+        p.check("morning_report's run starts after the unlock, and succeeds",
+                D.waited(lambda: [r["status"] for r in runs_there(folder, "morning_report")] == ["success"], 120))
+        log = (folder / "scheduler.log").read_text(encoding="utf-8")
+        p.text("scheduler.log on appserver: what its scheduler printed since the PC started it", as_there(log, server))
+        waiting = re.search(r"^\S+ \S+ waiting: locked: morning_report: its run due at (\S+ \S+) waits until the PC "
+                            r"unlocks the server$", log, re.M)
+        given = re.search(r"^(\S+ \S+) Scheduler unlocked: the PC gave it the key", log, re.M)
+        p.check("it started locked: scheduler.log tells morning_report's time as “waiting: locked”, then that the PC "
+                "gave it the key", waiting and given and waiting.start() < given.start())
+        report = runs_there(folder, "morning_report")[0]
+        p.text("morning_report's run in appserver's history", shown(report))
+        p.check("its one run is for the time that waited, as Run once says, and began after the key was given",
+                len(runs_there(folder, "morning_report")) == 1 and report["when"][:16] == waiting[1]
+                and report["schedule"] == "every 60 minutes"
+                and report["started"] >= dt.datetime.fromisoformat(given[1]))
+        p.check("its Log shows *** where the username was printed", report["log"] == ["the report is made as ***"])
+        p.check("the key, the password and the username are in no file of the server's Taskloom folder",
+                [holding(folder, text) for text in (D.KEY, PASSWORD, USERNAME)] == [[], [], []])
+
+        # --- 6. A flow started by hand on the server asks for the key ------------------------------------------------
+        p.step("On appserver, nightly_export is started by hand in a terminal: taskloom run "
+               "flows/nightly_export.yaml. It asks for the key: another key is typed first, then the right one.")
+        terminal = Terminal(SimpleNamespace(root=server.home_path, env=server_env(env, folder)), "run",
+                            "flows/nightly_export.yaml")
+        code = terminal.type_when_asked([D.OTHER_KEY, D.KEY])
+        screen = as_there(terminal.screen.replace("\r\n", "\n"), server)
+        p.text("The terminal on appserver (what is typed after each “Key for this server's cards:” is not shown)",
+               f"$ taskloom run flows/nightly_export.yaml\n{screen}")
+        p.check("it asks for the key; the wrong one is answered “wrong key” and the key asked again",
+                screen.count(PROMPT) == 2 and screen.count("wrong key") == 1
+                and screen.index(PROMPT) < screen.index("wrong key") < screen.rindex(PROMPT))
+        p.check("neither key typed is shown on the terminal", D.KEY not in screen and D.OTHER_KEY not in screen)
+        by_hand_run = runs_there(folder, "nightly_export")[-1]
+        p.text("That run in appserver's history", shown(by_hand_run))
+        p.check("with the right key the run succeeds: exit code 0, and the history has it, started by hand",
+                code == 0 and len(runs_there(folder, "nightly_export")) == 2 and by_hand_run["schedule"] is None
+                and by_hand_run["status"] == "success")
+        p.check("it read the value: the fingerprint it printed is that of WAREHOUSE.password; the password shows as "
+                "*** on the terminal and in its Log, and nowhere as itself",
+                f"{FINGERPRINT} {fingerprint(PASSWORD)}" in by_hand_run["log"] and f"{SIGNS_IN} ***" in screen
+                and f"{SIGNS_IN} ***" in by_hand_run["log"] and PASSWORD not in screen + "".join(by_hand_run["log"]))
     finally:
         stop_services()
         end(folder, *([by_hand] if by_hand else []))
