@@ -373,7 +373,9 @@ def _key_by_hand(flow, registry, home: Home, notify: bool):
     if not sys.stdin.isatty():
         raise credentials.CredentialError(NO_KEYBOARD)
     for tries in range(3):
-        key = getpass.getpass("Key for this server's cards: ")
+        # (a try before was wrong: "wrong key" goes with the prompt, which getpass writes to the terminal itself, so
+        # it shows before the key is asked again; printed, it would pass through the run's relay and could come later)
+        key = getpass.getpass(("wrong key\n" if tries else "") + "Key for this server's cards: ")
         try:
             if key:  # (an empty one is a wrong try)
                 credentials.use_server_cards(cardfile.read(home.root, key) or {})
@@ -381,8 +383,6 @@ def _key_by_hand(flow, registry, home: Home, notify: bool):
         except cardfile.CardFileError as e:
             if e.why != "wrong-key":
                 raise credentials.CredentialError(e.message) from None
-        if tries < 2:
-            print("wrong key", file=sys.stderr)
     raise credentials.CredentialError("wrong key")
 
 
