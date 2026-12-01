@@ -19,7 +19,7 @@ from pathlib import Path
 from . import credentials, relay
 from .config import REVEALED, Home
 from .engine import HIDDEN, Cancelled, finished_text, forms_of, redact, run_flow, secret_forms
-from .flow import FlowError, _secret_refs, load_flow, real_path, secret_references, validate
+from .flow import FlowError, load_flow, needs_a_secret, real_path, validate
 from .launch import ARGS_VARIABLE, frozen, relay_command
 from .registry import discover, for_flow
 
@@ -280,8 +280,11 @@ def cmd_run(args, home: Home) -> int:
     # Relative paths in a flow are relative to the flow file, wherever it is run from.
     os.chdir(flow.path.parent)
     registry = for_flow(discover(home.blocks_dir), flow.local_blocks)
-    if not credentials.ON_A_PC and not args.scheduled:
-        _key_by_hand(flow, registry, home, args.notify)
+    if not credentials.ON_A_PC:
+        if args.scheduled:
+            _cards_line()
+        else:
+            _key_by_hand(flow, registry, home, args.notify)
     sinks = [_print_json] if args.json_events else [_print_event]
     cancel = threading.Event()
 
@@ -348,13 +351,24 @@ def cmd_run(args, home: Home) -> int:
     return {"success": EXIT_OK, "failed": EXIT_FAILED, "cancelled": EXIT_CANCELLED}[result.status]
 
 
+def _cards_line():
+    """A scheduled run on a server: its cards are those of the first line the scheduler service wrote on its standard
+    input, read before anything else reads it: {"cards": {...}}; {"locked": true}, or no line, and it is locked."""
+    try:
+        given = json.loads(sys.stdin.readline() or "null")
+    except ValueError:
+        given = None
+    cards = given.get("cards") if isinstance(given, dict) else None
+    credentials.use_server_cards(cards if isinstance(cards, dict) else None)
+
+
 def _key_by_hand(flow, registry, home: Home, notify: bool):
     """A flow started by hand on a server (SV-5): if the server has its cards file and the flow needs a secret (its
     blocks', or with --notify the notice email's), the key is asked on the terminal, hidden, three tries at most, and
     the cards it opens are this run's. Without a terminal it stops at once."""
     from . import cardfile
 
-    if not cardfile.exists(home.root) or not _needs_a_secret(flow, registry, home, notify):
+    if not cardfile.exists(home.root) or not needs_a_secret(flow, registry, home, notify):
         return
     if not sys.stdin.isatty():
         raise credentials.CredentialError(NO_KEYBOARD)
@@ -370,17 +384,6 @@ def _key_by_hand(flow, registry, home: Home, notify: bool):
         if tries < 2:
             print("wrong key", file=sys.stderr)
     raise credentials.CredentialError("wrong key")
-
-
-def _needs_a_secret(flow, registry, home: Home, notify: bool) -> bool:
-    if secret_references(flow, registry, home):
-        return True
-    if not notify:
-        return False
-    from .mail import notify_settings
-
-    events, to, smtp = notify_settings(home, flow.notify)
-    return bool(events and to and smtp and _secret_refs(home.connections().get(smtp)))
 
 
 def _claim(home: Home, flow, args, start_at):
@@ -498,14 +501,16 @@ def cmd_secret_list(args, home: Home) -> int:
     return EXIT_OK
 
 
-SERVER_FIELDS = {"receive": ("key", "cards"), "change-key": ("key", "new_key"), "start-over": ("new_key", "cards")}
+SERVER_FIELDS = {"receive": ("key", "cards"), "change-key": ("key", "new_key"), "start-over": ("new_key", "cards"),
+                 "status": (), "unlock": ("key",)}
 
 
 def cmd_secret_server(args, home: Home) -> int:
-    """taskloom secret receive | change-key | start-over, run on a server by the PC over SSH: one JSON object on
-    stdin (the key and the cards come only so: SV-2), one JSON line on stdout. Exit 0: done; 1: refused; 2: bad input,
-    or run on a PC. A refusal or bad input also says `error: <message>` on stderr."""
-    from . import cardfile
+    """taskloom secret receive | change-key | start-over | status and taskloom scheduler unlock, run on a server by
+    the PC over SSH: one JSON object on stdin (the key and the cards come only so: SV-2), one JSON line on stdout. Exit
+    0: done; 1: refused; 2: bad input, or run on a PC. A refusal or bad input also says `error: <message>` on stderr.
+    The commands that write the cards give the running scheduler the resulting key (taskloom.door)."""
+    from . import cardfile, door
 
     def answer(code: int, reply: dict) -> int:
         print(json.dumps(reply))
@@ -520,7 +525,8 @@ def cmd_secret_server(args, home: Home) -> int:
             given = json.loads(sys.stdin.buffer.read().decode("utf-8"))
         except ValueError:
             raise ValueError("what came on standard input is not one JSON object") from None
-        fields = SERVER_FIELDS[args.secret_command]
+        command = args.server_command
+        fields = SERVER_FIELDS[command]
         missing = [name for name in fields if not isinstance(given, dict) or name not in given]
         if missing:
             raise ValueError(f"what came on standard input has no {' and no '.join(missing)}")
@@ -528,18 +534,53 @@ def cmd_secret_server(args, home: Home) -> int:
             raise ValueError("a key is not text")
         if "cards" in fields:
             cardfile.check_cards(given["cards"])
-        if args.secret_command == "receive":
+        if command == "status":
+            return answer(EXIT_OK, {"ok": True, "file": cardfile.exists(home.root), "scheduler": _scheduler_state(home)})
+        if command == "unlock":
+            reply = door.knock(home, given["key"])
+            if reply is None and _scheduler_state(home) != "none":
+                raise door.DoorError("the scheduler runs but its unlock door is not open: it told why when it started "
+                                     "(in scheduler.log when the PC started it)")
+            if reply is None:  # (no scheduler runs: the key is checked against the file)
+                if cardfile.read(home.root, given["key"]) is None:
+                    raise cardfile.CardFileError("no-cards", "there are no cards on this server yet")
+                reply = {"ok": True, "scheduler": "none"}
+            return answer(EXIT_OK if reply.get("ok") is True else EXIT_FAILED, reply)
+        if command == "receive":
             added, replaced, left_alone = cardfile.receive(home.root, given["key"], given["cards"])
-            return answer(EXIT_OK, {"ok": True, "added": added, "replaced": replaced, "left_alone": left_alone})
-        if args.secret_command == "change-key":
+            reply, key = {"ok": True, "added": added, "replaced": replaced, "left_alone": left_alone}, given["key"]
+        elif command == "change-key":
             cardfile.change_key(home.root, given["key"], given["new_key"])
+            reply, key = {"ok": True}, given["new_key"]
         else:
             cardfile.write(home.root, given["cards"], given["new_key"])
-        return answer(EXIT_OK, {"ok": True})
+            reply, key = {"ok": True}, given["new_key"]
+        try:
+            given_to = door.knock(home, key)
+        except door.DoorError:  # (it says why when unlocked: taskloom scheduler unlock)
+            given_to = None
+        return answer(EXIT_OK, {**reply, "scheduler": "unlocked" if given_to and given_to.get("ok") is True
+                                else _scheduler_state(home)})
+    except door.DoorError as e:
+        return answer(EXIT_FAILED, {"ok": False, "why": "door", "message": str(e)})
     except cardfile.CardFileError as e:
         return answer(EXIT_FAILED, {"ok": False, "why": e.why, "message": e.message})
     except ValueError as e:
         return answer(EXIT_INVALID, {"ok": False, "why": "bad-input", "message": str(e)})
+
+
+def _scheduler_state(home: Home) -> str:
+    """none | locked | unlocked: whether a scheduler service runs on this server (it holds the folder's lock) and
+    whether it is locked, as its heartbeat says."""
+    from .scheduler import service_running
+
+    if not service_running(home):
+        return "none"
+    try:
+        beat = (home.root / "scheduler.heartbeat").read_text(encoding="utf-8")
+    except OSError:
+        beat = ""
+    return "locked" if beat.strip().endswith(" locked") else "unlocked"
 
 
 def cmd_scheduler(args, home: Home) -> int:
@@ -676,6 +717,10 @@ def main(argv=None) -> int:
     p.add_argument("--unless-paused", action="store_true",
                    help="do not start if you turned the scheduler service off (how starting at login starts it)")
     p.set_defaults(func=cmd_scheduler)
+    s = p.add_subparsers(dest="scheduler_command").add_parser(
+        "unlock", help="on a server, run by the PC: give the running scheduler its key; reads one JSON object on "
+                       "standard input")
+    s.set_defaults(func=cmd_secret_server, server_command="unlock")
     p = sub.add_parser("editor", help="open the visual editor")
     p.add_argument("flows", nargs="*", help="flow files to open")
     p.set_defaults(func=cmd_editor)
@@ -709,10 +754,11 @@ def main(argv=None) -> int:
     for name, what in (("receive", "add the cards sent from the PC to this server's (makes its file with the key sent "
                                    "if there is none)"),
                        ("change-key", "seal this server's cards with a new key"),
-                       ("start-over", "replace this server's cards, without its key, by those sent")):
+                       ("start-over", "replace this server's cards, without its key, by those sent"),
+                       ("status", "whether this server has cards, and whether its scheduler runs locked")):
         s = secret_sub.add_parser(name, help=f"on a server, run by the PC (Send to server…): {what}; reads one JSON "
                                              "object on standard input")
-        s.set_defaults(func=cmd_secret_server)
+        s.set_defaults(func=cmd_secret_server, server_command=name)
 
     args = parser.parse_args(argv)
     if args.home:  # (as TASKLOOM_HOME: also for the runs and services this process starts)

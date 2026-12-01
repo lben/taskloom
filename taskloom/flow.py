@@ -628,6 +628,20 @@ def secret_references(flow: Flow, registry, home) -> list[str]:
     return [ref for _, _, ref in _needed(flow, for_flow(registry, flow.local_blocks), home.connections())]
 
 
+def needs_a_secret(flow: Flow, registry, home, notify: bool) -> bool:
+    """Whether a run of `flow` needs a secret Taskloom sees before it runs (it reads no card): one its blocks name
+    (secret_references), or, `notify`, one the connection of the notice email names when its notify settings send
+    any notice."""
+    if secret_references(flow, registry, home):
+        return True
+    if not notify:
+        return False
+    from .mail import notify_settings
+
+    events, to, smtp = notify_settings(home, flow.notify)
+    return bool(events and to and smtp and _secret_refs(home.connections().get(smtp)))
+
+
 def _needed(flow: Flow, registry, connections: dict) -> list[tuple[str, str, str]]:
     """(the block, where, CARD.key): each credential a block names (CR-8), in the blocks' order; a block whose type or
     settings are wrong (validate says so) names none. `registry`: with the flow's Local blocks (for_flow)."""

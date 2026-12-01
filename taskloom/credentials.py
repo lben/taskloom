@@ -23,6 +23,7 @@ import yaml
 from . import config
 
 SERVICE = "taskloom-cards"  # (earlier versions' secrets, under the service taskloom, are never read)
+SERVERS = "taskloom-servers"  # the PC's key for each server's cards: an entry per SSH connection, by its name
 PART = 500  # characters in one entry at most: one of Windows' holds 1,280 UTF-16 units, a character is 2 at most
 ON_A_PC = sys.platform in ("darwin", "win32")
 _NAME = re.compile(r"[\w-]+")
@@ -240,23 +241,37 @@ def _entry(name: str, part: int) -> str:
     return name if part == 1 else f"{name}#{part}"  # (no name holds a #: a part is never another row's entry)
 
 
-def _get(keyring, name: str) -> str | None:
+def _get(keyring, name: str, service: str = SERVICE) -> str | None:
     """The value stored under `name`, its parts joined, or None."""
     parts = []
-    while (part := keyring.get_password(SERVICE, _entry(name, len(parts) + 1))) is not None:
+    while (part := keyring.get_password(service, _entry(name, len(parts) + 1))) is not None:
         parts.append(part)
     return "".join(parts) if parts else None
 
 
-def _put(keyring, name: str, value: str | None):
+def _put(keyring, name: str, value: str | None, service: str = SERVICE):
     """`value` stored under `name`, in parts of PART characters at most; None: every part removed."""
     parts = [] if value is None else [value[i:i + PART] for i in range(0, len(value), PART)] or [""]
     for n, part in enumerate(parts, 1):
-        keyring.set_password(SERVICE, _entry(name, n), part)
+        keyring.set_password(service, _entry(name, n), part)
     n = len(parts) + 1
-    while keyring.get_password(SERVICE, _entry(name, n)) is not None:  # (the parts of a longer value before)
-        keyring.delete_password(SERVICE, _entry(name, n))
+    while keyring.get_password(service, _entry(name, n)) is not None:  # (the parts of a longer value before)
+        keyring.delete_password(service, _entry(name, n))
         n += 1
+
+
+def server_key(name: str) -> str | None:
+    """The key this PC keeps for the cards of the server its SSH connection `name` reaches, or None."""
+    keyring = _store()
+    with _asking_the_store():
+        return _get(keyring, name, SERVERS)
+
+
+def set_server_key(name: str, key: str | None):
+    """The key this PC keeps for the server its SSH connection `name` reaches (None: none any more)."""
+    keyring = _store()
+    with _asking_the_store():
+        _put(keyring, name, key, SERVERS)
 
 
 def version(root: Path) -> tuple | None:
