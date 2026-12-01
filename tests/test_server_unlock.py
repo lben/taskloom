@@ -37,7 +37,7 @@ from taskloom import cardfile, credentials  # noqa: E402
 from test_credentials_refs import python  # noqa: E402
 from test_credentials_store import NO_STORE  # noqa: E402
 from test_keeper_lock import RESTARTED, TASKLOOM_THERE, end, told  # noqa: E402
-from test_paths_scheduler import check_servers, keeper, service, stop_service, wait_for  # noqa: E402
+from test_paths_scheduler import check_servers, keeper, service, sleeper, stop_service, wait_for  # noqa: E402
 from test_server_credentials import CARDS, KEY, OPS, OTHER_KEY, Terminal  # noqa: E402
 from tests.test_scheduler_new_promises import HOURLY, flow_yaml, schedule, seen_then  # noqa: E402
 
@@ -47,6 +47,12 @@ WRONG_KEY_AT_PC = ("appserver: wrong key: this PC's key for it is not the server
                    "server…")
 NO_KEY_AT_PC = ("appserver: its scheduler is locked and this PC has no key for it: open Credentials → Send to server… "
                 "and type it")
+DAMAGED = ("is damaged or was changed since Taskloom wrote it: it is not used (Start over, in Send to server… on the "
+           "PC, replaces it)")
+NO_CARDS = {"ok": False, "why": "no-cards", "message": "there are no cards on this server yet"}
+WRONG_KEY = {"ok": False, "why": "wrong-key", "message": "wrong key"}
+BAD_LINE = {"ok": False, "why": "bad-input", "message": 'the unlock door takes one line: {"key": ...}'}
+UNLOCKED = {"ok": True, "scheduler": "unlocked"}
 
 
 # --- the server's side: its scheduler process and the commands -------------------------------------------------
@@ -169,11 +175,13 @@ def test_a_locked_scheduler_is_unlocked_once_by_two_pcs_at_once_and_a_wrong_key_
 @pytest.mark.parametrize("before", ["no file", "locked"])
 def test_cards_received_while_the_scheduler_runs_unlock_it(env, on_server, there, before):
     """A7 N and L: the PC sends the cards while the server's scheduler runs: receive gives it the key; its reply says
-    "unlocked", and so does status."""
+    "unlocked", and so does status. With no file yet, an unlock before is refused: there are no cards."""
     if before == "locked":
         cardfile.write(env.home, OPS, KEY)
     scheduler = there()
     assert wait_for(lambda: scheduler.beat() != "", 30), scheduler.said()
+    if before == "no file":
+        assert unlock(env, KEY)[:2] == (1, NO_CARDS)
 
     code, reply, said = command(env, "secret", "receive", payload={"key": KEY, "cards": CARDS})
 
@@ -223,12 +231,15 @@ def test_a_scheduler_stopped_while_cards_are_received_leaves_the_old_or_the_new_
 
 
 @pytest.mark.invariant("SV-14")
+@pytest.mark.parametrize("notify_on", [["skipped"], ["failure"]], ids=["asked", "not asked"])
 def test_emails_still_waiting_for_the_unlock_when_the_scheduler_stops_are_counted_in_its_last_line(env, on_server,
-                                                                                                  there, smtp):
+                                                                                                  there, smtp,
+                                                                                                  notify_on):
     """E8: locked, the scheduler tells of missed runs (Skip) at once and keeps their email; it stops before any unlock:
-    its last line says how many were not sent, and none was."""
+    its last line says how many were not sent, and none was. Missed runs are not among the events the settings ask
+    an email for: none is kept, and its last line counts none."""
     (env.home / "settings.yaml").write_text(yaml.safe_dump(
-        {"notify_email": "ops@example.com", "smtp_connection": "mailer", "notify_on": ["skipped"]}), encoding="utf-8")
+        {"notify_email": "ops@example.com", "smtp_connection": "mailer", "notify_on": notify_on}), encoding="utf-8")
     flow = yaml.safe_dump({"triggers": [{"schedule": {"cron": "* * * * *", "misfire": "skip"}}],
                            "blocks": {"work": python("pass")}, "edges": []})
     schedule(env.home, env.root, {"plain": flow})
@@ -240,7 +251,10 @@ def test_emails_still_waiting_for_the_unlock_when_the_scheduler_stops_are_counte
     scheduler.stop()
 
     stopped = [line for line in scheduler.said().splitlines() if "Scheduler stopped" in line]
-    assert stopped and stopped[-1].endswith("; 1 email(s) waiting for the unlock were not sent"), scheduler.said()
+    if notify_on == ["skipped"]:
+        assert stopped and stopped[-1].endswith("; 1 email(s) waiting for the unlock were not sent"), scheduler.said()
+    else:
+        assert stopped and "email(s) waiting" not in stopped[-1], scheduler.said()
     time.sleep(1.5)
     assert smtp.messages == []
 
@@ -277,24 +291,149 @@ def test_the_door_is_a_socket_in_a_folder_only_its_owner_opens_and_a_stale_one_i
     assert scheduler.is_locked(), scheduler.said()
 
     assert stat.S_IMODE(door.stat().st_mode) == 0o700 and stat.S_ISSOCK((door / "scheduler").stat().st_mode)
+    assert knock_at(door / "scheduler", key_line(OTHER_KEY)) == WRONG_KEY  # (the scheduler listens there)
     assert unlock(env, KEY, folder=short_home)[:2] == (0, {"ok": True, "scheduler": "unlocked"})
 
 
+def key_line(key: str) -> bytes:
+    return json.dumps({"key": key}).encode() + b"\n"
+
+
+def knock_at(path: Path, data: bytes):
+    """What the door's socket at `path` answers to `data`, sent as it is (None: it closed without answering)."""
+    with socket.socket(socket.AF_UNIX) as knocking:
+        knocking.settimeout(30)
+        knocking.connect(str(path))
+        knocking.sendall(data)
+        got = b""
+        while not got.endswith(b"\n"):
+            part = knocking.recv(65536)
+            if not part:
+                break
+            got += part
+    return json.loads(got) if got else None
+
+
 @pytest.mark.invariant("SV-6")
-@pytest.mark.parametrize("folder_there", ["none", "others can open it"])
+def test_the_door_takes_one_line_of_64_kib_at_most(env, on_server, there, short_home):
+    """H4 (the design: one JSON line in, 64 KiB at most): a key in a line of 64 KiB exactly is weighed (a wrong key);
+    a line one byte longer, or a right key followed by more than 64 KiB of spaces, is not one the door takes; the
+    scheduler stays locked."""
+    cardfile.write(short_home, CARDS, KEY)
+    scheduler = there(short_home)
+    assert scheduler.is_locked(), scheduler.said()
+    longest = 64 * 1024 - len(json.dumps({"key": ""}))  # (the key of a line of 64 KiB, its newline not counted)
+
+    assert unlock(env, "k" * longest, folder=short_home)[:2] == (1, WRONG_KEY)
+    assert unlock(env, "k" * (longest + 1), folder=short_home)[:2] == (1, BAD_LINE)
+    padded = json.dumps({"key": KEY}).encode() + b" " * (64 * 1024) + b"\n"
+    assert knock_at(short_home / "door" / "scheduler", padded) == BAD_LINE
+    time.sleep(1.5)
+    assert scheduler.beat().endswith(" locked") and scheduler.proc.poll() is None, scheduler.said()
+
+
+@pytest.mark.invariant("SV-6")
+@pytest.mark.parametrize("answers, why", [("nothing", "timed out"),
+                                          ("by closing", "Expecting value: line 1 column 1 (char 0)")])
+def test_a_door_that_does_not_answer_is_told_so_after_10_seconds_at_most(env, on_server, short_home, answers, why):
+    """H4 (the design: 10 seconds at most): what listens at the door takes the key's line and answers nothing, or
+    closes: unlock says the scheduler did not answer at its door, and why."""
+    folder = short_home / "door"
+    folder.mkdir(mode=0o700)
+    listening = socket.socket(socket.AF_UNIX)
+    listening.bind(str(folder / "scheduler"))
+    listening.listen()
+    done = threading.Event()
+
+    def listens():
+        connection, _ = listening.accept()
+        with connection:
+            got = b""
+            while b"\n" not in got:
+                got += connection.recv(65536) or b"\n"
+            if answers == "nothing":
+                done.wait(60)
+
+    threading.Thread(target=listens, daemon=True).start()
+    try:
+        code, reply, said = unlock(env, KEY, folder=short_home)
+    finally:
+        done.set()
+        listening.close()
+
+    assert (code, reply) == (1, {"ok": False, "why": "door",
+                                 "message": f"the scheduler did not answer at its unlock door ({why})"}), said
+
+
+@pytest.mark.invariant("SV-6")
+def test_a_knock_that_leaves_before_its_answer_or_says_nothing_does_not_keep_the_next_out(env, on_server, there,
+                                                                                          short_home):
+    """H4 (the design: one knock at a time, 10 seconds at most): a knock gone before its answer, then one that says
+    nothing: the next knock is still answered."""
+    cardfile.write(short_home, CARDS, KEY)
+    scheduler = there(short_home)
+    assert scheduler.is_locked(), scheduler.said()
+    path = short_home / "door" / "scheduler"
+    with socket.socket(socket.AF_UNIX) as leaving:
+        leaving.connect(str(path))
+        leaving.sendall(key_line(OTHER_KEY))
+
+    assert unlock(env, OTHER_KEY, folder=short_home)[:2] == (1, WRONG_KEY)
+    with socket.socket(socket.AF_UNIX) as silent:
+        silent.connect(str(path))
+        time.sleep(5)  # (the door lets it go 10 seconds after it came; the unlock below waits 10 seconds from its own)
+        assert unlock(env, KEY, folder=short_home)[:2] == (0, UNLOCKED)
+
+
+@pytest.mark.invariant("SV-6")
+def test_a_door_that_cannot_open_is_told_once_and_opens_once_it_can_and_again_when_its_file_is_gone(env, on_server,
+                                                                                                   there, short_home):
+    """H4 (the design: the door is opened again at a check if its socket file is gone): a folder where its socket goes
+    keeps it shut: the scheduler says once why the PC cannot unlock it and goes on, locked; once that is gone, the
+    door opens at a later check; its socket file removed (a cleaned /tmp), it is made again."""
+    path = short_home / "door" / "scheduler"
+    path.parent.mkdir(mode=0o700)
+    path.mkdir()
+    cardfile.write(short_home, CARDS, KEY)
+    scheduler = there(short_home)
+    assert scheduler.is_locked(), scheduler.said()
+    checked = lambda: int((scheduler.beat().split() or ["0"])[0])  # noqa: E731 (its latest check's time)
+    first = checked()
+    assert wait_for(lambda: checked() >= first + 3, 30), scheduler.said()
+
+    told = [line for line in scheduler.said().splitlines() if "The PC cannot unlock this scheduler" in line]
+    assert len(told) == 1, scheduler.said()
+    assert " The PC cannot unlock this scheduler: cannot open the unlock door: [Errno " in told[0], told
+    assert told[0].endswith(f"'{path.resolve()}'") and scheduler.beat().endswith(" locked"), told
+
+    path.rmdir()
+    assert wait_for(lambda: path.is_socket(), 30), scheduler.said()
+    path.unlink()
+    assert wait_for(lambda: path.is_socket(), 30), scheduler.said()
+    assert unlock(env, KEY, folder=short_home)[:2] == (0, UNLOCKED)
+    assert scheduler.proc.poll() is None and scheduler.said().count("The PC cannot unlock this scheduler") == 1, \
+        scheduler.said()
+
+
+@pytest.mark.invariant("SV-6")
+@pytest.mark.parametrize("folder_there", ["none", "others can open it", "a file of the user's own"])
 def test_a_door_path_too_long_goes_to_tmp_in_a_folder_of_the_users_own_or_is_refused(env, on_server, there,
                                                                                      folder_there):
     """H4: a Taskloom folder whose door path is over 100 bytes gets its socket in /tmp/taskloom-<uid>-<hash>, 0700; a
-    folder by that name that others can open is refused, with what to do."""
+    folder by that name that others can open, or a file there in its place (even one only its owner opens), is
+    refused, with what to do."""
     home = env.root / ("long-" + "x" * 90) / "home"
     home.mkdir(parents=True)
     cardfile.write(home, CARDS, KEY)
     places = fallback_folders(home)
     try:
-        if folder_there == "others can open it":
-            for place in places:
+        for place in places:
+            if folder_there == "others can open it":
                 place.mkdir(mode=0o755)
                 place.chmod(0o755)
+            elif folder_there == "a file of the user's own":
+                place.write_text("")
+                place.chmod(0o600)
         scheduler = there(home)
 
         if folder_there == "none":
@@ -304,12 +443,15 @@ def test_a_door_path_too_long_goes_to_tmp_in_a_folder_of_the_users_own_or_is_ref
             assert stat.S_ISSOCK((made[0] / "scheduler").stat().st_mode)
             assert unlock(env, KEY, folder=home)[:2] == (0, {"ok": True, "scheduler": "unlocked"})
         else:
-            refused = [f"cannot open the unlock door: {p} belongs to someone else or others can open it; remove it"
-                       for p in places]
+            refused = [f"The PC cannot unlock this scheduler: cannot open the unlock door: {p} belongs to someone else "
+                       "or others can open it; remove it" for p in places]
             assert wait_for(lambda: any(r in scheduler.said() for r in refused), 30), scheduler.said()
     finally:
         for place in places:
-            shutil.rmtree(place, ignore_errors=True)
+            if place.is_dir():
+                shutil.rmtree(place, ignore_errors=True)
+            else:
+                place.unlink(missing_ok=True)
 
 
 # --- H3: values hidden in what the scheduler and its runs write ---------------------------------------------------
@@ -505,11 +647,17 @@ def test_the_keeper_unlocks_a_scheduler_started_by_hand_once_and_again_after_a_r
 
 @pytest.mark.invariant("SV-2")
 @pytest.mark.invariant("SV-6")
-@pytest.mark.parametrize("pc_key, message", [(OTHER_KEY, WRONG_KEY_AT_PC), (None, NO_KEY_AT_PC)],
-                         ids=["wrong key", "no key"])
+@pytest.mark.parametrize("pc_key, message", [(OTHER_KEY, WRONG_KEY_AT_PC), (None, NO_KEY_AT_PC), (KEY, DAMAGED)],
+                         ids=["wrong key", "no key", "damaged file"])
 def test_the_keeper_that_cannot_unlock_says_why_and_the_scheduler_stays_locked(env, remote, pc_key, message):
-    """A2 refused: this PC's key is not the server's, or it keeps none: you are told what to do."""
+    """A2 refused: this PC's key is not the server's, or it keeps none: you are told what to do. The server's file
+    was changed after Taskloom wrote it: you are told what the server says of it."""
     cardfile.write(remote, CARDS, KEY)
+    if message == DAMAGED:
+        sealed = remote / "cards.sealed"
+        data = sealed.read_bytes()
+        sealed.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))  # (its last byte changed)
+        message = f"appserver: {sealed} {DAMAGED}"
     if pc_key:
         credentials.set_server_key("appserver", pc_key)
     keeper(env, command=TASKLOOM_THERE)
@@ -525,3 +673,26 @@ def test_the_keeper_that_cannot_unlock_says_why_and_the_scheduler_stays_locked(e
         assert beat(remote).endswith(" locked")
     finally:
         end(remote, by_hand)
+
+
+@pytest.mark.invariant("SV-2")
+def test_the_keeper_answered_by_no_taskloom_on_the_server_says_the_last_line_it_printed(env, remote, server):
+    """A2 refused: the keeper's command on the server is not a Taskloom that answers (it prints why on stderr and
+    ends): you are told the server's Taskloom did not answer, with the last line it printed."""
+    command = server.home_path / "not-taskloom"
+    command.write_text("#!/bin/sh\necho one >&2\necho two >&2\necho 'three: it cannot start' >&2\nexit 1\n",
+                       encoding="utf-8")
+    command.chmod(0o755)
+    credentials.set_server_key("appserver", KEY)
+    keeper(env, command=str(command))
+    running = sleeper()  # (a scheduler that runs there, locked: its process and its heartbeat)
+    (remote / "scheduler.pid").write_text(str(running.pid), encoding="utf-8")
+    (remote / "scheduler.heartbeat").write_text(f"{int(time.time())} locked", encoding="utf-8")
+    scheduler, notes = service(env, {})
+    try:
+        check_servers(scheduler)
+    finally:
+        end(remote, running)
+
+    assert [(t, m) for t, m in notes if "appserver" in m] == [
+        ("Cannot unlock server", "appserver: Taskloom on the server did not answer (three: it cannot start)")], notes

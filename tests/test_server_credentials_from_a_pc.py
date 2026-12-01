@@ -10,17 +10,19 @@ keeper's look at the scheduler, taskloom/scheduler.py _remote_state). The PC's c
 behaving as Windows' does (case-insensitive names, 1,280 UTF-16 units an entry). Made-up keys and values only.
 """
 
+import asyncio
 import json
 import os
 import time
 import unicodedata
 from types import SimpleNamespace
 
+import asyncssh
 import pytest
 
 import test_paths_scheduler as P
 import test_server_send_dialog as S
-from sshserver import PASSWORD, SSHTestServer
+from sshserver import PASSWORD, SSHTestServer, _Auth
 from taskloom import credentials
 from taskloom.config import Home
 from test_credentials_store import LONG
@@ -38,7 +40,7 @@ LONG_KEY = ("Lang-Schlüssel-𝄞-" * 20)[:200]  # C6: 200 characters, some outs
 
 class StandIn:
     """Taskloom on the server, as the PC sees it over SSH. `scheduler`: what `secret status` and the keeper's look
-    find there; `received`: the reply of `secret receive`."""
+    find there; `received`: the reply of `secret receive`, or (exit code, stdout, stderr) when it gives none."""
 
     def __init__(self):
         self.ran = []
@@ -53,7 +55,7 @@ class StandIn:
         if words == "scheduler unlock":
             return reply({"ok": True, "scheduler": "unlocked"})
         if words == "secret receive" and self.received:
-            return reply(self.received)
+            return reply(self.received) if isinstance(self.received, dict) else self.received
         if "scheduler.heartbeat" in command and "kill -0" in command:  # (the keeper's look: running, its heartbeat)
             now = int(time.time())
             return 0, f"up\n{now}{' locked' if self.scheduler == 'locked' else ''}\n{now}\n", ""
@@ -83,17 +85,55 @@ def only_on_standard_input(stand_in: StandIn, secrets: list[str]):
     assert not [f for f in forms if any(f in v for v in os.environ.values())], "a key or value in the PC's environment"
 
 
-@pytest.fixture
-def stand_in(env, monkeypatch):
+class OneCommandPerConnection(SSHTestServer):
+    """The tests' SSH server answering with the stand-in, but like some servers it refuses a second command on the
+    same connection (the PC connects again for it)."""
+
+    def start(self):
+        answered = self._answered
+
+        async def one_command(stdin, stdout, stderr):
+            channel = stdout.channel
+            await answered(SimpleNamespace(command=channel.get_command(), env=channel.get_environment(), stdin=stdin,
+                                           stdout=stdout, stderr=stderr, exit=channel.exit))
+
+        class OneSession(_Auth):
+            sessions = 0
+
+            def session_requested(self):
+                self.sessions += 1
+                return one_command if self.sessions == 1 else False
+
+        self._thread.start()
+
+        async def listen():
+            return await asyncssh.listen("127.0.0.1", self.port, server_factory=OneSession,
+                                         server_host_keys=[self.host_key], encoding=None)
+
+        self._acceptor = asyncio.run_coroutine_threadsafe(listen(), self._loop).result(10)
+        return self
+
+
+def standing_in(env, monkeypatch, server_class):
     """The tests' SSH server, registered as the connection `appserver`, with StandIn answering its commands."""
     monkeypatch.setenv("TEST_CREDENTIAL_STORE_MODE", "case-insensitive,size-limit")  # (the store as Windows' is)
     there = StandIn()
     (env.root / "server").mkdir()
-    server = SSHTestServer(env.root / "server", answer=there.answer).start()
+    server = server_class(env.root / "server", answer=there.answer).start()
     env.write("home/connections.yaml", server.connection())
     Home(env.home).set_secret("appserver.password", PASSWORD)
     yield there
     server.stop()
+
+
+@pytest.fixture
+def stand_in(env, monkeypatch):
+    yield from standing_in(env, monkeypatch, SSHTestServer)
+
+
+@pytest.fixture
+def stand_in_one_command(env, monkeypatch):
+    yield from standing_in(env, monkeypatch, OneCommandPerConnection)
 
 
 @pytest.mark.invariant("SV-2")
@@ -112,6 +152,22 @@ def test_the_keeper_gives_a_locked_server_the_key_it_keeps_as_utf8_on_standard_i
     assert [(t, m) for t, m in notes if "appserver" in m] == [("Server unlocked", UNLOCKED_BY_PC)], notes
     assert stand_in.inputs("scheduler unlock") == [{"key": key}]
     only_on_standard_input(stand_in, [key])
+
+
+@pytest.mark.invariant("SV-2")
+def test_the_keeper_gives_the_key_to_a_locked_server_that_allows_one_command_per_connection(env,
+                                                                                           stand_in_one_command):
+    """A2 on a server that refuses a second command on the same connection: after its look, the keeper connects
+    again for `scheduler unlock`, and the key arrives on its standard input, which ends; it says it gave the key."""
+    credentials.set_server_key("appserver", KEY)
+    P.keeper(env)
+    stand_in_one_command.scheduler = "locked"
+    scheduler, notes = P.service(env, {})
+
+    P.check_servers(scheduler)
+
+    assert [(t, m) for t, m in notes if "appserver" in m] == [("Server unlocked", UNLOCKED_BY_PC)], notes
+    assert stand_in_one_command.inputs("scheduler unlock") == [{"key": KEY}]
 
 
 G6 = {"Kärtchen": {"uses": None, "rows": {"lang": None, "zeilen": None, "schlüssel": None}}}
@@ -142,3 +198,28 @@ def test_send_gives_the_server_values_of_5000_characters_line_breaks_and_other_a
         "Added": {"Kärtchen"}, "Replaced": set(), "Left alone": {"OPS"}}, result[0]
     assert stand_in.inputs("secret receive") == [{"key": KEY, "cards": S.there(G6, G6_VALUES, ["Kärtchen"])}]
     only_on_standard_input(stand_in, [KEY, *G6_VALUES.values()])
+
+
+@pytest.mark.invariant("SV-7")
+@pytest.mark.parametrize("printed, why", [
+    ("starting\nloading\nTaskloom: it cannot start\n", "Taskloom: it cannot start"), ("", "exit code 3")],
+    ids=["its last line", "nothing"])
+def test_send_to_a_server_whose_taskloom_gives_no_answer_says_sending_failed_why_and_to_send_again(env, stand_in, win,
+                                                                                                printed, why):
+    """Send, and Taskloom on the server ends (exit code 3) without its reply: the dialog says sending failed, with the
+    last line it printed (or its exit code, when it printed nothing), and that its file is whole: send again."""
+    credentials.set_server_key("appserver", KEY)
+    S.pc_cards(win, G6, G6_VALUES)
+    stand_in.received = (3, "", printed)
+    told = []
+
+    def steps(dialog):
+        assert S.state(dialog) == S.NOT_RUNNING
+        S.tick_only(dialog, ["Kärtchen"])
+        S.W.press(dialog, "Send")
+        told.extend(S.wait_told(win, dialog, "failed"))
+
+    S.in_send_dialog(win, steps)
+
+    assert (f"Sending to appserver failed: Taskloom on the server did not answer ({why}). Its file is as it was, or "
+            "has all you sent: send again to be sure.") in told, told
