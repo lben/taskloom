@@ -9,8 +9,10 @@ real run does (Begins), and keep its output open after its process has ended."""
 
 import contextlib
 import datetime as dt
+import errno
 import json
 import os
+import re
 import socket
 import sqlite3
 import subprocess
@@ -492,6 +494,44 @@ def test_each_check_leaves_its_heartbeat_under_the_name_the_keeper_reads(env, ru
 
     assert "scheduler.heartbeat" in os.listdir(env.home)
     assert before <= int((env.home / "scheduler.heartbeat").read_text()) <= time.time()
+
+
+@pytest.mark.charter("C10")
+@pytest.mark.invariant("SCH-14")
+@pytest.mark.parametrize("why", ["a folder in its place", "kept open by another program"])
+def test_a_heartbeat_that_cannot_be_written_is_told_once_by_its_own_name_in_plain_words(env, runs, monkeypatch, why):
+    """Checks whose heartbeat (scheduler.heartbeat) cannot be written fail. The service tells it at the first one and
+    not again while the reason stays the same (C10): naming the heartbeat by its path with the system's reason in plain
+    words, never the file written beside it first (a new name at each check) nor Python's [Errno n] or None. Kept open
+    by another program is what Windows answers when a file someone has open cannot be replaced: Taskloom says so in
+    its own words. (One check as both services make it: serve and the tray icon's, which the mutation run leaves out.)"""
+    from taskloom.scheduler import _check_once
+    beat, told = env.home / "scheduler.heartbeat", []
+    service = runs.service(env.home, lambda title, message: told.append(f"{title}: {message}"))
+    if why == "a folder in its place":
+        beat.mkdir()
+    else:
+        replace = os.replace
+
+        def refused(src, dst, *rest, **kwargs):
+            if Path(dst) == beat:
+                raise PermissionError(errno.EACCES, "Access is denied")
+            return replace(src, dst, *rest, **kwargs)
+        monkeypatch.setattr(os, "replace", refused)
+
+    failed = None
+    for _ in range(3):
+        failed = _check_once(service, failed)[1]
+
+    about = [t for t in told if t.startswith("A check failed")]
+    assert len(about) == 1, f"over 3 failing checks, told {len(about)} times: {about}"
+    [message] = about
+    assert str(beat) in message and not re.search(r"\.part|\[Errno|None", message), message
+    reason = (f"{beat} could not be saved: another program kept it open; nothing was changed, try again"
+              if why == "kept open by another program" else f"{os.strerror(errno.EISDIR)}: {beat}")
+    if why == "kept open by another program" or sys.platform != "win32":  # (Windows answers a folder as kept open)
+        assert message == f"A check failed: the scheduler service could not finish a check ({reason}); it goes on " \
+                          "checking", message
 
 
 TOLD_THEN_ENDS = """\
