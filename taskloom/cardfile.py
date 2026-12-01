@@ -132,16 +132,35 @@ def exists(root) -> bool:
 def read(root, key: str) -> dict | None:
     """The cards in <root>/cards.sealed, opened with `key`; None when there is no file. CardFileError if it cannot
     be opened: not-private before anything else, so a wrong key gets the same answer then."""
+    return opened(root, key)[0]
+
+
+def opened(root, key: str) -> tuple[dict | None, tuple | None]:
+    """(the cards, as read gives them; the stamp of the very file they were opened from), (None, None) with no file."""
     path = Path(root) / NAME
     try:
         f = open(path, "rb")
     except FileNotFoundError:
-        return None
+        return None, None
     with f:
-        if os.fstat(f.fileno()).st_mode & 0o077:
+        found = os.fstat(f.fileno())
+        if found.st_mode & 0o077:
             raise CardFileError("not-private", f"{path} can be read by others: it is not used until only you can "
                                                f"read it (chmod 600 {path})")
-        return unseal(f.read(), key, path)
+        return unseal(f.read(), key, path), _stamp(found)
+
+
+def stamp(root) -> tuple | None:
+    """Which file <root>/cards.sealed is now, None when there is none: its device, inode, size and modification time.
+    Every write makes a new file (_replace), so a stamp that differs from one taken earlier means it was replaced."""
+    try:
+        return _stamp(os.stat(Path(root) / NAME))
+    except FileNotFoundError:
+        return None
+
+
+def _stamp(found: os.stat_result) -> tuple:
+    return found.st_dev, found.st_ino, found.st_size, found.st_mtime_ns
 
 
 def write(root, cards: dict, key: str) -> None:

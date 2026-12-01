@@ -168,11 +168,14 @@ class Scheduler:
         self._list_error: tuple | None = None  # what is wrong with scheduled.yaml, as told (once, until it changes)
         self._settings_told: bytes | None = None  # settings.yaml with a mistake, as told (once, until it changes)
         self._settings_lock = threading.Lock()  # (the keeper's thread reads the settings too)
-        # On a server (taskloom.credentials): locked while it has the cards file and no key was given (unlock). The
-        # cards the key opened (only in this process's memory), and those an unlock opened, applied at the next check.
+        # On a server (taskloom.credentials): locked while it has the cards file and holds no cards opened from it (no
+        # key was given, unlock, or the file was replaced since: _take_unlock). The cards the key opened (only in this
+        # process's memory) and the stamp of their file (cardfile.stamp), and those an unlock opened (cards, stamp),
+        # applied at the next check.
         self.locked = False
         self._cards: dict | None = None
-        self._opened: dict | None = None
+        self._stamp: tuple | None = None
+        self._opened: tuple | None = None
         self._unlocking = threading.Lock()
         self._needing: set[str] = set()  # while locked, the flows whose runs would need a secret: held
         self._held: set[tuple] = set()  # the schedules with a time held in this process (until their misfire applies)
@@ -318,28 +321,32 @@ class Scheduler:
 
     def unlock(self, key: str) -> dict:
         """The PC's key, given at the unlock door (taskloom.door) of a server: the cards it opens apply from the next
-        check, so a check never sees two states. Refused (a wrong key, a damaged file, none), the reply says why and
-        nothing changes."""
+        check, so a check never sees two states, unless their file has been replaced by then (_take_unlock). Refused (a
+        wrong key, a damaged file, none), the reply says why and nothing changes."""
         try:
-            cards = cardfile.read(self.home.root, key)
+            opened = cardfile.opened(self.home.root, key)
         except cardfile.CardFileError as e:
             return {"ok": False, "why": e.why, "message": e.message}
-        if cards is None:
+        if opened[0] is None:
             return {"ok": False, "why": "no-cards", "message": "there are no cards on this server yet"}
         with self._unlocking:
-            self._opened = cards
+            self._opened = opened
         return {"ok": True, "scheduler": "unlocked"}
 
     def _take_unlock(self):
         """At the start of a check: the cards an unlock opened since the last one are this process's (its own emails
-        read them too) and every value is hidden in what it tells; the first unlock tells you, and sends the emails
-        kept while it was locked, in order. Then whether it is locked: on a server, with the cards file and no key."""
+        read them too) and every value is hidden in what it tells; an unlock while it holds no cards tells you, and
+        sends the emails kept while it was locked, in order. Cards whose file was replaced since they were opened (a
+        write whose key did not reach it) are not taken, and those it holds are dropped, saying so: no run starts with
+        them. Then whether it is locked: on a server, with the cards file and no cards opened from it."""
         with self._unlocking:
             opened, self._opened = self._opened, None
-        if opened is not None:
-            first, self._cards = self._cards is None, opened
-            credentials.use_server_cards(opened)
-            for value in (v for card in opened.values() for v in card["values"].values() if v):
+        now = cardfile.stamp(self.home.root)
+        if opened is not None and now in (None, opened[1]):
+            first = self._cards is None
+            self._cards, self._stamp = opened
+            credentials.use_server_cards(self._cards)
+            for value in (v for card in self._cards.values() for v in card["values"].values() if v):
                 REVEALED.add(value)
             if first:
                 self.notify("Scheduler unlocked", "the PC gave it the key: the runs that need a secret run from now on")
@@ -348,6 +355,11 @@ class Scheduler:
                 sending = threading.Thread(target=lambda: [send() for send in kept], daemon=True)
                 sending.start()
                 self._sent(sending)
+        if self._cards is not None and now not in (None, self._stamp):
+            self._cards = None
+            self.notify("Scheduler locked", "its cards file was written since the PC gave it the key, and the new "
+                                            "key did not reach it: the runs that need a secret wait until the PC "
+                                            "unlocks it")
         self.locked = not credentials.ON_A_PC and self._cards is None and cardfile.exists(self.home.root)
 
     def _needing_a_secret(self, paths) -> set[str]:

@@ -509,7 +509,8 @@ def cmd_secret_server(args, home: Home) -> int:
     """taskloom secret receive | change-key | start-over | status and taskloom scheduler unlock, run on a server by
     the PC over SSH: one JSON object on stdin (the key and the cards come only so: SV-2), one JSON line on stdout. Exit
     0: done; 1: refused; 2: bad input, or run on a PC. A refusal or bad input also says `error: <message>` on stderr.
-    The commands that write the cards give the running scheduler the resulting key (taskloom.door)."""
+    The commands that write the cards give the running scheduler the resulting key (taskloom.door); when it does not
+    reach it, the reply says locked, as the scheduler is from its next check."""
     from . import cardfile, door
 
     def answer(code: int, reply: dict) -> int:
@@ -559,8 +560,11 @@ def cmd_secret_server(args, home: Home) -> int:
             given_to = door.knock(home, key)
         except door.DoorError:  # (it says why when unlocked: taskloom scheduler unlock)
             given_to = None
-        return answer(EXIT_OK, {**reply, "scheduler": "unlocked" if given_to and given_to.get("ok") is True
-                                else _scheduler_state(home)})
+        if given_to and given_to.get("ok") is True:
+            state = "unlocked"
+        else:  # (a scheduler that runs holds no cards of the new file: locked from its next check)
+            state = "none" if _scheduler_state(home) == "none" else "locked"
+        return answer(EXIT_OK, {**reply, "scheduler": state})
     except door.DoorError as e:
         return answer(EXIT_FAILED, {"ok": False, "why": "door", "message": str(e)})
     except cardfile.CardFileError as e:
