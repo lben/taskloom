@@ -216,7 +216,7 @@ def test_a_scheduler_stopped_while_cards_are_received_leaves_the_old_or_the_new_
 
         assert "Traceback" not in out + err, out + err
         held = cardfile.read(env.home, KEY)
-        assert held in (OPS, CARDS) or set(held) == {"OPS", "UAT"}, held  # (receive merges: OPS kept, UAT added)
+        assert held in (OPS, {**OPS, **CARDS}), held  # (receive merges: OPS kept, the sent cards added)
         assert not [p.name for p in env.home.rglob("*") if p.name.endswith(".tmp")]
 
 
