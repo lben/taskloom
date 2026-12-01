@@ -187,6 +187,32 @@ def test_a_locked_server_holds_the_runs_that_need_a_secret_and_starts_the_others
     assert locked(box)
 
 
+@pytest.mark.invariant("SV-4")
+def test_a_locked_scheduler_is_never_read_as_unlocked_while_it_writes_its_heartbeat(box, monkeypatch):
+    """What the server says of its scheduler (`taskloom secret-server status`, which Send to server… shows) is read
+    from the heartbeat the scheduler writes at every check: read while it is being written, a locked scheduler is
+    still locked (a heartbeat rewritten in place reads empty for an instant, and empty read as unlocked; CI caught
+    one in a test's single read)."""
+    from taskloom import cli, scheduler as service
+
+    monkeypatch.setattr(service, "service_running", lambda home: True)  # (the service in this process runs)
+    cardfile.write(box.home, CARDS, KEY)
+    scheduler = box.service()
+    scheduler.tick(at("06:31:00"))
+    home, done, seen = Home(box.home), threading.Event(), []
+
+    def ticking():
+        end = time.monotonic() + 3
+        while time.monotonic() < end:
+            scheduler.tick(at("06:31:00"))
+        done.set()
+
+    threading.Thread(target=ticking, daemon=True).start()
+    while not done.is_set():
+        seen.append(cli._scheduler_state(home))
+    assert set(seen) == {"locked"}, f"{seen.count('unlocked')} of {len(seen)} reads said unlocked"
+
+
 @pytest.mark.invariant("SV-3")
 @pytest.mark.invariant("SV-4")
 @pytest.mark.parametrize("state", ["no file yet", "unlocked"])
