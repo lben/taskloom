@@ -24,6 +24,7 @@ dependencies = [
     "tzdata; sys_platform == 'win32'",
     "pyside6>=6.7",
     "paramiko>=3.4",
+    "cryptography>=42",
     "matplotlib>=3.8",
     "css-inline>=0.14",
     "rich>=13",

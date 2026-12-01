@@ -40,11 +40,16 @@ def connect(conn: dict, home, timeout: float = 20) -> paramiko.SSHClient:
     return client
 
 
-def run(client: paramiko.SSHClient, command: str, check_cancelled=lambda: None) -> tuple[int, str, str]:
-    """Run a shell command; returns (exit code, stdout, stderr). Stops waiting when check_cancelled() raises."""
+def run(client: paramiko.SSHClient, command: str, check_cancelled=lambda: None,
+        input: bytes | None = None) -> tuple[int, str, str]:
+    """Run a shell command; returns (exit code, stdout, stderr). Stops waiting when check_cancelled() raises.
+    `input`: written to its stdin, which then ends."""
     _, stdout, stderr = client.exec_command(command)
     channel = stdout.channel
     try:
+        if input is not None:
+            channel.sendall(input)
+            channel.shutdown_write()
         out, err = bytearray(), bytearray()
         while True:
             while channel.recv_ready():
@@ -68,13 +73,13 @@ class Session:
         self.conn, self.home = conn, home
         self.client = connect(conn, home)
 
-    def run(self, command: str, check_cancelled=lambda: None) -> tuple[int, str, str]:
+    def run(self, command: str, check_cancelled=lambda: None, input: bytes | None = None) -> tuple[int, str, str]:
         try:
-            return run(self.client, command, check_cancelled)
+            return run(self.client, command, check_cancelled, input)
         except paramiko.ChannelException:
             self.client.close()
             self.client = connect(self.conn, self.home)
-            return run(self.client, command, check_cancelled)
+            return run(self.client, command, check_cancelled, input)
 
     def close(self):
         self.client.close()

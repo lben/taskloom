@@ -19,11 +19,15 @@ from pathlib import Path
 from . import credentials, relay
 from .config import REVEALED, Home
 from .engine import HIDDEN, Cancelled, finished_text, forms_of, redact, run_flow, secret_forms
-from .flow import FlowError, load_flow, real_path, validate
+from .flow import FlowError, _secret_refs, load_flow, real_path, secret_references, validate
 from .launch import ARGS_VARIABLE, frozen, relay_command
 from .registry import discover, for_flow
 
 EXIT_OK, EXIT_FAILED, EXIT_INVALID, EXIT_CANCELLED = 0, 1, 2, 130
+FROM_THE_PC = "on a server the cards come from the PC: open Credentials on the PC and use Send to server…"
+A_PC = "this is a PC: its cards are in Credentials; these commands are for a server"
+NO_KEYBOARD = ("this flow needs the server's key to read its secrets, and there is no keyboard to type it on (it was "
+               "started by another program): start it from a terminal, or let the server's scheduler run it")
 
 
 def _print_event(event: dict):
@@ -276,6 +280,8 @@ def cmd_run(args, home: Home) -> int:
     # Relative paths in a flow are relative to the flow file, wherever it is run from.
     os.chdir(flow.path.parent)
     registry = for_flow(discover(home.blocks_dir), flow.local_blocks)
+    if not credentials.ON_A_PC and not args.scheduled:
+        _key_by_hand(flow, registry, home, args.notify)
     sinks = [_print_json] if args.json_events else [_print_event]
     cancel = threading.Event()
 
@@ -340,6 +346,41 @@ def cmd_run(args, home: Home) -> int:
     if args.notify and result.status in ("success", "failed"):
         _notify(home, flow, result)
     return {"success": EXIT_OK, "failed": EXIT_FAILED, "cancelled": EXIT_CANCELLED}[result.status]
+
+
+def _key_by_hand(flow, registry, home: Home, notify: bool):
+    """A flow started by hand on a server (SV-5): if the server has its cards file and the flow needs a secret (its
+    blocks', or with --notify the notice email's), the key is asked on the terminal, hidden, three tries at most, and
+    the cards it opens are this run's. Without a terminal it stops at once."""
+    from . import cardfile
+
+    if not cardfile.exists(home.root) or not _needs_a_secret(flow, registry, home, notify):
+        return
+    if not sys.stdin.isatty():
+        raise credentials.CredentialError(NO_KEYBOARD)
+    for tries in range(3):
+        key = getpass.getpass("Key for this server's cards: ")
+        try:
+            if key:  # (an empty one is a wrong try)
+                credentials.use_server_cards(cardfile.read(home.root, key) or {})
+                return
+        except cardfile.CardFileError as e:
+            if e.why != "wrong-key":
+                raise credentials.CredentialError(e.message) from None
+        if tries < 2:
+            print("wrong key", file=sys.stderr)
+    raise credentials.CredentialError("wrong key")
+
+
+def _needs_a_secret(flow, registry, home: Home, notify: bool) -> bool:
+    if secret_references(flow, registry, home):
+        return True
+    if not notify:
+        return False
+    from .mail import notify_settings
+
+    events, to, smtp = notify_settings(home, flow.notify)
+    return bool(events and to and smtp and _secret_refs(home.connections().get(smtp)))
 
 
 def _claim(home: Home, flow, args, start_at):
@@ -420,7 +461,14 @@ def cmd_check(args, home: Home) -> int:
     return EXIT_INVALID if left else EXIT_OK
 
 
+def _on_a_pc():
+    """taskloom secret set | list | delete: on a server the cards come only from the PC (SV-1)."""
+    if not credentials.ON_A_PC:
+        raise credentials.CredentialError(FROM_THE_PC)
+
+
 def cmd_secret_set(args, home: Home) -> int:
+    _on_a_pc()
     if args.value:  # (on the command line, others could see it while the command runs, and it stays in history)
         print("error: taskloom secret set never takes the value on the command line: it asks for it (hidden as you "
               "type), or reads it from standard input with --stdin", file=sys.stderr)
@@ -437,15 +485,61 @@ def cmd_secret_set(args, home: Home) -> int:
 
 
 def cmd_secret_delete(args, home: Home) -> int:
+    _on_a_pc()
     credentials.remove(home.root, args.reference)
     print(f"deleted {args.reference} and its values")
     return EXIT_OK
 
 
 def cmd_secret_list(args, home: Home) -> int:
+    _on_a_pc()
     for line in credentials.listing(home.root):
         print(line)
     return EXIT_OK
+
+
+SERVER_FIELDS = {"receive": ("key", "cards"), "change-key": ("key", "new_key"), "start-over": ("new_key", "cards")}
+
+
+def cmd_secret_server(args, home: Home) -> int:
+    """taskloom secret receive | change-key | start-over, run on a server by the PC over SSH: one JSON object on
+    stdin (the key and the cards come only so: SV-2), one JSON line on stdout. Exit 0: done; 1: refused; 2: bad input,
+    or run on a PC. A refusal or bad input also says `error: <message>` on stderr."""
+    from . import cardfile
+
+    def answer(code: int, reply: dict) -> int:
+        print(json.dumps(reply))
+        if not reply["ok"]:
+            print(f"error: {reply['message']}", file=sys.stderr)
+        return code
+
+    try:
+        if credentials.ON_A_PC:
+            raise ValueError(A_PC)
+        try:
+            given = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+        except ValueError:
+            raise ValueError("what came on standard input is not one JSON object") from None
+        fields = SERVER_FIELDS[args.secret_command]
+        missing = [name for name in fields if not isinstance(given, dict) or name not in given]
+        if missing:
+            raise ValueError(f"what came on standard input has no {' and no '.join(missing)}")
+        if any(not isinstance(given[name], str) for name in fields if name != "cards"):
+            raise ValueError("a key is not text")
+        if "cards" in fields:
+            cardfile.check_cards(given["cards"])
+        if args.secret_command == "receive":
+            added, replaced, left_alone = cardfile.receive(home.root, given["key"], given["cards"])
+            return answer(EXIT_OK, {"ok": True, "added": added, "replaced": replaced, "left_alone": left_alone})
+        if args.secret_command == "change-key":
+            cardfile.change_key(home.root, given["key"], given["new_key"])
+        else:
+            cardfile.write(home.root, given["cards"], given["new_key"])
+        return answer(EXIT_OK, {"ok": True})
+    except cardfile.CardFileError as e:
+        return answer(EXIT_FAILED, {"ok": False, "why": e.why, "message": e.message})
+    except ValueError as e:
+        return answer(EXIT_INVALID, {"ok": False, "why": "bad-input", "message": str(e)})
 
 
 def cmd_scheduler(args, home: Home) -> int:
@@ -508,7 +602,12 @@ def cmd_editor(args, home: Home) -> int:
 
 def _at_start(home: Home) -> list[str]:
     """At each start of the packaged Windows Taskloom (any command): its Start menu and Startup entries start the
-    newest Taskloom (UP-2, UP-4), and older versions it installed are removed (UP-7). Returns what to tell."""
+    newest Taskloom (UP-2, UP-4), and older versions it installed are removed (UP-7). On a server: the files of an
+    older Taskloom's credentials it no longer reads (SV-12). Returns what to tell."""
+    if not credentials.ON_A_PC:
+        return [f"{home.root / name} is from an older Taskloom and is no longer read: this server's cards are in "
+                "cards.sealed, sent from the PC (Credentials → Send to server…); delete it"
+                for name in ("secrets.yaml", "credentials.yaml") if (home.root / name).exists()]
     if not (frozen() and sys.platform == "win32"):
         return []
     from . import entries, update
@@ -607,6 +706,13 @@ def main(argv=None) -> int:
     s = secret_sub.add_parser("delete", help="delete a key (CARD.key) or a whole card (CARD), and their values")
     s.add_argument("reference", metavar="CARD.key|CARD")
     s.set_defaults(func=cmd_secret_delete)
+    for name, what in (("receive", "add the cards sent from the PC to this server's (makes its file with the key sent "
+                                   "if there is none)"),
+                       ("change-key", "seal this server's cards with a new key"),
+                       ("start-over", "replace this server's cards, without its key, by those sent")):
+        s = secret_sub.add_parser(name, help=f"on a server, run by the PC (Send to server…): {what}; reads one JSON "
+                                             "object on standard input")
+        s.set_defaults(func=cmd_secret_server)
 
     args = parser.parse_args(argv)
     if args.home:  # (as TASKLOOM_HOME: also for the runs and services this process starts)
