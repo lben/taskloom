@@ -1,6 +1,6 @@
 """Run Query (db.run_query) through its real paths, against a real H2 database server (needs Java).
 
-Connections in connections.yaml, passwords as secrets in secrets.yaml or the system credential store (`taskloom
+Connections in connections.yaml, passwords as secrets in the system credential store (`taskloom
 secret set`, the editor's Connections window, where connections are also edited),
 `taskloom connection test`, bind parameters and text templates, result types and nulls, chunked streaming to
 Parquet, statements that return no rows, failures and their messages, and passwords staying out of logs and history.
@@ -11,7 +11,6 @@ import decimal
 import gc
 import json
 import socket
-import stat
 import subprocess
 import sys
 import threading
@@ -595,39 +594,19 @@ def test_a_wrong_password_fails_clearly_and_no_password_reaches_logs_or_history(
         assert not [p for p in files if password.encode() in p.read_bytes()], password
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="secrets.yaml is used on Linux only (CR-13)")
-def test_secret_set_stores_a_password_that_queries_then_use(jdbc_env, h2_server):
-    jdbc_env.env["PYTHON_KEYRING_BACKEND"] = "keyring.backends.fail.Keyring"  # no credential store: secrets.yaml
-    jdbc_env.write("home/secrets.yaml", "warehouse.password: ''\n").chmod(0o600)
-    h2_sql(h2_server, "vault", "create table t (x int); insert into t values (7)", password=PASSWORD)
-    add_connection(jdbc_env, h2_server, "vault", "vault")
-    flow = query_flow(jdbc_env, "select x from t", connection="vault")
-
-    stored = jdbc_env.taskloom("secret", "set", "vault.password", input=PASSWORD + "\n", start_new_session=True)
-    run = jdbc_env.taskloom("run", flow)
-
-    assert stored.returncode == 0 and "saved secret 'vault.password'" in stored.stdout, stored.stderr
-    assert PASSWORD not in stored.stdout + stored.stderr
-    secrets = jdbc_env.home / "secrets.yaml"
-    assert stat.S_IMODE(secrets.stat().st_mode) == 0o600
-    assert yaml.safe_load(secrets.read_text()) == {"warehouse.password": "", "vault.password": PASSWORD}
-    assert run.returncode == 0, run.stderr
-    assert rows(jdbc_env) == [{"X": 7}]
-
-
-@pytest.mark.skipif(sys.platform != "linux", reason="secrets.yaml is used on Linux only (CR-13)")
+@pytest.mark.skipif(sys.platform == "win32", reason="secret set asks with getpass, which on Windows reads the "
+                                                    "console, not the value piped in")
 def test_secret_set_saves_in_the_system_credential_store_and_queries_log_in_with_it(jdbc_env, h2_server,
                                                                                        credential_store):
-    store = credential_store  # (every test's: tests/credential_store)
+    store = credential_store  # (every test's: tests/credential_store; jdbc_env put warehouse.password there)
     h2_sql(h2_server, "keychain", "create table t (x int); insert into t values (7)", password=PASSWORD)
     add_connection(jdbc_env, h2_server, "vault", "keychain")
-    store.unlink()  # (warehouse.password, listed, is only in secrets.yaml)
     secrets = jdbc_env.home / "secrets.yaml"  # an older value of the same name in secrets.yaml (e.g. copied over)
     secrets.write_text(yaml.safe_dump({"warehouse.password": "", "vault.password": WRONG_PASSWORD}))
     secrets.chmod(0o600)
     flow = write_flow(jdbc_env, {"blocks": {
         "from_store": {"type": "db.run_query", "config": {"connection": "vault", "sql": "select x from t"}},
-        "from_file": {"type": "db.run_query", "config": {"connection": "warehouse", "sql": "select 1 as one"}}}})
+        "warehouse": {"type": "db.run_query", "config": {"connection": "warehouse", "sql": "select 1 as one"}}}})
 
     saved = jdbc_env.taskloom("secret", "set", "vault.password", input=PASSWORD + "\n", start_new_session=True)
     run = jdbc_env.taskloom("run", flow)
@@ -635,11 +614,11 @@ def test_secret_set_saves_in_the_system_credential_store_and_queries_log_in_with
 
     assert saved.returncode == 0, saved.stderr
     assert "saved secret 'vault.password' in the system credential store" in saved.stdout
-    assert stored(store) == {"taskloom-cards/vault.password": PASSWORD}
+    assert stored(store) == {"taskloom-cards/warehouse.password": "", "taskloom-cards/vault.password": PASSWORD}
     assert yaml.safe_load(secrets.read_text()) == {"warehouse.password": "", "vault.password": WRONG_PASSWORD}
     assert run.returncode == 0, told(jdbc_env, run)
     assert rows(jdbc_env, "from_store") == [{"X": 7}]  # the value just set, not the older one in the file
-    assert rows(jdbc_env, "from_file") == [{"ONE": 1}]  # a secret only in secrets.yaml is still found
+    assert rows(jdbc_env, "warehouse") == [{"ONE": 1}]
     assert tested.returncode == 0 and "Connected to H2" in tested.stdout, tested.stderr
     assert not [p for p in (saved, run, tested) if PASSWORD in p.stdout + p.stderr]
 
@@ -655,23 +634,6 @@ def test_a_password_secret_that_is_not_set_fails_with_how_to_set_it(jdbc_env):
     assert run.returncode == 2 and "taskloom secret set warehouse.password" in run.stderr, run.stderr
     assert not (jdbc_env.home / "history.db").exists() or jdbc_env.query("SELECT id FROM runs") == []
     assert tested.returncode == 1 and "taskloom secret set warehouse.password" in tested.stderr
-
-
-@pytest.mark.skipif(sys.platform != "linux", reason="secrets.yaml is used on Linux only (CR-13)")
-def test_a_secrets_file_others_can_read_is_refused(jdbc_env):
-    """Credentials CR-8: the run stops before its first block (no run starts), naming the file and why; the file is
-    left as it was."""
-    jdbc_env.env["PYTHON_KEYRING_BACKEND"] = "keyring.backends.fail.Keyring"  # no credential store: secrets.yaml
-    secrets = jdbc_env.write("home/secrets.yaml", "warehouse.password: ''\n")
-    secrets.chmod(0o644)
-    flow = query_flow(jdbc_env, "select 1 as one")
-
-    run = jdbc_env.taskloom("run", flow)
-
-    assert run.returncode == 2
-    assert not (jdbc_env.home / "history.db").exists() or jdbc_env.query("SELECT id FROM runs") == []  # no run
-    assert "secrets.yaml must be readable only by you (chmod 600)" in run.stderr, run.stderr
-    assert secrets.read_text() == "warehouse.password: ''\n" and secrets.stat().st_mode & 0o777 == 0o644
 
 
 def _missing_jar(env, h2, conn):

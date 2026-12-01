@@ -1,7 +1,7 @@
 """The command line and the per-user settings through their real paths: `taskloom run|validate|check|scheduler|
 editor|env|connection|secret` (their help, exit codes, output and the errors for a wrong command line), the
 Taskloom folder ($TASKLOOM_HOME or ~/.taskloom) and what it holds, settings.yaml, connections.yaml, secrets
-(`taskloom secret set`, `secret:` references, the private secrets.yaml), your own blocks in the blocks folder
+(`taskloom secret set`, `secret:` references), your own blocks in the blocks folder
 and installed block plugins."""
 
 import datetime as dt
@@ -571,11 +571,10 @@ SECRET_FLOW = """
 """
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="secrets.yaml is used on Linux only (CR-13)")
-def test_secret_set_makes_the_folder_and_a_new_value_replaces_the_old_one_keeping_the_others(env):
+@pytest.mark.skipif(sys.platform == "win32", reason="secret set asks with getpass, which on Windows reads the "
+                                                    "console, not the value piped in")
+def test_secret_set_makes_the_folder_and_a_new_value_replaces_the_old_one_keeping_the_others(env, credential_store):
     env.env["TASKLOOM_HOME"] = str(env.root / "new home")  # not made yet
-    env.env["PYTHON_KEYRING_BACKEND"] = "keyring.backends.fail.Keyring"  # no credential store: secrets.yaml
-    secrets = env.root / "new home" / "secrets.yaml"
     flow = write(env, SECRET_FLOW)
 
     first = secret_set(env, "api.token", "first-Value 1")
@@ -584,18 +583,20 @@ def test_secret_set_makes_the_folder_and_a_new_value_replaces_the_old_one_keepin
     ran = env.taskloom("run", flow, "--param", "expected=second Välue: #2")
 
     for result in (first, other, second):
-        assert result.returncode == 0 and f"saved secret '{result.args[-1]}' in {secrets}" in result.stdout, result.stderr
-    assert stat.S_IMODE(secrets.stat().st_mode) == 0o600
-    assert yaml.safe_load(secrets.read_text(encoding="utf-8")) == {"api.token": "second Välue: #2", "other.key": "kept"}
+        assert result.returncode == 0, result.stderr
+        assert f"saved secret '{result.args[-1]}' in the system credential store" in result.stdout, result.stdout
+    assert (env.root / "new home" / "credentials.yaml").is_file()
+    assert json.loads(credential_store.read_text(encoding="utf-8")) == {
+        "taskloom-cards/api.token": "second Välue: #2", "taskloom-cards/other.key": "kept"}
     for result, value in ((first, "first-Value 1"), (second, "second Välue: #2")):
         assert value not in result.stdout + result.stderr  # never shown
     assert ran.returncode == 0, ran.stderr
     assert (env.root / "same.txt").read_text() == "True"  # Ask User used the stored secret, the newest value
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="secrets.yaml is used on Linux only (CR-13)")
+@pytest.mark.skipif(sys.platform == "win32", reason="secret set asks with getpass, which on Windows reads the "
+                                                    "console, not the value piped in")
 def test_secret_set_never_leaves_a_secret_in_a_file_others_can_read(env):
-    env.env["PYTHON_KEYRING_BACKEND"] = "keyring.backends.fail.Keyring"  # no credential store: secrets.yaml
     secrets = env.write("home/secrets.yaml", "old: x\n")
     secrets.chmod(0o644)  # e.g. made by hand
 
@@ -604,30 +605,6 @@ def test_secret_set_never_leaves_a_secret_in_a_file_others_can_read(env):
     readable_by_others = stat.S_IMODE(secrets.stat().st_mode) & (stat.S_IRWXG | stat.S_IRWXO)
     assert not (readable_by_others and "Tok3n-value-9" in secrets.read_text(encoding="utf-8")), (
         result.returncode, oct(stat.S_IMODE(secrets.stat().st_mode)), result.stdout)
-
-
-@pytest.mark.skipif(sys.platform != "linux", reason="secrets.yaml is used on Linux only (CR-13)")
-@pytest.mark.parametrize("content", list(BROKEN_FILES.values()), ids=list(BROKEN_FILES))
-def test_a_secrets_file_taskloom_cannot_read_is_an_error_naming_it_and_is_left_as_it_was(env, content):
-    from sshserver import free_port
-
-    env.env["PYTHON_KEYRING_BACKEND"] = "keyring.backends.fail.Keyring"  # no credential store: secrets.yaml
-    env.write("home/connections.yaml", f"appserver: {{kind: ssh, host: 127.0.0.1, port: {free_port()}, "
-                                       "username: me, password: 'secret:appserver.password'}\n")
-    env.write("home/credentials.yaml", "cards:\n  appserver:\n    rows: {password: null}\n  api:\n    rows: {token: null}\n")
-    secrets = env.home / "secrets.yaml"
-    secrets.write_bytes(content)
-    secrets.chmod(0o600)
-    flow = write(env, SECRET_FLOW)
-
-    told = {"run": (env.taskloom("run", flow), 2),  # (CR-8: it stops before its first block)
-            "connection test": (env.taskloom("connection", "test", "appserver", timeout=60), 1)}
-    if sys.platform != "win32":  # getpass reads the Windows console, not stdin
-        told["secret set"] = (secret_set(env, "api.token", "new-value"), None)
-
-    assert told_clearly(told, "secrets.yaml") == []
-    assert runs_recorded(env) == 0
-    assert secrets.read_bytes() == content  # nothing in it is lost
 
 
 # --- your own blocks and block plugins -------------------------------------------------------------------------

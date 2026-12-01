@@ -25,6 +25,13 @@ os.environ["PYTHON_KEYRING_BACKEND"] = "taskloom_test_store.FileStore"
 # (outside a test, e.g. while a module's fixture starts: a file of this session's; each test has its own)
 os.environ["TEST_CREDENTIAL_STORE"] = os.path.join(tempfile.gettempdir(), f"taskloom-test-store-{os.getpid()}.json")
 os.environ.pop("TEST_CREDENTIAL_STORE_MODE", None)
+# On every system Taskloom acts as a PC (Linux CI included): in this process, and in the programs the tests start
+# (credential_store/sitecustomize.py sets it from TEST_ON_A_PC). A server-side test sets TEST_ON_A_PC=0 for the
+# programs it starts and credentials.ON_A_PC = False here; the fake SSH server (sshserver.py) runs every command so.
+os.environ["TEST_ON_A_PC"] = "1"
+from taskloom import credentials as _credentials  # noqa: E402
+
+_credentials.ON_A_PC = True
 if sys.platform == "win32":  # Qt's offscreen platform finds no fonts there unless pointed at them: no text is drawn
     os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"))
 

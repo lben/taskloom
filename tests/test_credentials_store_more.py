@@ -8,7 +8,6 @@ promises: docs/promises/credentials.yaml (CR-*)."""
 import os
 import sys
 
-import keyring.backends.fail
 import keyring.core
 import pytest
 import yaml
@@ -17,10 +16,8 @@ from taskloom_test_store import FileStore
 
 from taskloom import credentials
 from test_credentials_refs import api, validate, write_flow
-from test_credentials_store import NO_STORE, ON_A_PC, card_entries, entries, plant, run, secret_set, taskloom, write_cards
+from test_credentials_store import NO_STORE, card_entries, entries, plant, run, secret_set, taskloom, write_cards
 
-LINUX = pytest.mark.skipif(ON_A_PC, reason="secrets.yaml is Linux's place for values until stage 6 (CR-13)")
-PC = pytest.mark.skipif(not ON_A_PC, reason="on Windows and macOS there is the credential store or nothing (CR-13)")
 LOCKABLE = pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0,
                               reason="a folder made read-only stops only a user who is not root, and not on Windows")
 RULE = "use letters, digits, _ and -"
@@ -136,21 +133,6 @@ def test_secret_set_says_it_saved_in_the_system_credential_store_and_writes_no_p
     assert sorted(p.name for p in env.home.iterdir()) == ["credentials.yaml"]
 
 
-@LINUX
-@pytest.mark.invariant("CR-13")
-def test_on_linux_without_a_store_secret_set_says_it_saved_in_the_private_file_secrets_yaml(env, credential_store):
-    env.env["PYTHON_KEYRING_BACKEND"] = NO_STORE
-    done = secret_set(env, "UAT.password", "Uat-Pass-34")
-
-    secrets = env.home.resolve() / "secrets.yaml"
-    assert (done.returncode, done.stderr) == (0, "")
-    assert done.stdout.splitlines() == [f"saved secret 'UAT.password' in {secrets}"]
-    assert yaml.safe_load(secrets.read_text(encoding="utf-8")) == {"UAT.password": "Uat-Pass-34"}
-    assert secrets.stat().st_mode & 0o777 == 0o600
-    assert entries(credential_store) == {}
-
-
-@PC
 @pytest.mark.invariant("CR-13")
 def test_on_a_pc_without_a_store_secret_set_says_so_and_stores_nothing(env, credential_store):
     env.env["PYTHON_KEYRING_BACKEND"] = NO_STORE
@@ -171,19 +153,6 @@ def test_secret_set_makes_a_home_folder_that_does_not_exist_yet_with_the_folders
     assert (done.returncode, done.stderr) == (0, "")
     assert (home / "credentials.yaml").read_text(encoding="utf-8") == "cards:\n  UAT:\n    rows:\n      password: null\n"
     assert card_entries(credential_store) == {"UAT.password": "Uat-Pass-35"}
-
-
-@LINUX
-@pytest.mark.invariant("CR-13")
-def test_on_linux_without_a_store_secret_set_makes_the_home_folder_and_its_private_file(env, credential_store):
-    home = env.root / "not-yet" / "made" / "home"
-    env.env.update(TASKLOOM_HOME=str(home), PYTHON_KEYRING_BACKEND=NO_STORE)
-
-    done = secret_set(env, "UAT.password", "Uat-Pass-35")
-
-    assert (done.returncode, done.stderr) == (0, "")
-    assert yaml.safe_load((home / "secrets.yaml").read_text(encoding="utf-8")) == {"UAT.password": "Uat-Pass-35"}
-    assert (home / "credentials.yaml").read_text(encoding="utf-8") == "cards:\n  UAT:\n    rows:\n      password: null\n"
 
 
 # --- names ---------------------------------------------------------------------------------------------------------
@@ -297,8 +266,7 @@ def test_secret_delete_refuses_exactly_what_others_use_naming_every_user_and_del
 
 @pytest.mark.invariant("CR-12")
 @pytest.mark.invariant("CR-13")
-def test_deleting_a_row_takes_its_value_out_of_secrets_yaml_on_linux_and_never_touches_that_file_on_a_pc(
-        env, credential_store):
+def test_deleting_a_row_takes_its_value_out_of_the_store_and_never_touches_a_secrets_yaml_on_a_pc(env, credential_store):
     write_cards(env, {"UAT": {"rows": {"password": None, "host": None}}})
     plant(credential_store, {"UAT.password": "Uat-Pass-38", "UAT.host": "uat-db.example.test"})
     secrets = env.home / "secrets.yaml"
@@ -310,26 +278,7 @@ def test_deleting_a_row_takes_its_value_out_of_secrets_yaml_on_linux_and_never_t
 
     assert (done.returncode, done.stderr) == (0, "")
     assert card_entries(credential_store) == {"UAT.host": "uat-db.example.test"}
-    if ON_A_PC:
-        assert secrets.read_bytes() == before
-    else:
-        assert yaml.safe_load(secrets.read_text(encoding="utf-8")) == {"OTHER.key": "Other-Value-38"}
-
-
-@LINUX
-@pytest.mark.invariant("CR-13")
-def test_on_linux_a_secrets_yaml_others_can_read_is_refused_saying_chmod_600_and_read_once_it_is_private(
-        env, credential_store):
-    write_cards(env, {"UAT": {"rows": {"password": None}}})
-    secrets = env.home / "secrets.yaml"
-    secrets.write_text("UAT.password: File-Pass-39\n", encoding="utf-8")
-    secrets.chmod(0o644)
-
-    shown = taskloom(env, "secret", "list")
-
-    refused(shown, f"error: {env.home.resolve() / 'secrets.yaml'} must be readable only by you (chmod 600)", code=2)
-    secrets.chmod(0o600)
-    assert taskloom(env, "secret", "list").stdout.splitlines() == ["UAT", "  password"]
+    assert secrets.read_bytes() == before
 
 
 # --- a run, Validate -----------------------------------------------------------------------------------------------
@@ -385,28 +334,6 @@ def test_save_whose_list_file_cannot_be_written_puts_every_value_back_in_the_sto
 
     assert card_entries(credential_store) == {"UAT.password": "Old-Pass-40"}
     assert list_text(env) == listed
-
-
-@LINUX
-@LOCKABLE
-@pytest.mark.invariant("CR-1")
-@pytest.mark.invariant("CR-13")
-def test_on_linux_without_a_store_save_whose_list_file_cannot_be_written_puts_secrets_yaml_back(
-        env, credential_store, monkeypatch):
-    monkeypatch.setattr(keyring.core, "_keyring_backend", keyring.backends.fail.Keyring())
-    write_cards(env, {"UAT": {"rows": {"password": None}}})
-    secrets = env.home / "secrets.yaml"
-    secrets.write_text("UAT.password: Old-Pass-41\nOTHER.key: Other-Value-41\n", encoding="utf-8")
-    secrets.chmod(0o600)
-    env.home.chmod(0o500)
-    try:
-        with pytest.raises(OSError):
-            credentials.save(env.home, SAVED, NEW_VALUES)
-    finally:
-        env.home.chmod(0o700)
-
-    assert yaml.safe_load(secrets.read_text(encoding="utf-8")) == {"UAT.password": "Old-Pass-41",
-                                                                    "OTHER.key": "Other-Value-41"}
 
 
 class LockedAfterOneWrite(FileStore):

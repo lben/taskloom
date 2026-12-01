@@ -40,14 +40,35 @@ class SSHTestServer:
         self._thread = threading.Thread(target=self._loop.run_forever, daemon=True)
 
     async def _process(self, process):
+        # The command acts as a Taskloom on a server with no credential store (tests/credential_store/sitecustomize.py
+        # reads TEST_ON_A_PC), and reads what the client sends on the channel, ending where the client ends its input.
         proc = await asyncio.create_subprocess_shell(
-            process.command, cwd=self.home, env={**os.environ, "HOME": self.home},
-            stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+            process.command, cwd=self.home,
+            env={**os.environ, "HOME": self.home, "TEST_ON_A_PC": "0",
+                 "PYTHON_KEYRING_BACKEND": "keyring.backends.fail.Keyring"},
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
         )
-        out, err = await proc.communicate()
-        process.stdout.write(out.decode(errors="replace"))
-        process.stderr.write(err.decode(errors="replace"))
-        process.exit(proc.returncode)
+
+        async def feed():
+            try:
+                while data := await process.stdin.read(65536):
+                    proc.stdin.write(data.encode())
+                    await proc.stdin.drain()
+            except Exception:  # the client went away, or the command stopped reading
+                pass
+            finally:
+                proc.stdin.close()
+
+        feeding = asyncio.ensure_future(feed())
+        out, err = await asyncio.gather(proc.stdout.read(), proc.stderr.read())
+        await proc.wait()
+        feeding.cancel()
+        try:
+            process.stdout.write(out.decode(errors="replace"))
+            process.stderr.write(err.decode(errors="replace"))
+            process.exit(proc.returncode)
+        except Exception:  # the client went away before the command's answer
+            pass
 
     def _sftp(self, chan):
         home = self.home.encode()
