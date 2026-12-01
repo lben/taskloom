@@ -232,7 +232,8 @@ def test_one_byte_changed_in_any_part_is_refused_as_damaged_naming_the_file(tmp_
     assert refused(tmp_path, KEY, "damaged").message == damaged(path)
 
 
-ON_PURPOSE = {"format 0": (8, 0), "log2 n 13": (25, 13), "log2 n 19": (25, 19), "log2 n 255": (25, 255),
+ON_PURPOSE = {"magic": (0, None), "format 0": (8, 0),
+              "log2 n 13": (25, 13), "log2 n 19": (25, 19), "log2 n 255": (25, 255),
               "r 0": (26, 0), "r 9": (26, 9), "p 0": (27, 0), "p 5": (27, 5),
               "nonce": (60, None), "sealed bytes": (72, None), "the seal's tag": (-33, None)}
 
@@ -240,30 +241,66 @@ ON_PURPOSE = {"format 0": (8, 0), "log2 n 13": (25, 13), "log2 n 19": (25, 19), 
 @pytest.mark.invariant("SV-6")
 @pytest.mark.parametrize("at, byte", list(ON_PURPOSE.values()), ids=list(ON_PURPOSE))
 def test_a_file_changed_on_purpose_with_its_checksum_made_right_is_refused_as_damaged(tmp_path, at, byte):
-    """D4 for a deliberate change, the checksum computed again: a format 0, scrypt settings outside 14..18, 1..8, 1..4
-    (refused before they are used: n = 2**255 is never computed), and a changed nonce or sealed byte (the key check
-    still matches, the seal does not open): damaged, naming the file; never wrong key, never cards."""
+    """D4 for a deliberate change, the checksum computed again: another magic, a format 0, scrypt settings outside
+    14..18, 1..8, 1..4 (refused before they are used: n = 2**255 is never computed), and a changed nonce or sealed byte
+    (the key check still matches, the seal does not open): damaged, naming the file; never wrong key, never cards."""
     path = plant(tmp_path, checksum_fixed(changed(make(CARDS, KEY), at, byte)))
 
     assert refused(tmp_path, KEY, "damaged").message == damaged(path)
 
 
 @pytest.mark.invariant("SV-6")
-@pytest.mark.parametrize("text", [b"\xff\xfe not UTF-8", b"not JSON", b"[1, 2]", b'{"other": {}}', b'{"cards": [1]}',
-                                  b'{"cards": {"UAT": "a card that is text"}}'],
-                         ids=["not UTF-8", "not JSON", "a list", "no cards", "cards a list", "a card that is text"])
+@pytest.mark.parametrize("cut", [8, 87], ids=["the magic alone", "one byte shorter than the shortest file"])
+@pytest.mark.parametrize("key", [KEY, "not the key"], ids=["the key", "a wrong key"])
+def test_a_file_cut_short_with_its_checksum_made_right_is_refused_as_damaged_whatever_the_key(tmp_path, cut, key):
+    """D3 for a file cut short on purpose, its checksum computed again over what is left: the magic alone (40 bytes),
+    or a format-1 file one byte shorter than the shortest one (its head, the seal's tag and the checksum: 120 bytes):
+    damaged, with the key and with a wrong one; never newer, never wrong key."""
+    body = make(CARDS, KEY)[:-32][:cut]
+    path = plant(tmp_path, body + hashlib.sha256(body).digest())
+
+    assert refused(tmp_path, key, "damaged").message == damaged(path)
+
+
+@pytest.mark.invariant("SV-6")
+def test_the_shortest_file_answers_a_wrong_key_with_wrong_key(tmp_path):
+    """D3's other side: a file of the shortest length (120 bytes: its sealed text empty) is not cut short: a wrong key
+    is answered "wrong key"; with the key the seal opens, and an empty text is not cards: damaged."""
+    data = make(None, KEY, text=b"")
+    assert len(data) == 120
+    path = plant(tmp_path, data)
+
+    assert refused(tmp_path, "not the key", "wrong-key").message == "wrong key"
+    assert refused(tmp_path, KEY, "damaged").message == damaged(path)
+
+
+@pytest.mark.invariant("SV-6")
+@pytest.mark.parametrize("text", [
+    b"\xff\xfe not UTF-8", b"not JSON", b"[1, 2]", b'{"other": {}}', b'{"cards": [1]}',
+    b'{"cards": {"UAT": "a card that is text"}}',
+    b'{"cards": {"UAT": {"uses": null, "rows": {}, "values": {}}, "uat": {"uses": null, "rows": {}, "values": {}}}}',
+    b'{"cards": {"UAT": {"uses": null, "rows": {}, "values": {}, "note": "x"}}}',
+    b'{"cards": {"UAT": {"uses": null, "rows": [], "values": {}}}}',
+    b'{"cards": {"UAT": {"uses": null, "rows": {"token": null, "TOKEN": null}, "values": {}}}}',
+    b'{"cards": {"UAT": {"uses": null, "rows": {"token": 5}, "values": {}}}}',
+], ids=["not UTF-8", "not JSON", "a list", "no cards", "cards a list", "a card that is text",
+        "a card twice in other case", "a card with a field more", "rows a list", "a key twice in other case",
+        "a pointer that is a number"])
 def test_a_sealed_text_that_is_not_cards_is_refused_as_damaged(tmp_path, text):
-    """The seal opens with the key, but what it holds is not of the shape {"cards": {CARD: {...}}}: damaged."""
+    """The seal opens with the key, but what it holds is not of the shape {"cards": {CARD: {...}}} (as the PC would
+    send it: no name twice in any case, uses, rows and values only, rows a mapping, a pointer CARD.key): damaged."""
     path = plant(tmp_path, make(None, KEY, text=text))
 
     assert refused(tmp_path, KEY, "damaged").message == damaged(path)
 
 
 @pytest.mark.invariant("SV-6")
-@pytest.mark.parametrize("settings", [(14, 8, 1), (15, 2, 4)], ids=["log2 n 14", "log2 n 15, r 2, p 4"])
+@pytest.mark.parametrize("settings", [(14, 8, 1), (15, 2, 4), (18, 2, 1), (14, 1, 1)],
+                         ids=["log2 n 14", "log2 n 15, r 2, p 4", "log2 n 18", "r 1"])
 def test_a_file_with_other_scrypt_settings_in_range_opens(tmp_path, settings):
-    """Settings inside 14..18, 1..8, 1..4 are read as the file says (a later Taskloom may choose them). (Not r 1
-    with log2 n 16 or more: scrypt itself refuses those, n must be below 2 ** (16 r).)"""
+    """Settings inside 14..18, 1..8, 1..4, the ends included, are read as the file says (a later Taskloom may choose
+    them). (Not r 1 with log2 n 16 or more: scrypt itself refuses those, n must be below 2 ** (16 r); log2 n 18 with
+    r 2 needs 64 MiB.)"""
     plant(tmp_path, make(CARDS, KEY, settings=settings))
 
     assert cardfile.read(tmp_path, KEY) == CARDS
@@ -272,12 +309,14 @@ def test_a_file_with_other_scrypt_settings_in_range_opens(tmp_path, settings):
 
 @pytest.mark.invariant("SV-6")
 @pytest.mark.parametrize("fmt", [2, 255])
-@pytest.mark.parametrize("body", ["of format 1's layout", "of another layout"])
+@pytest.mark.parametrize("body", ["of format 1's layout", "of another layout", "of the format byte alone"])
 def test_a_file_from_a_newer_taskloom_is_refused_saying_so_with_this_version(tmp_path, fmt, body):
-    """D5: a format above 1 with its checksum right, whether the rest is laid out as format 1 or not at all: newer,
-    naming the file and this Taskloom's version; never damaged."""
+    """D5: a format above 1 with its checksum right, whether the rest is laid out as format 1, otherwise, or not there
+    at all (the magic, the format byte and the checksum: the shortest file a later format can have): newer, naming
+    the file and this Taskloom's version; never damaged."""
     data = (make(CARDS, KEY, fmt=fmt) if body == "of format 1's layout"
-            else checksum_fixed(MAGIC + bytes([fmt]) + os.urandom(150) + bytes(32)))
+            else checksum_fixed(MAGIC + bytes([fmt]) + os.urandom(150) + bytes(32)) if body == "of another layout"
+            else checksum_fixed(MAGIC + bytes([fmt]) + bytes(32)))
     path = plant(tmp_path, data)
 
     error = refused(tmp_path, KEY, "newer")

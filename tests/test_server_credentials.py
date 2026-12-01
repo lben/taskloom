@@ -40,6 +40,7 @@ import select  # noqa: E402
 
 from taskloom import cardfile, credentials, ssh  # noqa: E402
 from taskloom.config import Home  # noqa: E402
+from taskloom.scheduler import acquire_lock  # noqa: E402
 from test_credentials_refs import python, write_flow  # noqa: E402
 from test_credentials_store import LONG, NO_STORE, entries, plant, taskloom, write_cards  # noqa: E402
 
@@ -53,7 +54,11 @@ NO_KEYBOARD = ("this flow needs the server's key to read its secrets, and there 
 SERVER_ONLY = "on a server the cards come from the PC: open Credentials on the PC and use Send to server…"
 A_PC = "this is a PC: its cards are in Credentials; these commands are for a server"
 NO_CARDS_YET = "there are no cards on this server yet"
-TOKEN = "Tök€n-Ω\nzweite Zeile 7"
+DOOR_NOT_OPEN = ("the scheduler runs but its unlock door is not open: it told why when it started (in scheduler.log "
+                 "when the PC started it)")
+EMPTY_KEY = "the key is empty: choose a key of at least one character"
+NAMES = "use letters, digits, _ and -"
+TOKEN ="Tök€n-Ω\nzweite Zeile 7"
 CARDS = {"UAT": {"uses": None, "rows": {"token": None, "host": None}, "values": {"token": TOKEN, "host": "uat-host-7"}},
          "DEFAULT": {"uses": "UAT", "rows": {"archive": "PROD.password"}, "values": {}},
          "PROD": {"uses": None, "rows": {"password": None}, "values": {"password": "Prod-Pass-8"}}}
@@ -95,7 +100,17 @@ def command(remote, words: str, payload, role: str = "") -> SimpleNamespace:
     """`taskloom secret WORDS` run on the server as the PC runs it: over SSH, `payload` (JSON, or bytes as they are)
     on its standard input. Its exit code, what it printed and its reply (the JSON line it printed, or None)."""
     data = payload if isinstance(payload, bytes) else json.dumps(payload).encode("utf-8")
-    code, out, err = remote.session.run(there(remote, words, role), input=data)
+    return answered(*remote.session.run(there(remote, words, role), input=data))
+
+
+def on_the_server(env, *words, payload) -> SimpleNamespace:
+    """`taskloom WORDS` run on the server itself (`env` as a server: on_server), `payload` (JSON) on its standard
+    input; as command() gives it."""
+    result = taskloom(env, *words, stdin=json.dumps(payload))
+    return answered(result.returncode, result.stdout, result.stderr)
+
+
+def answered(code: int, out: str, err: str) -> SimpleNamespace:
     lines = out.splitlines()
     try:
         reply = json.loads(lines[0]) if len(lines) == 1 else None
@@ -120,9 +135,14 @@ def refused(answer, message: str, why: str | None = None):
     assert f"error: {message}" in answer.err.splitlines(), answer
 
 
-def bad_input(answer):
+def bad_input(answer, message: str | None = None):
+    """Bad input: exit 2, no traceback; with `message`, answered as a refusal is, with why bad-input: {"ok": false,
+    "why": "bad-input", "message"} on stdout and `error: <message>` on stderr."""
     assert answer.code == 2, answer
     assert "Traceback" not in answer.out + answer.err, answer
+    if message is not None:
+        assert answer.reply == {"ok": False, "why": "bad-input", "message": message}, answer
+        assert f"error: {message}" in answer.err.splitlines(), answer
 
 
 def sealed(remote):
@@ -152,6 +172,7 @@ def test_cards_sent_to_a_server_with_none_make_its_file_and_only_that_key_opens_
     first = command(remote, "receive", {"key": KEY, "cards": CARDS})
 
     done(first, added=["UAT", "DEFAULT", "PROD"], replaced=[], left_alone=[])
+    assert first.reply["scheduler"] == "none", first.reply  # (no scheduler runs there)
     assert cardfile.read(remote.folder, KEY) == CARDS
     assert sealed(remote).stat().st_mode & 0o777 == 0o600
     before = sealed(remote).read_bytes()
@@ -172,38 +193,76 @@ def test_cards_sent_to_a_server_with_none_make_its_file_and_only_that_key_opens_
 @pytest.mark.invariant("SV-11")
 def test_an_empty_key_is_refused_when_it_is_chosen_and_nothing_is_written(env, remote):
     """C3: an empty key for a server with no cards yet, an empty new key in change-key and in start-over: bad input
-    (exit 2); no file is made, and a file there keeps its bytes and its key."""
-    bad_input(command(remote, "receive", {"key": "", "cards": CARDS}))
+    (exit 2), saying the key is empty; no file is made, and a file there keeps its bytes and its key."""
+    bad_input(command(remote, "receive", {"key": "", "cards": CARDS}), EMPTY_KEY)
     assert not sealed(remote).exists()
 
     done(command(remote, "receive", {"key": KEY, "cards": CARDS}))
     before = sealed(remote).read_bytes()
 
-    bad_input(command(remote, "change-key", {"key": KEY, "new_key": ""}))
-    bad_input(command(remote, "start-over", {"new_key": "", "cards": OPS}))
+    bad_input(command(remote, "change-key", {"key": KEY, "new_key": ""}), EMPTY_KEY)
+    bad_input(command(remote, "start-over", {"new_key": "", "cards": OPS}), EMPTY_KEY)
 
     assert sealed(remote).read_bytes() == before
     assert cardfile.read(remote.folder, KEY) == CARDS
 
 
 @pytest.mark.invariant("SV-7")
-@pytest.mark.parametrize("words, payload", [
-    ("receive", b"not JSON"),
-    ("receive", {"cards": OPS}),
-    ("receive", {"key": KEY}),
-    ("receive", {"key": KEY, "cards": {"O PS": OPS["OPS"]}}),
-    ("receive", {"key": KEY, "cards": {"O.PS": OPS["OPS"]}}),
-    ("change-key", {"key": KEY}),
-    ("start-over", {"new_key": OTHER_KEY}),
+@pytest.mark.parametrize("words, payload, message", [
+    ("receive", b"not JSON", "what came on standard input is not one JSON object"),
+    ("receive", {"cards": OPS}, "what came on standard input has no key"),
+    ("receive", {"key": KEY}, "what came on standard input has no cards"),
+    ("receive", {"key": KEY, "cards": {"O PS": OPS["OPS"]}}, f"the card 'O PS' holds a space: {NAMES}"),
+    ("receive", {"key": KEY, "cards": {"O.PS": OPS["OPS"]}},
+     f"the card 'O.PS' holds a dot, which separates the card and the key: {NAMES}"),
+    ("change-key", {"key": KEY}, "what came on standard input has no new_key"),
+    ("start-over", {"new_key": OTHER_KEY}, "what came on standard input has no cards"),
 ], ids=["not JSON", "no key", "no cards", "a card name with a space", "a card name with a dot", "no new key",
         "start over without cards"])
-def test_bad_input_is_refused_with_exit_code_2_and_the_file_is_left_as_it_was(env, remote, words, payload):
+def test_bad_input_is_refused_with_exit_code_2_and_the_file_is_left_as_it_was(env, remote, words, payload, message):
+    """Bad input answers as a refusal does, with why bad-input, saying what is wrong (the PC shows it)."""
     done(command(remote, "receive", {"key": KEY, "cards": CARDS}))
     before = sealed(remote).read_bytes()
 
-    bad_input(command(remote, words, payload))
+    bad_input(command(remote, words, payload), message)
 
     assert sealed(remote).read_bytes() == before
+    assert leftovers(remote.folder) == []
+
+
+@pytest.mark.invariant("SV-7")
+def test_bad_input_in_the_cards_sent_says_what_is_wrong_and_the_file_is_left_as_it_was(env, remote):
+    """The cards on standard input are checked whole, as the PC makes them (names as it allows, none twice in any
+    case, uses, rows and values only, rows and values mappings, a pointer CARD.key, values text; the keys text): each
+    receive of cards otherwise is bad input saying what is wrong, and the file keeps its bytes."""
+    done(command(remote, "receive", {"key": KEY, "cards": CARDS}))
+    before = sealed(remote).read_bytes()
+    ops = OPS["OPS"]
+
+    for payload, message in [
+        ({}, "what came on standard input has no key and no cards"),
+        ({"key": 5, "cards": OPS}, "a key is not text"),
+        ({"key": KEY, "cards": [1]}, "the cards are not a mapping of card names to cards"),
+        ({"key": KEY, "cards": {"OPS": ops, "ops": ops}}, "the card OPS is there twice (upper and lower case are one "
+                                                          "name)"),
+        ({"key": KEY, "cards": {"OPS": {**ops, "note": "x"}}}, "card OPS: give its uses, rows and values, and nothing "
+                                                               "else"),
+        ({"key": KEY, "cards": {"OPS": {**ops, "rows": []}}},
+         "card OPS: its rows and values are mappings of key names"),
+        ({"key": KEY, "cards": {"OPS": {**ops, "uses": "U AT"}}}, f"the card it uses 'U AT' holds a space: {NAMES}"),
+        ({"key": KEY, "cards": {"OPS": {**ops, "rows": {"to ken": None}}}}, f"the key 'to ken' holds a space: {NAMES}"),
+        ({"key": KEY, "cards": {"OPS": {**ops, "rows": {"token": None, "TOKEN": None}}}},
+         "card OPS: the key token is there twice (upper and lower case are one name)"),
+        ({"key": KEY, "cards": {"OPS": {**ops, "rows": {"token": 5}}}},
+         "'5' is not a credential: a reference needs CARD.key, a card and one of its keys (e.g. UAT.password)"),
+        ({"key": KEY, "cards": {"OPS": {**ops, "values": {"to ken": "x"}}}},
+         f"the key 'to ken' holds a space: {NAMES}"),
+        ({"key": KEY, "cards": {"OPS": {**ops, "values": {"token": 5}}}}, "card OPS: the value of token is not text"),
+    ]:
+        bad_input(command(remote, "receive", payload), message)
+
+    assert sealed(remote).read_bytes() == before
+    assert cardfile.read(remote.folder, KEY) == CARDS
     assert leftovers(remote.folder) == []
 
 
@@ -300,7 +359,7 @@ def test_after_a_key_change_the_old_key_gets_wrong_key_and_the_new_one_opens_the
 
 @pytest.mark.invariant("SV-11")
 def test_a_key_change_on_a_server_with_no_cards_is_refused_saying_so(env, remote):
-    refused(command(remote, "change-key", {"key": KEY, "new_key": OTHER_KEY}), NO_CARDS_YET)
+    refused(command(remote, "change-key", {"key": KEY, "new_key": OTHER_KEY}), NO_CARDS_YET, "no-cards")
 
     assert not sealed(remote).exists()
 
@@ -355,6 +414,49 @@ def test_a_connection_dropped_while_sending_leaves_the_servers_file_old_or_new_n
     send_then_drop(data, "all", end_input=True)
     assert cardfile.read(remote.folder, KEY) in (CARDS, {**CARDS, **OPS})
     assert leftovers(remote.folder) == []
+
+
+# --- `taskloom scheduler unlock` and `taskloom secret status` on the server ----------------------------------------
+
+@pytest.mark.invariant("SV-2")
+def test_unlock_with_no_scheduler_running_and_no_cards_is_refused_saying_there_are_none_yet(on_server):
+    """Nothing to unlock and no file to check the key against: refused (exit 1, no-cards), saying so; no file made."""
+    env = on_server
+
+    refused(on_the_server(env, "scheduler", "unlock", payload={"key": KEY}), NO_CARDS_YET, "no-cards")
+
+    assert not (env.home / "cards.sealed").exists()
+
+
+@pytest.mark.invariant("SV-2")
+def test_unlock_while_a_scheduler_runs_with_no_door_open_is_refused_saying_where_it_told_why(on_server):
+    """A scheduler runs (it holds the Taskloom folder's lock, as `taskloom scheduler` does) but no unlock door is
+    open: refused (exit 1, why door), saying so and where the scheduler told why."""
+    env = on_server
+    cardfile.write(env.home, CARDS, KEY)
+    lock = acquire_lock(Home(env.home))
+    try:
+        answer = on_the_server(env, "scheduler", "unlock", payload={"key": KEY})
+    finally:
+        lock.close()
+
+    refused(answer, DOOR_NOT_OPEN, "door")
+
+
+@pytest.mark.invariant("SV-7")
+def test_status_as_a_scheduler_starts_says_it_runs(on_server):
+    """`taskloom secret status` while a scheduler has taken the Taskloom folder's lock and written no heartbeat yet:
+    exit 0, no file, and a scheduler that runs (locked or not, never "none")."""
+    env = on_server
+    lock = acquire_lock(Home(env.home))
+    try:
+        answer = on_the_server(env, "secret", "status", payload={})
+    finally:
+        lock.close()
+
+    assert not (env.home / "scheduler.heartbeat").exists()
+    assert answer.code == 0 and answer.reply in ({"ok": True, "file": False, "scheduler": "locked"},
+                                                 {"ok": True, "file": False, "scheduler": "unlocked"}), answer
 
 
 # --- a flow started by hand on the server (A6, F1-F4, I1) ---------------------------------------------------------
@@ -475,6 +577,42 @@ def test_a_flow_started_by_another_program_stops_at_once_saying_why_and_asks_not
     assert NO_KEYBOARD in result.stderr, result.stderr
     assert PROMPT not in result.stdout + result.stderr
     assert got(env) is None and runs(env) == 0
+
+
+@pytest.mark.invariant("SV-7")
+def test_a_flow_started_by_hand_gets_a_key_its_card_takes_from_the_card_it_uses(on_server):
+    """F1 through a card's uses (CR-3 on the server): DEFAULT has no row token and uses UAT; a flow started on a
+    terminal that reads DEFAULT.token gets UAT's value, once the key is typed."""
+    env = on_server
+    cardfile.write(env.home, CARDS, KEY)
+    path = write_flow(env, {"use": python(
+        'import json\njson.dump(str(secret("DEFAULT.token")), open("got.json", "w", encoding="utf-8"))')}, name="uses")
+
+    terminal = Terminal(env, "run", path)
+    code = terminal.type_when_asked([KEY])
+
+    assert code == 0, terminal.screen
+    assert got(env) == TOKEN
+
+
+@pytest.mark.invariant("SV-4")
+@pytest.mark.invariant("SV-5")
+def test_a_flow_started_by_another_program_that_builds_a_secrets_name_stops_saying_the_server_is_locked(on_server):
+    """The server has cards; a flow whose Python builds the name of the secret it reads while it runs (so nothing sees
+    before it starts that it needs the key, and nothing asks), started by another program: it stops with "the server
+    is locked: the PC has not given the key yet", and gets no value."""
+    env = on_server
+    cardfile.write(env.home, CARDS, KEY)
+    path = write_flow(env, {"use": python('import json\nvalue = ctx.home.get_secret("UAT." + "token")\n'
+                                          'json.dump(str(value), open("got.json", "w", encoding="utf-8"))')},
+                      name="built")
+
+    result = by_another_program(env, "run", path)
+
+    assert result.returncode == 1, result
+    assert credentials.LOCKED in result.stdout + result.stderr, result
+    assert PROMPT not in result.stdout + result.stderr and NO_KEYBOARD not in result.stderr, result
+    assert got(env) is None
 
 
 @pytest.mark.invariant("SV-5")
