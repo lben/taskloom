@@ -919,7 +919,11 @@ class Scheduler:
         self._sending = [t for t in self._sending if t.is_alive()] + ([sending] if sending else [])
 
     def _write_heartbeat(self):
-        (self.home.root / "scheduler.heartbeat").write_text(f"{int(time.time())}{' locked' if self.locked else ''}")
+        path = self.home.root / "scheduler.heartbeat"
+        try:  # (whole: one rewritten in place reads empty for an instant, and empty reads as unlocked)
+            _write_whole(path, f"{int(time.time())}{' locked' if self.locked else ''}")
+        except OSError as e:  # (said of the heartbeat, not of the file it is written to first, named anew each time)
+            raise (OSError(e.errno, e.strerror, str(path)) if e.strerror else e) from None
 
     def wait_for_runs(self, timeout: float = 120):
         """Poll until every started and queued run has finished and every email is sent (used by tests)."""
