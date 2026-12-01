@@ -179,6 +179,41 @@ def test_a_run_that_crashes_is_told_with_its_exit_code_and_an_email_that_cannot_
 
 
 @pytest.mark.invariant("SCH-13")
+def test_a_service_turned_off_while_its_email_is_being_sent_ends_only_once_it_is_sent(env, runs):
+    """The service turns off once its last emails are sent (they are sent on their own, and would end with it): nightly
+    crashes and asks for failure emails, through a mail server that takes the connection and does not answer yet, and
+    you turn the service off. It stays on while that email is being sent, and turns off once it has been tried (the
+    server gone: you are told it was not sent)."""
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(8)
+    write(env.home / "settings.yaml", "smtp_connection: mailer\n")
+    write(env.home / "connections.yaml", f"mailer:\n  kind: smtp\n  host: 127.0.0.1\n  port: {server.getsockname()[1]}"
+                                         "\n  sender: taskloom@example.com\n")
+    schedule(env.home, env.root, {"nightly": flow_yaml(one_off(T), notify=FAILURE_EMAILS)})
+    runs.recording.add("nightly")
+    runs.holding.add("nightly")
+    told = []
+    service = runs.service(env.home, lambda title, message: told.append(f"{title}: {message}"))
+    at(service, runs, T)
+    [run] = runs.of("nightly")
+    run.end(-9)
+    try:
+        check(service, runs, T + dt.timedelta(seconds=5))  # (its crash told, the email being sent)
+        request_turn_off(Home(env.home), {})
+        check(service, runs, T + dt.timedelta(seconds=10))
+        assert not service.off, f"the service turned off while its last email was being sent: {told}"
+    finally:
+        server.close()  # (the email cannot be sent now)
+    deadline = time.monotonic() + 30
+    while not service.off and time.monotonic() < deadline:
+        check(service, runs, T + dt.timedelta(seconds=15))
+        time.sleep(0.1)
+    assert service.off, "the service did not turn off once its last email had been tried"
+    assert [t for t in told if t.startswith("Cannot send email:")], f"not told the email was not sent: {told}"
+
+
+@pytest.mark.invariant("SCH-13")
 def test_a_run_going_when_the_service_started_again_whose_program_has_gone_is_told_as_crashed(env, runs):
     """README (A run that crashes): its error says "crashed: the run process stopped unexpectedly", and you get a
     desktop message, also for a run that was going when the service started again. nightly's run began under a service

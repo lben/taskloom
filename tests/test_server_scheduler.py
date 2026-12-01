@@ -53,6 +53,8 @@ CARDS2 = {"UAT": {"uses": None, "rows": {"token": None, "host": None},
                   "values": {"token": "new-Token-2", "host": "uat-host-8"}}}
 VALUES = [KEY, TOKEN, "uat-host-7", "Prod-Pass-8"]
 UNLOCKED_NOTE = "Scheduler unlocked: the PC gave it the key: the runs that need a secret run from now on"
+LOCKED_NOTE = ("Scheduler locked: its cards file was written since the PC gave it the key, and the new key did not reach "
+               "it: the runs that need a secret wait until the PC unlocks it")
 
 
 def at(clock: str) -> dt.datetime:
@@ -699,7 +701,7 @@ def test_cards_written_without_their_key_reaching_the_unlocked_scheduler_lock_it
     unlock(scheduler)
     drain(scheduler, at("06:31:00"), box.runs)
     assert began(box, "needs") == ["06:31"] and first_line(box.runs.of("needs")[0]) == {"cards": CARDS}
-    before = len(box.runs.started)
+    before, told = len(box.runs.started), len(box.notes)
 
     if write == "receive":
         cardfile.receive(box.home, KEY, CARDS2)
@@ -713,6 +715,7 @@ def test_cards_written_without_their_key_reaching_the_unlocked_scheduler_lock_it
     assert began(box, "plain") == ["06:31", "06:32"]
     assert [first_line(r) for r in box.runs.started[before:]] == [{"locked": True}]
     assert [n for n in box.notes if n.startswith("waiting")] == [waiting("needs", "06:32")], box.notes
+    assert [n for n in box.notes[told:] if not n.startswith("waiting")] == [LOCKED_NOTE], box.notes[told:]
     assert locked(box)
     box.env.env.update(TEST_ON_A_PC="0", PYTHON_KEYRING_BACKEND=NO_STORE)
     status = taskloom(box.env, "secret", "status", stdin="{}")
