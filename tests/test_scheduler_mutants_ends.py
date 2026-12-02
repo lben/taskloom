@@ -9,8 +9,10 @@ real run does (Begins), and keep its output open after its process has ended."""
 
 import contextlib
 import datetime as dt
+import errno
 import json
 import os
+import re
 import socket
 import sqlite3
 import subprocess
@@ -175,6 +177,41 @@ def test_a_run_that_crashes_is_told_with_its_exit_code_and_an_email_that_cannot_
     assert statuses(env.home, "nightly") == ["failed"]
     [message] = crashed(told, "nightly") or [None]
     assert message and "exit code" in message and says(message, 9), f"not told the exit code: {told}"
+    assert [t for t in told if t.startswith("Cannot send email:")], f"not told the email was not sent: {told}"
+
+
+@pytest.mark.invariant("SCH-13")
+def test_a_service_turned_off_while_its_email_is_being_sent_ends_only_once_it_is_sent(env, runs):
+    """The service turns off once its last emails are sent (they are sent on their own, and would end with it): nightly
+    crashes and asks for failure emails, through a mail server that takes the connection and does not answer yet, and
+    you turn the service off. It stays on while that email is being sent, and turns off once it has been tried (the
+    server gone: you are told it was not sent)."""
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(8)
+    write(env.home / "settings.yaml", "smtp_connection: mailer\n")
+    write(env.home / "connections.yaml", f"mailer:\n  kind: smtp\n  host: 127.0.0.1\n  port: {server.getsockname()[1]}"
+                                         "\n  sender: taskloom@example.com\n")
+    schedule(env.home, env.root, {"nightly": flow_yaml(one_off(T), notify=FAILURE_EMAILS)})
+    runs.recording.add("nightly")
+    runs.holding.add("nightly")
+    told = []
+    service = runs.service(env.home, lambda title, message: told.append(f"{title}: {message}"))
+    at(service, runs, T)
+    [run] = runs.of("nightly")
+    run.end(-9)
+    try:
+        check(service, runs, T + dt.timedelta(seconds=5))  # (its crash told, the email being sent)
+        request_turn_off(Home(env.home), {})
+        check(service, runs, T + dt.timedelta(seconds=10))
+        assert not service.off, f"the service turned off while its last email was being sent: {told}"
+    finally:
+        server.close()  # (the email cannot be sent now)
+    deadline = time.monotonic() + 30
+    while not service.off and time.monotonic() < deadline:
+        check(service, runs, T + dt.timedelta(seconds=15))
+        time.sleep(0.1)
+    assert service.off, "the service did not turn off once its last email had been tried"
     assert [t for t in told if t.startswith("Cannot send email:")], f"not told the email was not sent: {told}"
 
 
@@ -457,6 +494,44 @@ def test_each_check_leaves_its_heartbeat_under_the_name_the_keeper_reads(env, ru
 
     assert "scheduler.heartbeat" in os.listdir(env.home)
     assert before <= int((env.home / "scheduler.heartbeat").read_text()) <= time.time()
+
+
+@pytest.mark.charter("C10")
+@pytest.mark.invariant("SCH-14")
+@pytest.mark.parametrize("why", ["a folder in its place", "kept open by another program"])
+def test_a_heartbeat_that_cannot_be_written_is_told_once_by_its_own_name_in_plain_words(env, runs, monkeypatch, why):
+    """Checks whose heartbeat (scheduler.heartbeat) cannot be written fail. The service tells it at the first one and
+    not again while the reason stays the same (C10): naming the heartbeat by its path with the system's reason in plain
+    words, never the file written beside it first (a new name at each check) nor Python's [Errno n] or None. Kept open
+    by another program is what Windows answers when a file someone has open cannot be replaced: Taskloom says so in
+    its own words. (One check as both services make it: serve and the tray icon's, which the mutation run leaves out.)"""
+    from taskloom.scheduler import _check_once
+    beat, told = env.home / "scheduler.heartbeat", []
+    service = runs.service(env.home, lambda title, message: told.append(f"{title}: {message}"))
+    if why == "a folder in its place":
+        beat.mkdir()
+    else:
+        replace = os.replace
+
+        def refused(src, dst, *rest, **kwargs):
+            if Path(dst) == beat:
+                raise PermissionError(errno.EACCES, "Access is denied")
+            return replace(src, dst, *rest, **kwargs)
+        monkeypatch.setattr(os, "replace", refused)
+
+    failed = None
+    for _ in range(3):
+        failed = _check_once(service, failed)[1]
+
+    about = [t for t in told if t.startswith("A check failed")]
+    assert len(about) == 1, f"over 3 failing checks, told {len(about)} times: {about}"
+    [message] = about
+    assert str(beat) in message and not re.search(r"\.part|\[Errno|None", message), message
+    reason = (f"{beat} could not be saved: another program kept it open; nothing was changed, try again"
+              if why == "kept open by another program" else f"{os.strerror(errno.EISDIR)}: {beat}")
+    if why == "kept open by another program" or sys.platform != "win32":  # (Windows answers a folder as kept open)
+        assert message == f"A check failed: the scheduler service could not finish a check ({reason}); it goes on " \
+                          "checking", message
 
 
 TOLD_THEN_ENDS = """\

@@ -94,6 +94,7 @@ scope:
         - tests/test_paths_cli_config.py -k at_login
         - tests/test_paths_scheduler.py -k "starting_at_login or start_at_login"
         - tests/test_scheduler_service_calls.py -k at_login
+        - tests/test_server_credentials.py -k old_plain_file
     # The editor starts this version's scheduler service also when an older one runs, which it then takes over.
     - mutate:
         - taskloom/editor/window.py MainWindow._scheduler_to_start

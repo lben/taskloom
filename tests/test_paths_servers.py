@@ -25,7 +25,7 @@ import pytest
 import yaml
 
 from conftest import REPO
-from sshserver import PASSWORD, USER, SSHTestServer, free_port
+from sshserver import PASSWORD, USER, SSHTestServer, _Auth, free_port
 from taskloom.config import Home
 from test_servers import _kill_from_pid_file
 
@@ -243,6 +243,30 @@ class _OneCommandServer(SSHTestServer):
         return self
 
 
+class _BytesServer(SSHTestServer):
+    """The test server, but what a command prints reaches the client as the bytes it printed, as on a real server (the
+    test server passes it on as UTF-8 text)."""
+
+    async def _process(self, process):
+        proc = await asyncio.create_subprocess_shell(
+            process.command, cwd=self.home, env={**os.environ, "HOME": self.home},
+            stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        out, err = await proc.communicate()
+        process.stdout.write(out)
+        process.stderr.write(err)
+        process.exit(proc.returncode)
+
+    def start(self):
+        self._thread.start()
+
+        async def listen():
+            return await asyncssh.listen("127.0.0.1", self.port, server_factory=_Auth, server_host_keys=[self.host_key],
+                                         process_factory=self._process, encoding=None)
+
+        self._acceptor = asyncio.run_coroutine_threadsafe(listen(), self._loop).result(10)
+        return self
+
+
 # --- SSH Command ----------------------------------------------------------------------------------------
 
 def test_ssh_command_gives_what_it_printed_and_its_exit_code(env, server):
@@ -313,11 +337,33 @@ def test_ssh_command_with_single_braces_is_refused_before_anything_runs(env, ser
 def test_ssh_command_large_output_arrives_complete_and_in_order(env, server):
     code = "import sys\nfor i in range(200000): print(i)\nsys.stderr.write('e' * 300000)"
     (server.home_path / "big.py").write_text(code)
-    result, _, status = _run(env, {"cmd": _ssh(f"{PY} big.py"), "out": _save("stdout.json")}, ["cmd.stdout -> out.input"])
+    result, run_id, status = _run(env, {"cmd": _ssh(f"{PY} big.py"), "out": _save("stdout.json")},
+                                  ["cmd.stdout -> out.input"])
 
     assert result.returncode == 0, result.stderr[-2000:]
     assert status["cmd"] == "success"
     assert _saved(env, "stdout.json") == "".join(f"{i}\n" for i in range(200000))
+    assert ("WARNING", "e" * 300000) in _logs(env, run_id, "cmd")  # (its error output, whole: more than 64 KiB)
+
+
+def test_ssh_command_output_not_in_utf8_arrives_with_replacement_characters(env, tmp_path):
+    """A server's program prints text in another encoding (Latin-1 here): what it printed arrives as text, each byte
+    that is not UTF-8 a replacement character, on its stdout and in its warning; the block succeeds."""
+    home = tmp_path / "srv"
+    home.mkdir()
+    Home(env.home).set_secret("appserver.password", PASSWORD)
+    srv = _BytesServer(home).start()
+    env.write("home/connections.yaml", srv.connection())
+    try:
+        result, run_id, status = _run(env, {
+            "cmd": _ssh("printf 'caf\\351 ok\\n'; printf 'd\\351j\\340 vu\\n' >&2"), "out": _save("stdout.json"),
+        }, ["cmd.stdout -> out.input"])
+    finally:
+        srv.stop()
+
+    assert status == {"cmd": "success", "out": "success"}, result.stderr
+    assert _saved(env, "stdout.json") == "caf� ok\n"
+    assert ("WARNING", "d�j� vu") in _logs(env, run_id, "cmd")
 
 
 def test_ssh_command_timeout_stops_waiting_for_the_server(env, server):
@@ -404,18 +450,6 @@ def test_a_missing_secret_says_how_to_set_it(env, server):
     error = result.stderr
     assert "secret 'appserver.password' is not set" in error, error
     assert "taskloom secret set appserver.password" in error
-
-
-@pytest.mark.skipif(sys.platform != "linux", reason="secrets.yaml is read on Linux only (CR-13)")
-def test_a_secrets_file_others_can_read_is_refused(env, server):
-    """Credentials CR-8: the run stops before its first block (no run starts), naming the file and why."""
-    env.env["PYTHON_KEYRING_BACKEND"] = "keyring.backends.fail.Keyring"  # no credential store: secrets.yaml
-    env.write("home/secrets.yaml", f"appserver.password: {PASSWORD}\n").chmod(0o644)
-    result = env.taskloom("run", _write_flow(env, {"cmd": _ssh("echo hi")}))
-
-    assert result.returncode == 2
-    assert not (env.home / "history.db").exists() or env.query("SELECT id FROM runs") == []  # no run started
-    assert "secrets.yaml must be readable only by you (chmod 600)" in result.stderr, result.stderr
 
 
 def test_every_server_block_refuses_a_missing_or_non_ssh_connection_before_running(env, server):

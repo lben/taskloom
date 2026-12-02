@@ -8,12 +8,15 @@ from a fork and none is 30 days old or more, and of those runs the newest (ci_re
 the features whose mutation testing it runs: ci_reuse.py select lists them, each with the parts its mutation testing
 runs in and the check whose key keeps its result (I1, W2, W6 of the CI work). An edit to a test's body in
 tests/test_updates.py changes only the keys of the checks whose own tests name that file (W7). The script runs as CI
-runs it, on a copy of the repository's files or on a made-up repository."""
+runs it, on a copy of the repository's files or on a made-up repository. The test job fetches TLC 1.7.4 on Linux, so
+that the model tests that run TLC run there with the other tests."""
 
 import ast
 import datetime as dt
+import hashlib
 import itertools
 import json
+import os
 import re
 import shlex
 import shutil
@@ -572,13 +575,73 @@ def test_on_a_tag_release_and_pages_run_also_when_a_long_check_was_taken_from_an
             assert f"needs.{need}.result == 'success'" in condition, (name, need, condition)
 
 
+STAND_IN_GH = """#!/bin/sh
+# gh, standing in: records its arguments and writes the bytes of $JAR_GIVEN where -O says.
+printf '%s\\n' "$*" >> "$GH_CALLS"
+previous=
+for arg in "$@"; do
+  [ "$previous" != -O ] || cp "$JAR_GIVEN" "$arg"
+  previous=$arg
+done
+"""
+
+
+def fetch_tlc(tmp_path: Path, given: bytes, sha256: str) -> tuple[dict, subprocess.CompletedProcess, Path, str]:
+    """The test job's step that fetches tla2tools.jar, before the step that runs the tests, and what it does run as
+    GitHub runs it on Linux (bash, -e, pipefail) with a stand-in gh that downloads `given` and TLC_SHA256 set to
+    `sha256`; where the jar should then be ($HOME's .local/share/tlaplus/1.7.4/tla2tools.jar, where
+    packaging/tla_trace.py looks for it, as the model-check job puts it); and gh's arguments."""
+    steps = yaml.safe_load((REPO / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8"))["jobs"]["test"][
+        "steps"]
+    fetch = [i for i, step in enumerate(steps) if "tla2tools.jar" in step.get("run", "")]
+    tests = [i for i, step in enumerate(steps) if "uv run pytest" in step.get("run", "")]
+    assert fetch and tests and fetch[0] < tests[0], "test job: no step fetches tla2tools.jar before the tests run"
+    step = steps[fetch[0]]
+    assert "gh release download" in step["run"], step["run"]  # (else it would reach the network here)
+    home, bin_ = tmp_path / "home", tmp_path / "bin"
+    write(bin_ / "gh", STAND_IN_GH)
+    (bin_ / "gh").chmod(0o755)
+    (tmp_path / "given.jar").write_bytes(given)
+    env = {**os.environ, **{name: str(value) for name, value in (step.get("env") or {}).items()},
+           "HOME": str(home), "PATH": f"{bin_}{os.pathsep}{os.environ['PATH']}", "TLC_SHA256": sha256,
+           "GH_CALLS": str(tmp_path / "gh-calls"), "JAR_GIVEN": str(tmp_path / "given.jar")}
+    done = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]], cwd=tmp_path,
+                          env=env, capture_output=True, encoding="utf-8", errors="replace", timeout=60)
+    calls = (tmp_path / "gh-calls").read_text(encoding="utf-8") if (tmp_path / "gh-calls").is_file() else ""
+    return step, done, home / ".local" / "share" / "tlaplus" / "1.7.4" / "tla2tools.jar", calls
+
+
+@pytest.mark.parametrize("sha256_right", [True, False], ids=["its sha256", "other bytes"])
+def test_the_test_job_fetches_tlc_1_7_4_on_linux_and_checks_its_sha256(tmp_path, sha256_right):
+    """tests/test_server_lock_model.py and tests/test_tla_trace.py run TLC 1.7.4; without tla2tools.jar where
+    packaging/tla_trace.py looks, every test of theirs is skipped, and the run passes. The test job fetches it there on
+    Linux only (on Windows they skip all the same), before the tests run, and checks its sha256 (TLC_SHA256), as the
+    model-check job does: a jar of other bytes stops the job. Its step runs here as GitHub runs it, with a stand-in
+    gh."""
+    if sys.platform == "win32":
+        pytest.skip("the job's step is run here by bash, as on GitHub's Linux")
+    given = b"PK\x03\x04 tla2tools.jar, standing in"
+    sha256 = hashlib.sha256(given if sha256_right else given + b"!").hexdigest()
+    step, done, jar, calls = fetch_tlc(tmp_path, given, sha256)
+    condition = re.sub(r"^\$\{\{\s*|\s*\}\}$", "", str(step.get("if", "")).strip())
+    assert condition == "runner.os == 'Linux'", f"it runs when {step.get('if')!r}"
+    asked = shlex.split(calls.splitlines()[0]) if calls else []
+    assert asked[:3] == ["release", "download", "v1.7.4"] and {("-R", "tlaplus/tlaplus"), ("-p", "tla2tools.jar")} <= \
+        set(zip(asked, asked[1:])), f"gh was asked: {calls!r}"
+    if sha256_right:
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert jar.read_bytes() == given
+    else:
+        assert done.returncode != 0, f"a jar of other bytes was taken:\n{done.stdout}{done.stderr}"
+
+
 # --- select: the features a run by hand names, each with its parts and its check (I1; W2, W6 of the CI work) ---------
 
 # The jobs each feature's mutation testing runs in at once (`parts:` in its mutants yaml; without it, 1): the
 # scheduler's 3 as before, and the three that took longest whole in stage 3's full runs, updates (168-178 minutes),
-# braces (76-99) and rows (77 and 103), and credentials' 4, set from its size before its first full run. Every other
-# feature: 1.
-SPLIT = {"scheduler": 3, "updates": 4, "braces": 2, "rows": 2, "credentials": 4}
+# braces (76-99) and rows (77 and 103), and credentials' 4 and server-credentials' 4, each set from its size before its
+# first full run. Every other feature: 1.
+SPLIT = {"scheduler": 3, "updates": 4, "braces": 2, "rows": 2, "credentials": 4, "server-credentials": 4}
 LISTING = re.compile(r"^\S+ \d+ (mutation|feature:\S+)\s*$", re.M)
 
 

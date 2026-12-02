@@ -24,6 +24,7 @@ dependencies = [
     "tzdata; sys_platform == 'win32'",
     "pyside6>=6.7",
     "paramiko>=3.4",
+    "cryptography>=42",
     "matplotlib>=3.8",
     "css-inline>=0.14",
     "rich>=13",
@@ -111,6 +112,25 @@ pytest_add_cli_args_test_selection = [
     "tests/test_triggers.py::test_scheduler_runs_the_schedule_block_branch",
     "tests/test_scheduler_stops_and_sleeps.py::test_when_the_service_stops_with_runs_going_it_counts_only_the_runs_that_have_begun",
     "tests/test_scheduler_question_dropped.py::test_an_answer_to_a_question_whose_missed_runs_were_dropped_is_applied_to_nothing",
+    # (credentials on a server: a server's scheduler, locked and unlocked, in this process; not the cards line a real
+    # `taskloom run --scheduled` reads, whose test starts real processes)
+    "tests/test_server_scheduler.py::test_a_locked_server_holds_the_runs_that_need_a_secret_and_starts_the_others_on_time",
+    "tests/test_server_scheduler.py::test_a_run_gets_the_cards_on_its_input_pipe_never_on_its_command_line_or_in_its_environment",
+    "tests/test_server_scheduler.py::test_each_secret_taskloom_sees_before_the_run_makes_it_wait_while_locked_and_run_after_the_unlock",
+    "tests/test_server_scheduler.py::test_times_held_while_locked_follow_the_flows_misfire_at_the_unlock",
+    "tests/test_server_scheduler.py::test_more_than_100_times_held_run_the_latest_100_with_no_one_to_ask_and_say_how_many_were_missed",
+    "tests/test_server_scheduler.py::test_a_held_run_and_the_next_time_after_the_unlock_follow_the_flows_overlap",
+    "tests/test_server_scheduler.py::test_once_unlocked_a_run_starts_at_its_time",
+    "tests/test_server_scheduler.py::test_times_held_by_a_scheduler_that_stopped_count_as_missed_once_the_next_one_is_unlocked",
+    "tests/test_server_scheduler.py::test_an_unlock_while_a_time_is_held_and_the_next_one_comes_handles_each_once",
+    "tests/test_server_scheduler.py::test_two_unlocks_at_once_are_both_fine_it_is_unlocked_once_and_an_unlock_later_takes_the_new_cards",
+    "tests/test_server_scheduler.py::test_a_wrong_key_is_answered_wrong_key_and_the_scheduler_stays_as_it_was",
+    "tests/test_server_scheduler.py::test_a_newer_scheduler_taking_over_is_locked_inherits_the_held_times_and_runs_each_once",
+    "tests/test_server_scheduler.py::test_cards_replaced_while_runs_start_give_each_run_the_whole_old_or_the_whole_new_set",
+    "tests/test_server_scheduler.py::test_the_schedulers_own_emails_wait_while_locked_and_are_sent_in_order_at_the_unlock",
+    "tests/test_server_scheduler.py::test_times_missed_after_the_unlock_are_not_said_to_be_locked",
+    "tests/test_server_scheduler.py::test_a_run_waiting_its_turn_whose_flow_now_needs_a_secret_waits_for_the_unlock",
+    "tests/test_server_scheduler.py::test_a_run_that_crashes_while_locked_is_told_at_once_and_emailed_at_the_unlock",
     "-k", """not (tray or editor or countdown or when_builders or stays_a_custom or while_the_service_is_off \
         or saving_a_flow or clicking_run or stops_the_flows_runs_and_drops or process_is_gone or real_service \
         or headless or saved_while_the_service_is_on or keeps_the_starting_point or misfire_policy or on_time_runs \

@@ -31,7 +31,6 @@ import json
 import locale
 import os
 import re
-import stat
 import subprocess
 import sys
 import threading
@@ -42,7 +41,6 @@ import pytest
 import yaml
 
 SERVICE = "taskloom-cards"
-ON_A_PC = sys.platform in ("darwin", "win32")  # (CR-13: there the store or nothing; elsewhere secrets.yaml until stage 6)
 PROXY_VARIABLES = {"http_proxy", "https_proxy", "all_proxy", "no_proxy", "ftp_proxy"}
 NO_STORE = "keyring.backends.fail.Keyring"
 CANNOT = "The credential store cannot be used"
@@ -726,7 +724,6 @@ def test_in_a_store_like_windows_long_values_and_names_in_other_case_work(env, w
 
 @pytest.mark.invariant("CR-13")
 @pytest.mark.invariant("CR-7")
-@pytest.mark.skipif(not ON_A_PC, reason="macOS and Windows only: on Linux the private file stays until stage 6")
 def test_on_a_pc_secrets_yaml_is_never_read_or_written(env, web, credential_store):
     """CR-13: with a store that works, a value only in secrets.yaml is not found (the run stops naming it, the file's
     value is not sent), and setting a value leaves secrets.yaml as it was."""
@@ -752,7 +749,6 @@ def test_on_a_pc_secrets_yaml_is_never_read_or_written(env, web, credential_stor
 
 
 @pytest.mark.invariant("CR-13")
-@pytest.mark.skipif(not ON_A_PC, reason="macOS and Windows only: on Linux the private file stays until stage 6")
 @pytest.mark.parametrize("unusable", ["unavailable", "no store"])
 def test_on_a_pc_a_store_that_cannot_be_used_is_said_and_nothing_is_stored_or_read_from_a_file(env, web,
                                                                                                credential_store,
@@ -779,30 +775,6 @@ def test_on_a_pc_a_store_that_cannot_be_used_is_said_and_nothing_is_stored_or_re
         assert "new-pass-25" not in told(env, done) and "from-the-File-25" not in told(env, done)
     assert web.seen == []
     assert {p: p.read_bytes() for p in files} == files
-    assert entries(credential_store) == {}
-
-
-@pytest.mark.invariant("CR-13")
-@pytest.mark.skipif(sys.platform != "linux", reason="Linux only: on macOS and Windows never a plain file")
-def test_on_linux_with_no_store_the_value_goes_to_the_private_file_and_runs_use_it(env, web, credential_store):
-    """H2: with no credential store, set writes secrets.yaml (readable only by the user) keyed CARD.key, the list file
-    lists the row, a run sends the value and the Log shows ***; delete removes it from the file."""
-    env.env["PYTHON_KEYRING_BACKEND"] = NO_STORE
-    secrets_file = env.home / "secrets.yaml"
-
-    done = secret_set(env, "UAT.password", "linux-pass-26")
-    result = run(env, flow(env, web, [("X-Pass", "secret:UAT.password")]))
-
-    assert done.returncode == 0, done.stderr
-    assert stat.S_IMODE(secrets_file.stat().st_mode) == 0o600
-    assert yaml.safe_load(secrets_file.read_text(encoding="utf-8")) == {"UAT.password": "linux-pass-26"}
-    assert listed(env) == [("UAT", None, [("password", None)])]
-    sent(env, web, result, {"x-pass": "linux-pass-26"})
-
-    gone = taskloom(env, "secret", "delete", "UAT.password")
-
-    assert gone.returncode == 0, gone.stderr
-    assert "linux-pass-26" not in secrets_file.read_text(encoding="utf-8")
     assert entries(credential_store) == {}
 
 

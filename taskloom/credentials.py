@@ -6,17 +6,15 @@ in the store, under CARD.key; a text: it points at that row. A card that uses an
 own row for the same key wins. Names are letters (any language), digits, _ and -, one name whatever the case: the
 listed spelling is the one shown and stored, and a reference in any case finds it.
 
-On macOS and Windows a store that cannot be used is said, and nothing is stored: never a plain file there. Elsewhere
-(Linux, until stage 6) the values are in secrets.yaml, readable only by you, when there is no store, and a value the
-store does not hold is looked for there too.
+A store that cannot be used is said, and nothing is stored: never a plain file. That is a PC (macOS, Windows). Every
+other system is a server: its cards and their values are those the process was given (use_server_cards), from the
+server's encrypted file (cardfile.py, sent from the PC); it never reads the list file or a store.
 """
 
 from __future__ import annotations
 
 import contextlib
-import os
 import re
-import stat
 import sys
 from pathlib import Path
 
@@ -25,9 +23,13 @@ import yaml
 from . import config
 
 SERVICE = "taskloom-cards"  # (earlier versions' secrets, under the service taskloom, are never read)
+SERVERS = "taskloom-servers"  # the PC's key for each server's cards: an entry per SSH connection, by its name
 PART = 500  # characters in one entry at most: one of Windows' holds 1,280 UTF-16 units, a character is 2 at most
 ON_A_PC = sys.platform in ("darwin", "win32")
 _NAME = re.compile(r"[\w-]+")
+LOCKED = "the server is locked: the PC has not given the key yet"
+_NOT_GIVEN = object()
+_given = _NOT_GIVEN  # on a server: the cards this process was given (use_server_cards)
 
 
 class CredentialError(KeyError):
@@ -70,9 +72,31 @@ def split(reference: str) -> tuple[str, str]:
 
 # --- the list file ------------------------------------------------------------------------------------------------
 
+def use_server_cards(given: dict | None):
+    """On a server: the cards this process may read ({CARD: {"uses", "rows", "values"}}, as cardfile holds them; {}
+    with no file), or None: it is locked. Never called: locked if the server has the file, else no cards."""
+    global _given
+    _given = given
+
+
+def _server_cards(root: Path) -> dict:
+    """The cards this server process was given; CredentialError when it is locked."""
+    given = _given
+    if given is _NOT_GIVEN:
+        from . import cardfile
+
+        given = None if cardfile.exists(root) else {}
+    if given is None:
+        raise CredentialError(LOCKED)
+    return given
+
+
 def cards(root: Path) -> dict:
     """The list file's cards, in its order: {CARD: {"uses": OTHER or None, "rows": {key: None or "CARD.key"}}}; {} when
-    there is none. CredentialError naming the file if it cannot be read or is damaged."""
+    there is none. CredentialError naming the file if it cannot be read or is damaged. On a server: the cards the
+    process was given (CredentialError when it is locked)."""
+    if not ON_A_PC:
+        return {name: {"uses": c["uses"], "rows": dict(c["rows"])} for name, c in _server_cards(root).items()}
     path = root / "credentials.yaml"
     try:
         listed = config._load_yaml(path).get("cards") or {}
@@ -193,9 +217,9 @@ def value(root: Path, reference: str) -> str:
 # --- the store ----------------------------------------------------------------------------------------------------
 
 def _store():
-    """keyring, or None where there is no credential store (then secrets.yaml); on a PC, CredentialError instead."""
+    """keyring; CredentialError where there is no credential store."""
     found = config._keyring()
-    if found is None and ON_A_PC:
+    if found is None:
         raise _cannot("no credential store was found")
     return found
 
@@ -217,23 +241,37 @@ def _entry(name: str, part: int) -> str:
     return name if part == 1 else f"{name}#{part}"  # (no name holds a #: a part is never another row's entry)
 
 
-def _get(keyring, name: str) -> str | None:
+def _get(keyring, name: str, service: str = SERVICE) -> str | None:
     """The value stored under `name`, its parts joined, or None."""
     parts = []
-    while (part := keyring.get_password(SERVICE, _entry(name, len(parts) + 1))) is not None:
+    while (part := keyring.get_password(service, _entry(name, len(parts) + 1))) is not None:
         parts.append(part)
     return "".join(parts) if parts else None
 
 
-def _put(keyring, name: str, value: str | None):
+def _put(keyring, name: str, value: str | None, service: str = SERVICE):
     """`value` stored under `name`, in parts of PART characters at most; None: every part removed."""
     parts = [] if value is None else [value[i:i + PART] for i in range(0, len(value), PART)] or [""]
     for n, part in enumerate(parts, 1):
-        keyring.set_password(SERVICE, _entry(name, n), part)
+        keyring.set_password(service, _entry(name, n), part)
     n = len(parts) + 1
-    while keyring.get_password(SERVICE, _entry(name, n)) is not None:  # (the parts of a longer value before)
-        keyring.delete_password(SERVICE, _entry(name, n))
+    while keyring.get_password(service, _entry(name, n)) is not None:  # (the parts of a longer value before)
+        keyring.delete_password(service, _entry(name, n))
         n += 1
+
+
+def server_key(name: str) -> str | None:
+    """The key this PC keeps for the cards of the server its SSH connection `name` reaches, or None."""
+    keyring = _store()
+    with _asking_the_store():
+        return _get(keyring, name, SERVERS)
+
+
+def set_server_key(name: str, key: str | None):
+    """The key this PC keeps for the server its SSH connection `name` reaches (None: none any more)."""
+    keyring = _store()
+    with _asking_the_store():
+        _put(keyring, name, key, SERVERS)
 
 
 def version(root: Path) -> tuple | None:
@@ -246,13 +284,13 @@ def version(root: Path) -> tuple | None:
 
 
 def stored(root: Path, name: str) -> str | None:
-    """The value stored under `name` (CARD.key as listed), or None."""
+    """The value stored under `name` (CARD.key as listed), or None. On a server: in the cards the process was given."""
+    if not ON_A_PC:
+        card, _, key = name.partition(".")
+        return _server_cards(root).get(card, {}).get("values", {}).get(key)
     keyring = _store()
     with _asking_the_store():
-        found = None if keyring is None else _get(keyring, name)
-    if found is None and not ON_A_PC:
-        found = _file_values(root).get(name)
-    return None if found is None else str(found)
+        return _get(keyring, name)
 
 
 def save(root: Path, listed: dict | None, values: dict) -> str:
@@ -260,58 +298,27 @@ def save(root: Path, listed: dict | None, values: dict) -> str:
     it is). All or nothing: if a step fails, the values already changed are put back and its error raised. Returns
     where the values are."""
     keyring = _store()
-    if keyring is None:
-        before = {name: config._load_yaml(root / "secrets.yaml").get(name) for name in values}
-    else:
-        with _asking_the_store():
-            before = {name: _get(keyring, name) for name in values}
+    with _asking_the_store():
+        before = {name: _get(keyring, name) for name in values}
     changed = []
     try:
         for name, new in values.items():
             changed.append(name)
-            _write(root, keyring, name, new)
+            _write(keyring, name, new)
         if listed is not None:
             root.mkdir(parents=True, exist_ok=True)
             config._write_whole(root / "credentials.yaml", _listed_text(listed))
     except BaseException:
         for name in changed:
             with contextlib.suppress(Exception):
-                _write(root, keyring, name, before[name])
+                _write(keyring, name, before[name])
         raise
-    return "the system credential store" if keyring is not None else str(root / "secrets.yaml")
+    return "the system credential store"
 
 
-def _write(root: Path, keyring, name: str, new: str | None):
-    if keyring is not None:
-        with _asking_the_store():
-            _put(keyring, name, new)
-    if keyring is None or new is None and not ON_A_PC:  # (a value removed: from secrets.yaml too, where it can be)
-        _file_write(root, name, new)
-
-
-# --- secrets.yaml (not on a PC) -------------------------------------------------------------------------------------
-
-def _file_values(root: Path) -> dict:
-    path = root / "secrets.yaml"
-    if sys.platform != "win32" and path.exists() and path.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO):
-        raise PermissionError(f"{path} must be readable only by you (chmod 600)")
-    return config._load_yaml(path)
-
-
-def _file_write(root: Path, name: str, new: str | None):
-    path = root / "secrets.yaml"
-    data = config._load_yaml(path)
-    if new is None and name not in data:
-        return
-    if new is None:
-        del data[name]
-    else:
-        data[name] = new
-    root.mkdir(parents=True, exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        os.chmod(path, 0o600)  # the mode above is only for a new file: also one made by hand
-        yaml.safe_dump(data, f)
+def _write(keyring, name: str, new: str | None):
+    with _asking_the_store():
+        _put(keyring, name, new)
 
 
 # --- taskloom secret set | delete | list --------------------------------------------------------------------------
@@ -368,6 +375,19 @@ def users(listed: dict, card: str, row: str | None = None) -> list[str]:
                 if to_card.casefold() == card.casefold() and (row is None or to_key.casefold() == row.casefold()):
                     found.append(f"{name}.{k} points at {pointer}")
     return found
+
+
+def sent_with(listed: dict, ticked) -> list[str]:
+    """The cards sent to a server with the cards `ticked` (SV-7): they, the card each takes its values from and the
+    card of each row one points at, and theirs in turn; in listed spelling and order. A name not listed is left out."""
+    found, todo = set(), list(ticked)
+    while todo:
+        name = _find(listed, todo.pop())
+        if name is None or name in found:
+            continue
+        found.add(name)
+        todo += [listed[name]["uses"] or "", *(split(p)[0] for p in listed[name]["rows"].values() if p)]
+    return [name for name in listed if name in found]
 
 
 def listing(root: Path) -> list[str]:

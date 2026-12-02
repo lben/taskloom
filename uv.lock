@@ -2315,6 +2315,7 @@ wheels = [
 name = "taskloom"
 source = { editable = "." }
 dependencies = [
+    { name = "cryptography" },
     { name = "css-inline" },
     { name = "duckdb" },
     { name = "dulwich" },
@@ -2349,6 +2350,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cryptography", specifier = ">=42" },
     { name = "css-inline", specifier = ">=0.14" },
     { name = "duckdb", specifier = ">=1.0" },
     { name = "dulwich", specifier = "==1.2.20" },

@@ -17,7 +17,7 @@ LAYERS = {
     1: ["cli", "editor", "scheduler", "check", "entries", "update"],
     2: ["blocks"],
     3: ["flow", "engine", "registry", "pyenv", "upgrade"],
-    4: ["config", "credentials", "history", "jdbc", "ssh", "mail"],
+    4: ["config", "credentials", "cardfile", "door", "history", "jdbc", "ssh", "server_cards", "mail"],
     5: ["__init__", "block", "table", "expr", "params", "calendars", "schedule", "report", "launch", "relay"],
 }
 LAYER_OF = {name: layer for layer, names in LAYERS.items() for name in names}

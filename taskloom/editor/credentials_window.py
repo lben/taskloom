@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QDialogButtonBo
 from .. import credentials as C
 from ..flow import renamed_credentials
 from .canvas import STATUS_COLORS
+from .dialogs import answered
 
 SHORT = 4  # CR-6: a shorter value is not hidden in what a run tells (engine.forms_of)
 DOTS = "●" * 12  # every value whose eye is shut shows so, whatever its length (CR-2)
@@ -182,7 +183,7 @@ class CredentialsDialog(QDialog):
 
     def __init__(self, home, parent=None, flows=()):
         super().__init__(parent)
-        self.root, self.flows = home.root, list(flows)
+        self.home, self.root, self.flows = home, home.root, list(flows)
         self.version = C.version(self.root)  # (a later Save of another window, or process, refuses this one's)
         self.cards: list[Card] = []
         self.opened: dict[str, str] = {}  # CARD.key: its value as stored when the window opened
@@ -213,6 +214,11 @@ class CredentialsDialog(QDialog):
             button.clicked.connect(slot)
             buttons.addWidget(button)
         left.addLayout(buttons)
+        send = QPushButton("Send to server…")
+        send.setAutoDefault(False)
+        send.setToolTip("Send the chosen cards to a server, into its encrypted file, for the flows it runs")
+        send.clicked.connect(self._send_to_server)
+        left.addWidget(send, 0, Qt.AlignLeft)
         layout.addLayout(left, 2)
 
         right = QVBoxLayout()
@@ -246,11 +252,17 @@ class CredentialsDialog(QDialog):
             self.list.setCurrentRow(0)
         else:
             self._choose(-1)
+        self.opened_listed = self.listed()  # (Send to server… sends what is saved: a change not saved is said first)
 
     # --- what the window holds, as credentials.py reads it --------------------------------------------------------
 
     def listed(self) -> dict:
         return {c.name: {"uses": c.uses, "rows": {r.key: r.pointer for r in c.rows}} for c in self.cards}
+
+    def own_values(self) -> dict:
+        """CARD.key: value of every row that holds a value of its own."""
+        return {f"{c.name}.{r.key}": r.value for c in self.cards for r in c.rows
+                if r.pointer is None and r.value is not None}
 
     def _find(self, name: str | None) -> Card | None:
         return next((c for c in self.cards if name and c.name.casefold() == name.casefold()), None)
@@ -552,6 +564,30 @@ class CredentialsDialog(QDialog):
         box.deleteLater()
         return True if clicked is rewrite else False if clicked is only else None
 
+    # --- Send to server… (SV-7) ---------------------------------------------------------------------------------------
+
+    def _send_to_server(self):
+        """The Send dialog, for the cards as saved: with a change not saved, or no server to send to, it says so."""
+        from .send_dialog import SendDialog  # (it uses this module's eye and muted labels)
+
+        focused = self.focusWidget()
+        if isinstance(focused, QLineEdit):  # (what is being typed counts as a change)
+            focused.clearFocus()
+        if self.listed() != self.opened_listed or self.own_values() != self.opened:
+            QMessageBox.warning(self, "Send to server", "You have changes not saved: save them first, then send.")
+            return
+        try:
+            servers = {name: c for name, c in self.home.connections().items() if c.get("kind") == "ssh"}
+            if not servers:
+                QMessageBox.warning(self, "Send to server",
+                                    "No server in Connections: add an SSH connection to the server first")
+                return
+            dialog = SendDialog(self.home, servers, self.card.name if self.card else None, self)
+        except (ValueError, C.CredentialError, OSError) as e:  # (a file of yours with a mistake, the store)
+            QMessageBox.warning(self, "Send to server", f"{e}\n\nIt is in {self.root}: put it right, then try again.")
+            return
+        answered(dialog)
+
     # --- Save --------------------------------------------------------------------------------------------------------
 
     def _save(self):
@@ -566,8 +602,7 @@ class CredentialsDialog(QDialog):
                                 "saved, so nothing saved there is lost: Cancel, open Credentials again and make your "
                                 "changes there.")
             return
-        final = {f"{c.name}.{r.key}": r.value for c in self.cards for r in c.rows
-                 if r.pointer is None and r.value is not None}
+        final = self.own_values()
         values = {name: None for name in self.opened if name not in final}  # (first: a store may ignore case)
         values |= {name: value for name, value in final.items() if self.opened.get(name) != value}
         try:

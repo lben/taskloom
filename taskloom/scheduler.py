@@ -36,13 +36,14 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import __version__, mail, ssh
-from .config import Home, _write_whole
+from . import __version__, cardfile, credentials, door, mail, server_cards, ssh
+from .config import REVEALED, Home, _write_whole
 from .engine import redact
-from .flow import FlowError, load_flow, real_path
+from .flow import FlowError, load_flow, needs_a_secret, real_path
 from .history import History
 from .history import connect as history_connect
 from .launch import run_alive, runner_command, windowed_command
+from .registry import discover
 from .report import Html
 
 UTC = dt.timezone.utc
@@ -85,6 +86,7 @@ class _Run:
     stopping: float | None = None  # when it was asked to stop (time.monotonic())
     waiting: _Waiting | None = None  # its row in waiting_runs, to claim as it begins (None: a run going from before)
     started: dt.datetime | None = None  # when its process started, by this PC's clock (its --if-scheduled says it)
+    writing: threading.Lock = field(default_factory=threading.Lock)  # held while its cards line is written (_start)
 
 
 @dataclass
@@ -166,6 +168,19 @@ class Scheduler:
         self._list_error: tuple | None = None  # what is wrong with scheduled.yaml, as told (once, until it changes)
         self._settings_told: bytes | None = None  # settings.yaml with a mistake, as told (once, until it changes)
         self._settings_lock = threading.Lock()  # (the keeper's thread reads the settings too)
+        # On a server (taskloom.credentials): locked while it has the cards file and holds no cards opened from it (no
+        # key was given, unlock, or the file was replaced since: _take_unlock). The cards the key opened (only in this
+        # process's memory) and the stamp of their file (cardfile.stamp), and those an unlock opened (cards, stamp),
+        # applied at the next check.
+        self.locked = False
+        self._cards: dict | None = None
+        self._stamp: tuple | None = None
+        self._opened: tuple | None = None
+        self._unlocking = threading.Lock()
+        self._needing: set[str] = set()  # while locked, the flows whose runs would need a secret: held
+        self._held: set[tuple] = set()  # the schedules with a time held in this process (until their misfire applies)
+        self._told_held: dict[str, dt.datetime] = {}  # per schedule held, its latest time told as waiting
+        self.held_mails: list = []  # its own emails while locked, in order, sent at the unlock
         home.root.mkdir(parents=True, exist_ok=True)
         self._db = history_connect(home.history_db)
         for table in STATE_TABLES:
@@ -302,15 +317,77 @@ class Scheduler:
         flow = self._load(Path(path))
         return flow.name if flow else Path(path).stem
 
+    # --- a server's cards ------------------------------------------------------------
+
+    def unlock(self, key: str) -> dict:
+        """The PC's key, given at the unlock door (taskloom.door) of a server: the cards it opens apply from the next
+        check, so a check never sees two states, unless their file has been replaced by then (_take_unlock). Refused (a
+        wrong key, a damaged file, none), the reply says why and nothing changes."""
+        try:
+            opened = cardfile.opened(self.home.root, key)
+        except cardfile.CardFileError as e:
+            return {"ok": False, "why": e.why, "message": e.message}
+        if opened[0] is None:
+            return {"ok": False, "why": "no-cards", "message": "there are no cards on this server yet"}
+        with self._unlocking:
+            self._opened = opened
+        return {"ok": True, "scheduler": "unlocked"}
+
+    def _take_unlock(self):
+        """At the start of a check: the cards an unlock opened since the last one are this process's (its own emails
+        read them too) and every value is hidden in what it tells; an unlock while it holds no cards tells you, and
+        sends the emails kept while it was locked, in order. Cards whose file was replaced since they were opened (a
+        write whose key did not reach it) are not taken, and those it holds are dropped, saying so: no run starts with
+        them. Then whether it is locked: on a server, with the cards file and no cards opened from it."""
+        with self._unlocking:
+            opened, self._opened = self._opened, None
+        now = cardfile.stamp(self.home.root)
+        if opened is not None and now in (None, opened[1]):
+            first = self._cards is None
+            self._cards, self._stamp = opened
+            credentials.use_server_cards(self._cards)
+            for value in (v for card in self._cards.values() for v in card["values"].values() if v):
+                REVEALED.add(value)
+            if first:
+                self.notify("Scheduler unlocked", "the PC gave it the key: the runs that need a secret run from now on")
+            if self.held_mails:
+                kept, self.held_mails = self.held_mails, []
+                sending = threading.Thread(target=lambda: [send() for send in kept], daemon=True)
+                sending.start()
+                self._sent(sending)
+        if self._cards is not None and now not in (None, self._stamp):
+            self._cards = None
+            self.notify("Scheduler locked", "its cards file was written since the PC gave it the key, and the new "
+                                            "key did not reach it: the runs that need a secret wait until the PC "
+                                            "unlocks it")
+        self.locked = not credentials.ON_A_PC and self._cards is None and cardfile.exists(self.home.root)
+
+    def _needing_a_secret(self, paths) -> set[str]:
+        """Locked, the flows of `paths` whose runs would need a secret (needs_a_secret, with the notice email: each run
+        is started with --notify); one it cannot tell about counts as one. Unlocked, none."""
+        if not self.locked:
+            return set()
+        registry, needing = discover(self.home.blocks_dir), set()
+        for path in paths:
+            try:
+                flow = self._load(Path(path))
+                if flow is not None and needs_a_secret(flow, registry, self.home, True):
+                    needing.add(path)
+            except Exception:
+                needing.add(path)
+        return needing
+
     # --- the loop -----------------------------------------------------------------
 
     def tick(self, now: dt.datetime | None = None):
         """A check at `now`, this PC's clock time (as datetime.now() gives it: fold=1 in the hour the clock shows a
         second time)."""
         now = (now or dt.datetime.now()).astimezone(UTC)
+        self._take_unlock()
         self._poll()
         loading = self._loading_too_long()  # (their flows' times are decided once that program has ended)
         paths = self._scheduled_flows() if self.turning_off is None else None  # (turned off: nothing new starts)
+        self._needing = self._needing_a_secret({*map(str, paths or []), *(w.flow for w in self._line())})
         on, schedules, unreadable, checks = set(), set(), [], []
         for path in paths or []:
             flow = self._load(path)
@@ -321,7 +398,9 @@ class Scheduler:
                 key = schedule_key(path, i, trigger)
                 on.add(key)
                 schedules.add((str(path), trigger.block, trigger.text))
-                if str(path) not in loading:
+                if str(path) in self._needing:
+                    self._hold(str(path), flow, trigger, key, now)
+                elif str(path) not in loading:
                     checks.append((str(path), flow, trigger, key))
         # The times due again are decided first: the runs of their flows that came after them wait for that
         # (_may_start), and none of this check's new times starts before those that came earlier.
@@ -393,11 +472,7 @@ class Scheduler:
         to claim as it begins: claim_time; skipped; missed)."""
         with self._changes():
             self._drop_gone()
-            last = self._last(key)
-            if last is None:  # a new schedule starts from now; nothing is "missed"
-                # Every N minutes or hours: its first run is now (to the second), the next ones N after it.
-                last = now.replace(microsecond=0) - trigger.every if trigger.every else now
-                self._set_last(key, last)
+            last = self._first_last(key, trigger, now)
             schedule = (path, trigger.block, trigger.text)
             again = self.again.pop(schedule, [])
             self._forget(again)  # (each due again, with the times after it: saved anew as planned now)
@@ -408,7 +483,7 @@ class Scheduler:
             if schedule in self.asking or (trigger.misfire == "catch_up" and len(missed) > ASK_OVER):
                 self._backlog(schedule, missed, due[len(missed):])
             else:
-                planned = self._misfire(flow, trigger, due, now)
+                planned = self._misfire(path, flow, trigger, due, now)
                 # A catch-up of more than one time runs one after another, including behind a run that is already
                 # going. With Overlap allow, a missed time (ON_TIME_GRACE late, or later) also waits for this
                 # schedule's catch-up still going: catch-up runs go one at a time; one on time starts beside it.
@@ -421,8 +496,19 @@ class Scheduler:
             if due[-1] > last:  # (the newest time handled; an every-N schedule counts on from it, one of its times)
                 self._set_last(key, due[-1])
 
-    def _misfire(self, flow, trigger, due: list, now: dt.datetime) -> list:
+    def _first_last(self, key: str, trigger, now: dt.datetime) -> dt.datetime:
+        """The schedule's newest time handled; a new schedule starts from now: nothing is "missed"."""
+        last = self._last(key)
+        if last is None:
+            # Every N minutes or hours: its first run is now (to the second), the next ones N after it.
+            last = now.replace(microsecond=0) - trigger.every if trigger.every else now
+            self._set_last(key, last)
+        return last
+
+    def _misfire(self, path: str, flow, trigger, due: list, now: dt.datetime) -> list:
         """The times to run of those due, as the schedule's Misfire says."""
+        held = (path, trigger.block, trigger.text) in self._held  # (times held while the server was locked are due)
+        self._held.discard((path, trigger.block, trigger.text))
         if trigger.misfire == "run_once":
             return due[-1:]  # one run, for the most recent
         if trigger.misfire == "catch_up":
@@ -431,8 +517,23 @@ class Scheduler:
         on_time = [t for t in due[-1:] if now - t < ON_TIME_GRACE]
         if missed := len(due) - len(on_time):
             self._tell(flow, "skipped", "Missed runs skipped",
-                       f"{flow.name}: {missed} run(s) were due while the scheduler was off")
+                       f"{flow.name}: {missed} run(s) were due while the scheduler was off"
+                       + (" or the server was locked (missed: locked)" if held else ""))
         return on_time
+
+    def _hold(self, path: str, flow, trigger, key: str, now: dt.datetime):
+        """Locked, a schedule of a flow that needs a secret is held: its times due are not handled (its newest time
+        handled stays), so the first check after the unlock decides them as its Misfire says (_check); each is told
+        once as it comes."""
+        with self._changes():
+            last = self._first_last(key, trigger, now)
+        due = trigger.due(max(last, self._told_held.get(key, last)), now)
+        for t in due:
+            self.notify("waiting: locked", f"{flow.name}: its run due at {t.astimezone():%Y-%m-%d %H:%M} waits until "
+                                           "the PC unlocks the server")
+        if due:
+            self._told_held[key] = due[-1]
+            self._held.add((path, trigger.block, trigger.text))
 
     def _backlog(self, schedule: tuple, missed: list, later: list):
         """More than ASK_OVER missed times of a Catch up schedule: they wait (saved) for your answer, and so do its
@@ -476,13 +577,16 @@ class Scheduler:
             entry.waits = "flow"
         path = schedule[0]
         self.queued[path] = sorted(self.queued.get(path, []) + kept, key=lambda entry: entry.id)
+        held = schedule in self._held  # (its times held while the server was locked are among them)
+        self._held.discard(schedule)
         if dropped:
             name = self._name(path)
             self._tell(self._load(Path(path)), "skipped", "Missed runs skipped", (
                 f"{name}: you chose to run only the latest {limit} of {len(missed)} missed runs; the other "
                 f"{len(dropped)} are not run" if self.ask else
-                f"{name}: {len(missed)} runs were due while the scheduler was off, more than {ASK_OVER}: the latest "
-                f"{limit} run, oldest first, and the other {len(dropped)} are missed"))
+                f"{name}: {len(missed)} runs were due while the scheduler was off"
+                f"{' or the server was locked' if held else ''}, more than {ASK_OVER}: the latest {limit} run, oldest "
+                f"first, and the other {len(dropped)} are missed{' (missed: locked)' if held else ''}"))
 
     def _scheduled_flows(self) -> list[Path] | None:
         """The flows in scheduled.yaml; None if it cannot be read. A mistake in it (e.g. edited by hand) is told once,
@@ -600,7 +704,21 @@ class Scheduler:
         run = _Run(path, as_of, proc, block, schedule, waiting=saved, started=started)
         run.reader = threading.Thread(target=self._read, args=(run,), daemon=True)
         run.reader.start()
+        if not credentials.ON_A_PC:  # its cards, its first line, from a thread: a full pipe never holds the check up
+            run.writing.acquire()
+            line = json.dumps({"locked": True} if self.locked else {"cards": self._cards or {}}) + "\n"
+            threading.Thread(target=self._give_cards, args=(run, line), daemon=True).start()
         self.runs.append(run)
+
+    @staticmethod
+    def _give_cards(run: _Run, line: str):
+        try:
+            run.proc.stdin.write(line)
+            run.proc.stdin.flush()
+        except (OSError, ValueError):  # it has just ended
+            pass
+        finally:
+            run.writing.release()
 
     def _stop(self, run: _Run):
         """Asks the run to stop, as the editor's Stop does; _poll forces it if it is still going STOP_SECONDS later."""
@@ -609,9 +727,12 @@ class Scheduler:
             if run.proc.stdin is None:  # (one from before the service restarted: on Windows, this ends it at once)
                 self._cancelled_first(run)
                 run.proc.terminate()
-            else:
-                run.proc.stdin.write(json.dumps({"cancel": True}) + "\n")
-                run.proc.stdin.flush()
+            elif run.writing.acquire(timeout=STOP_SECONDS):  # (after its cards line; else it is forced: _poll)
+                try:
+                    run.proc.stdin.write(json.dumps({"cancel": True}) + "\n")
+                    run.proc.stdin.flush()
+                finally:
+                    run.writing.release()
         except OSError:  # it has just ended
             pass
 
@@ -705,7 +826,7 @@ class Scheduler:
             # Whoever records it tells you: this service, or the editor (see MainWindow._show_running_flows).
             if self._mark_crashed(run) and run.stopping is None:
                 self._sent(tell_crashed(self.home, run.flow, self.notify, lambda *told: self.messages.put(told),
-                                        detail))
+                                        detail, self._kept()))
             return
         if run.status == "success" or run.stopping is not None:
             return
@@ -754,7 +875,9 @@ class Scheduler:
         only one of a flow you let finish; not before a time of its flow due again that came before it (decided first,
         at the check: _check; `deciding`, the check still deciding them: as if they did not run); and while a run of
         its flow goes (also one you started yourself, or one `ahead`: taken to start before it), only one waiting for a
-        slot whose flow's Overlap is allow."""
+        slot whose flow's Overlap is allow. Never one held while the server is locked (it would need a secret)."""
+        if entry.flow in self._needing:
+            return False
         if self.turning_off is not None:
             if self.turning_off.get(entry.flow) != "finish":
                 return False
@@ -785,14 +908,22 @@ class Scheduler:
     def _tell(self, flow, event: str, title: str, message: str):
         """A desktop notification, plus an email if the flow's notify settings ask for this event (see tell)."""
         self._sent(tell(self.home, flow.notify if flow else None, event, title, message, self.notify,
-                        lambda *told: self.messages.put(told)))
+                        lambda *told: self.messages.put(told), self._kept()))
 
-    def _sent(self, sending: threading.Thread):
-        """An email being sent: the service turns off once its last emails are sent."""
-        self._sending = [t for t in self._sending if t.is_alive()] + [sending]
+    def _kept(self) -> list | None:
+        """Where its emails wait for the unlock while the server is locked (they may need a secret); else None."""
+        return self.held_mails if self.locked else None
+
+    def _sent(self, sending: threading.Thread | None):
+        """An email being sent (None: kept for the unlock): the service turns off once its last emails are sent."""
+        self._sending = [t for t in self._sending if t.is_alive()] + ([sending] if sending else [])
 
     def _write_heartbeat(self):
-        (self.home.root / "scheduler.heartbeat").write_text(str(int(time.time())))
+        path = self.home.root / "scheduler.heartbeat"
+        try:  # (whole: one rewritten in place reads empty for an instant, and empty reads as unlocked)
+            _write_whole(path, f"{int(time.time())}{' locked' if self.locked else ''}")
+        except OSError as e:  # (said of the heartbeat, not of the file it is written to first, named anew each time)
+            raise (OSError(e.errno, e.strerror, str(path)) if e.strerror else e) from None
 
     def wait_for_runs(self, timeout: float = 120):
         """Poll until every started and queued run has finished and every email is sent (used by tests)."""
@@ -816,8 +947,9 @@ class Scheduler:
     # --- keeping server schedulers alive ----------------------------------------------
 
     def check_servers(self):
-        """For each server in the keeper setting: start its scheduler if it is not running, replacing a hung one. With
-        a mistake in the settings, none: you are told (see _settings), and the keeper checks again next time."""
+        """For each server in the keeper setting: start its scheduler if it is not running, replacing a hung one, and
+        give one that is locked this PC's key for it (SV-2). With a mistake in the settings, none: you are told (see
+        _settings), and the keeper checks again next time."""
         settings = self._settings()
         for entry in (settings and settings["keeper"]) or []:
             name = entry.get("connection") if isinstance(entry, dict) else entry
@@ -831,7 +963,12 @@ class Scheduler:
                     raise ValueError(f"no connection named '{name}' in connections.yaml")
                 session = ssh.Session(self.home.resolve_secrets(connections[name]), self.home)
                 try:
-                    if self._remote_alive(session, remote_home):
+                    state = self._remote_state(session, remote_home)
+                    if state == "locked":
+                        self._unlock_server(session, name, entry, remote_home, (
+                            "Server unlocked", f"{name}: its scheduler was locked (runs that need a secret were "
+                                               "waiting: locked); this PC gave it the key"))
+                    if state != "down":
                         continue
                     # A hung scheduler still holds the folder's lock, so a new one could not start: it is stopped first.
                     holders = self._lock_holders(session, remote_home)
@@ -855,14 +992,34 @@ class Scheduler:
                         self.messages.put(("Server scheduler restarted", f"{name}: " + (
                             "the scheduler was hung: it was stopped and a new one was started" if holders
                             else "the scheduler was not running and was started")))
+                        if self._remote_state(session, remote_home) == "locked":  # (unlocked at once, untold)
+                            self._unlock_server(session, name, entry, remote_home, None)
                 finally:
                     session.close()
             except Exception as e:
                 self.messages.put(("Cannot check server", f"{name}: {e}"))
 
+    def _unlock_server(self, session, name: str, entry: dict, remote_home: str, unlocked: tuple | None):
+        """The locked scheduler on the server `name` given this PC's key for it: `unlocked` (title, message) is told
+        when it takes it (None: nothing); why it cannot is always told."""
+        key = credentials.server_key(name)
+        if key is None:
+            why = "its scheduler is locked and this PC has no key for it: open Credentials → Send to server… and type it"
+        else:
+            try:
+                server_cards.unlock(session, entry["command"], remote_home, key)
+                if unlocked:
+                    self.messages.put(unlocked)
+                return
+            except server_cards.Refused as e:
+                why = ("wrong key: this PC's key for it is not the server's: type it in Credentials → Send to server…"
+                       if e.why == "wrong-key" else str(e))
+        self.messages.put(("Cannot unlock server", f"{name}: {why}"))
+
     @staticmethod
-    def _remote_alive(session, remote_home: str) -> bool:
-        """Its process is running and its heartbeat is recent (a hung scheduler counts as dead)."""
+    def _remote_state(session, remote_home: str) -> str:
+        """up: its process is running and its heartbeat is recent; locked: so, and the heartbeat says it is locked (a
+        server's scheduler with cards it has no key for yet); else down (a hung scheduler counts as dead)."""
         pid_file, heartbeat = (ssh.remote_path(f"{remote_home}/{name}") for name in ("scheduler.pid", "scheduler.heartbeat"))
         # A heartbeat read empty may be one being written this instant (every second): read again, as a scheduler
         # taken for hung is stopped.
@@ -870,9 +1027,11 @@ class Scheduler:
                                 f'beat="$(cat {heartbeat} 2>/dev/null)"; '
                                 f'[ -n "$beat" ] || {{ sleep 1; beat="$(cat {heartbeat} 2>/dev/null)"; }}; '
                                 f'echo "$beat"; date +%s')
-        lines = out.split()
-        numbers = [int(x) for x in lines[1:] if x.isdigit()]
-        return lines[:1] == ["up"] and len(numbers) == 2 and numbers[1] - numbers[0] < HEARTBEAT_STALE_SECONDS
+        words = out.split()
+        numbers = [int(x) for x in words[1:] if x.isdigit()]
+        if words[:1] != ["up"] or len(numbers) != 2 or numbers[1] - numbers[0] >= HEARTBEAT_STALE_SECONDS:
+            return "down"
+        return "locked" if "locked" in words else "up"
 
     @staticmethod
     def _lock_holders(session, remote_home: str) -> list[str] | None:
@@ -936,11 +1095,13 @@ def _keeper_loop(scheduler: Scheduler, stop: threading.Event):
         stop.wait(KEEPER_INTERVAL_SECONDS)
 
 
-def tell(home: Home, flow_notify, event: str, title: str, message: str, notify, later) -> threading.Thread:
+def tell(home: Home, flow_notify, event: str, title: str, message: str, notify, later,
+         kept: list | None = None) -> threading.Thread | None:
     """You are told: notify(title, message), a desktop message, plus an email if the flow's notify settings
     (`flow_notify`; None: the settings' own) ask for this event. The email is sent on a thread of its own, so a mail
     server slow to answer holds nothing up; a problem sending it is told after: later(title, message), from that
-    thread."""
+    thread. `kept` (a locked server's scheduler): the email is not sent but kept there, as the function that sends
+    it, and None is returned."""
     notify(title, message)
 
     def send():
@@ -949,13 +1110,21 @@ def tell(home: Home, flow_notify, event: str, title: str, message: str, notify, 
         except Exception as e:
             later("Cannot send email", str(e))
 
+    if kept is not None:
+        try:
+            events, to, smtp = mail.notify_settings(home, flow_notify)
+        except Exception:  # (sent, it says why it cannot be)
+            events, to, smtp = [event], True, True
+        if event in events and to and smtp:
+            kept.append(send)
+        return None
     sending = threading.Thread(target=send, daemon=True)
     sending.start()
     return sending
 
 
-def tell_crashed(home: Home, flow_path: str, notify, later,
-                 detail: str = "the run process stopped unexpectedly") -> threading.Thread:
+def tell_crashed(home: Home, flow_path: str, notify, later, detail: str = "the run process stopped unexpectedly",
+                 kept: list | None = None) -> threading.Thread | None:
     """You are told that a scheduled run of the flow crashed (its process has gone without finishing): "<flow>
     crashed", plus an email if the flow's notify settings ask for failures (see tell). The scheduler service and the
     editor both find such runs: whichever records it as crashed first (History.mark_crashed) tells, once."""
@@ -963,7 +1132,7 @@ def tell_crashed(home: Home, flow_path: str, notify, later,
         flow_notify = load_flow(Path(flow_path)).notify
     except FlowError:  # (unreadable now: the settings' own)
         flow_notify = None
-    return tell(home, flow_notify, "failure", f"{Path(flow_path).stem} crashed", detail, notify, later)
+    return tell(home, flow_notify, "failure", f"{Path(flow_path).stem} crashed", detail, notify, later, kept)
 
 
 def paused(home: Home) -> bool:
@@ -1310,14 +1479,37 @@ def serve(home: Home, headless: bool, told=()) -> int:
             signal.signal(sig, lambda *_: stop.set())
         threading.Thread(target=_keeper_loop, args=(scheduler, stop), daemon=True).start()
         notify("Scheduler started", str(home.root))
-        failed = None
+        failed, unlock_door = None, (None, None)
         while not stop.is_set() and not scheduler.off:
+            if not credentials.ON_A_PC:  # (before its first heartbeat: a heartbeat says the door listens)
+                unlock_door = _keep_door_open(scheduler, unlock_door)
             wait, failed = _check_once(scheduler, failed)
             stop.wait(wait)
+        if unlock_door[0]:
+            unlock_door[0]()
         # (a run that has not begun is not one of them: it begins only if this service is on)
-        notify("Scheduler stopped", "turned off by you" if scheduler.off else
+        notify("Scheduler stopped", ("turned off by you" if scheduler.off else
                f"{sum(r.run_id is not None for r in scheduler.runs)} run(s) still going continue on their own")
+               + (f"; {len(scheduler.held_mails)} email(s) waiting for the unlock were not sent"
+                  if scheduler.held_mails else ""))
         return 0
+
+
+def _keep_door_open(scheduler: Scheduler, unlock_door: tuple) -> tuple:
+    """A server's unlock door (taskloom.door) open for the scheduler, opened again if its socket file is gone (e.g. a
+    cleaned /tmp). `unlock_door`: (the function that closes it, why it could not be opened), as the check before left
+    it. Why it cannot be is told once, until it changes: the scheduler goes on, locked until it can be."""
+    close, why = unlock_door
+    if close is not None:
+        if os.path.lexists(door.place(scheduler.home)):
+            return unlock_door
+        close()
+    try:
+        return door.open_door(scheduler.home, scheduler.unlock), None
+    except OSError as e:
+        if str(e) != why:
+            scheduler.notify("The PC cannot unlock this scheduler", str(e))
+        return None, str(e)
 
 
 def _take_over(home: Home):

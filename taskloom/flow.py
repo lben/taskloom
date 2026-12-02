@@ -622,6 +622,57 @@ def run_clock(flow: Flow, home, as_of: dt.datetime | None = None) -> tuple[dt.da
     return now, functions(now.replace(tzinfo=None), calendar, lambda name: load_calendar(name, home.calendars_dir))
 
 
+def secret_references(flow: Flow, registry, home) -> list[str]:
+    """Each CARD.key the blocks of `flow` name, as validate finds them (it reads no card): {{secret:CARD.key}},
+    secret("CARD.key"), a Stored secret, a secret:CARD.key of the connection a block uses. `registry`: as validate's."""
+    return [ref for _, _, ref in _needed(flow, for_flow(registry, flow.local_blocks), home.connections())]
+
+
+def needs_a_secret(flow: Flow, registry, home, notify: bool) -> bool:
+    """Whether a run of `flow` needs a secret Taskloom sees before it runs (it reads no card): one its blocks name
+    (secret_references), or, `notify`, one the connection of the notice email names when its notify settings send
+    any notice."""
+    if secret_references(flow, registry, home):
+        return True
+    if not notify:
+        return False
+    from .mail import notify_settings
+
+    events, to, smtp = notify_settings(home, flow.notify)
+    return bool(events and to and smtp and _secret_refs(home.connections().get(smtp)))
+
+
+def _needed(flow: Flow, registry, connections: dict) -> list[tuple[str, str, str]]:
+    """(the block, where, CARD.key): each credential a block names (CR-8), in the blocks' order; a block whose type or
+    settings are wrong (validate says so) names none. `registry`: with the flow's Local blocks (for_flow)."""
+    needed = []
+    for block_id, spec in flow.blocks.items():
+        cls = registry.get(spec.type)
+        if spec.type in registry.problems or cls is None:
+            continue
+        try:
+            config = block_config(cls, spec)
+            all_ports(cls, config)
+        except Exception:
+            continue
+        needed += [(block_id, f"{block_id}: the value typed for the input {hole}", ref)
+                   for hole, typed in spec.inputs.items() if isinstance(typed, dict)
+                   for ref in _references(_texts(typed.get("value")))]
+        try:
+            needed += [(block_id, f"{block_id}: {label}", ref) for label, ref in cls.references(config)]
+        except ValueError:  # (its problems name it)
+            pass
+        for name, f in cls.config.items():
+            value = config.get(name)
+            setting = f"{block_id}: {setting_label(name, f)}"
+            if f.template:
+                needed += [(block_id, setting, ref) for ref in _references(_texts(value))]
+            conn = connections.get(value) if isinstance(f, fields.Connection) and isinstance(value, str) else None
+            if conn is not None and conn["kind"] == f.kind:  # what its connection names is needed too
+                needed += [(block_id, f"{setting}: the connection {value}", ref) for ref in _secret_refs(conn)]
+    return needed
+
+
 def validate(flow: Flow, registry, home, part: set[str] | None = None,
              values: bool = False) -> tuple[list[str], list[str]]:
     """Return (errors, warnings). A flow with errors cannot run.
@@ -655,7 +706,6 @@ def validate(flow: Flow, registry, home, part: set[str] | None = None,
     if P.SECRET in flow.params:
         errors.append(f"params.{P.SECRET}: a flow parameter cannot be named {P.SECRET}: {{{{secret:CARD.key}}}} is "
                       "always a credential; rename the parameter")
-    needed = []  # (the block, where, CARD.key): each credential a block names
 
     # A problem in a Local block's definition is said once, naming its copies (then not checked one by one).
     for type_id, problem in registry.problems.items():
@@ -701,13 +751,6 @@ def validate(flow: Flow, registry, home, part: set[str] | None = None,
         typed_problems, slips = _typed_value_problems(block_id, spec, inputs, sources, flow.params, named)
         found += typed_problems
         warnings += slips
-        needed += [(block_id, f"{block_id}: the value typed for the input {hole}", ref)
-                   for hole, typed in spec.inputs.items() if isinstance(typed, dict)
-                   for ref in _references(_texts(typed.get("value")))]
-        try:
-            needed += [(block_id, f"{block_id}: {label}", ref) for label, ref in cls.references(config)]
-        except ValueError:  # (its problems name it)
-            pass
         for name, f in cls.config.items():
             value = config.get(name)
             setting = f"{block_id}: {setting_label(name, f)}"
@@ -715,9 +758,7 @@ def validate(flow: Flow, registry, home, part: set[str] | None = None,
             if f.template:
                 found += [f"{setting}: {problem}" for text in texts
                           for problem in placeholder_problems(f, text, flow.params, inputs)]
-                refs = _references(texts)
-                needed += [(block_id, setting, ref) for ref in refs]
-                if refs and (spec.type, name) in COMMANDS:
+                if _references(texts) and (spec.type, name) in COMMANDS:
                     warnings.append(f"{setting}: it holds a secret: other programs on that machine can see a command "
                                     "while it runs (the Log shows ***)")
             if f.template or isinstance(f, fields.Code) and f.language in ("html", "f-string"):  # (filled by its block)
@@ -735,9 +776,8 @@ def validate(flow: Flow, registry, home, part: set[str] | None = None,
                     found.append(f"{setting}: no connection named '{value}' in connections.yaml")
                 elif conn["kind"] != f.kind:
                     found.append(f"{setting}: connection '{value}' is {conn['kind']}, expected {f.kind}")
-                else:  # what its connection names is needed too (CR-8)
-                    needed += [(block_id, f"{setting}: the connection {value}", ref) for ref in _secret_refs(conn)]
 
+    needed = _needed(flow, registry, connections)
     if needed:
         try:
             listed = cards(home.root)
