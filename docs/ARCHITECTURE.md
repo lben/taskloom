@@ -15,7 +15,7 @@ The rules every change to Taskloom keeps. Approved on 2026-11-07.
 | 1. Entry points | the command line, the editor, the scheduler service, the connection check, the Start menu and Startup entries, updates |
 | 2. Blocks | `taskloom/blocks/` |
 | 3. Core | reading, checking and upgrading flows; running them; the block registry; the Python environment |
-| 4. Outside world | settings files, run history, databases, servers, mail |
+| 4. Outside world | settings files, credentials and a server's encrypted file of cards, run history, databases, servers and the PC's calls to Taskloom on them, the door through which Taskloom's own commands give a server's scheduler its key, mail |
 | 5. Foundations | tables, expressions, parameters, calendars, schedules, reports, how Taskloom starts its own programs, the relay of a run's output |
 
 Foundations never call a database, a server, a mail server or the web.
