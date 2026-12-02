@@ -354,10 +354,14 @@ def test_emails_still_waiting_for_the_unlock_when_the_scheduler_stops_are_counte
     an email for: none is kept, and its last line counts none."""
     (env.home / "settings.yaml").write_text(yaml.safe_dump(
         {"notify_email": "ops@example.com", "smtp_connection": "mailer", "notify_on": notify_on}), encoding="utf-8")
-    flow = yaml.safe_dump({"triggers": [{"schedule": {"cron": "* * * * *", "misfire": "skip"}}],
+    # One time missed while the scheduler was off (5 minutes ago) and none due while it runs: a time due at the turn of
+    # a minute during the test would be skipped too, its run still going, and that email kept as well.
+    then = dt.datetime.now().replace(second=0, microsecond=0) - dt.timedelta(minutes=10)
+    flow = yaml.safe_dump({"triggers": [{"schedule": {"cron": f"{(then + dt.timedelta(minutes=5)).minute} * * * *",
+                                                      "misfire": "skip"}}],
                            "blocks": {"work": python("pass")}, "edges": []})
     schedule(env.home, env.root, {"plain": flow})
-    seen_then(env.home, dt.datetime.now().replace(second=0, microsecond=0) - dt.timedelta(minutes=10))
+    seen_then(env.home, then)
     cardfile.write(env.home, CARDS, KEY)
     scheduler = there()
     assert wait_for(lambda: "Missed runs skipped" in scheduler.said(), 60), scheduler.said()
