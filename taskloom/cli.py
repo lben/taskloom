@@ -556,21 +556,28 @@ def cmd_secret_server(args, home: Home) -> int:
         else:
             cardfile.write(home.root, given["cards"], given["new_key"])
             reply, key = {"ok": True}, given["new_key"]
-        try:
-            given_to = door.knock(home, key)
-        except door.DoorError:  # (it says why when unlocked: taskloom scheduler unlock)
-            given_to = None
-        if given_to and given_to.get("ok") is True:
-            state = "unlocked"
-        else:  # (a scheduler that runs holds no cards of the new file: locked from its next check)
-            state = "none" if _scheduler_state(home) == "none" else "locked"
-        return answer(EXIT_OK, {**reply, "scheduler": state})
+        return answer(EXIT_OK, {**reply, "scheduler": _give_key(home, key)})
     except door.DoorError as e:
         return answer(EXIT_FAILED, {"ok": False, "why": "door", "message": str(e)})
     except cardfile.CardFileError as e:
         return answer(EXIT_FAILED, {"ok": False, "why": e.why, "message": e.message})
     except ValueError as e:
         return answer(EXIT_INVALID, {"ok": False, "why": "bad-input", "message": str(e)})
+
+
+def _give_key(home: Home, key: str) -> str:
+    """Gives the running scheduler the key of the cards just written (taskloom.door) and says what it is now: unlocked
+    when it took the key, none when no scheduler runs, else locked."""
+    from . import door
+
+    try:
+        given_to = door.knock(home, key)
+    except door.DoorError:  # (it says why when unlocked: taskloom scheduler unlock)
+        given_to = None
+    if given_to and given_to.get("ok") is True:
+        return "unlocked"
+    # (a scheduler that runs holds no cards of the new file: locked from its next check)
+    return "none" if _scheduler_state(home) == "none" else "locked"
 
 
 def _scheduler_state(home: Home) -> str:
