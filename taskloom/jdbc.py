@@ -261,7 +261,7 @@ def _column(meta, i):
     return name, pa.string(), lambda rs: rs.getString(i)
 
 
-def _watch(jconn, stmt, ctx, ended: threading.Event):
+def _watch(jconn, stmt, ctx, ended: threading.Event, say_stopped):
     """Once the block is told to stop (Stop, or its Timeout), cancels its query at the database; if the query has not
     ended CANCEL_GRACE seconds later (a database that does not answer a cancel), closes its connection. Run in a thread
     of its own (the query's thread waits on the database); not a daemon, so Taskloom waits for it before it exits."""
@@ -270,7 +270,7 @@ def _watch(jconn, stmt, ctx, ended: threading.Event):
         if why is None:
             continue
         if why == "stop":  # (before the cancel: once cancelled, the block can end before a line said after it)
-            ctx.log("the query was cancelled: Stop was pressed")
+            say_stopped()
         try:
             stmt.cancel()
         except Exception:  # (a Java SQLException: a driver without cancel, or the statement just closed)
@@ -291,8 +291,18 @@ def query_to_parquet(jconn, sql: str, args: list, path: Path, chunk_size: int, c
     Only one chunk is in memory at a time. Returns the number of rows written.
     """
     stmt = jconn.prepareStatement(sql)
-    ended = threading.Event()
-    threading.Thread(target=_watch, args=(jconn, stmt, ctx, ended), name=f"cancel-{ctx.block_id}").start()
+    ended, saying, said = threading.Event(), threading.Lock(), False
+
+    def say_stopped():
+        """The Log says Stop was pressed, once: whichever thread finds out first says it (this one, between two
+        chunks, can end before _watch looks), and the other waits until it is said: so before the block ends."""
+        nonlocal said
+        with saying:
+            if not said:
+                said = True
+                ctx.log("the query was cancelled: Stop was pressed")
+
+    threading.Thread(target=_watch, args=(jconn, stmt, ctx, ended, say_stopped), name=f"cancel-{ctx.block_id}").start()
     part = path.with_name(path.name + ".part")
     try:
         stmt.setFetchSize(chunk_size)
@@ -321,6 +331,10 @@ def query_to_parquet(jconn, sql: str, args: list, path: Path, chunk_size: int, c
         ctx.check_cancelled()  # every row came, but told to stop meanwhile: it may have been cut short, so not kept
         part.replace(path)
         return total
+    except BaseException:
+        if ctx.stopped_by == "stop":  # (ended without its rows on Stop; a Timeout's words come from the engine)
+            say_stopped()
+        raise
     finally:
         ended.set()
         part.unlink(missing_ok=True)
