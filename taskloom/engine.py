@@ -320,7 +320,8 @@ def _summary(produced: dict, previews: dict) -> str:
 def run_flow(flow: Flow, registry, home, overrides: dict | None = None, sinks=(), cancel: threading.Event | None = None,
              answers=None, as_of: dt.datetime | None = None, trigger: str | None = None,
              only: str | None = None, inputs_from: int | None = None, given: dict | None = None,
-             run_from: str | None = None, before_start=None, scheduled: str | None = None, claim=None) -> RunResult:
+             run_from: str | None = None, before_start=None, scheduled: str | None = None, claim=None,
+             clock=None) -> RunResult:
     """Run a flow. `answers` (with a wait(ask_id, ctx) method) lets blocks ask the user questions.
 
     `trigger` is the Schedule block that started a scheduled run; None means a manual run.
@@ -332,6 +333,7 @@ def run_flow(flow: Flow, registry, home, overrides: dict | None = None, sinks=()
     (`taskloom run --start-at` waits there for its time). `scheduled`: the schedule the scheduler service started it for;
     `claim(db)`, done as its run is recorded, may refuse it (its run history says both: see History.start_run).
     `registry`: the blocks folder's (discover); the flow's own Local blocks come from the flow itself (for_flow).
+    `clock`: the run's clock (rounds.Clock); not used yet.
     """
     registry = for_flow(registry, flow.local_blocks)
     fired = _fired_triggers(flow, registry, trigger)

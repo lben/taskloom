@@ -16,7 +16,7 @@ import design_health  # noqa: E402
 LAYERS = {
     1: ["cli", "editor", "scheduler", "check", "entries", "update"],
     2: ["blocks"],
-    3: ["flow", "engine", "registry", "pyenv", "upgrade"],
+    3: ["flow", "engine", "registry", "pyenv", "upgrade", "rounds"],
     4: ["config", "credentials", "cardfile", "door", "history", "jdbc", "ssh", "server_cards", "mail"],
     5: ["__init__", "block", "table", "expr", "params", "calendars", "schedule", "report", "launch", "relay"],
 }
