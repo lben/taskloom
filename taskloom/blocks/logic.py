@@ -418,23 +418,27 @@ NEVER_ENDS = "(without a limit it might never end)"
 
 
 class _Tries(fields.Int):
-    """Tries: a whole number, 1 or more; no placeholders."""
+    """Tries: a whole number, 1 or more; no placeholders; not empty."""
 
     template = False
+    never_empty = True
 
     def coerce(self, value):
         if isinstance(value, bool) or not isinstance(value, (int, str)):
             raise ValueError(f"expected an integer, got {value!r}")
-        if int(value) < 1:
+        tries = int(value) if str(value).strip() else 0
+        if tries < 1:
             raise ValueError(f"write a whole number, 1 or more {NEVER_ENDS}")
-        return int(value)
+        return tries
 
 
 class _GiveUpAfter(fields.Duration):
-    """Give up after: a time over 0."""
+    """Give up after: a time over 0; not empty."""
+
+    never_empty = True
 
     def coerce(self, value):
-        seconds = super().coerce(value)
+        seconds = super().coerce(value) if str(value).strip() else 0
         if seconds <= 0:
             raise ValueError(f"write a time over 0, such as 30m or 2h {NEVER_ENDS}")
         return seconds
@@ -470,7 +474,10 @@ class Splitter(Block):
                    "the value that arrived. A line is the block that connection goes to and the blocks after it, up "
                    "to a Merger, which joins the lines. The lines run at the same time (no more than At most at once "
                    "of them, if you set it) or one after another, top to bottom as on the canvas, each to its end "
-                   "before the next starts. A line may use what another line makes; a failed line stops no other.")
+                   "before the next starts. A line may use what another line makes. If one fails says what a failed "
+                   "line does: stop (as it is added): once a line fails, no new line starts and the lines already "
+                   "running finish; go on with the others: the other lines all run; try it again after the others: "
+                   "as go on, then the failed line is tried again.")
     inputs_help = "value: anything (optional): each line gets its own copy of it."
     category = "Logic"
     inputs = {"value": ports.Any(required=False)}
@@ -510,7 +517,10 @@ class Merger(Block):
                    "output (the value itself), and the blocks after it run once for that line, at the same time for "
                    "as many lines as At the same time says, up to the end of the flow or up to a Merger set to all "
                    "lines together, which waits for every one of those runs and passes on {line name: what that run "
-                   "gave it}. A line that failed, or delivered nothing, has no run; a failed run stops no other. Once "
+                   "gave it}. A line that failed, or delivered nothing, has no run. If one fails says what a failed "
+                   "run does: stop (as it is added): once a run fails, no new run starts and the runs already going "
+                   "finish; go on with the others: the other runs all go; try it again after the others: as go on, "
+                   "then the failed run is tried again. Once "
                    "every line has been dealt with, it fails if a line or a run failed, listing them. Right-click it > "
                    "Run from this block on runs again only the runs that failed or did not run. It works inside a "
                    "Loop's box, and in the runs of another Merger set to each line as it finishes.")
@@ -664,9 +674,12 @@ class Loop(Block):
                    "in the items' order (not the order they finished). At the same time sets how many items run at "
                    "once; blocks outside may connect into blocks inside (each item gets its own copy), but blocks "
                    "inside connect out of it only through result. If an item fails (a block inside fails and no error "
-                   "output inside handles it), no new item starts, the items running finish, and the Loop fails, "
-                   "listing the failed items. Right-click the Loop > Run from this block on runs again only the items "
-                   "that failed or did not run.")
+                   "output inside handles it), If one fails says what happens: stop (as it is added): no new item "
+                   "starts, the items running finish, and the Loop fails, listing the failed items; go on with the "
+                   "others: the other items all run; try it again after the others: as go on, then the failed item is "
+                   "tried again. Right-click the Loop > Run from this block on, after a run that did not finish all "
+                   "its items, asks first: carry on (only the items that did not finish, each from the block where it "
+                   "stopped) or run all the items again.")
     inputs_help = ("items: a list, or a table (one item per row, as a dict of its columns). Inside the box, result: "
                    "what each item gives back.")
     category = "Logic"

@@ -19,7 +19,7 @@ from pathlib import Path
 from . import credentials, relay
 from .config import REVEALED, Home
 from .engine import HIDDEN, Cancelled, finished_text, forms_of, redact, run_flow, secret_forms
-from .flow import FlowError, load_flow, needs_a_secret, real_path, validate
+from .flow import LOOP, FlowError, load_flow, needs_a_secret, real_path, validate
 from .launch import ARGS_VARIABLE, frozen, relay_command
 from .registry import discover, for_flow
 
@@ -313,6 +313,8 @@ def cmd_run(args, home: Home) -> int:
     if args.run_from and args.run_from in flow.blocks and getattr(
             registry.get(flow.blocks[args.run_from].type), "is_trigger", False):
         args.trigger, args.run_from = args.run_from, None  # from a start block: the flow, started by it
+    if args.all_items and getattr(flow.blocks.get(args.only or args.run_from), "type", None) != LOOP:
+        raise ValueError("--all-items is for --from or --only on a Loop")
     if (args.only or args.run_from) and args.inputs_from:
         from .history import History
 
@@ -341,7 +343,7 @@ def cmd_run(args, home: Home) -> int:
                           answers=answers, as_of=as_of, trigger=args.trigger, only=args.only, inputs_from=args.inputs_from,
                           given=dict(i.split("=", 1) for i in args.input) if args.only or args.run_from else None,
                           run_from=args.run_from, before_start=wait_for_start if start_at else None,
-                          scheduled=args.scheduled, claim=claim)
+                          scheduled=args.scheduled, claim=claim, all_items=args.all_items)
     except FlowError:  # refused: e.g. a block file that did not load is why its block type is unknown
         for message in registry.warnings:
             print(f"warning: {message}", file=sys.stderr)
@@ -688,6 +690,9 @@ def main(argv=None) -> int:
                    help="run this block and every block after it; the blocks before them are not run again: "
                         "what they held in --inputs-from is used")
     p.add_argument("--inputs-from", metavar="RUN", type=int, help="the run whose inputs --only (or --from) uses")
+    p.add_argument("--all-items", action="store_true",
+                   help="with --from or --only on a Loop: run every item again (otherwise it carries on: only the "
+                        "items that did not finish in --inputs-from run, each from the block where it stopped)")
     p.add_argument("--input", metavar="NAME=VALUE", action="append", default=[],
                    help="with --only or --from: give this input a value (a Python expression, e.g. 42, 'text', [1, 2], "
                         "table('data.csv'); empty for no value) instead of the one it got in --inputs-from")

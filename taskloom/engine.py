@@ -354,7 +354,7 @@ def run_flow(flow: Flow, registry, home, overrides: dict | None = None, sinks=()
              answers=None, as_of: dt.datetime | None = None, trigger: str | None = None,
              only: str | None = None, inputs_from: int | None = None, given: dict | None = None,
              run_from: str | None = None, before_start=None, scheduled: str | None = None, claim=None,
-             clock=None) -> RunResult:
+             clock=None, all_items: bool = False) -> RunResult:
     """Run a flow. `answers` (with a wait(ask_id, ctx) method) lets blocks ask the user questions.
 
     `trigger` is the Schedule block that started a scheduled run; None means a manual run.
@@ -368,6 +368,8 @@ def run_flow(flow: Flow, registry, home, overrides: dict | None = None, sinks=()
     `registry`: the blocks folder's (discover); the flow's own Local blocks come from the flow itself (for_flow).
     `clock`: the run's clock (rounds.Clock; None: the real one): the waits of a Loop's, a Splitter's or a Merger's
     rounds, of a block's own Retry and of ctx.wait are on it.
+    `all_items`: running from a Loop (or only it), every item runs again; otherwise it carries on (RL-17): the items
+    that succeeded in run `inputs_from` keep their results, the others run, each from the block where it stopped there.
     """
     registry = for_flow(registry, flow.local_blocks)
     fired = _fired_triggers(flow, registry, trigger)
@@ -450,10 +452,11 @@ def run_flow(flow: Flow, registry, home, overrides: dict | None = None, sinks=()
                     # This run holds everything the run it starts from held (so retrying another block
                     # from it works, and its tables survive that run being cleaned up), then takes its
                     # inputs from that.
-                    _carry_over(home.runs_dir / str(inputs_from), runner.workspace, start, _after(flow, start))
+                    _carry_over(home.runs_dir / str(inputs_from), runner.workspace, start, _after(flow, start),
+                                all_items)
                 given = {k: Table.from_frame(v, runner.workspace / start / "inputs" / f"{k}.parquet")
                          if Table.is_frame(v) else v for k, v in given.items()}
-                runner.only, runner.run_from = only, run_from
+                runner.only, runner.run_from, runner.all_items = only, run_from, all_items
                 source = run_id if inputs_from is not None else None
                 runner.only_inputs, runner.only_typed, runner.only_came = _only_inputs(
                     flow, registry, home, start, source, given, texts, values)
@@ -737,6 +740,7 @@ class _Runner:
     brought: dict = {}  # what each of those connections brought: {input: {(block, output): value}}
     taking_part: set = set()  # the blocks this run takes part in: the only ones it runs and reports
     run_from: str | None = None  # run from this block on (with only_inputs): taking_part is it and the blocks after it
+    all_items = False  # running from a Loop (or only it): every item runs again, instead of carrying on (run_flow)
     outside: set = set()  # blocks taking no part in it (nor in the run it carries on from): see _gather
     before_unhandled: dict = {}  # blocks before them: {block: the failures behind it no block that ran handled}
     inputs_from: int | None = None  # the run it carries on from
@@ -761,33 +765,7 @@ class _Runner:
         level: the flow's own, or (running an item of a Loop) those directly inside the Loop; a Loop runs the blocks
         inside it (_run_loop), a Merger set to each line as it finishes the blocks after it (_run_per_line). A run that
         can no longer go on fails (_watch)."""
-        self.lines = {s: its for s, its in splitter_lines(self.flow).items() if self.flow.blocks[s].inside == self.loop}
-        self.runs = line_runs(self.flow, self.taking_part, self.lines) | self._lone_lines()
-        self.ordered = self.ordered or order(self.flow, self.taking_part)
-        self.sections = per_line(self.flow, self.registry) if self.sections is None else self.sections
-        # The Mergers set to each line as it finishes at its level, with the blocks after them they run once per line:
-        # not its own (one in the runs of another runs in those).
-        mine = {m: blocks & self.taking_part for m, blocks in self.sections.items()
-                if m in self.taking_part and self.flow.blocks[m].inside == self.loop}
-        self.each_line = {m: blocks for m, blocks in mine.items() if not any(m in other for other in mine.values())}
-        owner = {b: m for m, blocks in self.each_line.items() for b in blocks}
-        self.units: dict = {}  # None (outside the lines) or (Splitter, line index): its blocks, in the flow's order
-        for block_id in [b for b in self.ordered if b in self.taking_part and self.flow.blocks[b].inside == self.loop
-                         and b not in owner]:
-            self.units.setdefault(self.runs.get(block_id), []).append(block_id)
-
-        def level(block: str) -> str | None:
-            at = at_level(self.flow, block, self.loop)
-            return owner.get(at, at)
-
-        # Each block's blocks before it that run, at its level (a block inside a Loop counts as the Loop; one run once
-        # per line, as its Merger).
-        pairs = [(level(e.src), level(e.dst)) for e in self.flow.edges
-                 if e.src in self.flow.blocks and e.dst in self.flow.blocks]
-        self.before = {b: {a for a, d in pairs if d == b and a not in (None, b) and a in self.taking_part}
-                       for unit in self.units.values() for b in unit}
-        for merger in self.each_line:  # (it starts before its lines end: they arrive as each finishes)
-            self.before[merger] -= {e.src for e in self.flow.edges if e.dst == merger and e.dst_port == LINES}
+        self._plan()
         # With lines, or for an item of a Loop or a line of a Merger (they may run at the same time), each block gets
         # its own copy of what it receives: no line, item (nor a block running meanwhile) can change another's data.
         self.copies = bool(self.item) or any(unit is not None for unit in self.units)
@@ -826,6 +804,40 @@ class _Runner:
         # One that could not go on fails, even with the failures of the blocks that waited handled.
         stuck = self.watch.stuck if not self.item else self.ending
         return "failed" if self.unhandled() or stuck else "success"
+
+    def _plan(self):
+        """What run works out before its blocks run: the Splitters' lines at its level and the blocks of each (runs,
+        units), the Mergers set to each line as it finishes whose runs it runs (each_line), and each block's blocks
+        before it that run (before)."""
+        self.lines = {s: its for s, its in splitter_lines(self.flow).items() if self.flow.blocks[s].inside == self.loop}
+        self.runs = line_runs(self.flow, self.taking_part, self.lines) | self._lone_lines()
+        self.ordered = self.ordered or order(self.flow, self.taking_part)
+        self.sections = per_line(self.flow, self.registry) if self.sections is None else self.sections
+        # The Mergers set to each line as it finishes at its level, with the blocks after them they run once per line:
+        # not its own (one in the runs of another runs in those).
+        mine = {m: blocks & self.taking_part for m, blocks in self.sections.items()
+                if m in self.taking_part and self.flow.blocks[m].inside == self.loop}
+        self.each_line = {m: blocks for m, blocks in mine.items() if not any(m in other for other in mine.values())}
+        owner = {b: m for m, blocks in self.each_line.items() for b in blocks}
+        self.units: dict = {}  # None (outside the lines) or (Splitter, line index): its blocks, in the flow's order
+        for block_id in [b for b in self.ordered if b in self.taking_part and self.flow.blocks[b].inside == self.loop
+                         and b not in owner]:
+            self.units.setdefault(self.runs.get(block_id), []).append(block_id)
+        self._plan_before(owner)
+
+    def _plan_before(self, owner: dict):
+        """Each block's blocks before it that run, at its level (a block inside a Loop counts as the Loop; one run once
+        per line, as its Merger: `owner`)."""
+        def level(block: str) -> str | None:
+            at = at_level(self.flow, block, self.loop)
+            return owner.get(at, at)
+
+        pairs = [(level(e.src), level(e.dst)) for e in self.flow.edges
+                 if e.src in self.flow.blocks and e.dst in self.flow.blocks]
+        self.before = {b: {a for a, d in pairs if d == b and a not in (None, b) and a in self.taking_part}
+                       for unit in self.units.values() for b in unit}
+        for merger in self.each_line:  # (it starts before its lines end: they arrive as each finishes)
+            self.before[merger] -= {e.src for e in self.flow.edges if e.dst == merger and e.dst_port == LINES}
 
     def unhandled(self) -> list[str]:
         """The failures it answers for that are not handled, in the flow's order. A failure is handled when its error
@@ -1052,9 +1064,10 @@ class _Runner:
         its columns), as a flow of their own (_item_runner), At the same time items at once, the next starting as soon
         as one ends, in item order; once one fails, as its If one fails says (_Group, _loop_end). Running from the
         Loop (or only it), or in a try again of the item it is in, the items that succeeded in the run this one carries
-        on from (or in the try before) keep the results they gave there and are not run again. Returns how it ended,
-        its outputs, and each item's (item, status, result, tries), kept with its outputs for that (None: it could not
-        start)."""
+        on from (or in the try before) keep the results they gave there and are not run again; running from it, the
+        others go on from the block where they stopped there (_saved_tries); with all_items, every item runs again.
+        Returns how it ended, its outputs, and each item's (item, status, result, tries), kept with its outputs for that
+        (None: it could not start)."""
         loop, cls = spec.id, self.registry.get(spec.type)
         try:
             connected = {e.dst_port for e in self.flow.edges if e.dst == loop and not from_inside(self.flow, e)}
@@ -1064,7 +1077,8 @@ class _Runner:
         except Exception as e:
             return (*self._fail(spec, 0, e, inputs), None)
         n, started = len(items), time.monotonic()
-        kept = self._earlier_items(loop, items) if loop in (self.only, self.run_from) or self.resuming else {}
+        carrying = loop in (self.only, self.run_from) and not self.all_items
+        kept = self._earlier_items(loop, items) if carrying or self.resuming else {}
         records: list = [(items[k], "success", *kept[k]) if k in kept else None for k in range(n)]
         self.emit({"event": "block_started", "block": loop, "attempt": 1})
         self.emit({"event": "log", "block": loop, "level": "INFO", "message": self._loop_said(n, config[AT_ONCE], kept)})
@@ -1084,6 +1098,8 @@ class _Runner:
             for k in [k for k in range(n) if k not in kept]:
                 group.add(k, f"[item {k + 1}/{n}]", str(k + 1))
             group.rounds.close()
+        if carrying and ITEMS in self.only_came:  # (the same items as there)
+            self._saved_tries(group)
         group.drive(lambda j: self._launch(group, j))
         if not self.item:  # (inside an item of another Loop: that Loop tells it, for all its items)
             self._tell_items(group.tally)
@@ -1150,6 +1166,7 @@ class _Runner:
             last = group.tried.get(j)
             runner = group.tried[j] = self._item_runner(group.block, group.tags[j], k + 1, group.given(k), group.part,
                                                         group.tally, (group, j), last)
+            runner.workspace.mkdir(parents=True, exist_ok=True)  # (begun: should the run end now, it was stopped)
             status = runner.run()
             record = group.take(k, runner)
             why, reason = runner._failed_why(runner.unhandled(), group.names[j] if group.noun == "run" else None)
@@ -1250,6 +1267,38 @@ class _Runner:
                        "items": {"ended": " ".join(f"{mark} {statuses.count(s)}" for s, mark in marks.items()
                                                    if s in statuses),
                                  "last": last["item"], "status": last["status"]}})
+
+    def _saved_tries(self, group: _Group):
+        """Running from a Loop (or only it), carrying on (RL-17): each of its items to run that began in the run this
+        one carries on from goes on from there, as a try again does from its try before (_try, _resume); its blocks
+        that worked there keep their results (their folders were carried over with the Loop's: _carry_over)."""
+        for j, k in enumerate(group.keys):
+            folder = self.workspace / group.block / "items" / str(k + 1)
+            if folder.is_dir():
+                group.tried[j] = self._saved_try(group, j, folder)
+
+    def _saved_try(self, group: _Group, j: int, folder: Path) -> "_Runner":
+        """Item j's try in the run this one carries on from, as its saved results in `folder` tell it: a runner (not
+        run) whose done-with blocks are those that worked there (or were skipped), holding their outputs; not one whose
+        tables are gone, nor one whose results were not kept (it runs again, and its Log says so)."""
+        k = group.keys[j]
+        last = self._item_runner(group.block, group.tags[j], k + 1, group.given(k), group.part, {})
+        last._plan()
+        last.settled = set()
+        for block in last.before:
+            saved = _saved(folder, block)
+            outputs = {(block, port): _map_marks(v, Table) for port, v in saved.items() if not port.startswith("__")}
+            if saved.get(STATUS) not in ("success", SKIPPED) or any(
+                    not Path(path).exists() for (_, port), v in outputs.items()
+                    for path in _table_files(v, port).values()):
+                continue
+            if saved.get(WITHHELD):
+                last.emit({"event": "log", "block": block, "level": "INFO",
+                           "message": f"{block} runs again: its results were not kept"})
+                continue
+            last.settled.add(block)
+            last.outputs.update(outputs)
+        return last
 
     def _earlier_items(self, group: str, items: list) -> dict:
         """Running from the Loop (or only it), or in a try again of the item it is in; likewise a Merger set to each
@@ -2030,6 +2079,25 @@ def not_kept(run_dir: Path, block: str) -> dict[str, str]:
     return {port: f"it {_why_not_kept(saved, port)}" for port in saved.get(WITHHELD, ())}
 
 
+def unfinished_items(run_dir: Path, loop: str) -> dict | None:
+    """A Loop that did not finish all its items in a run, by its run folder `run_dir` (RL-17): how many of them were
+    {"done", "failed", "stopped", "not_run", "total"}; one running as the run ended (Stop, or the run process died)
+    was stopped. None: every item was done, or the Loop never began one (or what it kept cannot be read)."""
+    try:
+        records = _saved(run_dir, loop).get(ITEM_RESULTS)
+    except Exception:
+        return None
+    if not records:
+        return None
+    counts = dict.fromkeys(("done", "failed", "stopped", "not_run"), 0)
+    for k, record in enumerate(records):
+        if record is not None:
+            counts[{"success": "done"}.get(record[1], record[1])] += 1
+        else:
+            counts["stopped" if (run_dir / loop / "items" / str(k + 1)).is_dir() else "not_run"] += 1
+    return None if counts["done"] == len(records) else {**counts, "total": len(records)}
+
+
 def _why_not_kept(saved: dict, port: str) -> str:
     """Why the value of `port` is not kept, `saved` being what a block produced (or got) as kept, without it."""
     return ("held a password, which is never written to disk" if port in saved.get(PASSWORDS, ())
@@ -2448,20 +2516,26 @@ def _map_marks(value, fn):
     return value
 
 
-def _carry_over(old: Path, new: Path, start: str, after_only: set[str]):
+def _carry_over(old: Path, new: Path, start: str, after_only: set[str], all_items: bool = False):
     """Copy the saved outputs (and inputs, and a Session's cookies) of every block of an earlier run into a new run's
     folder. Table files are hard-linked (no extra space; they outlive the old run's folder), or copied.
     Saved inputs of blocks after the one that runs (`start`) are left behind: its new outputs replace them. Its saved
-    outputs, and theirs, are marked stale: its own until it ends, when what it saves takes their place."""
+    outputs, and theirs, are marked stale: its own until it ends, when what it saves takes their place. The outputs
+    the blocks inside a Loop (or after a Merger set to each line as it finishes) saved for each item (or line) come
+    too, for a Loop to carry on from (_saved_tries): not those of the blocks after `start`, nor, with `all_items`
+    (every item runs again), those of `start`."""
+    anew = after_only | ({start} if all_items else set())
     kept_files = [*old.glob(f"*/{KEPT_OUTPUTS}"), *old.glob(f"*/{KEPT_COOKIES}"),
-                  *(f for f in old.glob(f"*/{KEPT_INPUTS}") if f.parent.name not in after_only)]
+                  *(f for f in old.glob(f"*/{KEPT_INPUTS}") if f.parent.name not in after_only),
+                  *(f for f in [*old.glob(f"*/items/**/{KEPT_OUTPUTS}"), *old.glob(f"*/lines/**/{KEPT_OUTPUTS}")]
+                    if f.relative_to(old).parts[0] not in anew)]
     for kept_file in sorted(kept_files):
-        block, copies = kept_file.parent.name, iter(range(1_000_000))
+        block, folder, copies = kept_file.parent.name, kept_file.parent.relative_to(old), iter(range(1_000_000))
 
         def relink(source: Path):
             if not source.exists():
                 return {"__table__": str(source)}  # already cleaned up: using it is refused with a clear message
-            target = new / block / "kept" / kept_file.stem / f"{next(copies)}.parquet"
+            target = new / folder / "kept" / kept_file.stem / f"{next(copies)}.parquet"
             target.parent.mkdir(parents=True, exist_ok=True)
             try:
                 os.link(source, target)
@@ -2474,8 +2548,8 @@ def _carry_over(old: Path, new: Path, start: str, after_only: set[str]):
             # Made before this run by the block that runs now (should the run end before it does, the blocks after it
             # must not take them), or by a block after it from those.
             kept[STALE] = True
-        (new / block).mkdir(parents=True, exist_ok=True)
-        (new / block / kept_file.name).write_bytes(pickle.dumps(kept))
+        (new / folder).mkdir(parents=True, exist_ok=True)
+        (new / folder / kept_file.name).write_bytes(pickle.dumps(kept))
 
 
 def run_part(flow: Flow, registry, trigger: str | None = None, only: str | None = None,

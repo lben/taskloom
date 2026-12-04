@@ -59,6 +59,8 @@ class fields:
         # with the flow parameter `name` or, but in SQL code, the value arriving at the block's own input `name`.
         # Code is templated in SQL and in text (e.g. a web request's body).
         template = False
+        # Emptying its box in Properties is refused, coerce("") saying why, instead of setting it back to its default.
+        never_empty = False
 
         def __init__(self, default=None, required: bool | None = None, help: str = "", label: str = "",
                      examples=(), only_if: dict | None = None, writes: bool = False):

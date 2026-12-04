@@ -41,9 +41,11 @@ from ..blocks.servers import REQUEST, connection_note, from_curl, shown_url, url
 from ..calendars import load_calendar
 from ..config import SECRET_PREFIX, kept_runs
 from ..expr import functions
-from ..flow import API_REQUEST, LOOP, SESSION, BlockSpec, Retry, block_config, parse_duration, schedules_of
+from ..flow import (API_REQUEST, GIVE_UP_AFTER, LOOP, MERGER, SESSION, TRIES, WAIT, BlockSpec, Retry, block_config,
+                    parse_duration, schedules_of)
 from ..registry import LOCAL
 from ..report import MAX_IMAGE_WIDTH
+from ..rounds import worst_case
 from ..scheduler import counted_from
 from . import docs
 from .canvas import (BLOCK_ICONS, BLOCK_MIME, CATEGORY_COLORS, NOTE_SIZES, NOTE_STYLES, STATUS_COLORS, TEXT_ICON,
@@ -617,6 +619,23 @@ def _to_text(value) -> str:
     return str(value)
 
 
+def _worst_case(cls, config: dict) -> str:
+    """The sentence on the worst case of a Loop, a Splitter or a Merger set to each line in try it again after the
+    others (rounds.worst_case), from its settings as written; "" for any other choice or block, and while one of them
+    holds a value it cannot take (the red line says why)."""
+    if TRIES not in cls.config or not applies(cls, TRIES, config):
+        return ""
+
+    def value(key):
+        return cls.config[key].coerce(config[key] if config.get(key) is not None else cls.config[key].default)
+
+    try:
+        tries, wait, give_up = map(value, (TRIES, WAIT, GIVE_UP_AFTER))
+    except ValueError:
+        return ""
+    return worst_case(tries, wait, give_up, "item" if cls.type_id == LOOP else "line")
+
+
 class HelpCard(QLabel):
     """What resting the mouse on a row of Properties shows, in place of a tooltip: the row's label in bold, what it is
     for, its examples (or its choices, or the connections it takes) and Learn more ›. One card for all the rows; it
@@ -813,6 +832,7 @@ class PropertiesPanel(QScrollArea):
         self.toggles = toggles  # (of the code boxes' find bars)
         self.setWidgetResizable(True)
         self.doc = self.block_id = self.note_id = None
+        self.worst = None  # the sentence on the worst case in try it again after the others (_worst_case_label)
         self._committing = False
         self._custom_when = None  # (flow, block) whose schedule you chose to write as a cron line
         self.card = HelpCard(self)
@@ -889,6 +909,7 @@ class PropertiesPanel(QScrollArea):
 
     def refresh(self):
         self.card.dismiss()  # its row is going
+        self.worst = None  # (going with its block's fields)
         body = QWidget()
         layout = QVBoxLayout(body)
         layout.setAlignment(Qt.AlignTop)
@@ -990,11 +1011,13 @@ class PropertiesPanel(QScrollArea):
                 note = QLabel(note, wordWrap=True, textFormat=Qt.PlainText)
                 note.setStyleSheet("color: palette(placeholder-text);")
                 layout.addWidget(note)
+        layout.addWidget(self._worst_case_label(cls, config))
         if values is not None:
             layout.addWidget(values)
         if keeps:
             layout.addWidget(self._keep_box(config, cls))
-        if cls.type_id not in (LOOP, SESSION):  # (the blocks inside them have their own retry and timeout)
+        # (the blocks inside a Loop or a Session have their own retry and timeout; a Merger does no work of its own)
+        if cls.type_id not in (LOOP, SESSION, MERGER):
             layout.addWidget(self._retry_box(spec))
         self._show_problems()
 
@@ -1367,6 +1390,19 @@ class PropertiesPanel(QScrollArea):
         cls = self.registry.get(self.doc.blocks[self.block_id].get("type"))
         if section == "config" and cls and any(key in f.only_if for f in cls.config.values()):
             self.refresh()  # the settings shown change with it
+        elif self.worst is not None and cls:
+            self._say_worst_case(cls, self.doc.settings(self.block_id))  # (at once, as the value changes)
+
+    def _worst_case_label(self, cls, config: dict) -> QLabel:
+        """The grey sentence under a Loop's, a Splitter's or a Merger's If one fails saying the worst case of try it
+        again after the others (RL-7); hidden for any other choice and any other block."""
+        self.worst = QLabel(wordWrap=True, textFormat=Qt.PlainText, styleSheet="color: palette(placeholder-text);")
+        self._say_worst_case(cls, config)
+        return self.worst
+
+    def _say_worst_case(self, cls, config: dict):
+        self.worst.setText(_worst_case(cls, config))
+        self.worst.setVisible(bool(self.worst.text()))
 
     def _field_widget(self, key, f, value):
         default = f.default
@@ -1423,6 +1459,8 @@ class PropertiesPanel(QScrollArea):
             convert = lambda t: t if has_placeholders(t) else float(t) if t.strip() else None  # noqa: E731
         elif isinstance(f, fields.Text):
             convert = lambda t: t if t != "" else None  # noqa: E731
+        elif isinstance(f, fields.Duration):  # (as written: 0, 30s, 10m, 2h)
+            convert = lambda t: t.strip() or None  # noqa: E731
         else:  # a field type from a plugin: edit its value as YAML
             w.setText("" if value is None else yaml.safe_dump(value, default_flow_style=True).strip())
             convert = lambda t: yaml.safe_load(t) if t.strip() else None  # noqa: E731
@@ -1430,8 +1468,10 @@ class PropertiesPanel(QScrollArea):
         def commit():
             try:
                 value = convert(w.text())
-                if value is not None:
-                    f.coerce(value)  # a value it cannot take is told, naming this setting, before anything changes
+                # A value it cannot take (or an emptied box, if it refuses one) is told, naming this setting, before
+                # anything changes.
+                if value is not None or f.never_empty:
+                    f.coerce("" if value is None else value)
                 if isinstance(f, fields.Names):
                     self._set_names(key, f, value)
                 else:

@@ -35,6 +35,7 @@ CREATE INDEX IF NOT EXISTS carried_on_later ON carried_on (carried_on_from);
 
 
 RUN_COLUMNS = ("id", "flow", "flow_path", "params", "status", "started", "finished", "started_by")
+CRASHED = "crashed: the run process stopped unexpectedly"  # the error of the blocks a run's crash ended (mark_crashed)
 
 
 def run_label(run_id: int, started: str | None) -> str:
@@ -294,7 +295,7 @@ class History:
     def mark_crashed(self, run_id: int, ts: str, cancelled: bool = False) -> bool:
         """Record a run whose process died without finishing (e.g. it was killed); `cancelled`: you stopped it, and
         it had to be forced to end. False: its end was recorded already."""
-        status, error = ("cancelled", None) if cancelled else ("failed", "crashed: the run process stopped unexpectedly")
+        status, error = ("cancelled", None) if cancelled else ("failed", CRASHED)
         marked = self._exec("UPDATE runs SET status=?, finished=? WHERE id=? AND status='running'",
                             (status, ts, run_id)).rowcount > 0
         self._exec("UPDATE blocks SET status=?, error=? WHERE run_id=? AND status='running'", (status, error, run_id))

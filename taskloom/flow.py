@@ -822,7 +822,7 @@ def validate(flow: Flow, registry, home, part: set[str] | None = None,
     warnings += unconnected_starts(flow, registry)
     loop_errors, loop_warnings = _loop_problems(flow, registry)
     errors += loop_errors
-    warnings += loop_warnings
+    warnings += loop_warnings + _merger_warnings(flow)
     if not errors:
         try:
             order(flow)
@@ -880,6 +880,14 @@ def _level_pairs(flow: Flow) -> list[tuple[str, str]]:
         if a is not None and b is not None:
             pairs.append((a, b))
     return pairs
+
+
+def _merger_warnings(flow: Flow) -> list[str]:
+    """A Merger whose flow file gives it a retry or a timeout (RL-18): it does no work of its own, so they are never
+    used. A warning, not an error, so that a scheduled flow keeps running."""
+    return [f"{block_id}: a Merger has no retry or timeout of its own: it does no work of its own, so they could never "
+            "help (remove them)" for block_id, spec in flow.blocks.items()
+            if spec.type == MERGER and (spec.retry.policy != "none" or spec.timeout is not None)]
 
 
 def _loop_problems(flow: Flow, registry) -> tuple[list[str], list[str]]:
