@@ -10,7 +10,9 @@ One flow serves all: manual -> make (a list of letters) -> each (a Loop) -> repo
 report.json); inside each, per item: fetch (the item in capitals) -> save (adds "!"). Every block inside writes in
 ran.txt which item it began ("fetch 3", "save 3"), and report writes "report": what a run ran is read there. save waits
 while hold_<item>.txt exists (an item still running), and fails while fail_<item>.txt exists, or once when
-fail_once_<item>.txt exists. Items are numbered from 1, as the Loop's index is.
+fail_once_<item>.txt exists, or twice when fail_twice_<item>.txt exists. Items are numbered from 1, as the Loop's index
+is. save is Python Code: an error in it is tried again after the others only with its own Retry on (RL-5), so the
+tests that need that turn it on (SAVE_RETRY).
 
 What the tests take as given (stage 7a's design contract): the question's words ("<loop> did not finish all its items
 in run #N: d of T done, f failed, s stopped, n not run." then "Carry on runs only the items that did not finish, each
@@ -53,21 +55,27 @@ FETCH = "with open('ran.txt', 'a') as f:\n    f.write(f'fetch {index}\\n')\noutp
 SAVE = ("import os, time\nwith open('ran.txt', 'a') as f:\n    f.write(f'save {index}\\n')\n"
         "for _ in range(1200):\n    if not os.path.exists(f'hold_{index}.txt'):\n        break\n    time.sleep(0.05)\n"
         "if os.path.exists(f'fail_{index}.txt'):\n    raise ValueError(f'no data for {item}')\n"
+        "if os.path.exists(f'fail_twice_{index}.txt'):\n"
+        "    os.replace(f'fail_twice_{index}.txt', f'fail_once_{index}.txt')\n"
+        "    raise ValueError(f'no data for {item} yet')\n"
         "if os.path.exists(f'fail_once_{index}.txt'):\n    os.remove(f'fail_once_{index}.txt')\n"
         "    raise ValueError(f'no data for {item} yet')\noutput = text + '!'")
+SAVE_RETRY = {"policy": "fixed", "delay": 0, "max_attempts": 2}  # save's own Retry: 2 attempts, at once
 REPORT = ("import json\nwith open('ran.txt', 'a') as f:\n    f.write('report\\n')\n"
           "with open('report.json', 'w') as f:\n    json.dump(input, f)")
 
 
 # --- the flow and its files -------------------------------------------------------------------------------------------
 
-def items_flow(folder: Path, n: int, same_time: int = 1, **config) -> Path:
-    """The flow over the first `n` letters, `same_time` items at once; `config`: more of the Loop's settings."""
+def items_flow(folder: Path, n: int, same_time: int = 1, save_retry: dict | None = None, **config) -> Path:
+    """The flow over the first `n` letters, `same_time` items at once; `save_retry`: save's own Retry (None: off);
+    `config`: more of the Loop's settings."""
     return flow_file(folder / "flow.yaml", {
         "manual": MANUAL, "make": make(list(LETTERS[:n])),
         LOOP: {"type": "logic.loop", "config": {at_the_same_time(): same_time, **config}, "ui": {"x": 0, "y": 0}},
         "fetch": inside(LOOP, python(FETCH, ("item", "index"), x=60, y=110)),
-        "save": inside(LOOP, python(SAVE, ("text", "item", "index"), x=330, y=110)),
+        "save": inside(LOOP, {**python(SAVE, ("text", "item", "index"), x=330, y=110),
+                              **({"retry": save_retry} if save_retry else {})}),
         "report": python(REPORT, ("input",), (), x=1400, y=0),
     }, ["manual.start -> make.after", "make.output -> each.items",
         "each.item -> fetch.item", "each.index -> fetch.index",
@@ -105,8 +113,8 @@ def reported(folder: Path):
 
 # --- the editor ---------------------------------------------------------------------------------------------------------
 
-def opened(win, folder: Path, n: int, same_time: int = 1, **config):
-    tab = win.open_flow(items_flow(folder, n, same_time, **config))
+def opened(win, folder: Path, n: int, same_time: int = 1, save_retry: dict | None = None, **config):
+    tab = win.open_flow(items_flow(folder, n, same_time, save_retry, **config))
     QApplication.processEvents()
     return tab
 
@@ -281,13 +289,17 @@ def test_j2_after_a_crash_with_3_items_running_at_once_carry_on_the_default_runs
 @pytest.mark.invariant("RL-17")
 def test_j2_after_a_crash_during_the_wait_between_rounds_carry_on_runs_only_the_failed_item_from_its_failed_block(
         win, qtbot, tmp_path):
-    """J2: try it again after the others (3 tries, a wait of 1 hour): item 2 of 3 failed in save, items 1 and 3
-    worked, and the Loop waits for round 2 when the run process dies. The question counts 2 of 3 done and item 2 as
-    not finished (failed, or stopped by the crash). Fixed, Carry on runs item 2's save only, then report."""
+    """J2: try it again after the others (3 tries, a wait of 1 hour): item 2 of 3 failed in save (its own Retry on,
+    so that it is tried again after the others: RL-5), items 1 and 3 worked, and the Loop waits for round 2 when the
+    run process dies. The question counts 2 of 3 done and item 2 as not finished (failed, or stopped by the crash).
+    Fixed, Carry on runs item 2's save only, then report."""
     flag(tmp_path, "fail", 2)
-    tab = opened(win, tmp_path, 3, if_one_fails=TRY_AGAIN, tries=3, wait="1h", give_up_after="2h")
+    tab = opened(win, tmp_path, 3, save_retry=SAVE_RETRY, if_one_fails=TRY_AGAIN, tries=3, wait="1h",
+                 give_up_after="2h")
     died = crash(win, qtbot, tab, has(tmp_path, "save 3"))
-    assert ran(tmp_path) == whole(1, 2, 3)  # (no try again during the wait)
+    # (no try again during the wait) save 2 twice: its own Retry's second attempt, in round 1. Item 3 may take item
+    # 2's place while that Retry waits, so the order is not checked.
+    assert Counter(ran(tmp_path)) == Counter(whole(1, 2, 3) + ["save 2"]), ran(tmp_path)
     unflag(tmp_path, "fail", 2)
     load_state(win, qtbot, died.run)
     before = len(ran(tmp_path))
@@ -365,16 +377,21 @@ def test_j3_after_stop_while_item_3_runs_run_from_the_loop_asks_and_carry_on_run
 # --- J4: every item had finished ---------------------------------------------------------------------------------------
 
 @pytest.mark.invariant("RL-17")
-@pytest.mark.parametrize("config, once", [({}, ()), ({"if_one_fails": TRY_AGAIN, "tries": 3, "wait": "0s"}, (2,))],
-                         ids=["all worked", "worked when tried again"])
+@pytest.mark.parametrize("config, twice", [
+    ({}, ()), ({"save_retry": SAVE_RETRY, "if_one_fails": TRY_AGAIN, "tries": 3, "wait": "0s"}, (2,))],
+    ids=["all worked", "worked when tried again"])
 def test_j4_when_every_item_had_finished_run_from_the_loop_asks_nothing_and_runs_every_item_again(
-        win, qtbot, tmp_path, config, once):
-    """J4: every item finished (in try it again after the others, item 2 only on its second try): Run from this block
-    on on the Loop asks nothing and runs all 5 items again, then report (today it keeps all 5 and runs only report)."""
-    flag(tmp_path, "fail_once", *once)
+        win, qtbot, tmp_path, config, twice):
+    """J4: every item finished (in try it again after the others, item 2 only on its second try: its save, whose own
+    Retry is on so that it is tried again after the others (RL-5), fails both its attempts in the first): Run from
+    this block on on the Loop asks nothing and runs all 5 items again, then report (today it keeps all 5 and runs only
+    report)."""
+    flag(tmp_path, "fail_twice", *twice)
     tab = opened(win, tmp_path, 5, **config)
     first = run_now(win, qtbot, tab)
     assert first.run is not None and first.status == "success", (first, win.message_boxes)
+    # (save 2 three times: both attempts of the Loop's first try, then its second try)
+    assert ran(tmp_path).count("save 2") == (3 if twice else 1), ran(tmp_path)
     before = len(ran(tmp_path))
 
     step, asked = run_from_the_loop(win, qtbot, tab, None)

@@ -1,7 +1,8 @@
 """Splitter and Merger. A Splitter's lines run at the same time (at most "At most at once" of them at a time) or one
 after another, top to bottom on the canvas; lines may connect across; the Merger joins them: it waits for every line,
-then passes on each line's output by name. A failed line stops no other line and fails the Merger; Run from here after
-a fix runs that block, the rest of its line, the Merger and what follows, not the lines that succeeded. Validate refuses
+then passes on each line's output by name. A failed line cancels no line already running, and by default (If one
+fails: stop) no new line starts after it; it fails the Merger; Run from here after a fix runs that block, the rest of
+its line, the Merger and what follows, not the lines that succeeded. Validate refuses
 a layout that could never finish, naming the connection. Through the real `taskloom` command (run, validate, check) on
 flow files, its run history (history.db), and the offscreen editor. Each test names the point of the specification
 (1-10) it protects.

@@ -282,10 +282,11 @@ def test_a_splitters_lines_run_at_the_same_time_or_one_after_another_and_the_mer
     p.fits("While lines run at the same time, the canvas shows each running block as running, each Log line keeps "
            "its block's name, and the run history keeps each block's result with when it started and ended, as with "
            "one block at a time.")
-    p.fits("A failed line stops no other line: the Merger then fails, naming the failed block, and once you have "
-           "fixed it, Run from this block on runs that block, the rest of its line, the Merger and what follows "
-           "it, without running again the lines that succeeded. Stop cancels every running line at once. Validate, "
-           "Tools > Check flows, taskloom validate and taskloom check refuse the same layouts, in the same words.")
+    p.fits("A failed line cancels no line already running, and by default (If one fails: stop) no new line starts "
+           "after it: the Merger then fails, naming the failed block, and once you have fixed it, Run from this block "
+           "on runs that block, the rest of its line, the Merger and what follows it, without running again the lines "
+           "that succeeded. Stop cancels every running line at once. Validate, Tools > Check flows, taskloom validate "
+           "and taskloom check refuse the same layouts, in the same words.")
     p.fits("The numbers on the connections are drawn in the theme's text colour, on a small patch of the canvas's "
            "colour, so they read well in Light and in Dark.")
 
