@@ -370,7 +370,7 @@ def test_j3_after_stop_while_item_3_runs_run_from_the_loop_asks_and_carry_on_run
 def test_j4_when_every_item_had_finished_run_from_the_loop_asks_nothing_and_runs_every_item_again(
         win, qtbot, tmp_path, config, once):
     """J4: every item finished (in try it again after the others, item 2 only on its second try): Run from this block
-    on on the Loop asks nothing and runs all 5 items again, then report, as it does today."""
+    on on the Loop asks nothing and runs all 5 items again, then report (today it keeps all 5 and runs only report)."""
     flag(tmp_path, "fail_once", *once)
     tab = opened(win, tmp_path, 5, **config)
     first = run_now(win, qtbot, tab)
