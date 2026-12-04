@@ -1,0 +1,23 @@
+# The bugs proving reliable queries and groups found, each fixed and guarded by a test since (the proof PDF counts and
+# lists them before the details; tests/test_promises_found.py checks each test exists), and where it is checked more
+# lightly.
+found:
+  - what: 'With Tries 1, an item that failed was "not tried again: it had its 1 tries" in the Log (RL-6).'
+    found_by: the reviewer
+    fixed_in: 36f28fe
+    guarded_by: tests/test_rounds.py::test_f1_rounds_keep_their_order_waits_and_tries_and_the_group_always_ends
+  - what: 'After a crash during a Loop, Run from this block on with the run''s inputs ran every item again, those that had ended too: the items'' records were written only when the Loop returned (RL-17).'
+    found_by: the check of the facts before the stage (a crash tried in the middle of a Loop)
+    fixed_in: f73140e
+    guarded_by: tests/test_carry_on.py::test_j2_after_a_crash_with_3_items_running_at_once_carry_on_the_default_runs_each_from_where_it_stopped
+  - what: 'A Merger set to each line ignored its own Retry and Timeout without a word, while Properties offered them (RL-18).'
+    found_by: the check of the facts before the stage
+    fixed_in: f73140e
+    guarded_by: tests/test_group_properties.py::test_k1_validate_warns_when_a_flow_file_sets_retry_or_timeout_on_a_merger_and_the_flow_still_runs
+lighter:
+  - "TLC checks the rounds of a group in a small model only (3 items, 2 at once, 3 tries, 2 blocks, Stop and an old query draining); larger groups are checked by tests with random events and scripts."
+  - "No new try while the old query may still run (RL-11) is checked in every state only in the model; in Taskloom it is tried with a test database (H2) whose query is stopped and timed out."
+  - "Run Query's cancel and the login time limit are tried with H2 and a server that never answers only; other databases and drivers are not tried."
+  - "An SSH line cut after the command was sent cannot be made with the test SSH server, so that error is not tried."
+  - "Start Process's and Stop Process's changes_outside, and an API request whose redirect was followed and then failed to reach the server, have no test of their own."
+  - "Items added to a group after Stop are not driven by any test, and the Scheduler's Overlap with a run whose items are tried again is not covered."

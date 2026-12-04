@@ -1,0 +1,354 @@
+# Mutation testing of reliable queries and groups (read by packaging/mutants.py --explained). scope: what the bugs
+# are planted in, the functions the stage touched (git diff main...stage7-reliable-io -- taskloom/: the rounds a
+# Loop's items, a Splitter's lines and a Merger's each-line runs are tried in, the errors that are not tried again,
+# Run Query's Timeout, cancel and login time limit, Stop, carrying on from a Loop, If one fails and its worst case in
+# Properties), in groups: each group's bugs run the tests that can see them (each line of tests: is one pytest run, a
+# file with -k words or without). taskloom/rounds.py and taskloom/failkind.py are new and tested whole, as are the
+# other functions that are new or mostly rewritten. A function in which the stage touched a line or a few, among much
+# that was there before, is under not_tested: its bugs are planted and counted, not run, and its reason names the
+# tests that run the lines changed (none of these was checked by taking the lines out by hand). Nothing is planted in
+# Context.stopped_by, as mutmut plants nothing in a function with a decorator other than staticmethod or classmethod
+# (it is a property): the Stop and Timeout tests of tests/test_run_query_cancel.py run it. Block.timed_out is one
+# f-string, in which mutmut changes nothing: test_block_timeout_fails_the_attempt reads its words. The stage's other
+# lines are not functions (imports, constants such as STOP_GRACE_SECONDS and CRASHED, class attributes such as
+# stop_seconds and never_empty, the guide), or were taken out (the Loop's old early stop; the planning of _Runner.run,
+# moved to _plan). The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants
+# it explains) or one by one (mutant name: why it changes nothing a user could notice). Only those no user could
+# notice are explained: the others stay without a reason until a test catches them.
+# parts: the CI jobs its mutants run in at once, each job every Nth mutant (packaging/mutants.py --part K/N),
+# the parts scored as one run in one job. It has not run whole yet: 12 is set from its size, about 3,600 mutants, at
+# about 27 s of a worker's time each, as in credentials' first full run (715 mutants a part, jobs of 83 to 116
+# minutes): about 35 minutes a part on 4 workers, and 20 for the setup and the runs with no mutant; to be set again
+# from the first full run's minutes.
+parts: 12
+scope:
+  mutate:
+    # The rounds a group's items, lines or each-line runs are tried in (RL-1 to RL-3, RL-7 to RL-10).
+    - mutate:
+        - taskloom/rounds.py
+      tests:
+        - tests/test_rounds.py
+        - tests/test_group_modes.py
+        - tests/test_group_log.py -k "h2_ or e1_ or e2_"
+    # The errors that are not tried again, and what a block that failed is told (RL-5, RL-6).
+    - mutate:
+        - taskloom/failkind.py
+        - taskloom/engine.py _not_again
+        - taskloom/engine.py Context.connection
+        - taskloom/engine.py _Runner.__init__
+        - taskloom/engine.py _Runner._not_run
+        - taskloom/engine.py _Runner._last_attempt
+        - taskloom/engine.py _Runner._run_block
+        - taskloom/block.py Block.changes_outside
+        - taskloom/credentials.py CredentialError.__init__
+        - taskloom/blocks/files.py _source
+        - taskloom/blocks/files.py _copy
+        - taskloom/blocks/reports.py SendEmail.changes_outside
+        - taskloom/blocks/servers.py SSHCommand.changes_outside
+        - taskloom/blocks/servers.py StartProcess.changes_outside
+        - taskloom/blocks/servers.py StopProcess.changes_outside
+      tests:
+        - tests/test_error_kinds.py
+        - tests/test_group_modes.py -k "f2_ or f3_ or f4_"
+        - tests/test_timeout_grace.py
+    # Run Query: which of its errors are tried again, and its Timeout (RL-5, RL-11, RL-12).
+    - mutate:
+        - taskloom/blocks/database.py _refused
+        - taskloom/blocks/database.py _marked
+        - taskloom/blocks/database.py RunQuery.timed_out
+        - taskloom/blocks/database.py RunQuery.changes_outside
+        - taskloom/blocks/database.py RunQuery.run
+      tests:
+        - tests/test_error_kinds.py -k "run_query or database"
+        - tests/test_run_query_cancel.py -k "timeout_cancels or neither"
+        - tests/test_paths_database.py -k "bad_sql or not_a_query or wrong_password or broken_connection or block_timeout"
+    # A database connection's login time limit (RL-12).
+    - mutate:
+        - taskloom/jdbc.py login_limit
+        - taskloom/jdbc.py connect
+        - taskloom/check.py test_connection
+        - taskloom/flow.py _connection_problems
+        - taskloom/flow.py validate
+        - taskloom/editor/dialogs.py ConnectionsDialog.__init__
+        - taskloom/editor/dialogs.py ConnectionsDialog._show_kind
+        - taskloom/editor/dialogs.py ConnectionsDialog._store_current
+        - taskloom/editor/dialogs.py ConnectionsDialog._select
+        - taskloom/editor/dialogs.py ConnectionsDialog._write
+        - taskloom/editor/dialogs.py ConnectionsDialog._login_limit_typed
+        - taskloom/editor/dialogs.py ConnectionsDialog._refused_login_limit
+      tests:
+        - tests/test_jdbc.py -k typed_parameters
+        - tests/test_error_kinds.py -k "cannot_be_reached or line_was_cut"
+        - tests/test_run_query_cancel.py -k "login or logging"
+        - tests/test_paths_database.py -k "wrong_password or broken_connection or missing_jar or validate_and_run_report_connection or made_in_the_editor or typed_in_the_editor or editing_a_database_connection or several_driver_jars"
+    # A query cancelled at the database, and its result written whole or not at all (RL-11).
+    - mutate:
+        - taskloom/jdbc.py _watch
+        - taskloom/jdbc.py query_to_parquet
+      tests:
+        - tests/test_jdbc.py
+        - tests/test_run_query_cancel.py -k "not login and not logging"
+        - tests/test_paths_database.py -k "stop_during_a_big_query or block_timeout or chunk_size or no_rows"
+    # A block's own Timeout and Stop: the time it gets to end (RL-8, RL-11).
+    - mutate:
+        - taskloom/engine.py _Runner._attempt
+      tests:
+        - tests/test_timeout_grace.py
+        - tests/test_run_query_cancel.py -k "neither or cancel_is_not_answered or stop_cancels"
+        - tests/test_group_log.py -k e1_
+    # Send Email: which of its errors are tried again (RL-5).
+    - mutate:
+        - taskloom/mail.py send
+      tests:
+        - tests/test_error_kinds.py -k mail
+        - tests/test_paths_reports_email.py -k "starttls_with or ssl_with or wrong_password or mail_server_refuses or mail_server_rejects or unreachable_mail_server or without_a_sender_or_host or unknown_security_setting or send_email_puts"
+    # SSH: which of its errors are tried again (RL-5).
+    - mutate:
+        - taskloom/ssh.py connect
+      tests:
+        - tests/test_error_kinds.py -k ssh
+        - tests/test_servers.py -k "ssh_command_output or changed_server_key or connection_test_reports"
+    # API Request: which of its errors and answers are tried again (RL-5).
+    - mutate:
+        - taskloom/blocks/servers.py _Redirects.__init__
+        - taskloom/blocks/servers.py _Redirects.redirect_request
+        - taskloom/blocks/servers.py _send
+        - taskloom/blocks/servers.py _for_good
+        - taskloom/blocks/servers.py ApiRequest.changes_outside
+        - taskloom/blocks/servers.py ApiRequest.run
+      tests:
+        - tests/test_error_kinds.py -k "api or d6"
+        - tests/test_api_request.py
+    # What the Log says of a group's tries, waits and ends (RL-6).
+    - mutate:
+        - taskloom/engine.py _Group._try_said
+        - taskloom/engine.py _Group._given_up
+        - taskloom/engine.py _Group._stopped
+        - taskloom/engine.py _Group._nouns
+        - taskloom/engine.py _Group._progress
+        - taskloom/engine.py _Group._say
+        - taskloom/engine.py _listed
+      tests:
+        - tests/test_group_log.py
+        - tests/test_group_modes.py
+        - tests/test_loop_container.py -k done_of_n
+        - tests/test_merger_each_line.py -k done_of_n
+    # The one driver of a group's rounds: places, waits, a block's own Retry inside an item, Stop (RL-1 to RL-4,
+    # RL-8 to RL-10).
+    - mutate:
+        - taskloom/engine.py _Group.__init__
+        - taskloom/engine.py _Group.add
+        - taskloom/engine.py _Group.drive
+        - taskloom/engine.py _Group._idle
+        - taskloom/engine.py _Group.ended
+        - taskloom/engine.py _Group.pause
+        - taskloom/engine.py _Group.resume
+        - taskloom/engine.py _Group.final
+        - taskloom/engine.py _Group.failed
+        - taskloom/engine.py _Runner._launch
+        - taskloom/engine.py _Runner._try
+        - taskloom/engine.py _Runner._failed_why
+        - taskloom/engine.py _Runner._retry_wait
+        - taskloom/engine.py _Runner._again
+        - taskloom/engine.py _Runner._resume
+        - taskloom/engine.py _Runner._group_config
+        - taskloom/engine.py _Runner._item_runner
+        - taskloom/engine.py Context.__init__
+        - taskloom/engine.py Context.wait
+        - taskloom/engine.py run_flow
+      tests:
+        - tests/test_group_modes.py
+        - tests/test_group_resume.py
+        - tests/test_group_log.py -k "e1_ or e2_"
+        - tests/test_group_random.py
+    # A Loop's items (RL-1 to RL-4).
+    - mutate:
+        - taskloom/engine.py _Runner._run_loop
+        - taskloom/engine.py _Runner._loop_said
+        - taskloom/engine.py _Runner._loop_end
+        - taskloom/engine.py _Runner._group_failed
+      tests:
+        - tests/test_group_modes.py
+        - tests/test_loop_container.py
+        - tests/test_group_resume.py
+        - tests/test_group_random.py
+    # A Splitter's lines, and what a Merger joining them passes on (RL-1 to RL-4).
+    - mutate:
+        - taskloom/engine.py _Runner.run
+        - taskloom/engine.py _Runner._plan
+        - taskloom/engine.py _Runner._plan_before
+        - taskloom/engine.py _Runner._lone_lines
+        - taskloom/engine.py _Runner._run_blocks
+        - taskloom/engine.py _Runner._drive_lines
+        - taskloom/engine.py _Runner._try_line
+        - taskloom/engine.py _Runner._reopen
+        - taskloom/engine.py _Runner._start_lines
+        - taskloom/engine.py _Runner._run_one
+        - taskloom/engine.py _Runner._gather
+        - taskloom/engine.py _Runner._without_gone
+        - taskloom/engine.py _Runner._run_gone
+      tests:
+        - tests/test_group_modes.py
+        - tests/test_parallel_lines.py
+        - tests/test_lines.py
+    # A Merger's each-line runs (RL-1 to RL-4, RL-18).
+    - mutate:
+        - taskloom/engine.py _Runner._run_per_line
+        - taskloom/engine.py _Runner._lines_arriving
+        - taskloom/engine.py _Runner._per_line_end
+        - taskloom/engine.py _Runner._pass_on_runs
+      tests:
+        - tests/test_group_modes.py
+        - tests/test_merger_each_line.py
+        - tests/test_merger_each_line_stop.py
+        - tests/test_group_resume.py -k j7
+    # Carrying on from a Loop: which items did not finish, and where each stopped (RL-17).
+    - mutate:
+        - taskloom/engine.py unfinished_items
+        - taskloom/engine.py _Runner._saved_tries
+        - taskloom/engine.py _Runner._saved_try
+        - taskloom/engine.py _Runner._earlier_items
+        - taskloom/engine.py _carry_over
+        - taskloom/cli.py cmd_run
+        - taskloom/cli.py main
+        - taskloom/history.py History.mark_crashed
+      tests:
+        - tests/test_group_resume.py
+        - tests/test_carry_on.py
+        - tests/test_loop_container.py -k "run_from_the_loop or run_only_the_loop or right_click_the_loop"
+        - tests/test_merger_each_line.py -k "run_from_the_merger or right_click_the_merger or running_again_from_the_merger"
+        - tests/test_rerun_mutants.py -k "loop_rerun_alone or closing_merger"
+    # Carrying on from a Loop in the editor: the question, and a run a crash ended (RL-17).
+    - mutate:
+        - taskloom/editor/window.py MainWindow.rerun_block
+        - taskloom/editor/window.py MainWindow._which_items
+        - taskloom/editor/window.py MainWindow._block_menu_for
+        - taskloom/editor/window.py MainWindow._not_loadable
+      tests:
+        - tests/test_carry_on.py
+        - tests/test_load_state.py -k "l7_ or l1_a_loaded or l8_a_loaded_run_shows"
+    # Tries, Give up after and If one fails, read and shown with their worst case (RL-7, RL-18).
+    - mutate:
+        - taskloom/blocks/logic.py _Tries.coerce
+        - taskloom/blocks/logic.py _GiveUpAfter.coerce
+        - taskloom/blocks/logic.py _if_one_fails
+        - taskloom/block.py parse_duration
+        - taskloom/editor/panels.py _worst_case
+        - taskloom/editor/panels.py PropertiesPanel.__init__
+        - taskloom/editor/panels.py PropertiesPanel.refresh
+        - taskloom/editor/panels.py PropertiesPanel._set
+        - taskloom/editor/panels.py PropertiesPanel._field_widget
+        - taskloom/editor/panels.py PropertiesPanel._worst_case_label
+        - taskloom/editor/panels.py PropertiesPanel._say_worst_case
+        - taskloom/flow.py _merger_warnings
+      tests:
+        - tests/test_group_properties.py
+        - tests/test_group_modes.py
+        - tests/test_paths_flow_format.py -k every_duration
+        - tests/test_engine.py -k block_timeout_fails
+not_tested:
+  taskloom/blocks/files.py _copy: >-
+    Copy Files' and Move Files' work, about fifty lines, in which the stage changed one: the Source setting is read
+    through _source (tested whole), which marks an empty one as never working;
+    test_d4_copy_files_with_its_source_setting_left_empty_is_tried_once runs it.
+  taskloom/engine.py _Runner.__init__: >-
+    The run's state, to which the stage added one line (the reasons a block's error is not tried again, kept by
+    _run_block): every run in which a block fails uses it,
+    test_d1_run_query_errors_that_can_never_work_are_tried_once among them.
+  taskloom/engine.py _Runner._run_block: >-
+    One block's run with its own Retry, about seventy lines, in which the stage changed four: a setting that cannot
+    be filled is not tried again, the run's clock, the last try asked of _last_attempt (tested whole) and the Retry's
+    wait of _retry_wait (tested whole). test_d5_a_setting_that_cannot_be_filled_is_tried_once_in_every_block,
+    test_d6_the_blocks_own_retry_does_not_send_again_an_answer_of_404,
+    test_f2_an_item_waiting_for_its_blocks_own_retry_gives_its_place_and_takes_the_next_free_one and
+    test_e1_stop_during_a_blocks_own_retry_wait_inside_an_item_ends_the_run_at_once run those lines.
+  taskloom/check.py test_connection: >-
+    A connection's Test, about forty lines, in which the stage changed one: a database's is given its name, so that
+    it logs in within its own time limit;
+    test_the_login_limit_is_set_in_connections_kept_with_the_connection_and_used_by_its_test_and_validate runs it.
+  taskloom/flow.py validate: >-
+    The checks of a flow before it runs, about a hundred and fifty lines, in which the stage changed two: a
+    connection's problems come from _connection_problems and a Merger's warnings from _merger_warnings (both tested
+    whole). test_k1_validate_warns_when_a_flow_file_sets_retry_or_timeout_on_a_merger_and_the_flow_still_runs,
+    test_the_login_limit_is_set_in_connections_kept_with_the_connection_and_used_by_its_test_and_validate and
+    test_validate_and_run_report_connection_and_parameter_mistakes run them.
+  taskloom/editor/dialogs.py ConnectionsDialog.__init__: >-
+    The Connections window, about a hundred and fifty lines, to which the stage added the Login time limit row:
+    test_the_login_limit_is_set_in_connections_kept_with_the_connection_and_used_by_its_test_and_validate types in
+    it.
+  taskloom/editor/dialogs.py ConnectionsDialog._show_kind: >-
+    The rows shown for a connection's kind, to which the stage added one line: the Login time limit row only for a
+    database. The login-limit test of tests/test_run_query_cancel.py uses the row for a database; no test checks that
+    it is hidden for another kind.
+  taskloom/editor/dialogs.py ConnectionsDialog._store_current: >-
+    The fields of the connection shown, kept, to which the stage added one line (the login time limit typed, from
+    _login_limit_typed, tested whole):
+    test_the_login_limit_is_set_in_connections_kept_with_the_connection_and_used_by_its_test_and_validate runs it.
+  taskloom/editor/dialogs.py ConnectionsDialog._select: >-
+    A connection chosen in the list, shown, to which the stage added one line (its login time limit in its box):
+    test_the_login_limit_is_set_in_connections_kept_with_the_connection_and_used_by_its_test_and_validate runs it.
+  taskloom/editor/dialogs.py ConnectionsDialog._write: >-
+    Saving connections.yaml, to which the stage added two lines (a login time limit that is not a number of seconds
+    is refused, by _refused_login_limit, tested whole):
+    test_the_login_limit_is_set_in_connections_kept_with_the_connection_and_used_by_its_test_and_validate runs them.
+  taskloom/editor/panels.py PropertiesPanel.__init__: >-
+    The Properties panel, to which the stage added one line (no worst-case sentence yet); refresh sets it again
+    before any block's fields are shown, so no test can see it.
+  taskloom/editor/panels.py PropertiesPanel.refresh: >-
+    A block's fields in Properties, about a hundred lines, in which the stage changed three: the worst-case sentence
+    under If one fails (_worst_case_label, tested whole), and no Retry or Timeout for a Merger.
+    test_m1_a_loop_says_its_worst_case_only_when_it_tries_again_and_the_sentence_follows_the_fields and
+    test_k1_a_merger_shows_no_retry_and_no_timeout_in_either_mode_while_a_splitter_still_does run them.
+  taskloom/editor/panels.py PropertiesPanel._set: >-
+    A field's value set from Properties, to which the stage added two lines (the worst-case sentence follows the
+    value at once):
+    test_m1_a_loop_says_its_worst_case_only_when_it_tries_again_and_the_sentence_follows_the_fields runs them.
+  taskloom/editor/panels.py PropertiesPanel._field_widget: >-
+    A field's box in Properties, about ninety lines, in which the stage changed four: a time is kept as written, and
+    an emptied Tries or Give up after box is refused with a word saying why;
+    test_m2_tries_and_give_up_after_refuse_0_an_emptied_box_and_a_word_saying_why_and_keep_their_value runs them.
+  taskloom/editor/window.py MainWindow.rerun_block: >-
+    Run only this block, or from it on, in which the stage changed its last line: from a Loop, it asks _which_items
+    (tested whole) which items run.
+    test_j1_after_a_crash_at_item_3_of_10_the_run_shows_failed_and_run_from_the_loop_asks_carry_on_or_run_all and
+    test_j5_cancel_in_the_question_runs_nothing run it.
+  taskloom/editor/window.py MainWindow._block_menu_for: >-
+    A block's right-click menu, about sixty lines, in which the stage changed only the words of a tooltip (from a
+    Loop, it asks whether to carry on); no test reads the tooltip.
+  taskloom/engine.py run_flow: >-
+    The whole of a run, about a hundred and thirty lines, in which the stage passed on the run's clock and
+    --all-items. The FakeClock tests (test_b4_the_wait_is_counted_from_the_items_own_failure among them) and
+    test_j6_all_items_runs_every_item_of_the_loop_again run them.
+  taskloom/engine.py Context.__init__: >-
+    A block's view of its run, to which the stage added the run's clock (Context.wait, tested whole, waits on it):
+    test_b4_the_wait_is_counted_from_the_items_own_failure runs it.
+  taskloom/engine.py _Runner.run: >-
+    The run of a flow's blocks, from which the stage moved the planning out to _plan (tested whole) and to which it
+    added three lines (the lines yet to end, and the Merger's lines that failed for good):
+    test_lines_run_at_the_same_time_by_default_and_the_merger_passes_on_each_lines_output_by_name runs it.
+  taskloom/engine.py _Runner._run_blocks: >-
+    The order the blocks run in, in which the stage changed one condition: a block waits for the lines still being
+    tried before it.
+    test_i3_the_merger_joining_the_lines_passes_on_the_lines_that_worked_and_lists_the_others and
+    test_k3_a_line_tried_again_later_gets_its_merger_run_later_and_each_keeps_its_own_n run it.
+  taskloom/engine.py _Runner._run_one: >-
+    One block's run and its record, about fifty lines, in which the stage changed three places: a Merger after lines
+    that failed for good (_run_gone, tested whole), and a group that passes on what worked does not stop the blocks
+    after it. test_i3_the_merger_joining_the_lines_passes_on_the_lines_that_worked_and_lists_the_others and
+    test_i1_i2_go_on_passes_on_the_good_items_and_lists_the_failed_ones run them.
+  taskloom/engine.py _Runner._gather: >-
+    A block's inputs gathered, about sixty lines, to which the stage added one: the lines that failed for good are
+    left out (_without_gone, tested whole);
+    test_i3_the_merger_joining_the_lines_passes_on_the_lines_that_worked_and_lists_the_others runs it.
+  taskloom/cli.py cmd_run: >-
+    A run from the command line, about seventy-five lines, to which the stage added --all-items (refused but on a
+    Loop) and passes it on. test_j6_all_items_runs_every_item_of_the_loop_again and
+    test_j6_all_items_anywhere_else_is_refused_saying_where_it_belongs_and_runs_nothing run them.
+  taskloom/cli.py main: >-
+    The command line's parser, about a hundred and twenty lines, to which the stage added --all-items:
+    test_j6_all_items_runs_every_item_of_the_loop_again gives it.
+  taskloom/history.py History.mark_crashed: >-
+    The record of a run that crashed, whose words the stage moved unchanged into CRASHED (read by MainWindow's
+    _not_loadable). test_a_run_going_when_the_service_started_again_whose_program_has_gone_is_told_as_crashed and
+    test_a_crashed_scheduled_run_found_after_the_service_is_told_and_emailed_and_a_failed_email_is_told_too read
+    them.
