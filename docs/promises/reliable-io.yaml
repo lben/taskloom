@@ -1,0 +1,87 @@
+# What must always be true of "If one fails", tries, rounds and Run Query's cancel and time limits, as agreed with the
+# maintainer in chat on 2026-12-03 (release 7a of stage 7; RL-13 to RL-16, the outcomes, come in 7b).
+# Each row is checked by the tests marked @pytest.mark.invariant("RL-<n>"); the proof's ledger is built from their
+# results. Changing a row's words needs the maintainer's approval first.
+#
+# Words used in the rows: an item is one pass of a Loop, one line of a Splitter, or one run of the blocks after a
+# Merger set to each line as it finishes (RL-18). A try is one attempt at an item.
+feature: Reliable queries and groups
+agreed: 2026-12-03
+# The maintainer's own words that led to these rows, with the date they were said.
+asked:
+  - date: 2026-11-11
+    # The plan's item: "the best and most robust query engine" for sequential and parallel execution; a group of
+    # queries where a failing one is tried later while the rest continue, so the queries will finish.
+    words: "approve as listed"
+  - date: 2026-12-03
+    # Q1 two releases (7a these rows, 7b the outcomes); Q2 errors in the user's own Python code are not tried again
+    # after the others unless the block's own Retry is on (RL-5); Q3 a group that ended with failed items passes on
+    # the good part and the failed part (RL-2); Q4 the defaults (RL-7, RL-12); Q5 ask, carry on or run all again
+    # (RL-17).
+    words: "1. I am ok with A 2. A 3. A 4. Ok with your defaults 5. A or B (Ask the user, what I mention above)"
+  - date: 2026-12-03
+    # RL-3 in rounds, RL-12's login limit on the connection, RL-17's question in all four cases.
+    words: "I am ok with the rest"
+  - date: 2026-12-03
+    # RL-18: the Merger offers no Retry and Timeout, and its each-line runs get "If one fails" (option B).
+    words: "B"
+# The proofs on screen of this feature: the modules in tests/proofs whose names start so.
+proofs: [test_proof_reliable_io]
+rows:
+  RL-1: >-
+    If one fails, Stop (as today): after a failure no new item starts. Items that never started are shown as "not
+    run".
+  RL-2: >-
+    If one fails, Go on with the others: a failed item never stops or delays another item. At the end the block says
+    which items failed and why. The results of the items that worked go out on its normal output, and a list of the
+    failed items with their errors goes out on its error output, so a flow can use the good part and report the bad
+    part.
+  RL-3: >-
+    If one fails, Try it again after the others, in rounds. Round 1: every item gets its first try. Once round 1 is
+    fully done, round 2: every item that failed gets another try, in its original order, still at most N at once.
+    Then round 3 for the items that failed again, and so on, up to the set number of tries per item. Before its next
+    try, a failed item waits the set time, counted from its own failure; if the other items took longer than that, it
+    starts at once. Once the give-up time is reached, no new try starts, and the items still failing are reported as
+    in RL-2.
+  RL-4: >-
+    A retried item starts again at the block that failed. The blocks of that item that had already worked are not run
+    again; their results are reused.
+  RL-5: >-
+    An error that can never work is not tried again, neither by the block's own Retry nor after the others: a query
+    the database refuses as wrong, a wrong password or a locked account, an HTTP answer from 400 to 499 other than 408
+    and 429, a missing setting. An error in the user's own Python code (Python Code blocks, Local and Global reusable
+    blocks) is not tried again after the others unless that block's own Retry is on. The Log says "not tried again:
+    <reason>".
+  RL-6: >-
+    Every try is in the Log and in Run history: which item, which try, why it failed, what happens next and when. One
+    line per try, never one per second of waiting.
+  RL-7: >-
+    It always ends: the number of tries and the give-up time always have a value (3 tries, a wait of 1 minute, give
+    up after 1 hour, unless changed). Properties states the worst case in one sentence, such as "up to 3 tries per
+    item, at most 1 hour".
+  RL-8: >-
+    Stop ends any wait or round within 2 seconds. Unfinished items are shown as stopped, not as failed.
+  RL-9: >-
+    No more than the set "N at once" ever run at the same time, retries included, and no item ever runs twice at the
+    same time. An item that is waiting (for its block's own Retry, or for its next round) does not take up one of the
+    N places.
+  RL-10: >-
+    A block's own Retry (try again at once, in place) still works and comes first. An item goes to the back of the
+    queue only when its block has failed for good.
+  RL-11: >-
+    Stop or Timeout cancels Run Query's query at the database: within 10 seconds the database is no longer working on
+    it. A new try never starts while the old query may still be running.
+  RL-12: >-
+    Each database connection has a login time limit, set in Connections… (30 seconds unless changed), for every block
+    that uses that connection. The Run Query block's Timeout is the time limit for the query itself (none unless set).
+    When either is reached the error says which, such as "could not log in to warehouse within 30 s" or "the query ran
+    past its Timeout of 5 minutes and was cancelled".
+  RL-17: >-
+    When a Loop's run ended before all its items were done (Taskloom crashed, the PC lost power, an item failed, or
+    Stop was pressed), "Run from this block on" on that Loop asks: carry on, running only the items that did not
+    finish, each from the block where it stopped; or run all its items again. After a crash, the run is opened first
+    with Load run state in Run history; a crashed run shows as failed there.
+  RL-18: >-
+    A Merger offers no Retry and no Timeout in Properties, in either mode: it does no work of its own, so they could
+    never help; Validate says so when a flow file sets them. A Merger set to each line as it finishes has the same "If
+    one fails" setting as Loop and Splitter, and RL-1 to RL-10 hold for its runs.
