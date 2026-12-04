@@ -20,7 +20,7 @@ def group(n: int, mode: str, at_once: int | None, tries: int = 3, wait: float = 
           give_up: float = 3600.0) -> Rounds:
     """A group of n items, all known at once (a Loop's)."""
     r = Rounds(mode, at_once, tries=tries, wait=wait, give_up=give_up)
-    assert [r.add(0.0) for _ in range(n)] == list(range(n))
+    assert [r.add() for _ in range(n)] == list(range(n))
     r.close()
     return r
 
@@ -75,7 +75,7 @@ def test_b3_with_a_wait_of_0_the_next_round_starts_as_soon_as_the_last_round_end
     r.finish(1, 40.0)
 
     assert r.start(40.0) == [0]
-    assert r.tries(0) == 2 and r.round() == 2
+    assert r.tries(0) == 2
 
 
 @pytest.mark.invariant("RL-3")
@@ -121,18 +121,15 @@ def test_b4_the_next_round_keeps_the_items_order_and_a_later_item_does_not_overt
 def test_b5_round_3_holds_only_the_item_that_failed_again_and_tries_count_per_item():
     r = group(3, TRY_AGAIN, 3, tries=3, wait=0.0)
     assert r.start(0.0) == [0, 1, 2]
-    assert r.round() == 1
     r.fail(0, 1.0, None)
     r.fail(1, 2.0, None)
     r.finish(2, 3.0)
     assert r.start(3.0) == [0, 1]
-    assert r.round() == 2
     r.fail(0, 4.0, None)
     assert r.start(4.0) == [], "round 3 started while item 1 still had its try of round 2"
     r.finish(1, 5.0)
 
     assert r.start(5.0) == [0]
-    assert r.round() == 3
     assert [r.tries(k) for k in range(3)] == [3, 2, 1]
     r.finish(0, 6.0)
     assert states(r, 3) == [rounds.DONE] * 3
@@ -254,10 +251,10 @@ def test_stop_ends_every_wait_unfinished_items_are_stopped_and_those_never_start
     r.pause(1)
     assert r.start(2.0) == [3]
 
-    r.stop(3.0)
+    r.stop()
     assert states(r, 5) == [rounds.STOPPED, rounds.STOPPED, rounds.RUNNING, rounds.RUNNING, rounds.NOT_RUN]
     assert r.start(3.0) == [] and r.start(1000.0) == []
-    r.stopped(2, 3.5)
+    r.stopped(2)
     r.finish(3, 3.5)
     assert states(r, 5) == [rounds.STOPPED, rounds.STOPPED, rounds.STOPPED, rounds.DONE, rounds.NOT_RUN]
     assert r.over() and r.due() is None
@@ -358,7 +355,7 @@ class Drive:
 
     # the events ------------------------------------------------------------------------------------------------
     def add(self):
-        k = self.r.add(self.now)
+        k = self.r.add()
         late_in_stop = self.mode == STOP and self.failed  # (RL-1: it never starts; it may show as not run at once)
         assert k == self.n and self.r.state(k) in ((rounds.WAITING, rounds.NOT_RUN) if late_in_stop else
                                                    (rounds.WAITING,)), self.r.state(k)
@@ -482,13 +479,13 @@ class Drive:
         self.check("RL-9", (s1, t1) == (rounds.READY, t0), f"item {k}'s own Retry wait ended but it is {s1}")
 
     def stopped_item(self, k: int):
-        (_, t0), (s1, _) = self.item_event("stopped", k, self.now)
+        (_, t0), (s1, _) = self.item_event("stopped", k)
         self.check("RL-8", s1 == rounds.STOPPED, f"item {k}, ended by Stop, is {s1}")
         self.ended(k, t0)
 
     def stop(self):
         before = self.snap()
-        self.r.stop(self.now)
+        self.r.stop()
         self.stopped = True
         after = self.snap()
         for k, ((s0, t0), (s1, t1)) in enumerate(zip(before, after)):

@@ -567,7 +567,7 @@ class _Group:
         self.keys.append(key)
         self.tags.append(tag)
         self.names.append(name)
-        return self.rounds.add(self.clock.now())
+        return self.rounds.add()
 
     def drive(self, launch, arrive=None, arriving=None):
         """Run the group to its end: each try the model gives starts (launch(j)); between rounds the run's clock waits
@@ -582,23 +582,23 @@ class _Group:
                 if (runner.cancel.is_set() or runner.crashed) and not self.stopping:
                     self.stopping = True
                     self.rounds.close()
-                    self.rounds.stop(self.clock.now())
+                    self.rounds.stop()
                 starting = self.rounds.start(self.clock.now())
                 self.trying.update(starting)
-                said = (told(starting) if told else []) + self._given_up()
+                given_up = self._given_up()  # (the give-up time came as items waited: they are done with now)
+                said = (told(starting) if told else []) + given_up
                 over, due = self.rounds.over(), None
                 if not (over or starting or told):
                     due = None if self.trying else self.rounds.due()
                     if due is None and not first:  # (not before its first progress is out)
                         self._idle(arriving)
-                tell_progress = first or starting or told
+                tell_progress = first or starting or told or given_up
             self._say(said)
             for j in starting:  # (in item order)
                 launch(j)
             if tell_progress:  # (counted now, under the lock: a try that ended as they started told a newer count)
                 with self.lock:
-                    if (progress := self._progress()) is not None:
-                        runner.emit(progress)
+                    self._tell_progress()
             first = False
             if over:
                 break
@@ -624,7 +624,7 @@ class _Group:
             if status == "success":
                 self.rounds.finish(j, now)
             elif status == "cancelled":
-                self.rounds.stopped(j, now)
+                self.rounds.stopped(j)
             else:
                 self.rounds.fail(j, now, reason)
                 self.whys[key] = why or (f"the run for line {self.names[j]} failed" if self.noun == "run"
@@ -634,22 +634,23 @@ class _Group:
                                      record[1], self.rounds.tries(j))
                 self.runner._keep_outputs(self.block, {ITEM_RESULTS: self.records})  # (no status yet: J7)
             self._say(([] if status == "cancelled" else self._try_said(j, now)) + self._given_up())
-            if (progress := self._progress()) is not None:
-                self.runner.emit(progress)
+            self._tell_progress()
             if self.final(j) and self.on_end is not None:
                 self.on_end(j)
             self.version += 1
             self.lock.notify_all()
 
     def pause(self, j: int):
-        """Item j's block's own Retry waits: it gives its place to the next item."""
+        """Item j's block's own Retry waits: it gives its place to the next item (one fewer running)."""
         with self.lock:
             self.rounds.pause(j)
+            self._tell_progress()
             self.version += 1
             self.lock.notify_all()
 
     def resume(self, j: int) -> bool:
-        """That wait is over: item j goes on in the next free place (True), or Stop stopped it meanwhile (False)."""
+        """That wait is over: item j goes on in the next free place (True; one more running), or Stop stopped it
+        meanwhile (False)."""
         with self.lock:
             self.rounds.resume(j)
             self.version += 1
@@ -657,7 +658,10 @@ class _Group:
             with self.runner.watch.idle():
                 while self.rounds.state(j) == rounds.READY:
                     self.lock.wait(0.05)
-            return self.rounds.state(j) == rounds.RUNNING
+            if self.rounds.state(j) != rounds.RUNNING:
+                return False
+            self._tell_progress()
+            return True
 
     def final(self, j: int) -> bool:
         """Item j will have no other try."""
@@ -707,15 +711,16 @@ class _Group:
     def _nouns(self, names: list) -> str:
         return self.noun + ("s" if len(names) > 1 else "")
 
-    def _progress(self) -> dict | None:
-        """The progress event (a Splitter's lines have none): the items done with (those waiting for a try again are
-        not), and how many run now."""
+    def _tell_progress(self):
+        """Tell the progress event (a Splitter's lines have none): the items done with (those waiting for a try again
+        are not), and how many hold a place now. Called holding the lock, so an older count never follows a newer
+        one."""
         if self.of is None:
-            return None
+            return
         done = sum(self.final(j) and self.rounds.state(j) not in (rounds.STOPPED, rounds.NOT_RUN)
                    for j in range(len(self.keys)))
-        return {"event": "progress", "block": self.block, "done": self.other + done, "of": self.of,
-                "running": len(self.rounds.running())}
+        self.runner.emit({"event": "progress", "block": self.block, "done": self.other + done, "of": self.of,
+                          "running": len(self.rounds.running())})
 
     def _say(self, said: list[tuple[str, str]]):
         for level, message in said:

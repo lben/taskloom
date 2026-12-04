@@ -32,7 +32,7 @@ DONE, FAILED, NEVER, STOPPED, GIVEN_UP, NOT_RUN = "done", "failed", "never", "st
 
 class Rounds:
     """The items of a group (a Loop's items, a Splitter's lines, a Merger's each-line runs): which try starts when.
-    Every event takes `now`, the run clock's monotonic time in seconds.
+    The events that depend on the time take `now`, the run clock's monotonic time in seconds.
 
     Round 1 gives every item its first try, in item order, at most `at_once` at once (None: no limit). In "try it
     again after the others", once the group is closed and round 1 is over, each next round gives the items that failed
@@ -54,9 +54,8 @@ class Rounds:
         self._again: list[tuple[int, int]] = []  # a heap of (tries, item): the FAILED items to be tried again
         self._closed = self._halted = self._stopping = False  # halted: no item begins its first try any more
         self._round_one_end: float | None = None
-        self._round = 0
 
-    def add(self, now: float) -> int:
+    def add(self) -> int:
         """A new item, waiting for its first try (not run, once no item may begin any more)."""
         self._state.append(NOT_RUN if self._halted else WAITING)
         self._tries.append(0)
@@ -89,7 +88,6 @@ class Rounds:
                 heapq.heappop(self._again)
             self._state[k] = RUNNING
             self._tries[k] += 1
-            self._round = max(self._round, self._tries[k])
             self._live.add(k)
             self._running.add(k)
             got.append(k)
@@ -167,7 +165,7 @@ class Rounds:
         if self._state[k] == PAUSED:
             self._state[k] = READY
 
-    def stop(self, now: float) -> None:
+    def stop(self) -> None:
         """Stop: no try begins any more. The items still waiting for their first try are not run; those waiting for
         their own Retry, a place or a later round are stopped. Running items end through finish or stopped."""
         self._stopping = True
@@ -179,7 +177,7 @@ class Rounds:
         self._live &= self._running
         self._again.clear()
 
-    def stopped(self, k: int, now: float) -> None:
+    def stopped(self, k: int) -> None:
         """Item k's try was ended by Stop: it is stopped, never failed (RL-8)."""
         self._leave(k)
         self._state[k] = STOPPED
@@ -211,10 +209,6 @@ class Rounds:
         if self._state[k] == FAILED and self._mode == TRY_AGAIN:
             return self._failed_at[k] + self._wait
         return None
-
-    def round(self) -> int:
-        """The highest round begun: the most tries any item has begun (0 before the first try)."""
-        return self._round
 
     def running(self) -> list[int]:
         return sorted(self._running)

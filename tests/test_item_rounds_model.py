@@ -122,7 +122,7 @@ class Code:
     def __init__(self):
         self.r = Rounds(TRY_AGAIN, 2, tries=3, wait=MINUTE, give_up=3 * MINUTE)
         for _ in range(3):
-            self.r.add(0.0)
+            self.r.add()
         self.r.close()
         self.now = 0.0
         self.events: list[dict] = []
@@ -184,7 +184,7 @@ class Code:
             self.tick()
         elif move == "stop" and not self.stopping:
             self.stopping = True
-            self.call("Stop", None, lambda: self.r.stop(self.now))
+            self.call("Stop", None, lambda: self.r.stop())
         elif move == "resume" and paused:
             k = rng.choice(paused)
             self.call("Resume", k, lambda: self.r.resume(k))
@@ -193,7 +193,7 @@ class Code:
             if move == "finish":
                 self.call("Finish", k, lambda: self.r.finish(k, self.now))
             elif self.stopping:
-                self.call("Stopped", k, lambda: self.r.stopped(k, self.now))
+                self.call("Stopped", k, lambda: self.r.stopped(k))
             elif move == "fail":
                 self.call("Fail", k, lambda: self.r.fail(k, self.now, None))
             elif move == "fail for good":

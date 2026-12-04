@@ -29,7 +29,7 @@ def _refused(error) -> str | None:
     return "the database refused the query as wrong" if state.startswith("42") else None
 
 
-def _marked(error, kind: str, why: str = ""):
+def _marked(error, kind: str, why: str):
     """`error` with its kind (failkind). A Java exception takes no mark of its own: a RuntimeError telling it, raised
     from it, takes it instead."""
     if hasattr(error, "getStackTrace"):  # (java.lang.Throwable's)
