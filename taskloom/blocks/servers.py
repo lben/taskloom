@@ -22,7 +22,7 @@ from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 
 import polars as pl
 
-from .. import ssh
+from .. import failkind, ssh
 from ..block import Block, fields, ports, setting_label
 from ..config import SECRET_PREFIX
 from ..engine import Failed, HiddenStr
@@ -56,6 +56,10 @@ class SSHCommand(Block):
                                examples=["df -h", "systemctl --user restart report", "ls ~/incoming"]),
         "fail_on_error": fields.Bool(default=True, help="Fail the block when the command exits with a non-zero code"),
     }
+
+    @classmethod
+    def changes_outside(cls, config) -> bool:
+        return True  # (the command may change anything on the server)
 
     def run(self, ctx, after=None):
         with _client(ctx, self.config.connection) as client:
@@ -96,6 +100,10 @@ class StartProcess(Block):
         "must_keep_running": fields.Bool(default=True, help="Untick for a command that does its job and finishes "
                                                             "(e.g. a script that starts a service): exit code 0 is then fine"),
     }
+
+    @classmethod
+    def changes_outside(cls, config) -> bool:
+        return True  # (it starts a program on the server)
 
     def run(self, ctx, after=None):
         c = self.config
@@ -149,6 +157,10 @@ class StopProcess(Block):
         "grace": fields.Float(default=10.0, help="Seconds to wait after asking it to stop before forcing it",
                               examples=["10", "30", "2"]),
     }
+
+    @classmethod
+    def changes_outside(cls, config) -> bool:
+        return True  # (it stops a program on the server)
 
     def run(self, ctx, after=None):
         c = self.config
@@ -517,6 +529,8 @@ def _payload(call: _Call) -> tuple[bytes | None, str | None]:
 
 
 class _NoRedirects(urllib.request.HTTPRedirectHandler):
+    followed = False
+
     def redirect_request(self, *args, **kw):
         return None  # (urllib then gives the redirect as the answer)
 
@@ -534,9 +548,11 @@ class _Redirects(urllib.request.HTTPRedirectHandler):
 
     def __init__(self, credentials: set):
         self.credentials = credentials
+        self.followed = False  # (then the first request was sent and answered)
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        self.followed = self.followed or new is not None
         if new is not None and _place(new.full_url) != _place(req.full_url):
             new.headers = {k: v for k, v in new.headers.items() if k.lower() not in self.credentials}
         return new
@@ -563,8 +579,8 @@ def _send(call: _Call, data: bytes | None, content_type: str | None, follow: boo
     headers = dict(call.headers.values())
     if content_type and "content-type" not in call.headers:
         headers["Content-Type"] = content_type
-    handlers = [urllib.request.HTTPSHandler(context=_tls(call)), _Redirects(call.credentials) if follow
-                else _NoRedirects()]
+    redirects = _Redirects(call.credentials) if follow else _NoRedirects()
+    handlers = [urllib.request.HTTPSHandler(context=_tls(call)), redirects]
     if cookies is not None:  # (inside a Session: its cookies)
         handlers.append(urllib.request.HTTPCookieProcessor(cookies))
     if call.auth and call.auth[0] == BASIC:  # (with the request itself, as Postman sends it)
@@ -584,14 +600,24 @@ def _send(call: _Call, data: bytes | None, content_type: str | None, follow: boo
             response = e  # an answer all the same: e.g. a 404, or a redirect not followed
         with response:
             return response.status, response.reason, response.headers, response.read(), response.geturl()
-    except urllib.error.URLError as e:
+    except urllib.error.URLError as e:  # (before the request went: nothing was sent, but after a redirect)
+        kind = failkind.LATER if redirects.followed else failkind.UNSENT
         if isinstance(e.reason, ssl.SSLCertVerificationError):
-            raise Failed(f"{where}: its certificate is not trusted ({e.reason.verify_message}): set CA certificate "
-                         "file to the certificate of the authority that signed it, or tick Don't verify "
-                         "certificates") from None
-        raise Failed(f"could not reach {where}: {getattr(e.reason, 'strerror', None) or e.reason}") from None
+            raise failkind.mark(Failed(
+                f"{where}: its certificate is not trusted ({e.reason.verify_message}): set CA certificate file to the "
+                "certificate of the authority that signed it, or tick Don't verify certificates"), kind) from None
+        raise failkind.mark(Failed(f"could not reach {where}: {getattr(e.reason, 'strerror', None) or e.reason}"),
+                            kind) from None
     except (http.client.HTTPException, OSError) as e:
         raise Failed(f"{where} did not answer as a web server does ({type(e).__name__}: {e})") from None
+
+
+def _for_good(error: Failed, status: int) -> Failed:
+    """`error`, for an answer `status` that does not count as success: one that can never work for 400-499 but 408
+    (timed out) and 429 (too many requests), which another try of the same request gets again."""
+    if 400 <= status <= 499 and status not in (408, 429):
+        failkind.mark(error, failkind.NEVER, f"the server answered {status}, which another try cannot change")
+    return error
 
 
 def _headers(message) -> dict:
@@ -1117,12 +1143,19 @@ class ApiRequest(Block):
         return own + [(setting_label("headers", cls.config["headers"]), r["value"][len(SECRET_PREFIX):])
                       for r in ticked(config["headers"]) if str(r.get("value", "")).startswith(SECRET_PREFIX)]
 
+    @classmethod
+    def changes_outside(cls, config) -> bool:
+        return config["method"] in ("POST", "PUT", "PATCH", "DELETE")
+
     def run(self, ctx, **inputs):
         c = vars(self.config)
-        conn = api_connection(ctx.home, c["connection"])
+        try:
+            conn = api_connection(ctx.home, c["connection"])
+        except Failed as e:
+            raise failkind.mark(e, failkind.NEVER, failkind.SETTINGS)
         try:
             call = _call(c, conn, ctx.home.get_secret, inputs.get("body", NOTHING))
-        except KeyError as e:  # a stored secret that is not set: nothing is sent
+        except KeyError as e:  # a stored secret that is not set: nothing is sent (it can never work: CredentialError)
             raise Failed(e.args[0]) from None
         shown = _call(c, conn, hidden).url
         ctx.log(f"{call.method} {shown}")
@@ -1137,9 +1170,9 @@ class ApiRequest(Block):
                 + (f", from {came_from} (redirected)" if came_from != call.url else ""))
         headers = _headers(message)
         if not any(first <= status <= last for first, last in success_statuses(c["success"])):
-            raise Failed(f"{call.method} {shown} answered {status} {reason}, which does not count as success "
-                         f"({c['success']})", status=status, headers=headers,
-                         body=raw.decode(message.get_content_charset() or "utf-8", "replace"))
+            raise _for_good(Failed(f"{call.method} {shown} answered {status} {reason}, which does not count as success "
+                                   f"({c['success']})", status=status, headers=headers,
+                                   body=raw.decode(message.get_content_charset() or "utf-8", "replace")), status)
         return {"response": _response(c, raw, message), "status": status, "headers": headers}
 
 

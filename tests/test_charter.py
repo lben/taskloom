@@ -18,7 +18,7 @@ LAYERS = {
     2: ["blocks"],
     3: ["flow", "engine", "registry", "pyenv", "upgrade", "rounds"],
     4: ["config", "credentials", "cardfile", "door", "history", "jdbc", "ssh", "server_cards", "mail"],
-    5: ["__init__", "block", "table", "expr", "params", "calendars", "schedule", "report", "launch", "relay"],
+    5: ["__init__", "block", "table", "expr", "params", "calendars", "schedule", "report", "launch", "relay", "failkind"],
 }
 LAYER_OF = {name: layer for layer, names in LAYERS.items() for name in names}
 # Calls to a database, a server, a mail server or the web, which foundations never make.

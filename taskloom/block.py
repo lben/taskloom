@@ -293,9 +293,18 @@ class Block:
     # Start blocks (Manual Start, Schedule) begin a run; see taskloom/blocks/triggers.py.
     is_trigger: bool = False
     has_done: bool = False  # a `done` output too (see above)
+    # Runs the flow's own Python code (Python Code, reusable blocks): an error in it is tried again only when the
+    # block's Retry is on.
+    own_code: bool = False
 
     def __init__(self, config: dict):
         self.config = SimpleNamespace(**config)
+
+    @classmethod
+    def changes_outside(cls, config) -> bool:
+        """Whether running it with `config` may change something outside (send a message, write to a database), so
+        that a try that failed once it had sent something is not tried again (see taskloom/failkind.py)."""
+        return False
 
     @classmethod
     def ports(cls, config: dict) -> tuple[dict, dict]:

@@ -78,6 +78,7 @@ class PythonCode(Block):
     description = 'Runs a few lines of Python that you write. Use it when no other block does what you need.'
     category = "Logic"
     has_done = True  # it may set none of its outputs
+    own_code = True
     config = {
         "inputs": fields.Names(default=["input"], help="Variables your code receives.",
                                examples=["input", "sales, regions", "load_sales, ask_region"]),

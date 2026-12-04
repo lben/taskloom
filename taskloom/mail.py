@@ -17,6 +17,7 @@ from pathlib import Path
 
 import polars as pl
 
+from . import failkind
 from .report import Html, email_document, html_table
 
 # Not in Python's own table: without it, Windows (without Office) sends Excel files as unknown data.
@@ -65,22 +66,32 @@ def security_of(conn: dict) -> str:
 
 
 def send(conn: dict, msg: EmailMessage, timeout: float = 60) -> dict:
-    """Send the message; returns {address: (code, reply)} of the recipients the server refused."""
+    """Send the message; returns {address: (code, reply)} of the recipients the server refused. Its errors before the
+    message goes are marked (failkind): a refused login can never work; any other came before anything was sent."""
     for key in ("host", "sender"):
         if not conn.get(key):
-            raise ValueError(f"SMTP connection needs '{key}'")
+            raise failkind.mark(ValueError(f"SMTP connection needs '{key}'"), failkind.UNSENT)
     security = security_of(conn)
     port = int(conn.get("port") or {"ssl": 465, "starttls": 587}.get(security, 25))
-    if security == "ssl":
-        server = smtplib.SMTP_SSL(conn["host"], port, timeout=timeout, context=ssl.create_default_context())
-    else:
-        server = smtplib.SMTP(conn["host"], port, timeout=timeout)
-    with server:
-        if security == "starttls":
-            server.starttls(context=ssl.create_default_context())
-        if conn.get("username"):
-            server.login(conn["username"], conn.get("password") or "")
-        return server.send_message(msg)  # raises when it refuses every recipient
+    sending = False
+    try:
+        if security == "ssl":
+            server = smtplib.SMTP_SSL(conn["host"], port, timeout=timeout, context=ssl.create_default_context())
+        else:
+            server = smtplib.SMTP(conn["host"], port, timeout=timeout)
+        with server:
+            if security == "starttls":
+                server.starttls(context=ssl.create_default_context())
+            if conn.get("username"):
+                server.login(conn["username"], conn.get("password") or "")
+            sending = True
+            return server.send_message(msg)  # raises when it refuses every recipient
+    except smtplib.SMTPAuthenticationError as e:
+        raise failkind.mark(e, failkind.NEVER, "a wrong password or a locked account")
+    except Exception as e:
+        if not sending:
+            failkind.mark(e, failkind.UNSENT)
+        raise
 
 
 # --- notifications ---------------------------------------------------------------------

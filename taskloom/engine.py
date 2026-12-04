@@ -20,6 +20,7 @@ from pathlib import Path
 
 import polars as pl
 
+from . import failkind
 from . import params as P
 from .block import AFTER, DONE, all_ports, fields, has_done_output, setting_label
 from .flow import (API_REQUEST, AS_FINISHED, AT_ONCE, ERROR_PORT, INDEX, ITEM, ITEMS, LINES, LOOP, MERGER, ONE_AFTER_ANOTHER,
@@ -44,6 +45,29 @@ _SESSIONS = threading.Lock()
 
 class Cancelled(Exception):
     pass
+
+
+# Why a block's error is not tried again (_not_again), besides the why of one that can never work (failkind.NEVER).
+MAY_HAVE_HAPPENED = "it may already have happened"
+OWN_CODE = "an error in its own Python code (turn on the block's Retry to have it tried again)"
+
+
+def _not_again(cls, config: dict, retry, error: BaseException) -> str | None:
+    """Why `error`, which a block of class `cls` run with `config` and Retry `retry` failed with, is not tried again
+    (in place by its own Retry, or after the others in a group); None when it may be. A block that may change
+    something outside is tried again only when it failed before it sent anything (failkind.UNSENT). An error in the
+    flow's own Python code is tried again after the others only with the block's Retry on: its own Retry, which asks
+    only while attempts remain, always is."""
+    kind, why = failkind.kind_of(error)
+    if kind == failkind.NEVER:
+        return why
+    if kind == failkind.UNSENT:
+        return None
+    if cls.changes_outside(config):
+        return MAY_HAVE_HAPPENED
+    if cls.own_code and retry.max_attempts == 1:
+        return OWN_CODE
+    return None
 
 
 class Failed(Exception):
@@ -184,8 +208,9 @@ class Context:
     def connection(self, name: str) -> dict:
         conns = self.home.connections()
         if name not in conns:
-            raise KeyError(f"no connection named '{name}' in connections.yaml")
-        return self.home.resolve_secrets(conns[name])
+            raise failkind.mark(KeyError(f"no connection named '{name}' in connections.yaml"), failkind.NEVER,
+                                failkind.MISSING)
+        return self.home.resolve_secrets(conns[name])  # (a secret that is not set: a CredentialError, marked so too)
 
     @property
     def can_ask(self) -> bool:
@@ -1263,7 +1288,7 @@ class _Runner:
                 if port.kind == "table" and name in inputs and not isinstance(inputs[name], Table):
                     raise TypeError(f"input '{name}' expects a table, got {type(inputs[name]).__name__}")
         except Exception as e:
-            return self._fail(spec, 0, e, inputs)
+            return self._fail(spec, 0, self._not_run(spec, e), inputs)
 
         jar = self._session_cookies(spec) if spec.session and spec.type == API_REQUEST else None
         retry = spec.retry
@@ -1296,7 +1321,7 @@ class _Runner:
                 if isinstance(e, Cancelled) or self.cancel.is_set():
                     self.emit({"event": "block_finished", "block": spec.id, "status": "cancelled", "attempts": attempt})
                     return "cancelled", {}
-                if attempt == retry.max_attempts:
+                if self._last_attempt(spec, cls, config, attempt, e):
                     return self._fail(spec, attempt, e, inputs)
                 delay = retry.delay_after(attempt)
                 self.emit({"event": "log", "block": spec.id, "level": "ERROR",
@@ -1316,6 +1341,27 @@ class _Runner:
                 produced[DONE] = True  # for blocks connected done -> after
             return "success", produced
         raise AssertionError("unreachable")
+
+    def _not_run(self, spec, error: BaseException) -> BaseException:
+        """`error`, which stopped the block before it ran (its settings), marked as one that can never work; with the
+        block's Retry on, the Log says it is not tried again."""
+        failkind.mark(error, failkind.NEVER, failkind.SETTINGS)
+        if spec.retry.max_attempts > 1:
+            self.emit({"event": "log", "block": spec.id, "level": "ERROR",
+                       "message": f"not tried again: {failkind.SETTINGS}"})
+        return error
+
+    def _last_attempt(self, spec, cls, config: dict, attempt: int, error: BaseException) -> bool:
+        """Whether the block's own Retry makes no more attempts after `error` ended attempt `attempt`: it was the last
+        one, or the error is not tried again (_not_again), which the Log then says."""
+        if attempt == spec.retry.max_attempts:
+            return True
+        reason = _not_again(cls, config, spec.retry, error)
+        if reason is not None:
+            self.emit({"event": "log", "block": spec.id, "level": "ERROR",
+                       "message": f"attempt {attempt}/{spec.retry.max_attempts} failed: {_told(error)}; "
+                                  f"not tried again: {reason}"})
+        return reason is not None
 
     def _session_cookies(self, spec) -> http.cookiejar.CookieJar:
         """The cookie jar of the Session the API Request `spec` is inside: one for the run (for each item of a Loop the

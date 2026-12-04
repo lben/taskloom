@@ -8,6 +8,8 @@ from pathlib import Path
 
 import paramiko
 
+from . import failkind
+
 
 class _AcceptNewHostKey(paramiko.MissingHostKeyPolicy):
     """Trust a server the first time and remember its key; a changed key is refused by paramiko."""
@@ -22,21 +24,27 @@ class _AcceptNewHostKey(paramiko.MissingHostKeyPolicy):
 
 
 def connect(conn: dict, home, timeout: float = 20) -> paramiko.SSHClient:
-    """Open an SSH connection from a resolved `kind: ssh` connection (host, port, username, password or key_file)."""
+    """Open an SSH connection from a resolved `kind: ssh` connection (host, port, username, password or key_file). Its
+    errors are marked (failkind): a refused login can never work; any other came before anything was sent."""
     for key in ("host", "username"):
         if not conn.get(key):
-            raise ValueError(f"SSH connection needs '{key}'")
+            raise failkind.mark(ValueError(f"SSH connection needs '{key}'"), failkind.UNSENT)
     known_hosts = home.root / "known_hosts"
     client = paramiko.SSHClient()
     client.load_system_host_keys()
     if known_hosts.exists():
         client.load_host_keys(str(known_hosts))
     client.set_missing_host_key_policy(_AcceptNewHostKey(known_hosts))
-    client.connect(
-        conn["host"], port=int(conn.get("port", 22)), username=conn["username"],
-        password=conn.get("password"), key_filename=str(Path(conn["key_file"]).expanduser()) if conn.get("key_file") else None,
-        timeout=timeout, allow_agent=False, look_for_keys=not conn.get("password"),
-    )
+    try:
+        client.connect(
+            conn["host"], port=int(conn.get("port", 22)), username=conn["username"],
+            password=conn.get("password"), key_filename=str(Path(conn["key_file"]).expanduser()) if conn.get("key_file") else None,
+            timeout=timeout, allow_agent=False, look_for_keys=not conn.get("password"),
+        )
+    except paramiko.AuthenticationException as e:
+        raise failkind.mark(e, failkind.NEVER, "a wrong password or key")
+    except Exception as e:  # (refused, cut before the login, a changed host key)
+        raise failkind.mark(e, failkind.UNSENT)
     return client
 
 

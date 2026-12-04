@@ -20,7 +20,7 @@ from pathlib import Path
 
 import yaml
 
-from . import config
+from . import config, failkind
 
 SERVICE = "taskloom-cards"  # (earlier versions' secrets, under the service taskloom, are never read)
 SERVERS = "taskloom-servers"  # the PC's key for each server's cards: an entry per SSH connection, by its name
@@ -34,7 +34,13 @@ _given = _NOT_GIVEN  # on a server: the cards this process was given (use_server
 
 class CredentialError(KeyError):
     """A name that cannot be one, a card, key or value that is not there, a circle, a damaged list file, or a store
-    that cannot be used; its message says which. A KeyError, as a secret that is not set has always been."""
+    that cannot be used; its message says which. A KeyError, as a secret that is not set has always been. A block that
+    fails with one is not tried again (failkind.NEVER), but on a server that is locked: the PC may give the key yet."""
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        if args != (LOCKED,):
+            failkind.mark(self, failkind.NEVER, failkind.MISSING)
 
     def __str__(self):
         return str(self.args[0])
