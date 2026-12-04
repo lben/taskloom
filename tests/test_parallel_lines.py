@@ -446,10 +446,13 @@ def costs_flow(folder: Path, split: dict) -> Path:
 
 
 @pytest.mark.parametrize("lines_run", [SAME_TIME, ONE_AFTER_ANOTHER])
-def test_a_failed_line_stops_no_other_line_and_the_merger_fails_naming_it(env, lines_run):
-    """Spec 3 (a failed line does not stop the others, in both modes: nothing is cancelled) and 5 (a line the Merger
-    waits for failed: the Merger fails instead of being skipped, saying which line failed, and the error is in the
-    Log; what follows it does not run)."""
+def test_by_default_a_failed_line_cancels_no_running_line_starts_no_new_one_and_the_merger_fails_naming_it(
+        env, lines_run):
+    """Spec 3 with RL-1 (If one fails left out: stop, the maintainer's choice 2A of 2026-12-03): a failed line
+    cancels no line already running (at the same time, load_stock runs on to its end), and after it no new line
+    starts (one after another, load_stock never starts and is shown as not run); and 5 (a line the Merger waits for
+    failed: the Merger fails instead of being skipped, saying which line failed, and the error is in the Log; what
+    follows it does not run)."""
     flow = flow_file(env.root / "flow.yaml", {
         "manual": MANUAL, "load": LOAD, "split": splitter(lines_run),
         "load_sales": step("load_sales", 0.8, y=-300),
@@ -462,11 +465,17 @@ def test_a_failed_line_stops_no_other_line_and_the_merger_fails_naming_it(env, l
     result, run_id = run(env, flow)
 
     assert result.returncode == 1
+    running = lines_run == SAME_TIME  # load_stock was running when load_costs failed
     assert env.block_status(run_id) == {"manual": "success", "load": "success", "split": "success",
-                                        "load_sales": "success", "load_costs": "failed", "load_stock": "success",
+                                        "load_sales": "success", "load_costs": "failed",
+                                        "load_stock": "success" if running else "skipped",
                                         "merge": "failed", "report": "skipped"}
     t = spans(env, run_id)
-    assert t["load_stock"][1] > t["load_costs"][1], t  # it went on after load_costs failed
+    if running:
+        assert t["load_stock"][1] > t["load_costs"][1], t  # it went on after load_costs failed
+    else:
+        assert "load_stock" not in t, t  # it never started ...
+        assert "not run" in result_of(env, run_id, "load_stock")["summary"]  # ... and is shown as not run
     assert "load_costs failed" in result_of(env, run_id, "merge")["error"]
     errors = [m for (m,) in env.query("SELECT message FROM logs WHERE run_id=? AND block='merge' AND level='ERROR'",
                                       run_id)]

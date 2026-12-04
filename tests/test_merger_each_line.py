@@ -59,7 +59,7 @@ def passes_on(shown: str) -> tuple[str, str]:
     return key, found[0]
 
 
-def merger(mode: str | None = None, same_time=None, x=900, y=0) -> dict:
+def merger(mode: str | None = None, same_time=None, x=900, y=0, if_one_fails: str | None = None) -> dict:
     """A Merger; a setting left out (None) as it is when the block is added."""
     config = {}
     if mode is not None:
@@ -67,11 +67,17 @@ def merger(mode: str | None = None, same_time=None, x=900, y=0) -> dict:
         config[key] = value
     if same_time is not None:
         config[setting(block_class(MERGER), "At the same time")] = same_time
+    if if_one_fails is not None:
+        key = setting(block_class(MERGER), "If one fails")
+        options = getattr(block_class(MERGER).config[key], "options", None) or []
+        found = [o for o in options if normal(o) == if_one_fails]
+        assert found, f"{if_one_fails!r} is not one of the choices of If one fails: {options}"
+        config[key] = found[0]
     return {"type": MERGER, "config": config, "ui": {"x": x, "y": y}}
 
 
-def each_line(same_time=None, x=900, y=0) -> dict:
-    return merger(EACH, same_time, x=x, y=y)
+def each_line(same_time=None, x=900, y=0, if_one_fails: str | None = None) -> dict:
+    return merger(EACH, same_time, x=x, y=y, if_one_fails=if_one_fails)
 
 
 def after(merger_id: str, spec: dict, dst: str, port: str = "input") -> str:
@@ -347,11 +353,13 @@ def test_the_merger_writes_a_log_line_as_each_line_arrives(env):
 
 # --- 4: failures -----------------------------------------------------------------------------------------------------
 
-def test_a_failed_line_has_no_run_a_failed_run_stops_no_other_and_the_merger_fails_listing_both(env):
-    """Spec 4 (the specification's example): load_costs fails (no run after the Merger for it); report fails for
-    load_stock's line, which ends first: that stops neither load_sales' line nor its run. Once every line has been
-    dealt with, the Merger fails, its error listing both ("load_costs failed: ...; report failed for line load_stock:
-    ..."), through its error output; the run fails."""
+def test_a_failed_line_has_no_run_after_a_failed_run_no_new_run_starts_and_the_merger_fails_listing_them(env):
+    """Spec 4 (the specification's example) with RL-1 (If one fails left out: stop, the maintainer's choice 2A of
+    2026-12-03): load_costs fails (no run after the Merger for it); report fails for load_stock's line, which ends
+    first: load_sales' line, already running, runs on to its end, but no new run starts after that failure, so
+    load_sales' line gets no run and is not run. Once every line has been dealt with, the Merger fails, its error
+    listing both failures ("load_costs failed: ...; report failed for line load_stock: ...") and the run not run,
+    through its error output; the run fails."""
     blocks, edges = front({
         "load_sales": line("load_sales", "sales", 1.2, y=-300),
         "load_costs": python("import time\ntime.sleep(0.3)\nraise ValueError('no costs file today')", x=300),
@@ -371,18 +379,19 @@ def test_a_failed_line_has_no_run_a_failed_run_stops_no_other_and_the_merger_fai
 
     assert result.returncode == 1
     assert env.last_run() == (run_id, "failed")
-    assert {v: ran(env.root, f"report_{v}") for v in LINE_OF} == {"sales": 1, "costs": 0, "stock": 1}
+    assert {v: ran(env.root, f"report_{v}") for v in LINE_OF} == {"sales": 0, "costs": 0, "stock": 1}
     statuses = env.block_status(run_id)
     assert (statuses["load_sales"], statuses["load_costs"], statuses["load_stock"]) == ("success", "failed", "success")
-    sales_report = read_json(env.root / "report_sales.json")
     error = result_of(env, run_id, "merge")
     assert error["status"] == "failed", error
-    for words in ("load_costs failed", "no costs file today", "report failed for line load_stock", "no stock report"):
+    for words in ("load_costs failed", "no costs file today", "report failed for line load_stock", "no stock report",
+                  "not run"):
         assert words in error["error"], (words, error)
-    failure, failed_at = read_json(env.root / "failure.json")
+    failure, _ = read_json(env.root / "failure.json")
     assert failure["block"] == "merge" and "load_costs failed" in failure["error"] and \
         "report failed for line load_stock" in failure["error"], failure
-    assert failed_at > sales_report[1]  # once every line had been dealt with
+    t = block_spans(env, run_id)
+    assert t["on_failure"][0] >= t["load_sales"][1] - dt.timedelta(seconds=TICK), t  # once every line had ended
 
 
 def test_a_line_that_delivers_nothing_without_failing_has_no_run_and_the_mergers_log_says_so(env):
@@ -408,10 +417,11 @@ def test_a_line_that_delivers_nothing_without_failing_has_no_run_and_the_mergers
 # --- 5: running again from the Merger ---------------------------------------------------------------------------------
 
 def rerun_flow(folder: Path) -> Path:
-    """The three lines (each noting its runs) -> merge (each line) -> report, which fails for load_costs' line until
-    fixed.txt exists -> gather (all lines together) -> summary (summary.json)."""
+    """The three lines (each noting its runs) -> merge (each line; If one fails: go on with the others, so the other
+    lines' runs are made whichever fails first) -> report, which fails for load_costs' line until fixed.txt exists ->
+    gather (all lines together) -> summary (summary.json)."""
     blocks, edges = front(three())
-    merge, gather = each_line(), merger(x=1500)
+    merge, gather = each_line(if_one_fails="go on with the others"), merger(x=1500)
     report = ("import os\nopen(f'ran_report_{input}.txt', 'a', encoding='utf-8').write('x')\n"
               "if input == 'costs' and not os.path.exists('fixed.txt'):\n"
               "    raise ValueError('the costs report is late')\n"
@@ -975,9 +985,10 @@ def test_running_again_from_the_merger_goes_in_line_order_or_in_the_order_the_li
     """The user's choice (2026-11-03): running again from the Merger (or only it), the runs it does again go in line
     order, top to bottom as on the canvas (the default), or, as its setting Runs again in says, in the order the lines
     finished in the run it carries on from. Here a (top) finished last and c (bottom) first; the flow file lists them
-    in neither order."""
+    in neither order. If one fails is go on with the others, so the first run makes all three runs (each fails) and
+    all three are done again."""
     shown, expected = order
-    merge = each_line()
+    merge = each_line(if_one_fails="go on with the others")
     cls = block_class(MERGER)
     key = setting(cls, "Runs again in")
     options = getattr(cls.config[key], "options", None)
