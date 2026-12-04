@@ -1,7 +1,10 @@
 """The rounds of a Loop's items, a Splitter's lines and a Merger's each-line runs (stage 7a): the run's clock, and the
-names of the model of a group's items, not written yet."""
+model of a group's items, which says which try starts when. The model is pure: no threads, no I/O, and time only as
+the `now` it is given."""
 
 import datetime as dt
+import heapq
+import math
 import threading
 import time
 
@@ -20,7 +23,7 @@ class Clock:
         return event.wait(max(0.0, seconds))
 
 
-# --- the model of a group's items (stage 7a's design, "The model"); scaffolding until it is written -----------------
+# --- the model of a group's items (stage 7a's design, "The model") ----------------------------------------------------
 
 STOP, GO_ON, TRY_AGAIN = "stop", "go on with the others", "try it again after the others"
 WAITING, RUNNING, PAUSED, READY = "waiting", "running", "paused", "ready"
@@ -29,66 +32,209 @@ DONE, FAILED, NEVER, STOPPED, GIVEN_UP, NOT_RUN = "done", "failed", "never", "st
 
 class Rounds:
     """The items of a group (a Loop's items, a Splitter's lines, a Merger's each-line runs): which try starts when.
-    Every event takes `now`, the run clock's monotonic time in seconds."""
+    Every event takes `now`, the run clock's monotonic time in seconds.
+
+    Round 1 gives every item its first try, in item order, at most `at_once` at once (None: no limit). In "try it
+    again after the others", once the group is closed and round 1 is over, each next round gives the items that failed
+    in the round before another try, in item order (no overtaking), none before its wait after its own failure is
+    over. The give-up time is counted from the end of round 1: from then on no try again starts, and the items still
+    failing are given up. An item whose block's own Retry waits (PAUSED) gives up its place; once that wait is over
+    (READY) it goes on with the same try in the next free place, before any new try begins."""
 
     def __init__(self, mode: str, at_once: int | None, tries: int = 3, wait: float = 60.0, give_up: float = 3600.0):
-        raise NotImplementedError
+        self._mode, self._most, self._wait, self._give_up = mode, tries, wait, give_up
+        self._cap = math.inf if at_once is None else at_once
+        self._state: list[str] = []
+        self._tries: list[int] = []
+        self._reason: list[str | None] = []
+        self._failed_at: list[float] = []
+        self._next = 0  # the items from here on wait for their first try
+        self._live: set[int] = set()  # the items in a try: RUNNING, PAUSED or READY
+        self._running: set[int] = set()
+        self._again: list[tuple[int, int]] = []  # a heap of (tries, item): the FAILED items to be tried again
+        self._closed = self._halted = self._stopping = False  # halted: no item begins its first try any more
+        self._round_one_end: float | None = None
+        self._round = 0
 
     def add(self, now: float) -> int:
-        raise NotImplementedError
+        """A new item, waiting for its first try (not run, once no item may begin any more)."""
+        self._state.append(NOT_RUN if self._halted else WAITING)
+        self._tries.append(0)
+        self._reason.append(None)
+        self._failed_at.append(0.0)
+        if self._halted:
+            self._next = len(self._state)
+        return len(self._state) - 1
 
     def close(self) -> None:
-        raise NotImplementedError
+        """No more items."""
+        self._closed = True
 
     def start(self, now: float) -> list[int]:
-        raise NotImplementedError
+        """The items to begin a new try now, set RUNNING with one try more. The items whose block's own Retry wait is
+        over take the free places first, going on with their try."""
+        self._settle(now)
+        if self._stopping:
+            return []
+        for k in sorted(k for k in self._live if self._state[k] == READY):
+            if len(self._running) >= self._cap:
+                break
+            self._state[k] = RUNNING
+            self._running.add(k)
+        got = []
+        while len(self._running) < self._cap and (k := self._next_try(now)) is not None:
+            if self._state[k] == WAITING:
+                self._next += 1
+            else:
+                heapq.heappop(self._again)
+            self._state[k] = RUNNING
+            self._tries[k] += 1
+            self._round = max(self._round, self._tries[k])
+            self._live.add(k)
+            self._running.add(k)
+            got.append(k)
+        return got
+
+    def _next_try(self, now: float) -> int | None:
+        """The item whose new try may begin now: the next first try, in item order; else the head of the next round,
+        once round 1 is over, its wait is over and no item of the round before it is still in its try."""
+        if self._next < len(self._state):
+            return self._next
+        if not self._again or self._round_one_end is None:
+            return None
+        tries, k = self._again[0]
+        if now < self._failed_at[k] + self._wait or any(self._tries[j] != tries + 1 for j in self._live):
+            return None
+        return k
+
+    def _settle(self, now: float):
+        """Round 1 ends once the group is closed and every item's first try has ended; once the give-up time (counted
+        from then) has come, the items still failing are given up."""
+        if self._round_one_end is None and self._closed and self._next == len(self._state) and not self._live:
+            self._round_one_end = now
+        if self._round_one_end is not None and now >= self._round_one_end + self._give_up:
+            for _, k in self._again:
+                self._state[k] = GIVEN_UP
+            self._again.clear()
+
+    def _halt(self):
+        """No item begins its first try any more: those still waiting for it are not run."""
+        for k in range(self._next, len(self._state)):
+            self._state[k] = NOT_RUN
+        self._next = len(self._state)
+        self._halted = True
+
+    def _leave(self, k: int):
+        self._live.discard(k)
+        self._running.discard(k)
 
     def finish(self, k: int, now: float) -> None:
-        raise NotImplementedError
+        self._leave(k)
+        self._state[k] = DONE
+        self._settle(now)
 
     def fail(self, k: int, now: float, reason: str | None) -> None:
-        raise NotImplementedError
+        """Item k's try failed. With a reason (an error that can never work) it is not tried again, nor after its last
+        try; in "stop" and "go on with the others" it is not tried again either, and in "stop" no item begins after
+        it. After Stop it is stopped, as nothing waits for a later round then."""
+        self._leave(k)
+        if reason is None and self._mode == TRY_AGAIN and self._tries[k] >= self._most:
+            reason = f"it had its {self._most} tries"
+        if reason is not None:
+            self._state[k], self._reason[k] = NEVER, reason
+        elif self._mode != TRY_AGAIN:
+            self._state[k] = FAILED
+        elif self._stopping:
+            self._state[k] = STOPPED
+        else:
+            self._state[k], self._failed_at[k] = FAILED, now
+            heapq.heappush(self._again, (self._tries[k], k))
+        if self._mode == STOP:
+            self._halt()
+        self._settle(now)
 
     def pause(self, k: int) -> None:
-        raise NotImplementedError
+        """Item k's block's own Retry waits: it gives up its place (after Stop, it is stopped)."""
+        self._running.discard(k)
+        if self._stopping:
+            self._live.discard(k)
+            self._state[k] = STOPPED
+        else:
+            self._state[k] = PAUSED
 
     def resume(self, k: int) -> None:
-        raise NotImplementedError
+        """That wait is over: item k takes the next free place (start). Stop may have stopped it meanwhile."""
+        if self._state[k] == PAUSED:
+            self._state[k] = READY
 
     def stop(self, now: float) -> None:
-        raise NotImplementedError
+        """Stop: no try begins any more. The items still waiting for their first try are not run; those waiting for
+        their own Retry, a place or a later round are stopped. Running items end through finish or stopped."""
+        self._stopping = True
+        self._halt()
+        for k in self._live - self._running:
+            self._state[k] = STOPPED
+        for _, k in self._again:
+            self._state[k] = STOPPED
+        self._live &= self._running
+        self._again.clear()
 
     def stopped(self, k: int, now: float) -> None:
-        raise NotImplementedError
+        """Item k's try was ended by Stop: it is stopped, never failed (RL-8)."""
+        self._leave(k)
+        self._state[k] = STOPPED
 
     def due(self) -> float | None:
-        raise NotImplementedError
+        """When no item is in a try: the time at which the next round's head may begin (its wait over), or the
+        give-up time if that comes first. None when nothing waits for a time."""
+        if not self._again or self._round_one_end is None:
+            return None
+        _, k = self._again[0]
+        return min(self._failed_at[k] + self._wait, self._round_one_end + self._give_up)
 
     def over(self) -> bool:
-        raise NotImplementedError
+        """The group is closed and every item has ended."""
+        return self._closed and self._next == len(self._state) and not self._live and not self._again
 
     def state(self, k: int) -> str:
-        raise NotImplementedError
+        return self._state[k]
 
     def tries(self, k: int) -> int:
-        raise NotImplementedError
+        return self._tries[k]
 
     def reason(self, k: int) -> str | None:
-        raise NotImplementedError
+        """Why item k is not tried again (NEVER), as given to fail or "it had its 3 tries"."""
+        return self._reason[k]
 
     def next_try_at(self, k: int) -> float | None:
-        raise NotImplementedError
+        """When item k, failed, may be tried again at the earliest; None if it is not waiting for that."""
+        if self._state[k] == FAILED and self._mode == TRY_AGAIN:
+            return self._failed_at[k] + self._wait
+        return None
 
     def round(self) -> int:
-        raise NotImplementedError
+        """The highest round begun: the most tries any item has begun (0 before the first try)."""
+        return self._round
 
     def running(self) -> list[int]:
-        raise NotImplementedError
+        return sorted(self._running)
 
 
 def in_words(seconds: float) -> str:
-    raise NotImplementedError
+    """A time as Properties and the Log say it: whole hours, else whole minutes, else seconds."""
+    if seconds % 3600 == 0:
+        count, unit = seconds / 3600, "hour"
+    elif seconds % 60 == 0:
+        count, unit = seconds / 60, "minute"
+    else:
+        count, unit = seconds, "second"
+    return f"{count:g} {unit}{'' if count == 1 else 's'}"
 
 
 def worst_case(tries: int, wait: float, give_up: float, unit: str) -> str:
-    raise NotImplementedError
+    """The one sentence Properties shows in "try it again after the others" (RL-7): the most tries per `unit` ("item"
+    or "line") and how long after round 1 tries again may start. The wait is not part of it: it never makes a group
+    longer than the give-up time."""
+    if tries == 1:
+        return f"1 try per {unit}."
+    return f"Up to {tries} tries per {unit}; tries again for at most {in_words(give_up)} after the first round."
