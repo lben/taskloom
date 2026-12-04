@@ -607,7 +607,7 @@ def test_n1_send_email_cut_off_before_the_login_is_tried_again_and_sent_once(env
 
 @pytest.mark.invariant("RL-5")
 def test_n1_an_ssh_command_that_failed_on_the_server_is_not_run_again(env, server):
-    with ssh(env, server, command="echo ran >> tries.txt; exit 3") as box:
+    with ssh(env, server, command="echo ran>> tries.txt && exit 3") as box:  # (&&: /bin/sh and cmd.exe alike)
         r = run(env, write_flow(env, in_loop(box.block, retry=RETRY3)))
         assert_not_again(r, box.seen(), SENT)
 
