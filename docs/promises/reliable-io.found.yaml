@@ -38,6 +38,18 @@ found:
     found_by: the mutation test writer
     fixed_in: c079430
     guarded_by: tests/test_reliable_io_driver_mutants.py::test_a_merger_waiting_for_its_first_line_shows_none_of_its_runs_done_yet
+  - what: 'A Loop''s or a Merger''s box could count back and stay so after the run: a count worked out before its tries started was told after a newer one (a Merger of 4 lines seen ending at 3/4).'
+    found_by: mutation testing (its run with no mutant)
+    fixed_in: cfa360c
+    guarded_by: tests/test_reliable_io_progress_order.py::test_a_loops_box_never_counts_back_and_ends_with_every_item_done
+  - what: 'A Loop''s box did not count an item as running again once its block''s own Retry wait was over: 1/2 with 0 running while it ran.'
+    found_by: the mutation test writer
+    fixed_in: b50d750
+    guarded_by: tests/test_reliable_io_wave2_group_mutants.py::test_while_an_items_block_tries_again_by_its_own_retry_the_box_counts_that_item_as_running
+  - what: 'A give-up that came while an item waited for its next try left the Loop''s box at 1/2 after the run, where every item was done with (2/2).'
+    found_by: the mutation test writer
+    fixed_in: b50d750
+    guarded_by: tests/test_reliable_io_wave2_group_mutants.py::test_a_give_up_that_comes_while_an_item_waits_leaves_the_box_counting_every_item_done
 lighter:
   - "TLC checks the rounds of a group in a small model only (3 items, 2 at once, 3 tries, 2 blocks, Stop and an old query draining); larger groups are checked by tests with random events and scripts."
   - "No new try while the old query may still run (RL-11) is checked in every state only in the model; in Taskloom it is tried with a test database (H2) whose query is stopped and timed out."
