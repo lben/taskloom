@@ -591,12 +591,14 @@ class _Group:
                     due = None if self.trying else self.rounds.due()
                     if due is None and not first:  # (not before its first progress is out)
                         self._idle(arriving)
-                progress = self._progress() if first or starting or told else None
+                tell_progress = first or starting or told
             self._say(said)
             for j in starting:  # (in item order)
                 launch(j)
-            if progress:
-                runner.emit(progress)
+            if tell_progress:  # (counted now, under the lock: a try that ended as they started told a newer count)
+                with self.lock:
+                    if (progress := self._progress()) is not None:
+                        runner.emit(progress)
             first = False
             if over:
                 break
@@ -834,8 +836,7 @@ class _Runner:
             at = at_level(self.flow, block, self.loop)
             return owner.get(at, at)
 
-        pairs = [(level(e.src), level(e.dst)) for e in self.flow.edges
-                 if e.src in self.flow.blocks and e.dst in self.flow.blocks]
+        pairs = [(level(e.src), level(e.dst)) for e in self.flow.edges]  # (Validate refuses an edge to no block)
         self.before = {b: {a for a, d in pairs if d == b and a not in (None, b) and a in self.taking_part}
                        for unit in self.units.values() for b in unit}
         for merger in self.each_line:  # (it starts before its lines end: they arrive as each finishes)
@@ -1369,14 +1370,14 @@ class _Runner:
         group.take = lambda k, runner: (values[k], {source: runner.outputs[source] for source in leaving
                                                     if source in runner.outputs})
         waiting = [k for k in range(n) if k not in kept]  # the lines not dealt with yet
-        arrive, arriving = self._lines_arriving(merger, group, edges, names, values, waiting, given,
+        arrive, arriving = self._lines_arriving(group, edges, names, values, waiting, given,
                                                 config[RUNS_AGAIN] == AS_FINISHED)
         group.drive(lambda j: self._launch(group, j), arrive, arriving)
         if not self.item:  # (in the run of an item or a line: that one tells it, for all its runs)
             self._tell_items(group.tally)
         return self._per_line_end(spec, group, edges, names, values, leaving, given, started)
 
-    def _lines_arriving(self, merger: str, group: _Group, edges: list, names: list, values: dict, waiting: list,
+    def _lines_arriving(self, group: _Group, edges: list, names: list, values: dict, waiting: list,
                         given: dict | None, as_finished: bool) -> tuple:
         """How a Merger set to each line as it finishes takes its lines (_run_per_line), for its group's drive:
         arrive() deals with the lines that arrived since (in the order they finished: values gets their outputs, and

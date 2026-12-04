@@ -232,7 +232,7 @@ def in_words(seconds: float) -> str:
     return f"{digits} {unit}{'' if count == 1 else 's'}"
 
 
-def worst_case(tries: int, wait: float, give_up: float, unit: str) -> str:
+def worst_case(tries: int, give_up: float, unit: str) -> str:
     """The one sentence Properties shows in "try it again after the others" (RL-7): the most tries per `unit` ("item"
     or "line") and how long after round 1 tries again may start. The wait is not part of it: it never makes a group
     longer than the give-up time."""

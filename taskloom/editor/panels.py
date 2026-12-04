@@ -630,10 +630,10 @@ def _worst_case(cls, config: dict) -> str:
         return cls.config[key].coerce(config[key] if config.get(key) is not None else cls.config[key].default)
 
     try:
-        tries, wait, give_up = map(value, (TRIES, WAIT, GIVE_UP_AFTER))
+        tries, _, give_up = map(value, (TRIES, WAIT, GIVE_UP_AFTER))  # (a wait it cannot take: no sentence)
     except ValueError:
         return ""
-    return worst_case(tries, wait, give_up, "item" if cls.type_id == LOOP else "line")
+    return worst_case(tries, give_up, "item" if cls.type_id == LOOP else "line")
 
 
 class HelpCard(QLabel):

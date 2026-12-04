@@ -621,7 +621,7 @@ def plain(sentence: str) -> str:
 
 @pytest.mark.invariant("RL-7")
 def test_m1_with_the_defaults_properties_says_up_to_3_tries_and_1_hour_after_the_first_round():
-    assert plain(rounds.worst_case(3, 60.0, 3600.0, "item")) == (
+    assert plain(rounds.worst_case(3, 3600.0, "item")) == (
         "up to 3 tries per item; tries again for at most 1 hour after the first round")
 
 
@@ -633,7 +633,7 @@ def test_m1_with_the_defaults_properties_says_up_to_3_tries_and_1_hour_after_the
     (2, 30.0, 45.0, "line", ["up to 2 tries per line", "tries again for at most 45 seconds after the first round"]),
 ])
 def test_m1_the_sentence_follows_the_tries_the_give_up_time_and_the_group(tries, wait, give_up, unit, parts):
-    sentence = rounds.worst_case(tries, wait, give_up, unit)
+    sentence = rounds.worst_case(tries, give_up, unit)
     assert all(part in plain(sentence) for part in parts), sentence
     assert ". " not in sentence.strip(), f"more than one sentence: {sentence}"
 
@@ -641,7 +641,7 @@ def test_m1_the_sentence_follows_the_tries_the_give_up_time_and_the_group(tries,
 @pytest.mark.invariant("RL-7")
 @pytest.mark.parametrize("unit", ["item", "line"])
 def test_m1_with_1_try_the_sentence_has_no_give_up_part(unit):
-    sentence = rounds.worst_case(1, 60.0, 3600.0, unit)
+    sentence = rounds.worst_case(1, 3600.0, unit)
     assert f"1 try per {unit}" in plain(sentence), sentence
     assert "1 hour" not in sentence and "after the first round" not in sentence, sentence
 
