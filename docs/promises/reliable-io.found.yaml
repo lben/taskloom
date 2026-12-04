@@ -50,6 +50,10 @@ found:
     found_by: the mutation test writer
     fixed_in: b50d750
     guarded_by: tests/test_reliable_io_wave2_group_mutants.py::test_a_give_up_that_comes_while_an_item_waits_leaves_the_box_counting_every_item_done
+  - what: 'Stop pressed while a query''s rows still streamed in ended the query, but the Log never said "the query was cancelled: Stop was pressed": the query''s own thread found Stop between two chunks before the watcher looked, and the watcher then said nothing.'
+    found_by: mutation testing (its run with no mutant)
+    fixed_in: a96eb7b
+    guarded_by: tests/test_run_query_cancel.py::test_the_log_says_stop_was_pressed_when_stop_comes_while_rows_still_stream_in
 lighter:
   - "TLC checks the rounds of a group in a small model only (3 items, 2 at once, 3 tries, 2 blocks, Stop and an old query draining); larger groups are checked by tests with random events and scripts."
   - "No new try while the old query may still run (RL-11) is checked in every state only in the model; in Taskloom it is tried with a test database (H2) whose query is stopped and timed out."

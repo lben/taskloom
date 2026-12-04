@@ -735,8 +735,8 @@ kinds:
     mutants:
       - taskloom.jdbc.x_connect__mutmut_61
       - taskloom.jdbc.x_connect__mutmut_64
-      - taskloom.jdbc.x_query_to_parquet__mutmut_6
-      - taskloom.jdbc.x_query_to_parquet__mutmut_9
+      - taskloom.jdbc.x_query_to_parquet__mutmut_14
+      - taskloom.jdbc.x_query_to_parquet__mutmut_17
   - kind: The login thread made a daemon thread or not
     why: >-
       Whether the thread is a daemon matters only to a Python program's normal exit, which waits for the threads that
@@ -764,8 +764,8 @@ kinds:
       ".part" is, so nothing that looks for results (the block's output, Load run state, carrying on) ever takes one
       left by a crash, whichever name it has.
     mutants:
-      - taskloom.jdbc.x_query_to_parquet__mutmut_13
-      - taskloom.jdbc.x_query_to_parquet__mutmut_14
+      - taskloom.jdbc.x_query_to_parquet__mutmut_21
+      - taskloom.jdbc.x_query_to_parquet__mutmut_22
   - kind: A chunk's values made without their column's type, then given it
     why: >-
       pyarrow's Table.from_arrays with the schema casts each array to its column's type, so the values built without a
@@ -774,8 +774,8 @@ kinds:
       block either way. test_paths_database's every column type, chunk size and no rows tests pass with it (seen with
       mutant 66 planted).
     mutants:
-      - taskloom.jdbc.x_query_to_parquet__mutmut_64
-      - taskloom.jdbc.x_query_to_parquet__mutmut_66
+      - taskloom.jdbc.x_query_to_parquet__mutmut_72
+      - taskloom.jdbc.x_query_to_parquet__mutmut_74
   - kind: The worst-case sentence read as plain text or as Qt guesses
     why: >-
       The sentence is made of words, numbers and units only ("Up to 3 tries per item; tries again for at most 1 hour
