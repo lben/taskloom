@@ -14,6 +14,16 @@ AFTER = "after"
 # succeeded, to connect to another block's `after`.
 DONE = "done"
 RESERVED_INPUTS, RESERVED_OUTPUTS = {AFTER}, {DONE, "error"}
+_DURATION = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*(ms|s|m|h)?\s*$")
+_UNITS = {"ms": 0.001, "s": 1, "m": 60, "h": 3600, None: 1}
+
+
+def parse_duration(value) -> float:
+    """A time as written (30, 500ms, 30s, 10m or 2h), in seconds."""
+    match = _DURATION.match(str(value))
+    if not match:
+        raise ValueError(f"invalid duration {value!r} (examples: 30, 500ms, 30s, 10m, 2h)")
+    return float(match.group(1)) * _UNITS[match.group(2)]
 
 
 class ports:
@@ -116,6 +126,13 @@ class fields:
             if value not in self.options:
                 raise ValueError(f"expected one of {self.options}, got {value!r}")
             return value
+
+    class Duration(Field):
+        """A time: 30 (seconds), 500ms, 30s, 10m or 2h (parse_duration); the block gets it in seconds, the flow file
+        keeps it as written. No placeholders."""
+
+        def coerce(self, value):
+            return parse_duration(value)
 
     class Code(Field):
         def __init__(self, language: str, default=None, script: bool = False, **kw):
