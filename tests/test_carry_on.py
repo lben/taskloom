@@ -51,8 +51,13 @@ EXPLAINED = ("Carry on runs only the items that did not finish, each from the bl
 ALL_ITEMS_REFUSED = "--all-items is for --from or --only on a Loop"
 LETTERS = "abcdefghij"
 
-FETCH = "with open('ran.txt', 'a') as f:\n    f.write(f'fetch {index}\\n')\noutput = item.upper()"
-SAVE = ("import os, time\nwith open('ran.txt', 'a') as f:\n    f.write(f'save {index}\\n')\n"
+# Items running at once note their runs in ran.txt under one lock of the run process (the blocks' code runs in it, a
+# thread for each item): on Windows, appending moves to the end and writes in two steps, so two items appending at
+# once can write at the same place, one line over the other.
+NOTED = ("import os, threading\nwith os.__dict__.setdefault('ran_lock', threading.Lock()), open('ran.txt', 'a') as f:\n"
+         "    f.write(f'{} {{index}}\\n')\n")
+FETCH = NOTED.format("fetch") + "output = item.upper()"
+SAVE = (NOTED.format("save") + "import time\n"
         "for _ in range(1200):\n    if not os.path.exists(f'hold_{index}.txt'):\n        break\n    time.sleep(0.05)\n"
         "if os.path.exists(f'fail_{index}.txt'):\n    raise ValueError(f'no data for {item}')\n"
         "if os.path.exists(f'fail_twice_{index}.txt'):\n"
