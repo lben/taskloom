@@ -296,9 +296,17 @@ class Block:
     # Runs the flow's own Python code (Python Code, reusable blocks): an error in it is tried again only when the
     # block's Retry is on.
     own_code: bool = False
+    # Once its Timeout ran out: the seconds it gets to end, and why it is not tried again if it still has not (None:
+    # it is, as its Retry says).
+    stop_seconds: float = 2.0
+    still_running: str | None = None
 
     def __init__(self, config: dict):
         self.config = SimpleNamespace(**config)
+
+    def timed_out(self, seconds: float) -> str:
+        """Its error once its Timeout of `seconds` ran out."""
+        return f"timed out after {seconds:g} s"
 
     @classmethod
     def changes_outside(cls, config) -> bool:

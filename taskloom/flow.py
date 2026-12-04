@@ -673,6 +673,23 @@ def _needed(flow: Flow, registry, connections: dict) -> list[tuple[str, str, str
     return needed
 
 
+def _connection_problems(setting: str, name: str, conn: dict | None, kind: str) -> list[str]:
+    """What is wrong with the connection `name` (`conn`, None if there is none) that the setting `setting` names for
+    a block that needs one of kind `kind`."""
+    from .jdbc import login_limit
+
+    if conn is None:
+        return [f"{setting}: no connection named '{name}' in connections.yaml"]
+    if conn["kind"] != kind:
+        return [f"{setting}: connection '{name}' is {conn['kind']}, expected {kind}"]
+    try:
+        if kind == "jdbc":
+            login_limit(conn)
+    except ValueError as e:
+        return [f"{setting}: the connection {name}: {e}"]
+    return []
+
+
 def validate(flow: Flow, registry, home, part: set[str] | None = None,
              values: bool = False) -> tuple[list[str], list[str]]:
     """Return (errors, warnings). A flow with errors cannot run.
@@ -771,11 +788,7 @@ def validate(flow: Flow, registry, home, part: set[str] | None = None,
                 missing = set(P.to_qmark(value)[1]) - set(flow.params)
                 found += [f"{setting}: unknown bind parameter :{m}" for m in sorted(missing)]
             if isinstance(f, fields.Connection):
-                conn = connections.get(value)
-                if conn is None:
-                    found.append(f"{setting}: no connection named '{value}' in connections.yaml")
-                elif conn["kind"] != f.kind:
-                    found.append(f"{setting}: connection '{value}' is {conn['kind']}, expected {f.kind}")
+                found += _connection_problems(setting, value, connections.get(value), f.kind)
 
     needed = _needed(flow, registry, connections)
     if needed:

@@ -245,6 +245,14 @@ class Context:
             return True
         return False
 
+    @property
+    def stopped_by(self) -> str | None:
+        """Why the block is told to stop: "stop" (Stop was pressed: the run's cancel), "timeout" (its Timeout ran
+        out), None while it is not. For a block that ends its work elsewhere (Run Query cancels its query)."""
+        if self._run_cancel.is_set():
+            return "stop"
+        return "timeout" if self._attempt_cancel.is_set() else None
+
     def check_cancelled(self):
         if self.cancelled:
             raise Cancelled()
@@ -1462,11 +1470,18 @@ class _Runner:
                 raise Cancelled()
             if deadline is not None and time.monotonic() > deadline:
                 attempt_cancel.set()
-                # Finished in the grace without having seen the stop: its work is done, so keep it (a retry would
-                # redo it, e.g. send an email twice). One that saw the stop may have returned part of its work.
-                if done.wait(STOP_GRACE_SECONDS) and "error" not in result and not ctx._saw_stop:
+                # It gets its stop_seconds to end (Stop ends the wait at once). Finished then without having seen the
+                # stop: its work is done, so keep it (a retry would redo it, e.g. send an email twice). One that saw
+                # the stop may have returned part of its work.
+                end = time.monotonic() + block.stop_seconds
+                while not (done.wait(0.05) or self.cancel.is_set() or time.monotonic() > end):
+                    pass
+                if done.is_set() and "error" not in result and not ctx._saw_stop:
                     return result["value"]
-                raise TimeoutError(f"timed out after {timeout:g} s")
+                if not done.is_set() and block.still_running:  # (e.g. a query the database goes on with)
+                    raise failkind.mark(TimeoutError(f"{block.timed_out(timeout)}; {block.still_running}"),
+                                        failkind.NEVER, block.still_running)
+                raise TimeoutError(block.timed_out(timeout))
         if "error" in result:
             raise result["error"]
         return result["value"]
