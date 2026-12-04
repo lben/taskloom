@@ -191,10 +191,12 @@ def test_the_blocks_after_the_merger_run_for_a_line_as_soon_as_it_finishes_while
 def test_at_the_same_time_is_1_when_left_out_the_runs_go_one_after_another_in_the_order_the_lines_finished(env):
     """Spec 1 (At the same time, default 1) and 2: left out, the runs after the Merger go one at a time, each starting
     once the one before it has ended, in the order the lines finished (the bottom line first here), not line order."""
-    blocks, edges = front({"load_a": line("load_a", "a", 0.7, y=-300), "load_b": line("load_b", "b", 0.45, y=0),
+    # The lines finish 0.9 s apart, and c's run lasts until both others have finished (a 0.25 s gap let a's line finish
+    # before b's on a loaded machine): b's and a's runs both wait, and b's goes first.
+    blocks, edges = front({"load_a": line("load_a", "a", 2.0, y=-300), "load_b": line("load_b", "b", 1.1, y=0),
                            "load_c": line("load_c", "c", 0.2, y=300)})
     merge = each_line()
-    blocks |= {"merge": merge, "work": python(TIMED.format(seconds={"a": 0.4, "b": 0.4, "c": 0.4}), x=1200)}
+    blocks |= {"merge": merge, "work": python(TIMED.format(seconds={"a": 0.4, "b": 0.4, "c": 3.0}), x=1200)}
     flow = flow_file(env.root / "flow.yaml", blocks, [*edges, after("merge", merge, "work")])
 
     result, _ = run(env, flow)
@@ -211,11 +213,13 @@ def test_at_the_same_time_runs_that_many_and_the_next_starts_as_soon_as_one_ends
     finished; the Loop's sliding window): four lines finish bottom first; with At the same time 2, the runs for d and
     c start as their lines finish; b's waits until c's ends (not rounds of 2), while d's still runs; a's starts when
     b's ends; never more than 2 at once."""
-    blocks, edges = front({"load_a": line("load_a", "a", 0.95, y=-450), "load_b": line("load_b", "b", 0.7, y=-150),
-                           "load_c": line("load_c", "c", 0.45, y=150), "load_d": line("load_d", "d", 0.2, y=450)})
+    # The lines finish 0.9 s apart (0.25 s let them finish out of order on a loaded machine): d's run 0.2-6.2, c's
+    # 1.1-3.1, b's waits from 2.0 to 3.1 and runs until 4.6, a's waits from 2.9 to 4.6.
+    blocks, edges = front({"load_a": line("load_a", "a", 2.9, y=-450), "load_b": line("load_b", "b", 2.0, y=-150),
+                           "load_c": line("load_c", "c", 1.1, y=150), "load_d": line("load_d", "d", 0.2, y=450)})
     merge = each_line(2)
     blocks |= {"merge": merge,
-               "work": python(TIMED.format(seconds={"a": 0.3, "b": 0.3, "c": 0.6, "d": 2.0}), x=1200)}
+               "work": python(TIMED.format(seconds={"a": 0.3, "b": 1.5, "c": 2.0, "d": 6.0}), x=1200)}
     flow = flow_file(env.root / "flow.yaml", blocks, [*edges, after("merge", merge, "work")])
 
     result, _ = run(env, flow)
