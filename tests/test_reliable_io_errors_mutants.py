@@ -548,7 +548,7 @@ def test_errors_a_query_that_may_still_be_running_says_so_as_why_it_is_not_tried
         assert db.wait(lambda: db.running("errors_still_running"), 60) is not None, run_.said()
         run_.finish(90)
     finally:
-        deaf.release.set()
+        deaf.let_go(db)
     said = [e["message"] for _, e in run_.seen if e["event"] == "log" and e.get("block") == "q"
             and e.get("level") == "ERROR" and e["message"].startswith("attempt 1/2 failed: ")]
     assert len(said) == 1 and said[0].endswith("; not tried again: its query may still be running at the database"), \

@@ -264,7 +264,7 @@ def test_run_only_the_splitter_says_no_line_runs_only_it_runs(tmp_path):
 
     assert [line for line in said(ran, "split") if not line[1].startswith("running only split")] == [
         ("INFO", "no line runs: only split runs")]
-    assert starts(tmp_path) == ["l1/None", "l2/None"]  # (the first run's only)
+    assert sorted(starts(tmp_path)) == ["l1/None", "l2/None"]  # (the first run's only, at once: in either order)
 
 
 @pytest.mark.invariant("RL-1")

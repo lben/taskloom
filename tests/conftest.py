@@ -167,10 +167,19 @@ def _h2_jar() -> Path:
     jar = Path.home() / ".cache" / "taskloom-tests" / "h2-2.3.232.jar"
     if not jar.exists():
         jar.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            data = urllib.request.urlopen(H2_URL, timeout=60).read()
-        except OSError as e:
-            pytest.skip(f"cannot download the H2 JDBC driver: {e}")
+        tries = 3
+        for attempt in range(1, tries + 1):
+            try:
+                data = urllib.request.urlopen(H2_URL, timeout=60).read()
+                break
+            except OSError as e:
+                if attempt < tries:
+                    time.sleep(5 * attempt)
+                    continue
+                why = f"cannot download the H2 JDBC driver ({tries} tries): {e}"
+                if os.environ.get("CI"):  # (GitHub sets it) skipped there, every database test would pass unchecked
+                    pytest.fail(why)
+                pytest.skip(why)
         assert hashlib.sha1(data).hexdigest() == H2_SHA1
         jar.write_bytes(data)
     return jar

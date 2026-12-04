@@ -34,6 +34,8 @@ TIMED_OUT = "ran past its Timeout"  # and when its Timeout did
 COUNT = "select count(*) as {mark} from system_range(1, 4000000000) where mod(x, 7) = 3"
 # 5000 rows at once, then minutes of work for the next few: a cancel comes while rows are fetched.
 STREAM = "select x as {mark} from system_range(1, 4000000000) where x <= 5000 or mod(x, 1000000000) = 0"
+# Rows that keep coming, a chunk every few milliseconds, for minutes: Stop comes between two chunks.
+ROWS = "select x as {mark} from system_range(1, 100000000)"
 LAZY = ";LAZY_QUERY_EXECUTION=TRUE"  # H2 streams the rows as they are fetched, as a database server does
 
 
@@ -372,6 +374,7 @@ class Deaf:
         self.jpype = jpype
         self.connects, self.cancels, self.closes, self.ended = [], [], [], []
         self.release = threading.Event()
+        self._runners = []  # the threads that ran a query (each waits on the database inside Java)
         if not hangs:
             self.release.set()
         self._statements = []
@@ -391,6 +394,7 @@ class Deaf:
         if name == "setQueryTimeout":
             return None
         if name.startswith("execute"):
+            self._runners.append(threading.current_thread())
             try:
                 return call()
             finally:
@@ -417,6 +421,14 @@ class Deaf:
 
     def _deaf(self, conn):
         return proxy(self.jpype, conn, "java.sql.Connection", self._connection)
+
+    def let_go(self, db: Database, seconds: float = 60):
+        """Lets its query end (`release`), and waits at most `seconds` until it has (`ended`), the threads that ran it
+        are done and the database is idle. A test with `hangs` returns only then: a thread still inside Java when the
+        tests' process exits aborts it ("FATAL: exception not rethrown", exit 134), though every test passed."""
+        self.release.set()
+        db.wait(lambda: len(self.ended) == len(self._runners) and not any(t.is_alive() for t in self._runners)
+                and db.idle(), seconds)
 
 
 def deaf_flow(env, h2, db: Database, mark: str):
@@ -462,7 +474,7 @@ def test_a_query_that_neither_a_cancel_nor_closing_ends_is_not_tried_again(jdbc_
         assert result.status == "failed"
         assert "may still be running" in block_error(jdbc_env), block_error(jdbc_env)
     finally:
-        deaf.release.set()
+        deaf.let_go(db)
 
 
 # --- G6: Stop is said even when the database answers the cancel late ------------------------------------------
@@ -507,6 +519,34 @@ def test_the_log_says_stop_was_pressed_even_when_the_database_answers_the_cancel
     assert cancels, "the query was never cancelled"
     assert result.status == "cancelled" and (run.finished("q") or {}).get("status") == "cancelled", run.said()
     assert STOPPED in run.said(), run.said()
+
+
+# --- G6: Stop is said even when rows still stream in ------------------------------------------------------------
+
+@pytest.mark.invariant("RL-11")
+def test_the_log_says_stop_was_pressed_when_stop_comes_while_rows_still_stream_in(jdbc_env, h2_server, database):
+    """G6: Stop while rows still stream in, 50 at a time, a chunk every few milliseconds: the query's own thread
+    finds out between two chunks, sooner than the query is cancelled at the database. The query ends there as on any
+    Stop, and the block's Log says Stop was pressed (not its Timeout)."""
+    db = database()
+    add_connection(jdbc_env, h2_server, "g6", db.name, "", url=db.url + LAZY)
+    flow = write_flow(jdbc_env, {"blocks": {"q": query_block("g6", ROWS.format(mark="g6_streaming"))}})
+    run = Cli(jdbc_env, flow)
+    try:
+        assert run.when(lambda e: logged("q")(e) and e["message"] == "streamed 5,000 rows to parquet", 60) \
+            is not None, f"no rows came: {run.said()}"  # (and minutes of rows to come)
+
+        stopped = run.stop()
+        idle = db.wait(db.idle, 15)
+
+        assert idle is not None and idle - stopped <= 11, \
+            f"10 s after Stop the database still works on the query: {db.sessions()}"
+        code = run.finish(30)
+    finally:
+        run.kill()
+    said = "\n".join(line for line in run.said().splitlines() if not line.startswith("streamed "))
+    assert code == 130 and (run.finished("q") or {}).get("status") == "cancelled", said
+    assert STOPPED in said and "Timeout" not in said, said
 
 
 # --- G3, G5: the login time limit ----------------------------------------------------------------------------
