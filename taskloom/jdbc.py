@@ -269,12 +269,12 @@ def _watch(jconn, stmt, ctx, ended: threading.Event):
         why = ctx.stopped_by
         if why is None:
             continue
+        if why == "stop":  # (before the cancel: once cancelled, the block can end before a line said after it)
+            ctx.log("the query was cancelled: Stop was pressed")
         try:
             stmt.cancel()
         except Exception:  # (a Java SQLException: a driver without cancel, or the statement just closed)
             pass  # the close below ends it then
-        if why == "stop":
-            ctx.log("the query was cancelled: Stop was pressed")
         if not ended.wait(CANCEL_GRACE):
             try:
                 jconn.close()
