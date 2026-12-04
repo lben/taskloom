@@ -460,7 +460,7 @@ class Drive:
         elif self.mode != TRY_AGAIN:
             self.check("RL-3", s1 in (rounds.FAILED, rounds.NEVER), f"item {k} failed in {self.mode} but is {s1}")
         elif t0 >= self.limit:
-            self.check("RL-7", s1 == rounds.NEVER and self.r.reason(k) == f"it had its {self.limit} tries",
+            self.check("RL-7", s1 == rounds.NEVER and self.r.reason(k) == f"it had its {self.limit} {'try' if self.limit == 1 else 'tries'}",
                        f"item {k} failed its last try but is {s1} ({self.r.reason(k)})")
         else:
             self.check("RL-3", s1 == rounds.FAILED or (s1 == rounds.GIVEN_UP and self.give_up_reached()),

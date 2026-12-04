@@ -139,7 +139,7 @@ class Rounds:
         it. After Stop it is stopped, as nothing waits for a later round then."""
         self._leave(k)
         if reason is None and self._mode == TRY_AGAIN and self._tries[k] >= self._most:
-            reason = f"it had its {self._most} tries"
+            reason = f"it had its {self._most} {'try' if self._most == 1 else 'tries'}"
         if reason is not None:
             self._state[k], self._reason[k] = NEVER, reason
         elif self._mode != TRY_AGAIN:
