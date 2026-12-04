@@ -555,10 +555,12 @@ class _Group:
         self.trying: set[int] = set()  # the items in a try (started, not ended)
         self.version = 0  # how many times a try ended or paused
         self.stopping = self.gave_up = False
-        self.other = 0  # the items done with no try here (kept from the run it carries on from, a line with no run)
+        # (set by a Loop and a Merger) the items done with no try here (kept from the run it carries on from, a line
+        # with no run), and the blocks each try runs
+        self.other: int
+        self.part: set
         self.tried: dict = {}  # each item's runner of its last try: a new try resumes from it (_Runner._resume)
         self.tally: dict = {}  # each block's ends over the items (_Runner._tell_items)
-        self.part: set = set()
         self.given = self.take = self.on_end = None
 
     def add(self, key, tag: str, name: str) -> int:
@@ -587,7 +589,7 @@ class _Group:
                 over, due = self.rounds.over(), None
                 if not (over or starting or told):
                     due = None if self.trying else self.rounds.due()
-                    if due is None:
+                    if due is None and not first:  # (not before its first progress is out)
                         self._idle(arriving)
                 progress = self._progress() if first or starting or told else None
             self._say(said)
@@ -1070,9 +1072,8 @@ class _Runner:
         (None: it could not start)."""
         loop, cls = spec.id, self.registry.get(spec.type)
         try:
-            connected = {e.dst_port for e in self.flow.edges if e.dst == loop and not from_inside(self.flow, e)}
-            config = _filled(cls, block_config(cls, spec), self.values, inputs, {ITEMS}, connected,
-                             self.home.get_secret)
+            # (no connected inputs to name: items, the one its settings may name, has always arrived if a line brings it)
+            config = _filled(cls, block_config(cls, spec), self.values, inputs, {ITEMS}, set(), self.home.get_secret)
             items = _items_of(inputs.get(ITEMS))
         except Exception as e:
             return (*self._fail(spec, 0, e, inputs), None)
@@ -1406,7 +1407,7 @@ class _Runner:
                     runs[group.add(k, f"[line {names[k]}]", names[k])] = k
                     continue
                 group.other += 1
-                failed = self._failed_lines(merger, [edges[k]])
+                failed = self._failed_lines([edges[k]])
                 said.append(f"{names[k]} has no run: " + ("; ".join(failed) if failed else "something before it "
                             "failed" if edges[k].src in self.blocked else "it delivered nothing"))
             if not waiting:
@@ -1433,7 +1434,7 @@ class _Runner:
             return (None, {}, None) if verdict is None else (*self._fail(spec, 1, verdict, given or {}), records)
         ran = [k for k in range(n) if records[k] is not None and records[k][1] == "success"]
         produced = {"value": PerLine((names[k], values[k]) for k in sorted(values))}  # (the Merger's output)
-        lines = [(k, why) for k in range(n) if k not in values and (why := self._failed_lines(merger, [edges[k]]))]
+        lines = [(k, why) for k in range(n) if k not in values and (why := self._failed_lines([edges[k]]))]
         failed = group.failed()
         if lines or failed:
             listed = [{"line": names[k], "index": k + 1, "error": "; ".join(why), "tries": 0} for k, why in lines] + [
@@ -1441,7 +1442,7 @@ class _Runner:
                 for j, k in failed]
             if group.mode != rounds.STOP:
                 self._pass_on_runs(merger, group.part, ran, leaving, names, records)
-            error = "; ".join(self._failed_lines(merger, edges) + [group.whys[k] for _, k in failed])
+            error = "; ".join(self._failed_lines(edges) + [group.whys[k] for _, k in failed])
             return (*self._group_failed(spec, group, error, listed, produced, given or {}), records)
         self._pass_on_runs(merger, group.part, ran, leaving, names, records)
         self.emit({"event": "log", "block": merger, "level": "INFO",
@@ -1524,7 +1525,7 @@ class _Runner:
                     and not (e.dst_port == AFTER and e.src in self.outside)]
         merger = self.flow.blocks[block_id].type == MERGER
         incoming = self._without_gone(block_id, incoming)
-        if merger and (failed := self._failed_lines(block_id, incoming)):
+        if merger and (failed := self._failed_lines(incoming)):
             return Failed("; ".join(failed))
         # What the blocks inside a Loop take from outside it holds the Loop back too.
         around = [e for e in self.flow.edges if self.flow.blocks[block_id].type == LOOP and e.src in self.flow.blocks
@@ -1610,7 +1611,7 @@ class _Runner:
                                     inputs)
         return status, {**failed, "value": value}
 
-    def _failed_lines(self, merger: str, incoming: list) -> list[str]:
+    def _failed_lines(self, incoming: list) -> list[str]:
         """For a Merger: the failures, which no error output handles, of the lines it waits for that delivered nothing
         because of them ("load_costs failed: ..." for each). A failure before the lines it joins is none of theirs."""
         stopped = [e.src for e in incoming if e.dst_port == LINES and e.src in self.blocked
@@ -1761,9 +1762,8 @@ class _Runner:
         raise AssertionError("unreachable")
 
     def _not_run(self, spec, error: BaseException) -> BaseException:
-        """`error`, which stopped the block before it ran (its settings), marked as one that can never work; with the
-        block's Retry on, the Log says it is not tried again."""
-        failkind.mark(error, failkind.NEVER, failkind.SETTINGS)
+        """`error`, which stopped the block before it ran (its settings): it can never work, so with the block's Retry
+        on, the Log says it is not tried again."""
         if spec.retry.max_attempts > 1:
             self.emit({"event": "log", "block": spec.id, "level": "ERROR",
                        "message": f"not tried again: {failkind.SETTINGS}"})
@@ -2516,7 +2516,7 @@ def _map_marks(value, fn):
     return value
 
 
-def _carry_over(old: Path, new: Path, start: str, after_only: set[str], all_items: bool = False):
+def _carry_over(old: Path, new: Path, start: str, after_only: set[str], all_items: bool):
     """Copy the saved outputs (and inputs, and a Session's cookies) of every block of an earlier run into a new run's
     folder. Table files are hard-linked (no extra space; they outlive the old run's folder), or copied.
     Saved inputs of blocks after the one that runs (`start`) are left behind: its new outputs replace them. Its saved

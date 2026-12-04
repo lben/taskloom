@@ -67,10 +67,11 @@ def security_of(conn: dict) -> str:
 
 def send(conn: dict, msg: EmailMessage, timeout: float = 60) -> dict:
     """Send the message; returns {address: (code, reply)} of the recipients the server refused. Its errors before the
-    message goes are marked (failkind): a refused login can never work; any other came before anything was sent."""
+    message goes are marked (failkind): a missing setting or a refused login can never work; any other came before
+    anything was sent."""
     for key in ("host", "sender"):
         if not conn.get(key):
-            raise failkind.mark(ValueError(f"SMTP connection needs '{key}'"), failkind.UNSENT)
+            raise failkind.mark(ValueError(f"SMTP connection needs '{key}'"), failkind.NEVER, failkind.MISSING)
     security = security_of(conn)
     port = int(conn.get("port") or {"ssl": 465, "starttls": 587}.get(security, 25))
     sending = False

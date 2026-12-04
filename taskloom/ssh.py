@@ -25,10 +25,11 @@ class _AcceptNewHostKey(paramiko.MissingHostKeyPolicy):
 
 def connect(conn: dict, home, timeout: float = 20) -> paramiko.SSHClient:
     """Open an SSH connection from a resolved `kind: ssh` connection (host, port, username, password or key_file). Its
-    errors are marked (failkind): a refused login can never work; any other came before anything was sent."""
+    errors are marked (failkind): a missing setting or a refused login can never work; any other came before anything
+    was sent."""
     for key in ("host", "username"):
         if not conn.get(key):
-            raise failkind.mark(ValueError(f"SSH connection needs '{key}'"), failkind.UNSENT)
+            raise failkind.mark(ValueError(f"SSH connection needs '{key}'"), failkind.NEVER, failkind.MISSING)
     known_hosts = home.root / "known_hosts"
     client = paramiko.SSHClient()
     client.load_system_host_keys()

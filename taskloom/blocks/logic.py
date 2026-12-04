@@ -459,8 +459,9 @@ def _if_one_fails(unit: str, only_if: dict | None = None) -> dict:
                       help=f"How many tries each {unit} has at most, the first one included: a whole number, 1 or "
                            "more. A block's own Retry makes its attempts within each try."),
         WAIT: fields.Duration(default="1m", only_if=again, examples=["0", "1m", "10m"],
-                              help=f"How long after its failure a {unit} is tried again at the earliest (0: as soon as "
-                                   "the others have had their try), e.g. 30s, 10m or 1h."),
+                              help=f"How long after its failure {'an' if unit == 'item' else 'a'} {unit} is tried "
+                                   "again at the earliest (0: as soon as the others have had their try), e.g. 30s, 10m "
+                                   "or 1h."),
         GIVE_UP_AFTER: _GiveUpAfter(default="1h", only_if=again, examples=["30m", "1h", "4h"],
                                     help=f"How long after every {unit} has had its first try a try again may still "
                                          "start, e.g. 30m or 2h; a try under way then runs to its end."),

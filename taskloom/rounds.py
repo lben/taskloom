@@ -41,7 +41,7 @@ class Rounds:
     failing are given up. An item whose block's own Retry waits (PAUSED) gives up its place; once that wait is over
     (READY) it goes on with the same try in the next free place, before any new try begins."""
 
-    def __init__(self, mode: str, at_once: int | None, tries: int = 3, wait: float = 60.0, give_up: float = 3600.0):
+    def __init__(self, mode: str, at_once: int | None, tries: int, wait: float, give_up: float):
         self._mode, self._most, self._wait, self._give_up = mode, tries, wait, give_up
         self._cap = math.inf if at_once is None else at_once
         self._state: list[str] = []
@@ -228,7 +228,8 @@ def in_words(seconds: float) -> str:
         count, unit = seconds / 60, "minute"
     else:
         count, unit = seconds, "second"
-    return f"{count:g} {unit}{'' if count == 1 else 's'}"
+    digits = f"{count:f}".rstrip("0").rstrip(".")  # plain digits, never an exponent: 1234567, not 1.23457e+06
+    return f"{digits} {unit}{'' if count == 1 else 's'}"
 
 
 def worst_case(tries: int, wait: float, give_up: float, unit: str) -> str:
