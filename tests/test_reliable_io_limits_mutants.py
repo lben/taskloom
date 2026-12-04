@@ -319,14 +319,15 @@ def test_connections_refuses_a_login_time_limit_typed_as_a_word_in_a_box_over_th
 @pytest.mark.invariant("RL-12")
 def test_a_connection_test_names_every_driver_jar_that_is_missing(env):
     """RL-12 (logging in to a connection): a database connection whose two driver jars are not there fails its test,
-    saying "JDBC driver jar(s) not found:" and both jars, each in full, one after the other."""
-    first, second = (env.root / "drivers" / "first.jar").as_posix(), (env.root / "drivers" / "second.jar").as_posix()
+    saying "JDBC driver jar(s) not found:" and both jars, each in full (as this computer writes a path), one after the
+    other."""
+    first, second = env.root / "drivers" / "first.jar", env.root / "drivers" / "second.jar"
     env.write("home/connections.yaml", f"""
         slow_db:
           kind: jdbc
           driver: org.h2.Driver
           url: "jdbc:h2:tcp://127.0.0.1:9/mem:never"
-          jars: ["{first}", "{second}"]
+          jars: ["{first.as_posix()}", "{second.as_posix()}"]
     """)
 
     test = env.taskloom("connection", "test", "slow_db")
