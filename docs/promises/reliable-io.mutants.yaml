@@ -161,7 +161,8 @@ scope:
         - tests/test_group_resume.py
         - tests/test_group_log.py -k "e1_ or e2_"
         - tests/test_group_random.py
-    # A Loop's items (RL-1 to RL-4).
+    # A Loop's items (RL-1 to RL-4). Of test_loop_container, all but its guide test, which reads README.md: the
+    # mutation folder holds docs/ but no README.md.
     - mutate:
         - taskloom/engine.py _Runner._run_loop
         - taskloom/engine.py _Runner._loop_said
@@ -169,7 +170,7 @@ scope:
         - taskloom/engine.py _Runner._group_failed
       tests:
         - tests/test_group_modes.py
-        - tests/test_loop_container.py
+        - tests/test_loop_container.py -k "not the_guide_has_a_section"
         - tests/test_group_resume.py
         - tests/test_group_random.py
     # A Splitter's lines, and what a Merger joining them passes on (RL-1 to RL-4).
