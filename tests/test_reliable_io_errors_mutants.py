@@ -32,7 +32,10 @@ from tests.test_error_kinds import (PROXY_VARIABLES, RETRY3, SENT, SETTINGS, alo
 from tests.test_error_kinds import database as kinds_database
 from tests.test_paths_engine import Running
 from tests.test_paths_servers import _KeyServer
-from tests.test_run_query_cancel import Deaf, InProcess, database, deaf_flow, java  # noqa: F401 (fixtures)
+from tests import test_run_query_cancel
+from tests.test_run_query_cancel import Deaf, InProcess, deaf_flow
+
+java, database = test_run_query_cancel.java, test_run_query_cancel.database  # (its fixtures, for the tests here)
 
 MISSING = "a setting is missing"
 

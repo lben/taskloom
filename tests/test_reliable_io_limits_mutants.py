@@ -30,8 +30,11 @@ from tests.test_group_properties import (GIVE_UP, IF_ONE_FAILS, TRIES, TRIES_REF
                                          sentences, type_into)
 from tests.test_paths_database import add_connection, query_flow, write_flow  # noqa: E402
 from tests.test_paths_editor_editing import clean, error_shown, field, select_only, settle  # noqa: E402
-# (with its fixtures java, this process's JVM with H2's driver, and database, an H2 database of the test's own)
-from tests.test_run_query_cancel import InProcess, database, java, login_limit_field, query_block  # noqa: E402,F401
+from tests import test_run_query_cancel  # noqa: E402
+from tests.test_run_query_cancel import InProcess, login_limit_field, query_block  # noqa: E402
+
+# Its fixtures: java, this process's JVM with H2's driver, and database, an H2 database of the test's own.
+java, database = test_run_query_cancel.java, test_run_query_cancel.database
 
 LIMIT_WORDS = "its Login time limit (login_timeout) must be a whole number of seconds, 1 or more, not"
 
