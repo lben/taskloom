@@ -6,7 +6,7 @@ notes each of its runs in a journal (its key is "<block>/<what it got>")."""
 import pickle
 
 import pytest
-from test_group_modes import (LOOP, WATCHDOG, each_line_flow, go, home_of, in_background, journal, loop_flow,
+from test_group_modes import (LOOP, WATCHDOG, each_line_flow, go, home_of, in_background, loop_flow,
                               plan, python, run, starts, step, wait_for, write_flow, MANUAL, rounds)
 
 ITEM_RESULTS, STATUS = "__items__", "__status__"  # (the keys of a block's kept outputs, engine.py)
