@@ -205,9 +205,10 @@ def logged(block):
 
 
 class InProcess(Events):
-    """A run by the engine's public run (run_flow), in this process, in a thread of its own."""
+    """A run by the engine's public run (run_flow), in this process, in a thread of its own; setting `cancel` is
+    Stop."""
 
-    def __init__(self, env, path):
+    def __init__(self, env, path, cancel: threading.Event | None = None):
         super().__init__()
         from taskloom.config import Home
         from taskloom.engine import run_flow
@@ -220,7 +221,7 @@ class InProcess(Events):
         def run():
             try:
                 self.result = run_flow(load_flow(path), discover(home.blocks_dir), home,
-                                       sinks=[lambda e: self.seen.append((time.monotonic(), e))])
+                                       sinks=[lambda e: self.seen.append((time.monotonic(), e))], cancel=cancel)
             except BaseException as e:  # (raised again in the test)
                 self.error = e
 
@@ -462,6 +463,50 @@ def test_a_query_that_neither_a_cancel_nor_closing_ends_is_not_tried_again(jdbc_
         assert "may still be running" in block_error(jdbc_env), block_error(jdbc_env)
     finally:
         deaf.release.set()
+
+
+# --- G6: Stop is said even when the database answers the cancel late ------------------------------------------
+
+@pytest.mark.invariant("RL-11")
+def test_the_log_says_stop_was_pressed_even_when_the_database_answers_the_cancel_only_after_the_run_ended(
+        jdbc_env, h2_server, database, java, monkeypatch):
+    """G6: Stop while the query runs. The database ends the query at once, but its answer to the cancel comes only
+    after the run ended (as from a slow server or network). The block's Log, as the run ends, says Stop was pressed
+    (nothing told after the end reaches it)."""
+    from taskloom import jdbc
+
+    db = database()
+    add_connection(jdbc_env, h2_server, "g6", db.name, "", url=db.url + LAZY)
+    flow = write_flow(jdbc_env, {"blocks": {"q": query_block("g6", COUNT.format(mark="g6_late_answer"))}})
+    run, cancels = None, []
+
+    def statement(name, call):
+        if name != "cancel":
+            return call()
+        cancels.append(time.monotonic())
+        try:
+            return call()  # the query ends
+        finally:  # the answer comes once the run ended
+            run.when(lambda e: e["event"] == "run_finished", 60)
+
+    def connection(name, call):
+        if name == "prepareStatement":
+            return proxy(java, call(), "java.sql.PreparedStatement", statement)
+        return call()
+
+    real_connect = jdbc.connect
+    monkeypatch.setattr(jdbc, "connect", lambda *args, **kwargs: proxy(
+        java, real_connect(*args, **kwargs), "java.sql.Connection", connection))
+    stop = threading.Event()
+    run = InProcess(jdbc_env, flow, cancel=stop)
+    assert db.wait(lambda: db.running("g6_late_answer"), 60) is not None, f"the query never ran: {run.said()}"
+
+    stop.set()
+    result = run.finish(60)
+
+    assert cancels, "the query was never cancelled"
+    assert result.status == "cancelled" and (run.finished("q") or {}).get("status") == "cancelled", run.said()
+    assert STOPPED in run.said(), run.said()
 
 
 # --- G3, G5: the login time limit ----------------------------------------------------------------------------

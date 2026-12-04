@@ -9,8 +9,8 @@ runs it notes in journal.jsonl, in the order things happen, its start and its en
 the how-manieth run of that key it is, the attempt of the block's own Retry, how it ended and when (the fake clock's
 time, when one is used). plan.json tells it, for each key, what each of its runs does: "ok", "fail", "take:<s>" (takes
 s seconds of the run's clock, through ctx.wait), "takefail:<s>", "sleep:<s>" (s real seconds), "sleepfail:<s>",
-"hold" (until the file go_<block>_<what it got> is there, ending if the run stops it). A run with no plan, or past
-its plan, is "ok". It passes on `gives` if set, else what it got.
+"hold" (until the file go_<block>_<what it got> is there, ending if the run stops it), "holdfail" (holds so, then
+fails). A run with no plan, or past its plan, is "ok". It passes on `gives` if set, else what it got.
 
 What the tests take as given (the design of stage 7a, notes "stage-07-design.md", shared with the implementers): the
 settings are written in the flow file as if_one_fails ("stop", "go on with the others", "try it again after the
@@ -95,11 +95,11 @@ class Step(Block):
                 ctx.wait(float(arg))
             elif kind in ("sleep", "sleepfail"):
                 time.sleep(float(arg))
-            elif kind == "hold":
+            elif kind in ("hold", "holdfail"):
                 while not (FOLDER / f"go_{{name}}_{{input}}").exists():
                     ctx.check_cancelled()
                     time.sleep(0.01)
-            if kind in ("fail", "takefail", "sleepfail"):
+            if kind in ("fail", "takefail", "sleepfail", "holdfail"):
                 outcome = "fail"
                 raise RuntimeError(f"{{key}} failed on run {{run}}"
                                    + (f" for {{self.config.note}}" if self.config.note else ""))
@@ -487,26 +487,27 @@ def test_a3_stop_is_the_default_on_lines_and_each_line_runs_too(tmp_path, group)
     """A3 and the default "stop" on a Splitter's lines and a Merger's each-line runs (the maintainer's choice 2A):
     after a failure no new line (run) starts; the one already running ends. Lines: l1 fails while l2 runs (2 at
     most), l3 and l4 never start. Each line: the run for line 1 fails while line 2's runs; lines 3 and 4 arrive only
-    after that (held), and get no run."""
+    after that (held), and get no run. The first is held until the second has started, and only then fails."""
     if group.startswith("lines"):
         flow = lines_flow(tmp_path, 4, at_most=2)
         keys = ["l1/None", "l2/None", "l3/None", "l4/None"]
-        plan(tmp_path, {"l1/None": ["fail"], "l2/None": ["hold"]})
-        release = [("l2", None)]
+        plan(tmp_path, {"l1/None": ["holdfail"], "l2/None": ["hold"]})
+        first, release = ("l1", None), [("l2", None)]
     else:
         flow = each_line_flow(tmp_path, 4, at_once=2, lines_run="at the same time")
         keys = ["work/i1", "work/i2", "work/i3", "work/i4"]
-        plan(tmp_path, {"l3/None": ["hold"], "l4/None": ["hold"], "work/i1": ["fail"], "work/i2": ["hold"]})
-        release = [("work", "i2"), ("l3", None), ("l4", None)]
+        plan(tmp_path, {"l3/None": ["hold"], "l4/None": ["hold"], "work/i1": ["holdfail"], "work/i2": ["hold"]})
+        first, release = ("work", "i1"), [("work", "i2"), ("l3", None), ("l4", None)]
 
     thread, out = in_background(tmp_path, flow)
     try:
+        wait_for(lambda: keys[1] in starts(tmp_path), "the second to start", ran=out)
+        go(tmp_path, *first)
         wait_for(lambda: any(e["at"] == "end" and e["key"] == keys[0] for e in journal(tmp_path)), "the first to fail",
                  ran=out)
-        wait_for(lambda: keys[1] in starts(tmp_path), "the second to start", ran=out)
         time.sleep(0.3)
     finally:
-        for name, value in release:
+        for name, value in [first, *release]:
             go(tmp_path, name, value)
         thread.join(WATCHDOG)
     ran = out[0]
