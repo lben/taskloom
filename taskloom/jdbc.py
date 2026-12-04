@@ -264,7 +264,8 @@ def _column(meta, i):
 def _watch(jconn, stmt, ctx, ended: threading.Event, say_stopped):
     """Once the block is told to stop (Stop, or its Timeout), cancels its query at the database; if the query has not
     ended CANCEL_GRACE seconds later (a database that does not answer a cancel), closes its connection. Run in a thread
-    of its own (the query's thread waits on the database); not a daemon, so Taskloom waits for it before it exits."""
+    of its own (the query's thread waits on the database), a daemon like the block's thread that starts it: a process
+    that ends closes the connection with it."""
     while not ended.wait(0.1):
         why = ctx.stopped_by
         if why is None:

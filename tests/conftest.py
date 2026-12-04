@@ -1,6 +1,8 @@
 import hashlib
+import http.client
 import json
 import os
+import random
 import shutil
 import socket
 import sqlite3
@@ -8,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import threading
 import time
 import urllib.request
 from pathlib import Path
@@ -167,19 +170,26 @@ def _h2_jar() -> Path:
     jar = Path.home() / ".cache" / "taskloom-tests" / "h2-2.3.232.jar"
     if not jar.exists():
         jar.parent.mkdir(parents=True, exist_ok=True)
-        tries = 3
-        for attempt in range(1, tries + 1):
+        # Tried again for 5 minutes, each wait longer, or as long as a Retry-After says: Maven Central answers 429 (Too
+        # Many Requests) when many CI jobs start at once with no cached jar (each waits a little differently, so they
+        # do not all ask again at once).
+        deadline, wait, tries = time.monotonic() + 300, 5, 0
+        while True:
+            tries += 1
             try:
                 data = urllib.request.urlopen(H2_URL, timeout=60).read()
                 break
-            except OSError as e:
-                if attempt < tries:
-                    time.sleep(5 * attempt)
-                    continue
-                why = f"cannot download the H2 JDBC driver ({tries} tries): {e}"
-                if os.environ.get("CI"):  # (GitHub sets it) skipped there, every database test would pass unchecked
-                    pytest.fail(why)
-                pytest.skip(why)
+            except (OSError, http.client.HTTPException) as e:  # (HTTPException: the connection lost mid-download)
+                after = str((getattr(e, "headers", None) or {}).get("Retry-After", ""))
+                pause = int(after) if after.isdigit() else wait * random.uniform(1, 1.5)
+                if time.monotonic() + pause > deadline:
+                    why = f"cannot download the H2 JDBC driver ({tries} tries): {e}" + (
+                        f" (Retry-After: {after} s)" if after else "")
+                    if os.environ.get("CI"):  # (GitHub sets it) skipped there, every database test would pass unchecked
+                        pytest.fail(why)
+                    pytest.skip(why)
+                time.sleep(pause)
+                wait = min(2 * wait, 60)
         assert hashlib.sha1(data).hexdigest() == H2_SHA1
         jar.write_bytes(data)
     return jar
@@ -322,3 +332,20 @@ def pytest_sessionfinish(session):
         totals = {o: sum(v == o for v in _OUTCOMES.values()) for o in ("passed", "failed", "skipped")}
         Path(out).write_text(json.dumps({"commit": commit, "platform": sys.platform, "totals": totals,
                                          "tests": list(_LEDGER.values())}, indent=1), encoding="utf-8")
+
+
+def pytest_unconfigure(config):
+    """After every test and fixture, when this process started the JVM: a thread that comes back from Java while
+    Python shuts down aborts the process on Linux ("FATAL: exception not rethrown", though every test passed). So waits
+    up to 60 s for Taskloom's threads that call Java (a block's, its query's cancel, a login: daemons, which Python does
+    not wait for), still on their way out once a test's stand-in database let them go; then stops JPype's reference
+    queue, whose thread enters Python after each Java garbage collection (JPype stops it only when it destroys the JVM,
+    which jdbc.start_jvm turns off)."""
+    jpype = sys.modules.get("jpype")
+    if jpype is None or not jpype.isJVMStarted():
+        return
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline and any(
+            t.name.startswith(("block-", "cancel-", "login-")) for t in threading.enumerate()):
+        time.sleep(0.1)
+    jpype.JClass("org.jpype.ref.JPypeReferenceQueue").getInstance().stop()
