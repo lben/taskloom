@@ -11,10 +11,11 @@ import threading
 import time
 
 import pytest
+from fakeclock import FakeClock
 from test_group_log import try_lines
 from test_group_modes import (WATCHDOG, failed_list, go, in_background, journal, loop_flow, plan, run, starts,
                               wait_for)
-from test_reliable_io_driver_mutants import progress
+from test_reliable_io_driver_mutants import ends, progress
 
 from sshserver import free_port
 from tests import test_run_query_cancel
@@ -33,6 +34,19 @@ def counted(events: list) -> list[tuple[int, int, int]]:
     """(done, of, running) of the Loop's progress events so far: what its box shows, the last one now."""
     return [(e["done"], e["of"], e["running"]) for e in list(events)
             if e["event"] == "progress" and e.get("block") == "each"]
+
+
+class HeldClock(FakeClock):
+    """The fake clock, whose waits end only once the test let them (let_go), or at Stop."""
+
+    def __init__(self):
+        super().__init__()
+        self.let_go = threading.Event()
+
+    def wait(self, event: threading.Event, seconds: float) -> bool:
+        while not (self.let_go.wait(0.01) or event.is_set()):
+            pass
+        return super().wait(event, seconds)
 
 
 # --- what a block that failed says, as an item's try tells it (RL-2, RL-6) ----------------------------------------
@@ -64,18 +78,23 @@ def test_while_an_items_block_tries_again_by_its_own_retry_the_box_counts_that_i
                                                                                                  shown_then):
     """RL-10 (a block's own Retry still works: its attempts are part of the item's try), RL-9 (an item that runs takes
     one of the places) and the guide ("While it runs, the box shows a progress bar and done/N · k running"): go on with
-    the others, one at a time; item 1's block fails and its own Retry (2 attempts) waits 2 s, meanwhile item 2 (if
-    any) runs and works; while item 1's second attempt runs (held), the box counts item 1 as running: 0/1 · 1 running
-    with one item, 1/2 · 1 running with two."""
+    the others, one at a time; item 1's block fails and its own Retry (2 attempts) waits 2 s, which the test lets end
+    only once item 2 (if any) ran and worked meanwhile (a wait over before item 2 took the place would let item 1 go
+    on first, item 2 not yet run); while item 1's second attempt runs (held), the box counts item 1 as running: 0/1 ·
+    1 running with one item, 1/2 · 1 running with two."""
     flow = loop_flow(tmp_path, items, mode="G", retry={"policy": "fixed", "delay": "2s", "max_attempts": 2})
     plan(tmp_path, {"work/i1": ["fail", "hold"]})
-    events = []
-    thread, out = in_background(tmp_path, flow, sinks=(events.append,))
+    events, clock = [], HeldClock()
+    thread, out = in_background(tmp_path, flow, clock=clock, sinks=(events.append,))
     try:
+        wait_for(lambda: all(ends(tmp_path, f"work/{i}") for i in items[1:]), "item 2 to end while item 1 waits",
+                 ran=out)
+        clock.let_go.set()
         wait_for(lambda: starts(tmp_path).count("work/i1") == 2, "item 1's second attempt to start", ran=out)
         time.sleep(1.0)  # (any count the box is told as that attempt starts has come)
         then = counted(events)[-1:]
     finally:
+        clock.let_go.set()
         go(tmp_path, "work", "i1")
         thread.join(WATCHDOG)
 
