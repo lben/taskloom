@@ -839,9 +839,10 @@ kinds:
       - taskloom.engine.xǁ_Runnerǁ_run_loop__mutmut_9
   - kind: Characters stripped from a time's digits that its digits never hold
     why: >-
-      A time's count is written as plain digits with one decimal point ("1.500000", "1234567.000000"), the trailing
-      zeros taken off first: stripping the characters X and . from its end then takes off exactly what stripping . does
-      (a point left with no digits after it), as no digit is an X. Properties' worst-case sentence and the Log's give-up
-      line say the same time in the same words.
+      A time's count is written as plain digits with one decimal point ("1.500000", "1234567.000000"), its trailing
+      zeros taken off, then a point left with no digits after it. Stripping the characters X and 0 from its end takes
+      off exactly what stripping 0 does, and stripping X and . exactly what stripping . does, as no digit is an X.
+      Properties' worst-case sentence and the Log's give-up line say the same time in the same words.
     mutants:
+      - taskloom.rounds.x_in_words__mutmut_27
       - taskloom.rounds.x_in_words__mutmut_28

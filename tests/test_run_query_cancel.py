@@ -317,7 +317,7 @@ def test_stop_cancels_the_query_at_the_database_within_10_seconds_and_says_stop(
     run_id, status = jdbc_env.last_run()
     assert status == "cancelled"
     assert (run.finished("q") or {}).get("status") == "cancelled"
-    assert STOPPED in run.said() and "Timeout" not in run.said(), run.said()
+    assert run.said().count(STOPPED) == 1 and "Timeout" not in run.said(), run.said()  # said once
     assert results_left(jdbc_env, run_id) == []  # a query that did not finish leaves no result
 
 
@@ -519,6 +519,29 @@ def test_the_log_says_stop_was_pressed_even_when_the_database_answers_the_cancel
     assert cancels, "the query was never cancelled"
     assert result.status == "cancelled" and (run.finished("q") or {}).get("status") == "cancelled", run.said()
     assert STOPPED in run.said(), run.said()
+
+
+@pytest.mark.invariant("RL-11")
+def test_the_log_says_stop_was_pressed_before_the_block_ends_when_neither_a_cancel_nor_closing_ends_the_query(
+        jdbc_env, h2_server, database, java, monkeypatch):
+    """G6: Stop while a query runs that neither a cancel nor closing its connection ends: the query's own thread
+    cannot end in time to say it, so the thread that cancels it says it, before the block ends."""
+    db = database()
+    deaf = Deaf(java, monkeypatch, hangs=True)
+    add_connection(jdbc_env, h2_server, "g6", db.name, "", url=db.url)
+    flow = write_flow(jdbc_env, {"blocks": {"q": query_block("g6", COUNT.format(mark="g6_unanswered"))}})
+    stop = threading.Event()
+    try:
+        run = InProcess(jdbc_env, flow, cancel=stop)
+        assert db.wait(lambda: db.running("g6_unanswered"), 60) is not None, f"the query never ran: {run.said()}"
+        stop.set()
+        result = run.finish(60)
+        said = run.said()  # as the run ends, before the query is let go
+
+        assert db.running("g6_unanswered")  # (it does: the stand-in for such a database)
+        assert result.status == "cancelled" and said.count(STOPPED) == 1, said
+    finally:
+        deaf.let_go(db)
 
 
 # --- G6: Stop is said even when rows still stream in ------------------------------------------------------------
