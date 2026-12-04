@@ -85,7 +85,9 @@ from pathlib import Path
 import yaml
 
 THRESHOLD = 90
-CAUGHT = {1, 3, 36, 24, -24, 152, 255, 137}  # a test failed (3: pytest's own error), or a limit ended it
+# A test failed (2: pytest could not collect the tests, the planted bug broke an import; 3: pytest's own error), or a
+# limit ended it
+CAUGHT = {1, 2, 3, 36, 24, -24, 152, 255, 137}
 MISSED = {0, 5, 33}  # the tests passed, or none ran that code
 TIME_LIMIT, NO_TESTS = 36, 33  # mutmut's codes for these two
 MEMORY_LIMIT = 137  # ours, for a scope's run ended at its memory limit: mutmut has none
