@@ -25,6 +25,10 @@ asked:
   - date: 2026-12-03
     # RL-18: the Merger offers no Retry and Timeout, and its each-line runs get "If one fails" (option B).
     words: "B"
+  - date: 2026-12-03
+    # RL-3 and RL-7: the give-up time is counted from the end of round 1 and limits only the tries again (1A); the
+    # default mode is "stop" on Loop, Splitter and Merger each-line alike (2A).
+    words: "1. A 2. A"
 # The proofs on screen of this feature: the modules in tests/proofs whose names start so.
 proofs: [test_proof_reliable_io]
 rows:
@@ -41,8 +45,8 @@ rows:
     fully done, round 2: every item that failed gets another try, in its original order, still at most N at once.
     Then round 3 for the items that failed again, and so on, up to the set number of tries per item. Before its next
     try, a failed item waits the set time, counted from its own failure; if the other items took longer than that, it
-    starts at once. Once the give-up time is reached, no new try starts, and the items still failing are reported as
-    in RL-2.
+    starts at once. Every item always gets its first try: the give-up time limits only the tries again, counted from
+    the end of round 1. Once it is reached, no new try starts, and the items still failing are reported as in RL-2.
   RL-4: >-
     A retried item starts again at the block that failed. The blocks of that item that had already worked are not run
     again; their results are reused.
@@ -58,7 +62,7 @@ rows:
   RL-7: >-
     It always ends: the number of tries and the give-up time always have a value (3 tries, a wait of 1 minute, give
     up after 1 hour, unless changed). Properties states the worst case in one sentence, such as "up to 3 tries per
-    item, at most 1 hour".
+    item; tries again for at most 1 hour after the first round".
   RL-8: >-
     Stop ends any wait or round within 2 seconds. Unfinished items are shown as stopped, not as failed.
   RL-9: >-
