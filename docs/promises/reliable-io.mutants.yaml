@@ -407,7 +407,7 @@ kinds:
       this one carries on from (or the try before) only if its line's output now is the same as then. No output can
       match one, so nothing is kept, whether the Merger looks or not.
     mutants:
-      - taskloom.engine.xǁ_Runnerǁ_run_per_line__mutmut_104
+      - taskloom.engine.xǁ_Runnerǁ_run_per_line__mutmut_108
   - kind: A Merger's settings filled in without its data inputs
     why: >-
       A setting of a block can name one of the block's own data inputs, but a Merger has none: the list of input names
@@ -571,7 +571,7 @@ kinds:
       - taskloom.engine.xǁ_Groupǁended__mutmut_27
       - taskloom.engine.xǁ_Runnerǁ_try_line__mutmut_9
       - taskloom.engine.xǁ_Runnerǁ_try_line__mutmut_13
-      - taskloom.engine.xǁ_Runnerǁ_reopen__mutmut_19
+      - taskloom.engine.xǁ_Runnerǁ_reopen__mutmut_21
       - taskloom.engine.xǁ_Runnerǁ_start_lines__mutmut_103
       - taskloom.engine.xǁ_Runnerǁ_try_line__mutmut_5
       - taskloom.engine.xǁ_Runnerǁ_try_line__mutmut_6
@@ -673,8 +673,8 @@ kinds:
       twentieth of a second later both have passed it: a timeout or the end of a block's time to stop comes at the same
       time.
     mutants:
-      - taskloom.engine.xǁ_Runnerǁ_attempt__mutmut_29
-      - taskloom.engine.xǁ_Runnerǁ_attempt__mutmut_37
+      - taskloom.engine.xǁ_Runnerǁ_attempt__mutmut_30
+      - taskloom.engine.xǁ_Runnerǁ_attempt__mutmut_39
   - kind: How often the time a timed-out block gets to end looks at Stop
     why: >-
       Waiting 1.05 s rather than 0.05 s between looks: a block that ends in that time is seen at once (the wait ends
@@ -682,7 +682,7 @@ kinds:
       a block gets to end (2 s, Run Query 12 s) is overrun by at most 0.55 s, less than a run's pauses on a busy
       computer.
     mutants:
-      - taskloom.engine.xǁ_Runnerǁ_attempt__mutmut_36
+      - taskloom.engine.xǁ_Runnerǁ_attempt__mutmut_38
   - kind: None in place of False
     why: >-
       These values are read only as true or false (whether a redirect was followed, whether the message was being sent,
@@ -817,7 +817,7 @@ kinds:
       that cannot be filled, _not_again's answer, None included, for its last attempt), before it is read; one that
       works or does not run is not read. A reason kept from the try before is never read.
     mutants:
-      - taskloom.engine.xǁ_Runnerǁ_reopen__mutmut_16
+      - taskloom.engine.xǁ_Runnerǁ_reopen__mutmut_18
   - kind: Rounds.pause after Stop
     why: >-
       A block's own Retry wait pauses its item after Stop only when Stop comes in the instant between the block's failed
