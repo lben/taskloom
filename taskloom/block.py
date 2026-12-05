@@ -319,6 +319,9 @@ class Block:
     # it is, as its Retry says).
     stop_seconds: float = 2.0
     still_running: str | None = None
+    # Its Timeout is the time limit for its query alone (Run Query, RL-12): it counts from when run() sends the query
+    # (ctx.query_sent), not while it logs in, which only the connection's login limit ends.
+    timeout_from_query: bool = False
 
     def __init__(self, config: dict):
         self.config = SimpleNamespace(**config)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import time
 
 from .. import failkind, jdbc
 from ..block import Block, fields, ports
@@ -74,6 +75,7 @@ class RunQuery(Block):
     # (jdbc._watch): the block gets that long to end, and is not tried again if it still has not.
     stop_seconds = jdbc.CANCEL_GRACE + 2
     still_running = "its query may still be running at the database"
+    timeout_from_query = True  # (logging in has the connection's login limit: RL-12)
 
     def timed_out(self, seconds: float) -> str:
         return f"the query ran past its Timeout of {in_words(seconds)} and was cancelled"
@@ -102,7 +104,9 @@ class RunQuery(Block):
             why = _refused(e)
             raise _marked(e, failkind.NEVER if why else failkind.UNSENT, why or "")
         try:
+            ctx.check_cancelled()  # told to stop while it logged in: nothing is sent, and the connection is closed
             ctx.sending_query(self.title, sql, names, values)
+            ctx.query_sent = time.monotonic()  # its Timeout counts from now
             rows = jdbc.query_to_parquet(conn, sql, args, out, self.config.chunk_size, ctx)
         except Exception as e:
             if why := _refused(e):
