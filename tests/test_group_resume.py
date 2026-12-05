@@ -4,6 +4,7 @@ engine's run only, on the fake clock; the items' work is done by the test block 
 notes each of its runs in a journal (its key is "<block>/<what it got>")."""
 
 import pickle
+import threading
 from collections import Counter
 
 import pytest
@@ -203,6 +204,98 @@ def test_a_run_of_an_each_line_merger_tried_again_with_its_item_resumes_at_its_f
     assert Counter(starts(tmp_path)) == {"l1/i1": 1, "l2/i1": 1, "w1/a": 1, "w2/a": 1, "w1/b": 1, "w2/b": 2}
     assert ran.status == "success"
     assert ran.output("each", "results") == [{"l1": "a", "l2": "b"}]
+
+
+def merger_in_an_item(folder, runs: dict, edges: list, **merge):
+    """As above: a Loop (try it again after the others, 2 tries, no wait) over one item; inside it a Splitter's 2 lines
+    (l1 giving a, l2 giving b), a Merger set to each line as it finishes, one run at a time (its If one fails:
+    `merge`, as rounds() takes them), running the blocks `runs` once per line (their connections `edges`, from
+    merge.value to gather.lines), and a Merger, gather, closing those runs into the item's result."""
+    return write_flow(folder, {
+        "manual": MANUAL, "make": python("output = ['i1']", inputs=(), x=-600),
+        "each": {"type": LOOP, "config": {"at_the_same_time": 1, **rounds("T", tries=2, wait="0")},
+                 "ui": {"x": -300, "y": 0}},
+        "split": {"type": SPLITTER, "config": {}, "inside": "each", "ui": {"x": 0, "y": 100}},
+        "l1": step("l1", gives="a", x=300, y=0, inside="each"),
+        "l2": step("l2", gives="b", x=300, y=200, inside="each"),
+        "merge": {"type": MERGER, "config": {"passes_on": EACH_LINE, "at_the_same_time": 1, **rounds(**merge)},
+                  "inside": "each", "ui": {"x": 600, "y": 100}},
+        **runs,
+        "gather": {"type": MERGER, "config": {}, "inside": "each", "ui": {"x": 1500, "y": 100}},
+    }, ["manual.start -> make.after", "make.output -> each.items", "each.item -> split.value",
+        "split.lines -> l1.input", "split.lines -> l2.input", "l1.output -> merge.lines", "l2.output -> merge.lines",
+        *edges, "gather.value -> each.result"])
+
+
+def unsaved(noted=None) -> dict:
+    """A block run once per line whose output cannot be saved (an open lock; it goes nowhere), so a try that goes on
+    from what was saved runs it again; it notes each run's line in `noted`, if given."""
+    note = f"open({str(noted)!r}, 'a', encoding='utf-8').write(input + '\\n')\n" if noted else ""
+    return python(f"import threading\n{note}output = threading.Lock()", x=900, y=300, inside="each")
+
+
+@pytest.mark.invariant("RL-6")
+@pytest.mark.invariant("RL-18")
+def test_the_log_of_an_each_line_merger_tried_again_with_its_item_says_it_keeps_the_runs_that_worked(tmp_path):
+    """RL-6, RL-18: as in the item's retry above (line b's run fails, line a's worked), the Merger's first Log line in
+    the retry says that the run for l1 is kept from the try before."""
+    flow = merger_in_an_item(tmp_path, {"work": step("work", x=900, y=100, inside="each")},
+                             ["merge.value -> work.input", "work.output -> gather.lines"], mode="G")
+    plan(tmp_path, {"work/b": ["fail", "ok"]})
+
+    ran = run(tmp_path, flow)
+
+    said = [e["message"] for e in ran.logs("merge")]
+    assert ("[item 1/1] 2 lines, each passed on as it finishes: the blocks after it run once per line, 1 at the same "
+            "time; kept from the try before, where they succeeded: the runs for l1") in said, said
+    assert ran.status == "success"
+
+
+@pytest.mark.invariant("RL-4")
+@pytest.mark.invariant("RL-18")
+def test_a_run_the_merger_tries_again_in_an_item_tried_again_keeps_its_block_whose_result_could_not_be_saved(tmp_path):
+    """RL-4, RL-18: as above, the Merger trying each run again after the others (2 tries, no wait); each run has work
+    and hold (whose output cannot be saved). Line b's work fails both its tries in the item's first try, so the item
+    fails; in its retry, line b's run goes on from what was saved, so hold runs again (it could not keep its result),
+    work fails again, and the Merger's own try again of that run runs work only: hold worked in this try."""
+    noted = tmp_path / "hold.txt"
+    flow = merger_in_an_item(tmp_path, {"work": step("work", x=900, y=100, inside="each"), "hold": unsaved(noted)},
+                             ["merge.value -> work.input", "merge.value -> hold.input", "work.output -> gather.lines"],
+                             mode="T", tries=2, wait="0")
+    plan(tmp_path, {"work/b": ["fail", "fail", "fail", "ok"]})
+
+    ran = run(tmp_path, flow)
+
+    assert Counter(starts(tmp_path)) == {"l1/i1": 1, "l2/i1": 1, "work/a": 1, "work/b": 4}
+    assert Counter(noted.read_text(encoding="utf-8").split()) == {"a": 1, "b": 2}
+    assert ran.status == "success"
+    assert ran.output("each", "results") == [{"l1": "a", "l2": "b"}]
+
+
+@pytest.mark.invariant("RL-6")
+@pytest.mark.invariant("RL-18")
+def test_an_each_line_merger_tried_again_with_its_item_says_a_block_runs_again_only_for_a_run_that_starts(tmp_path):
+    """RL-6, RL-18: both lines' runs fail in the item's first try; each has hold, whose output cannot be saved. In the
+    item's retry the run for l1 goes first (one at a time): its Log says hold runs again; Stop comes while it runs, so
+    the run for l2 never starts, and nothing in the Log says that its hold runs again."""
+    flow = merger_in_an_item(tmp_path, {"work": step("work", x=900, y=100, inside="each"), "hold": unsaved()},
+                             ["merge.value -> work.input", "merge.value -> hold.input", "work.output -> gather.lines"],
+                             mode="G")
+    plan(tmp_path, {"work/a": ["fail", "hold"], "work/b": ["fail"]})
+    cancel = threading.Event()
+
+    thread, out = in_background(tmp_path, flow, cancel=cancel)
+    try:
+        wait_for(lambda: starts(tmp_path).count("work/a") == 2, "the run for l1 in the item's retry", ran=out)
+    finally:
+        cancel.set()
+        thread.join(WATCHDOG)
+    ran = out[0]
+
+    assert not isinstance(ran, BaseException), ran
+    again = [e["message"] for e in ran.logs("hold") if "runs again" in e["message"]]
+    assert again == ["[item 1/1] [line l1] hold runs again: its results were not kept"], again
+    assert ran.status == "cancelled" and starts(tmp_path).count("work/b") == 1
 
 
 @pytest.mark.invariant("RL-4")
