@@ -168,6 +168,78 @@ def stand_in():
         server.close()
 
 
+class LateLogin:
+    """A way into the real H2 server that holds each connection, so its login, until the test lets them through
+    (`through`): a login that ends late. It keeps what the client sends the server, to tell whether a query reached
+    the database, and sees when the client closes its first connection (`closed`)."""
+
+    def __init__(self, port: int, database: str):
+        self.port = port
+        self.sock = socket.create_server(("127.0.0.1", 0))
+        self.sock.settimeout(0.2)
+        self.url = f"jdbc:h2:tcp://127.0.0.1:{self.sock.getsockname()[1]}/mem:{database}"
+        self.logins = []  # when each connection came (time.monotonic())
+        self.through, self.closed = threading.Event(), threading.Event()
+        self._sent, self._lock, self._sockets, self._open = bytearray(), threading.Lock(), [], True
+        threading.Thread(target=self._take, daemon=True).start()
+
+    def _take(self):
+        while self._open:
+            try:
+                client, _ = self.sock.accept()
+            except TimeoutError:
+                continue
+            except OSError:
+                return
+            self.logins.append(time.monotonic())
+            self._sockets.append(client)
+            threading.Thread(target=self._relay, args=(client, len(self.logins) == 1), daemon=True).start()
+
+    def _relay(self, client, first: bool):
+        while not self.through.wait(0.1):
+            if not self._open:
+                return
+        server = socket.create_connection(("localhost", self.port))
+        self._sockets.append(server)
+        threading.Thread(target=self._pump, args=(server, client, False), daemon=True).start()
+        self._pump(client, server, True)
+        if first:
+            self.closed.set()
+
+    def _pump(self, source, sink, keep: bool):
+        try:
+            while data := source.recv(65536):
+                if keep:
+                    with self._lock:
+                        self._sent += data
+                sink.sendall(data)
+        except OSError:  # (closed at the other end, or by close())
+            pass
+        try:
+            sink.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass
+
+    def sent(self, text: str) -> bool:
+        """Whether a client sent `text` to the server (H2 sends a query's SQL as UTF-16)."""
+        with self._lock:
+            sent = bytes(self._sent)
+        return text.encode("utf-16-be") in sent or text.encode("utf-8") in sent
+
+    def close(self):
+        self._open = False
+        self.sock.close()
+        for s in self._sockets:
+            s.close()
+
+
+@pytest.fixture
+def late_login(h2_server):
+    relay = LateLogin(h2_server["port"], f"late{os.getpid()}")
+    yield relay
+    relay.close()
+
+
 # --- runs ----------------------------------------------------------------------------------------------------
 
 class Events:
@@ -601,6 +673,48 @@ def test_a_login_that_never_ends_fails_at_the_connections_login_limit_saying_so_
     assert run.returncode == 1
     assert "could not log in to slow_db within 1 s" in block_error(jdbc_env), block_error(jdbc_env)
     assert len(server.logins) - logins == 2  # nothing was sent: it may be tried again, and was
+
+
+@pytest.mark.invariant("RL-12")
+def test_the_timeout_cancels_nothing_while_logging_in_the_login_limit_ends_it_saying_so_and_it_is_tried_again(
+        jdbc_env, h2_server, stand_in):
+    """A login that never ends, its connection's login limit 3 s, and Run Query's Timeout 1 s with its own Retry (2
+    attempts). The Timeout is the time limit for the query itself, and no query was sent: the login limit ends each
+    attempt, the error says so (not the Timeout), and the block is tried again."""
+    server = stand_in()
+    add_connection(jdbc_env, h2_server, "slow_db", "never", "", url=server.url, login_timeout=3)
+    flow = write_flow(jdbc_env, {"blocks": {"q": query_block(
+        "slow_db", "select 1 as one", timeout="1s", retry={"policy": "fixed", "delay": 0, "max_attempts": 2})}})
+    try:
+        run = jdbc_env.taskloom("run", flow, timeout=60)
+    except subprocess.TimeoutExpired:
+        pytest.fail("taskloom run was still logging in after 60 s; its login limit is 3 s")
+
+    error = block_error(jdbc_env)
+    assert run.returncode == 1
+    assert "could not log in to slow_db within 3 s" in error and "Timeout" not in error, error
+    assert len(server.logins) == 2  # tried again
+
+
+@pytest.mark.invariant("RL-11")
+def test_stop_while_logging_in_leaves_neither_a_query_nor_a_session_at_the_database_when_the_login_ends_late(
+        jdbc_env, h2_server, late_login):
+    """Stop while Run Query logs in, a login the test holds until the run has ended as stopped: once that login ends,
+    no query reaches the database, and the connection is closed."""
+    add_connection(jdbc_env, h2_server, "late_db", "late", "", url=late_login.url, login_timeout=120)
+    flow = write_flow(jdbc_env, {"blocks": {"q": query_block("late_db", "select 1 as late_login_query")}})
+    stop = threading.Event()
+    run = InProcess(jdbc_env, flow, cancel=stop)
+    assert Database.wait(lambda: late_login.logins, 60) is not None, f"it never logged in: {run.said()}"
+
+    stop.set()
+    result = run.finish(60)
+    assert result.status == "cancelled", run.said()
+    late_login.through.set()  # the login ends now
+    Database.wait(lambda: late_login.closed.is_set() or late_login.sent("late_login_query"), 60)
+
+    assert not late_login.sent("late_login_query"), "the query reached the database after Stop"
+    assert late_login.closed.is_set(), "60 s after its login ended, the connection is neither used nor closed"
 
 
 @pytest.mark.invariant("RL-12")

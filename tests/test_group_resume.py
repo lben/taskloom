@@ -4,10 +4,11 @@ engine's run only, on the fake clock; the items' work is done by the test block 
 notes each of its runs in a journal (its key is "<block>/<what it got>")."""
 
 import pickle
+from collections import Counter
 
 import pytest
-from test_group_modes import (LOOP, WATCHDOG, each_line_flow, go, home_of, in_background, loop_flow,
-                              plan, python, run, starts, step, wait_for, write_flow, MANUAL, rounds)
+from test_group_modes import (EACH_LINE, LOOP, MERGER, SPLITTER, WATCHDOG, each_line_flow, go, home_of, in_background,
+                              loop_flow, plan, python, run, starts, step, wait_for, write_flow, MANUAL, rounds)
 
 ITEM_RESULTS, STATUS = "__items__", "__status__"  # (the keys of a block's kept outputs, engine.py)
 
@@ -116,6 +117,91 @@ def test_l1_a_loop_in_a_loop_retries_its_items_inside_the_outer_try_and_the_oute
     assert starts(tmp_path) == ["s/x1", "s/x2", "s/x2", "s/y1", "s/y2", "s/x2"]
     assert ran.status == "success"
     assert ran.output("each", "results") == [["x1", "x2"], ["y1", "y2"]]
+
+
+@pytest.mark.invariant("RL-4")
+def test_an_inner_item_of_a_loop_in_a_loop_resumes_at_its_failed_block_when_the_outer_item_is_tried_again(tmp_path):
+    """L1 with two blocks in the inner item, s1 then s2: inner item x2's s2 fails its two tries inside outer item x's
+    first try, so x fails. x's retry runs only x2's s2: x2's s1 had worked, and its result is reused."""
+    flow = write_flow(tmp_path, {
+        "manual": MANUAL, "make": python("output = ['x', 'y']", inputs=(), x=-600),
+        "each": {"type": LOOP, "config": {"at_the_same_time": 1, **rounds("T", tries=2, wait="0")},
+                 "ui": {"x": -300, "y": 0}},
+        "parts": python("output = [input + '1', input + '2']", x=0, y=100, inside="each"),
+        "inner": {"type": LOOP, "config": {"at_the_same_time": 1, **rounds("T", tries=2, wait="0")}, "inside": "each",
+                  "ui": {"x": 300, "y": 100}},
+        "s1": step("s1", x=600, y=200, inside="inner"),
+        "s2": step("s2", x=900, y=200, inside="inner"),
+        "after": python("output = input", x=1500),
+    }, ["manual.start -> make.after", "make.output -> each.items", "each.item -> parts.input",
+        "parts.output -> inner.items", "inner.item -> s1.input", "s1.output -> s2.input", "s2.output -> inner.result",
+        "inner.results -> each.result", "each.results -> after.input"])
+    plan(tmp_path, {"s2/x2": ["fail", "fail", "ok"]})
+
+    ran = run(tmp_path, flow)
+
+    assert starts(tmp_path) == ["s1/x1", "s2/x1", "s1/x2", "s2/x2", "s2/x2", "s1/y1", "s2/y1", "s1/y2", "s2/y2",
+                                "s2/x2"]
+    assert ran.status == "success"
+    assert ran.output("each", "results") == [["x1", "x2"], ["y1", "y2"]]
+
+
+@pytest.mark.invariant("RL-4")
+@pytest.mark.invariant("RL-18")
+def test_an_item_tried_again_runs_again_only_the_runs_of_its_each_line_merger_that_failed(tmp_path):
+    """RL-4, RL-18: a Loop (try it again after the others, 2 tries, no wait) over one item; inside it a Splitter's 2
+    lines (giving a and b), a Merger set to each line as it finishes (go on with the others) running work once per
+    line, and a Merger closing those runs into the item's result. Line b's run fails, so the item fails; its retry
+    runs only that run again: line a's run had worked, and its result is reused."""
+    flow = write_flow(tmp_path, {
+        "manual": MANUAL, "make": python("output = ['i1']", inputs=(), x=-600),
+        "each": {"type": LOOP, "config": {"at_the_same_time": 1, **rounds("T", tries=2, wait="0")},
+                 "ui": {"x": -300, "y": 0}},
+        "split": {"type": SPLITTER, "config": {}, "inside": "each", "ui": {"x": 0, "y": 100}},
+        "l1": step("l1", gives="a", x=300, y=0, inside="each"),
+        "l2": step("l2", gives="b", x=300, y=200, inside="each"),
+        "merge": {"type": MERGER, "config": {"passes_on": EACH_LINE, **rounds("G")}, "inside": "each",
+                  "ui": {"x": 600, "y": 100}},
+        "work": step("work", x=900, y=100, inside="each"),
+        "gather": {"type": MERGER, "config": {}, "inside": "each", "ui": {"x": 1200, "y": 100}},
+    }, ["manual.start -> make.after", "make.output -> each.items", "each.item -> split.value",
+        "split.lines -> l1.input", "split.lines -> l2.input", "l1.output -> merge.lines", "l2.output -> merge.lines",
+        "merge.value -> work.input", "work.output -> gather.lines", "gather.value -> each.result"])
+    plan(tmp_path, {"work/b": ["fail", "ok"]})
+
+    ran = run(tmp_path, flow)
+
+    assert Counter(starts(tmp_path)) == {"l1/i1": 1, "l2/i1": 1, "work/a": 1, "work/b": 2}
+    assert ran.status == "success"
+    assert ran.output("each", "results") == [{"l1": "a", "l2": "b"}]
+
+
+@pytest.mark.invariant("RL-4")
+def test_a_line_tried_again_keeps_what_the_items_of_its_loop_that_worked_gave(tmp_path):
+    """A Splitter (try it again after the others, 2 tries, no wait), its lines one after another: line 1 makes the
+    items p and q for a Loop (stop) with the block s inside, line 2 is the block l2; both joined by a Merger. s fails
+    for q, so the Loop fails, and so line 1; its retry runs s again for q only: p had worked, and its result is
+    reused."""
+    flow = write_flow(tmp_path, {
+        "manual": MANUAL,
+        "split": {"type": SPLITTER, "config": {"lines_run": "one after another", **rounds("T", tries=2, wait="0")},
+                  "ui": {"x": -300, "y": 0}},
+        "make": python("output = ['p', 'q']", x=0, y=-150),
+        "each": {"type": LOOP, "config": {"at_the_same_time": 1, **rounds("S")}, "ui": {"x": 300, "y": -150}},
+        "s": step("s", x=600, y=-150, inside="each"),
+        "l2": step("l2", gives="i2", x=300, y=150),
+        "join": {"type": MERGER, "config": {}, "ui": {"x": 900, "y": 0}},
+        "after": python("output = input", x=1200),
+    }, ["manual.start -> split.after", "split.lines -> make.input", "split.lines -> l2.input",
+        "make.output -> each.items", "each.item -> s.input", "s.output -> each.result",
+        "each.results -> join.lines", "l2.output -> join.lines", "join.value -> after.input"])
+    plan(tmp_path, {"s/q": ["fail", "ok"]})
+
+    ran = run(tmp_path, flow)
+
+    assert Counter(starts(tmp_path)) == {"s/p": 1, "s/q": 2, "l2/None": 1}
+    assert ran.status == "success"
+    assert ran.output("after", "output") == {"each": ["p", "q"], "l2": "i2"}
 
 
 # --- J7: each item's record kept as it ends ---------------------------------------------------------------------------
