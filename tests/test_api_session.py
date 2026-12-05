@@ -693,6 +693,31 @@ def test_right_click_run_only_this_block_on_a_call_inside_carries_on_with_the_se
             clean(win)
 
 
+def test_run_now_on_a_flow_without_start_blocks_whose_first_call_is_inside_a_session_starts_that_call(
+        win, qtbot, tmp_path):
+    """Run now on a flow with no start block (its Manual Start added, as offered): the first blocks are inside a
+    Session, a box that does not run, so the Manual Start is connected to the first call inside it and to nothing
+    else; the flow runs, and the call after it carries the cookie login got (a bug: it was connected to the Session
+    too, and the run was refused with "edge start.start -> sess.after: unknown block")."""
+    with LoginSite() as site:
+        path = flow_file(tmp_path / "flow.yaml", {
+            "sess": session(0, 0), "login": api(site.url("/login"), 0), "data": api(site.url("/data"), 1),
+        }, chain("login", "data"))
+        tab = win.open_flow(path)
+        try:
+            win.run_flow(tab)
+            assert tab.runs, f"the run did not start: {win.message_boxes}"
+            wait_done(qtbot, tab)
+
+            assert tab.last["status"] == "success", tab.last
+            assert site.seen == [("/login", {}), ("/data", {"sessionid": site.issued[0]})], site.seen
+            written = saved(path)
+            (added,) = [b for b, spec in written["blocks"].items() if spec["type"] == "trigger.manual"]
+            assert [e for e in written["edges"] if e.startswith(f"{added}.")] == [f"{added}.start -> login.after"]
+        finally:
+            clean(win)
+
+
 # --- 6: Help > Documentation, the hover help, the README ------------------------------------------------------------------
 
 def test_the_documentation_and_the_hover_help_describe_the_session(win):
