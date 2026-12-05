@@ -18,6 +18,7 @@ import os
 import re
 from collections import Counter
 from pathlib import Path
+from textwrap import indent
 
 import pytest
 
@@ -101,6 +102,18 @@ def until_held(file: str, text: str) -> str:
     return ("import os, time\nfor _ in range(1200):\n"
             f"    if os.path.exists({file!r}) and {text!r} in open({file!r}, encoding='utf-8').read():\n"
             "        break\n    time.sleep(0.05)\n")
+
+
+def until_said(text: str) -> str:
+    """Python Code that waits (60 s at most) until the Merger merge said in the Log (the run history, history.db in
+    the Taskloom home) a line that starts with `text`; it fails if it never does."""
+    return ("import os, sqlite3, time\nfrom contextlib import closing\n"
+            "history = os.path.join(os.environ['TASKLOOM_HOME'], 'history.db')\nfor _ in range(1200):\n"
+            "    with closing(sqlite3.connect(history, timeout=30)) as db:\n"
+            "        said = db.execute(\"SELECT 1 FROM logs WHERE block = 'merge' AND instr(message, ?) = 1\",\n"
+            f"                          ({text!r},)).fetchone()\n"
+            "    if said:\n        break\n    time.sleep(0.05)\n"
+            f"else:\n    raise TimeoutError({'the Merger never said: ' + text!r})\n")
 
 
 def line(name: str, value: str, seconds: float = 0.0, y=0, x=300, held_until: tuple[str, str] | None = None) -> dict:
@@ -223,13 +236,21 @@ def test_at_the_same_time_runs_that_many_and_the_next_starts_as_soon_as_one_ends
     finished; the Loop's sliding window): four lines finish bottom first; with At the same time 2, the runs for d and
     c start as their lines finish; b's waits until c's ends (not rounds of 2), while d's still runs; a's starts when
     b's ends; never more than 2 at once."""
-    # The lines finish 0.9 s apart (0.25 s let them finish out of order on a loaded machine): d's run 0.2-6.2, c's
-    # 1.1-3.1, b's waits from 2.0 to 3.1 and runs until 4.6, a's waits from 2.9 to 4.6.
-    blocks, edges = front({"load_a": line("load_a", "a", 2.9, y=-450), "load_b": line("load_b", "b", 2.0, y=-150),
-                           "load_c": line("load_c", "c", 1.1, y=150), "load_d": line("load_d", "d", 0.2, y=450)})
+    # Held by the flow, not by gaps of real time (mutmut's slower code let them run out of order): each run of work
+    # notes in started.txt that it started; c's line ends only once d's run started, b's once c's run did, a's once
+    # the Merger said b's line arrived; c's run ends only once it said a's arrived (b's and a's runs both wait for
+    # their turn), d's only once a's run started (60 s at most: in rounds of 2, b's would start after d's ended).
+    blocks, edges = front({"load_a": python(until_said("load_b arrived") + "output = 'a'", x=300, y=-450),
+                           "load_b": python(until_held("started.txt", "c") + "output = 'b'", x=300, y=-150),
+                           "load_c": python(until_held("started.txt", "d") + "output = 'c'", x=300, y=150),
+                           "load_d": python("output = 'd'", x=300, y=450)})
     merge = each_line(2)
-    blocks |= {"merge": merge,
-               "work": python(TIMED.format(seconds={"a": 0.3, "b": 1.5, "c": 2.0, "d": 6.0}), x=1200)}
+    work = ("import json, time\nstart = time.perf_counter()\nopen('started.txt', 'a', encoding='utf-8').write(input)\n"
+            "if input == 'd':\n" + indent(until_held("started.txt", "a"), "    ")
+            + "if input == 'c':\n" + indent(until_said("load_a arrived"), "    ")
+            + "open(f'span_{input}.json', 'w', encoding='utf-8').write(json.dumps([start, time.perf_counter()]))\n"
+            "output = input")
+    blocks |= {"merge": merge, "work": python(work, x=1200)}
     flow = flow_file(env.root / "flow.yaml", blocks, [*edges, after("merge", merge, "work")])
 
     result, _ = run(env, flow)
@@ -239,8 +260,8 @@ def test_at_the_same_time_runs_that_many_and_the_next_starts_as_soon_as_one_ends
     assert sorted(t, key=lambda n: t[n][0]) == ["d", "c", "b", "a"], t  # the order the lines finished
     at_once = max(sum(1 for s, e in t.values() if s <= start < e) for start, _ in t.values())
     assert at_once == 2, t
-    assert t["b"][0] >= t["c"][1] - TICK and t["b"][0] - t["c"][1] < 0.5, t  # b's started as soon as c's ended ...
-    assert t["d"][1] - t["b"][0] >= 0.5, t  # ... while d's still ran
+    assert t["b"][0] >= t["c"][1] - TICK, t  # b's started once c's ended ...
+    assert t["b"][0] < t["d"][1], t  # ... while d's still ran
     assert t["a"][0] >= t["b"][1] - TICK and t["a"][0] < t["d"][1], t
 
 
