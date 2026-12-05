@@ -644,6 +644,48 @@ def test_the_log_says_stop_was_pressed_when_stop_comes_while_rows_still_stream_i
     assert STOPPED in said and "Timeout" not in said, said
 
 
+@pytest.mark.invariant("RL-11")
+def test_the_log_says_stop_was_pressed_when_stop_comes_with_the_last_row_and_the_query_ends_at_once(
+        jdbc_env, h2_server, database, java, monkeypatch):
+    """G6: Stop pressed just as the database says the query's rows are all there (the test presses it from that
+    answer, in the query's own thread): that thread finds Stop at its next check, the one after the last row, and the
+    query ends there, long before the thread that cancels a query looks again (it looks every 0.1 s). The block's Log
+    says Stop was pressed, once, the run is cancelled and it leaves no result. Five runs: in one where the cancelling
+    thread looked in that instant after all, it is the one that says it."""
+    from taskloom import jdbc
+
+    db = database()
+    add_connection(jdbc_env, h2_server, "g6", db.name, "", url=db.url)
+    sql = "select x as g6_last_row from system_range(1, 100)"  # two chunks of 50
+    flow = write_flow(jdbc_env, {"blocks": {"q": query_block("g6", sql)}})
+    stops = []  # each run's Stop
+
+    def results(name, call):
+        answer = call()
+        if name == "next" and not answer:  # all its rows are there
+            stops[-1].set()
+        return answer
+
+    def statement(name, call):
+        return proxy(java, call(), "java.sql.ResultSet", results) if name == "executeQuery" else call()
+
+    def connection(name, call):
+        return proxy(java, call(), "java.sql.PreparedStatement", statement) if name == "prepareStatement" else call()
+
+    real_connect = jdbc.connect
+    monkeypatch.setattr(jdbc, "connect", lambda *args, **kwargs: proxy(
+        java, real_connect(*args, **kwargs), "java.sql.Connection", connection))
+    for _ in range(5):
+        stops.append(threading.Event())
+        run = InProcess(jdbc_env, flow, cancel=stops[-1])
+        result = run.finish(60)
+
+        said = run.said()
+        assert result.status == "cancelled" and (run.finished("q") or {}).get("status") == "cancelled", said
+        assert said.count(STOPPED) == 1 and "Timeout" not in said, said
+        assert results_left(jdbc_env, result.run_id) == []  # every row came, but Stop was pressed: none is kept
+
+
 # --- G3, G5: the login time limit ----------------------------------------------------------------------------
 
 @pytest.mark.invariant("RL-12")
