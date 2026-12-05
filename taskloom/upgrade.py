@@ -24,8 +24,8 @@ from pathlib import Path
 import yaml
 
 from .block import all_ports
-from .flow import (_EDGE, ERROR_PORT, FORMAT_VERSION, OFF, BlockSpec, FlowError, block_config, flow_from_data,
-                   read_flow_file, unconnected_starts, validate)
+from .flow import (_EDGE, ERROR_PORT, FORMAT_VERSION, OFF, SESSION, BlockSpec, FlowError, block_config,
+                   flow_from_data, read_flow_file, unconnected_starts, validate)
 from .registry import for_flow
 
 # Format version N -> a function that turns a flow of version N into one of version N + 1.
@@ -167,9 +167,12 @@ def start_blocks(data: dict, registry) -> list[str]:
 
 
 def first_blocks(data: dict, registry) -> list[str]:
-    """The blocks nothing is connected into (where a flow without start blocks begins)."""
+    """The blocks nothing is connected into (where a flow without start blocks begins). Not a Session: a box that
+    does not run (its blocks are where it is), so the blocks inside it are listed instead."""
     into = {m.group(3) for text in data.get("edges") or [] if (m := _EDGE.match(str(text)))}
-    return [b for b in (data.get("blocks") or {}) if b not in into and b not in start_blocks(data, registry)]
+    starts = start_blocks(data, registry)
+    return [b for b, spec in (data.get("blocks") or {}).items()
+            if b not in into and b not in starts and not (isinstance(spec, dict) and spec.get("type") == SESSION)]
 
 
 def add_manual_start(data: dict, registry) -> str:
