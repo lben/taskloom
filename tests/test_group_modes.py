@@ -161,6 +161,12 @@ def wait_for(check, what: str, seconds: float = 20.0, ran: list | None = None):
         time.sleep(0.01)
 
 
+def failure_said(events: list, block: str) -> bool:
+    """Whether the group `block` said in the Log (an ERROR line) that one of its items failed, among the run's events
+    so far: it says so as it takes the failure in, so its If one fails holds from then on."""
+    return any(e["event"] == "log" and e.get("block") == block and e.get("level") == "ERROR" for e in events)
+
+
 def most_at_once(folder: Path, prefix: str) -> int:
     """The most runs of keys starting with `prefix` that were going at the same time, by the journal."""
     going, most = 0, 0
@@ -461,10 +467,10 @@ def test_a3_stop_is_the_default_and_after_a_failure_no_new_item_starts_while_run
     flow = loop_flow(tmp_path, [f"i{k}" for k in range(1, 7)], at_once=3)
     plan(tmp_path, {"work/i1": ["fail"], "work/i2": ["hold"], "work/i3": ["hold"]})
 
-    thread, out = in_background(tmp_path, flow)
+    seen = []
+    thread, out = in_background(tmp_path, flow, sinks=[seen.append])
     try:
-        wait_for(lambda: any(e["at"] == "end" and e["key"] == "work/i1" for e in journal(tmp_path)), "item 1 to fail",
-                 ran=out)
+        wait_for(lambda: failure_said(seen, "each"), "the Loop to take in that item 1 failed", ran=out)
         time.sleep(0.3)  # (were it to start another item now, it would show)
     finally:
         go(tmp_path, "work", "i2")
@@ -487,24 +493,25 @@ def test_a3_stop_is_the_default_on_lines_and_each_line_runs_too(tmp_path, group)
     """A3 and the default "stop" on a Splitter's lines and a Merger's each-line runs (the maintainer's choice 2A):
     after a failure no new line (run) starts; the one already running ends. Lines: l1 fails while l2 runs (2 at
     most), l3 and l4 never start. Each line: the run for line 1 fails while line 2's runs; lines 3 and 4 arrive only
-    after that (held), and get no run. The first is held until the second has started, and only then fails."""
+    after that (held), and get no run. The first is held until the second has started, and only then fails; the others
+    are let go once the group said that failure in its Log."""
     if group.startswith("lines"):
         flow = lines_flow(tmp_path, 4, at_most=2)
         keys = ["l1/None", "l2/None", "l3/None", "l4/None"]
         plan(tmp_path, {"l1/None": ["holdfail"], "l2/None": ["hold"]})
-        first, release = ("l1", None), [("l2", None)]
+        first, release, block = ("l1", None), [("l2", None)], "split"
     else:
         flow = each_line_flow(tmp_path, 4, at_once=2, lines_run="at the same time")
         keys = ["work/i1", "work/i2", "work/i3", "work/i4"]
         plan(tmp_path, {"l3/None": ["hold"], "l4/None": ["hold"], "work/i1": ["holdfail"], "work/i2": ["hold"]})
-        first, release = ("work", "i1"), [("work", "i2"), ("l3", None), ("l4", None)]
+        first, release, block = ("work", "i1"), [("work", "i2"), ("l3", None), ("l4", None)], "merge"
 
-    thread, out = in_background(tmp_path, flow)
+    seen = []
+    thread, out = in_background(tmp_path, flow, sinks=[seen.append])
     try:
         wait_for(lambda: keys[1] in starts(tmp_path), "the second to start", ran=out)
         go(tmp_path, *first)
-        wait_for(lambda: any(e["at"] == "end" and e["key"] == keys[0] for e in journal(tmp_path)), "the first to fail",
-                 ran=out)
+        wait_for(lambda: failure_said(seen, block), "the group to take in that the first failed", ran=out)
         time.sleep(0.3)
     finally:
         for name, value in [first, *release]:

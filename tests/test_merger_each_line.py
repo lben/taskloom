@@ -96,11 +96,21 @@ def python(code: str, inputs=("input",), outputs=("output",), x=0, y=0) -> dict:
             "ui": {"x": x, "y": y}}
 
 
-def line(name: str, value: str, seconds: float = 0.0, y=0, x=300) -> dict:
+def until_held(file: str, text: str) -> str:
+    """Python Code that waits (60 s at most) until `file` holds `text`."""
+    return ("import os, time\nfor _ in range(1200):\n"
+            f"    if os.path.exists({file!r}) and {text!r} in open({file!r}, encoding='utf-8').read():\n"
+            "        break\n    time.sleep(0.05)\n")
+
+
+def line(name: str, value: str, seconds: float = 0.0, y=0, x=300, held_until: tuple[str, str] | None = None) -> dict:
     """A line of one block, `name`: it notes each time it runs (ran_<name>.txt), waits `seconds`, writes "<name> done"
-    in the Log, then passes on `value`."""
-    return python(f"import time\nopen('ran_{name}.txt', 'a', encoding='utf-8').write('x')\ntime.sleep({seconds})\n"
-                  f"print('{name} done')\noutput = {value!r}", x=x, y=y)
+    in the Log, then passes on `value`. With `held_until` (a file, a text), it first waits until that file holds that
+    text: until a block that runs only once an earlier line's block ended wrote it there, so that one ended before
+    this one does, whatever the machine's speed."""
+    held = "" if held_until is None else until_held(*held_until)
+    return python(f"import time\nopen('ran_{name}.txt', 'a', encoding='utf-8').write('x')\n{held}"
+                  f"time.sleep({seconds})\nprint('{name} done')\noutput = {value!r}", x=x, y=y)
 
 
 def three(seconds=(0.0, 0.0, 0.0)) -> dict:
@@ -932,17 +942,23 @@ def test_validate_refuses_a_block_run_once_per_line_by_two_mergers_naming_it_and
 def test_the_runs_go_in_the_order_the_lines_finished_also_when_the_merger_starts_after_some_have(env):
     """Spec 2 (in the order the lines finished): send, run once per line, also needs recipients, a slow block outside
     the lines (added last), so the Merger starts only once every line has ended: c, then b, then a. Its runs (At the
-    same time 1) and its "arrived" Log lines still go c, b, a."""
+    same time 1) and its "arrived" Log lines still go c, b, a. (In each line, a block after its first one notes in
+    ended.txt that it ended: b ends only once C is there, a once B is; recipients waits until A is, then 0.5 s.)"""
     merge, close = each_line(), merger(x=1500)
     blocks = {"manual": MANUAL, "load": LOAD, "split": SPLIT,
-              "a": line("a", "A", 0.9, y=-200), "b": line("b", "B", 0.5, y=0), "c": line("c", "C", 0.1, y=200),
+              "a": line("a", "A", y=-200, held_until=("ended.txt", "B")),
+              "b": line("b", "B", y=0, held_until=("ended.txt", "C")), "c": line("c", "C", y=200),
+              **{f"{b}_ended": python("open('ended.txt', 'a', encoding='utf-8').write(input)", outputs=(), x=600, y=y)
+                 for b, y in (("a", -100), ("b", 100), ("c", 300))},
               "merge": merge,
               "send": python("open('sent.txt', 'a', encoding='utf-8').write(input)\noutput = input",
                              ("input", "to"), x=1200),
               "close": close,
-              "recipients": python("import time\ntime.sleep(1.5)\noutput = 'all'", inputs=(), x=900, y=400)}
+              "recipients": python(until_held("ended.txt", "A") + "time.sleep(0.5)\noutput = 'all'", inputs=(), x=900,
+                                   y=400)}
     edges = ["manual.start -> load.after", "manual.start -> recipients.after", "load.output -> split.value",
              *(f"split.lines -> {b}.input" for b in "abc"), *(f"{b}.output -> merge.lines" for b in "abc"),
+             *(f"{b}.output -> {b}_ended.input" for b in "abc"),
              after("merge", merge, "send"), "recipients.output -> send.to", "send.output -> close.lines"]
     flow = flow_file(env.root / "flow.yaml", blocks, edges)
 
@@ -988,9 +1004,10 @@ RUNS_AGAIN = {"line_order": ("line order", "ABC"), "the_order_they_finished": ("
 def test_running_again_from_the_merger_goes_in_line_order_or_in_the_order_the_lines_finished_as_set(env, order, how):
     """The user's choice (2026-11-03): running again from the Merger (or only it), the runs it does again go in line
     order, top to bottom as on the canvas (the default), or, as its setting Runs again in says, in the order the lines
-    finished in the run it carries on from. Here a (top) finished last and c (bottom) first; the flow file lists them
-    in neither order. If one fails is go on with the others, so the first run makes all three runs (each fails) and
-    all three are done again."""
+    finished in the run it carries on from. Here a (top) finished last and c (bottom) first (b ends only once send's
+    run for c has written C, a once the one for b has written B); the flow file lists them in neither order. If one
+    fails is go on with the others, so the first run makes all three runs (each fails) and all three are done
+    again."""
     shown, expected = order
     merge = each_line(if_one_fails="go on with the others")
     cls = block_class(MERGER)
@@ -1002,7 +1019,8 @@ def test_running_again_from_the_merger_goes_in_line_order_or_in_the_order_the_li
     else:
         assert normal(cls.config[key].default) == "line order"
     blocks = {"manual": MANUAL, "load": LOAD, "split": SPLIT,
-              "c": line("c", "C", 0.1, y=200), "a": line("a", "A", 0.9, y=-200), "b": line("b", "B", 0.5, y=0),
+              "c": line("c", "C", y=200), "a": line("a", "A", y=-200, held_until=("sent.txt", "B")),
+              "b": line("b", "B", y=0, held_until=("sent.txt", "C")),
               "merge": merge,
               "send": python("open('sent.txt', 'a', encoding='utf-8').write(input)\nimport os\n"
                              "if not os.path.exists('fixed.txt'): raise ValueError('not yet')\noutput = input", x=1200)}
