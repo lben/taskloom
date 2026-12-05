@@ -1,5 +1,34 @@
 # Release notes
 
+## 0.44.0
+
+If one fails. A Loop, a Splitter and a Merger set to each line as it finishes now have an
+**If one fails** setting. *Stop* (as before): after a failure no new item starts, and the items
+that never started show as not run. *Go on with the others*: a failed item never stops or delays
+another; the results of the items that worked go out on the normal output, and the failed items
+with their errors on the error output, so the flow can use the good part and report the bad
+part. *Try it again after the others*: as go on, then the failed items are tried again in
+rounds, in their order, each from the block that failed, reusing what already worked: 3 tries,
+a wait of 1 minute, and no new try 1 hour after the first round, unless changed; Properties
+states the worst case. Every try is one line in the Log and in Run history, and Stop ends any
+wait within 2 seconds; what it ended shows as stopped, not failed.
+
+An error that can never work is not tried again, by the block's own Retry or after the others,
+and the Log says why: a query the database refuses as wrong, a wrong password or a locked
+account, an HTTP answer from 400 to 499 other than 408 and 429, a missing setting. An error in
+your own Python code is tried again only when its block's Retry is on. A block that may change
+something outside (Send Email, SSH Command, Start and Stop Remote Process, an API Request that
+sends POST, PUT, PATCH or DELETE, a Run Query that writes) is tried again only when it failed
+before it sent anything.
+
+Run Query: Stop or its Timeout (none unless set) cancels the query at the database, and a new try
+never starts while the old query may still be running. Each database connection has a **Login
+time limit** in Connections… (30 seconds unless changed), and the error says which limit was
+reached. **Run from this block on** on a Loop whose run ended early asks whether to carry on with
+the items that did not finish or to run them all again. A Merger offers no Retry and no Timeout
+any more: it does no work of its own; Validate says so when a flow file sets them. The guide's
+"If one fails" tells it all.
+
 ## 0.43.0
 
 Credentials on a server. A server's cards are kept in one encrypted file, `cards.sealed` in its
