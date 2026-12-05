@@ -177,6 +177,35 @@ def test_an_item_tried_again_runs_again_only_the_runs_of_its_each_line_merger_th
 
 
 @pytest.mark.invariant("RL-4")
+@pytest.mark.invariant("RL-18")
+def test_a_run_of_an_each_line_merger_tried_again_with_its_item_resumes_at_its_failed_block(tmp_path):
+    """RL-4, RL-18: as above, but each line's run has two blocks, w1 then w2. Line b's w2 fails, so the item fails;
+    its retry starts line b's run again at w2: w1 had worked for line b and does not run again."""
+    flow = write_flow(tmp_path, {
+        "manual": MANUAL, "make": python("output = ['i1']", inputs=(), x=-600),
+        "each": {"type": LOOP, "config": {"at_the_same_time": 1, **rounds("T", tries=2, wait="0")},
+                 "ui": {"x": -300, "y": 0}},
+        "split": {"type": SPLITTER, "config": {}, "inside": "each", "ui": {"x": 0, "y": 100}},
+        "l1": step("l1", gives="a", x=300, y=0, inside="each"),
+        "l2": step("l2", gives="b", x=300, y=200, inside="each"),
+        "merge": {"type": MERGER, "config": {"passes_on": EACH_LINE, **rounds("G")}, "inside": "each",
+                  "ui": {"x": 600, "y": 100}},
+        "w1": step("w1", x=900, y=100, inside="each"),
+        "w2": step("w2", x=1200, y=100, inside="each"),
+        "gather": {"type": MERGER, "config": {}, "inside": "each", "ui": {"x": 1500, "y": 100}},
+    }, ["manual.start -> make.after", "make.output -> each.items", "each.item -> split.value",
+        "split.lines -> l1.input", "split.lines -> l2.input", "l1.output -> merge.lines", "l2.output -> merge.lines",
+        "merge.value -> w1.input", "w1.output -> w2.input", "w2.output -> gather.lines", "gather.value -> each.result"])
+    plan(tmp_path, {"w2/b": ["fail", "ok"]})
+
+    ran = run(tmp_path, flow)
+
+    assert Counter(starts(tmp_path)) == {"l1/i1": 1, "l2/i1": 1, "w1/a": 1, "w2/a": 1, "w1/b": 1, "w2/b": 2}
+    assert ran.status == "success"
+    assert ran.output("each", "results") == [{"l1": "a", "l2": "b"}]
+
+
+@pytest.mark.invariant("RL-4")
 def test_a_line_tried_again_keeps_what_the_items_of_its_loop_that_worked_gave(tmp_path):
     """A Splitter (try it again after the others, 2 tries, no wait), its lines one after another: line 1 makes the
     items p and q for a Loop (stop) with the block s inside, line 2 is the block l2; both joined by a Merger. s fails

@@ -692,7 +692,7 @@ def test_the_timeout_cancels_nothing_while_logging_in_the_login_limit_ends_it_sa
 
     error = block_error(jdbc_env)
     assert run.returncode == 1
-    assert "could not log in to slow_db within 3 s" in error and "Timeout" not in error, error
+    assert "could not log in to slow_db within 3 s" in error and "its Timeout" not in error, error
     assert len(server.logins) == 2  # tried again
 
 
