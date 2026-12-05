@@ -54,6 +54,30 @@ found:
     found_by: mutation testing (its run with no mutant)
     fixed_in: a96eb7b
     guarded_by: tests/test_run_query_cancel.py::test_the_log_says_stop_was_pressed_when_stop_comes_while_rows_still_stream_in
+  - what: 'A Loop inside a Loop''s item: when the outer item was tried again, an inner item that had failed started again at its first block, running again the blocks of it that had worked (RL-4).'
+    found_by: the reviewer
+    fixed_in: c58e453
+    guarded_by: tests/test_group_resume.py::test_an_inner_item_of_a_loop_in_a_loop_resumes_at_its_failed_block_when_the_outer_item_is_tried_again
+  - what: 'A Merger set to each line inside a Loop''s item: when the item was tried again, the Merger''s runs for the lines that had worked ran again too (RL-4, RL-18).'
+    found_by: the reviewer
+    fixed_in: c58e453
+    guarded_by: tests/test_group_resume.py::test_an_item_tried_again_runs_again_only_the_runs_of_its_each_line_merger_that_failed
+  - what: 'A Loop inside a Splitter''s line: when the line was tried again, the Loop''s items that had worked ran again (RL-4).'
+    found_by: the reviewer
+    fixed_in: c58e453
+    guarded_by: tests/test_group_resume.py::test_a_line_tried_again_keeps_what_the_items_of_its_loop_that_worked_gave
+  - what: 'A Merger set to each line inside a Loop''s item: when the item was tried again, a run that had failed started again at its first block, running again the blocks of it that had worked (RL-4, RL-18).'
+    found_by: the implementer, fixing the reviewer's findings
+    fixed_in: c58e453
+    guarded_by: tests/test_group_resume.py::test_a_run_of_an_each_line_merger_tried_again_with_its_item_resumes_at_its_failed_block
+  - what: 'Run Query''s Timeout also counted while it logged in: a login that hung ended with "the query ran past its Timeout", though no query had been sent, and was not tried again (RL-12).'
+    found_by: the reviewer
+    fixed_in: c58e453
+    guarded_by: tests/test_run_query_cancel.py::test_the_timeout_cancels_nothing_while_logging_in_the_login_limit_ends_it_saying_so_and_it_is_tried_again
+  - what: 'A login that ended after Stop was pressed still sent the query to the database (RL-11).'
+    found_by: the reviewer
+    fixed_in: c58e453
+    guarded_by: tests/test_run_query_cancel.py::test_stop_while_logging_in_leaves_neither_a_query_nor_a_session_at_the_database_when_the_login_ends_late
 lighter:
   - "TLC checks the rounds of a group in a small model only (3 items, 2 at once, 3 tries, 2 blocks, Stop and an old query draining); larger groups are checked by tests with random events and scripts."
   - "No new try while the old query may still run (RL-11) is checked in every state only in the model; in Taskloom it is tried with a test database (H2) whose query is stopped and timed out."
