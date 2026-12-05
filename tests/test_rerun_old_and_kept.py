@@ -309,3 +309,21 @@ def test_a_request_in_a_session_rerun_alone_sends_the_cookie_the_request_before_
     assert data.status == "success" and more.status == "success", (data.log, more.log)
     assert site.seen[4:] == [("/data", {"sessionid": site.issued[1]}), ("/more", {"sessionid": site.issued[1]})]
     assert len(site.issued) == 2  # nothing logged in again
+
+
+@pytest.mark.invariant("RR-5")
+def test_a_request_in_a_session_run_first_in_a_flow_without_start_blocks_works_and_its_cookie_is_kept_for_a_rerun(env):
+    """login -> data inside a Session, in a flow without start blocks (run by the command line: the editor adds a
+    Manual Start to such a flow before it runs it): login is the first block the run runs, so its Session's cookies
+    are the first thing the run keeps. The full run works, and data, run alone from it, sends the cookie login got."""
+    with LoginSite() as site:
+        flow = flow_file(env.root / "flow.yaml", {
+            "sess": session(0, 0), **{name: api(site.url(f"/{name}"), k) for k, name in enumerate(("login", "data"))},
+        }, chain("login", "data"))
+        full = env.taskloom("run", flow)
+        assert full.returncode == 0, full.stderr
+        data = env.taskloom("run", flow, "--only", "data", "--inputs-from", "1")
+
+    assert data.returncode == 0, data.stderr
+    assert site.seen == [("/login", {}), ("/data", {"sessionid": site.issued[0]}),
+                         ("/data", {"sessionid": site.issued[0]})], site.seen
