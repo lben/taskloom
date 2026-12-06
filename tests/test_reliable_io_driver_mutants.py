@@ -11,6 +11,7 @@ import threading
 import time
 
 import pytest
+from fakeclock import FakeClock
 from test_group_log import stopped_within, try_lines
 from test_group_modes import (LOOP, MANUAL, MERGER, SPLITTER, WATCHDOG, block_statuses, each_line_flow,
                               failed_entries, go, home_of, in_background, journal, lines_flow, loop_flow, plan,
@@ -891,6 +892,51 @@ def test_stop_while_an_item_waits_for_a_place_after_its_own_retry_wait_starts_no
 
     assert starts(tmp_path) == ["work/i1", "work/i2"]
     assert out[0].status == "cancelled"
+
+
+class HeldWaitClock(FakeClock):
+    """The fake clock, whose waits end only once the test let them (let_go), or at Stop; each then tells that it
+    ended (ended) and what it returned (returned; True: Stop ended it)."""
+
+    def __init__(self):
+        super().__init__()
+        self.let_go, self.ended, self.returned = threading.Event(), threading.Event(), []
+
+    def wait(self, event: threading.Event, seconds: float) -> bool:
+        while not (self.let_go.wait(0.01) or event.is_set()):
+            pass
+        stopped = super().wait(event, seconds)
+        self.returned.append(stopped)
+        self.ended.set()
+        return stopped
+
+
+@pytest.mark.invariant("RL-8")
+def test_stop_once_an_items_own_retry_wait_is_over_while_it_waits_for_a_place_starts_no_new_attempt(tmp_path):
+    """RL-8, in an order the test holds: a Loop, one at a time, 2 items; item 1's block fails and its own Retry waits
+    a minute, giving its place to item 2 (held). Once item 2 runs, the test lets that wait end (its minute is over;
+    Stop has not come), and once it has ended presses Stop, while item 2 still has the place: item 1 is stopped
+    without its second attempt (its block ran once), and both items' records say stopped."""
+    flow = loop_flow(tmp_path, ["i1", "i2"], retry={"policy": "fixed", "delay": "1m", "max_attempts": 2})
+    plan(tmp_path, {"work/i1": ["fail", "ok"], "work/i2": ["hold"]})
+    clock, cancel = HeldWaitClock(), threading.Event()
+    thread, out = in_background(tmp_path, flow, clock=clock, cancel=cancel)
+    try:
+        wait_for(lambda: "work/i2" in starts(tmp_path), "item 2 to start", ran=out)
+        clock.let_go.set()
+        assert clock.ended.wait(WATCHDOG), "item 1's Retry wait did not end"
+    finally:
+        cancel.set()
+        thread.join(WATCHDOG)
+    # (item 1's try, out of a place when Stop came, ends in its own thread, maybe once the run has ended: its record
+    # is kept as it ends)
+    wait_for(lambda: (kept(tmp_path, "each/outputs.pickle") or {}).get(ITEM_RESULTS, [None])[0] is not None,
+             "item 1's record")
+
+    assert clock.returned == [False]
+    assert starts(tmp_path) == ["work/i1", "work/i2"]
+    assert out[0].status == "cancelled"
+    assert [r[1] for r in kept(tmp_path, "each/outputs.pickle")[ITEM_RESULTS]] == ["stopped", "stopped"]
 
 
 @pytest.mark.invariant("RL-2")
