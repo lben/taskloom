@@ -1,0 +1,39 @@
+# What must always be true of the outcomes of a failed try, as agreed with the maintainer in chat on 2026-12-03 (release
+# 7b of stage 7; RL-1 to RL-12, RL-17 and RL-18 are in reliable-io.yaml). Each row is checked by the tests marked
+# @pytest.mark.invariant("RL-<n>"); the proof's ledger is built from their results. Changing a row's words needs the
+# maintainer's approval first.
+#
+# Words used in the rows: an item is one pass of a Loop, one line of a Splitter, or one run of the blocks after a
+# Merger set to each line as it finishes. A try is one attempt at an item, or at a block by its own Retry.
+feature: Outcomes of a failed try
+agreed: 2026-12-03
+# The maintainer's own words that led to these rows, with the date they were said.
+asked:
+  - date: 2026-11-11
+    # The plan's outcomes design: a block that changes something outside records how far a failed try got (nothing
+    # done, part done and known, may have happened); an automatic retry never repeats a "may have happened".
+    words: "yes, outcomes becoming a design concept on itself"
+  - date: 2026-12-03
+    # Q1 two releases (these rows in 7b); Q4 the defaults, API Request's timeout 60 seconds among them.
+    words: "1. I am ok with A 2. A 3. A 4. Ok with your defaults 5. A or B (Ask the user, what I mention above)"
+  - date: 2026-12-03
+    # RL-13 to RL-16 as drafted.
+    words: "I am ok with the rest"
+# The proofs on screen of this feature: the modules in tests/proofs whose names start so.
+proofs: [test_proof_outcomes]
+rows:
+  RL-13: >-
+    These blocks record how far a failed try got: "nothing done", "part done" (and which part), or "may have happened":
+    Send Email; Move Files, Copy Files and Delete Files; API Request with POST, PUT, PATCH or DELETE; Run Query with
+    anything other than a SELECT; SSH commands.
+  RL-14: >-
+    "Nothing done" is tried again freely. "Part done" carries on with the rest and never redoes the part that was done.
+    "May have happened" is never repeated by itself, unless the block is marked "safe to repeat". That box is off by
+    default.
+  RL-15: >-
+    An item stopped by "may have happened" is reported as "needs you", with what may have happened and when. Trying it
+    again by hand asks first, for example "may already have been sent at 09:02; send again?".
+  RL-16: >-
+    API Request: an error 429 or any 500-599 answer is tried again after the wait the server asks for (Retry-After,
+    seconds or a date), but never past the give-up time. Send Email is tried again only while the mail server has not
+    yet accepted the message.
