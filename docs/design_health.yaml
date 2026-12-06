@@ -21,7 +21,6 @@ baseline:
   - taskloom/editor/window.py:MainWindow.run_flow  # 33 decision points, 64 lines
   - taskloom/engine.py:_Runner._gather  # 48 decision points, 59 lines
   - taskloom/engine.py:_Runner._run_block  # 27 decision points, 68 lines
-  - taskloom/engine.py:_Runner._run_loop  # 50 decision points, 99 lines
   - taskloom/engine.py:_Runner._run_per_line  # 98 decision points, 149 lines
   - taskloom/engine.py:_Runner.run  # 44 decision points, 69 lines
   - taskloom/engine.py:_only_inputs  # 26 decision points, 27 lines

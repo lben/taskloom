@@ -1,0 +1,34 @@
+# The design decisions of reliable queries and groups, one line each (read by packaging/proof_pdf.py): what was chosen,
+# and when to look at it again.
+- chosen: 'One model of a group''s items, rounds.Rounds (pure, no threads, every event given the time), decides which try starts when for all three groups: a Loop''s items, a Splitter''s lines and a Merger''s each-line runs; one driver, engine._Group, runs it in each, and TLC checks the same rules in specs/formal/ItemRounds.tla.'
+  revisit_if: a group needs a rule the model cannot state, such as an item that depends on another.
+- chosen: 'The run has one clock (rounds.Clock; a fake one in tests): the waits between rounds, a block''s own Retry wait and Context.wait are on it, so Stop wakes them all at once; a block''s Timeout stays on real time.'
+  revisit_if: a block needs its Timeout counted on the fake clock in tests.
+- chosen: 'A block that does not end when Stop is pressed gets 1.5 s (STOP_GRACE_SECONDS), so the run ends within RL-8''s 2 s; on a Timeout it gets 2 s, or its own stop_seconds.'
+  revisit_if: blocks that end on Stop need longer than 1.5 s on a slow PC.
+- chosen: 'An error is NEVER (with why), LATER or UNSENT (failkind.py), and one rule, engine._not_again, says whether it is tried again, by the block''s own Retry and by a group alike; a block that may change something outside (changes_outside) is tried again only when it sent nothing.'
+  revisit_if: a block can tell that what it sent was not done, so it could be tried again safely.
+- chosen: The flow's own Python code (Python Code, Local and Global reusable blocks) is tried again after the others only when its block's own Retry is on.
+  revisit_if: users ask for their own code to be tried again without a Retry of its own.
+- chosen: 'Run Query''s query is watched by a thread of its own (jdbc._watch) that cancels it at the database on Stop or Timeout and closes the connection if it has not ended within 10 s; a Timeout waits its stop_seconds (12 s), and a query that may still run then fails, NEVER, so no new try starts beside it.'
+  revisit_if: a database is found that neither cancels nor drops the query when its connection is closed.
+- chosen: 'Each connection has its own login time limit (login_timeout, 30 s unless set, set in Connections…): getConnection runs in a thread of its own that is given up after it; DriverManager.setLoginTimeout, one for the whole Java VM, is never called.'
+  revisit_if: a driver keeps logging in after it was given up and holds something a later login needs.
+- chosen: 'Run Query writes its result to result.parquet.part and renames it only once every row came, so a stopped or timed-out query leaves no result that looks whole.'
+  revisit_if: a result must be read while it is still being written.
+- chosen: 'The Log has one line per end of a try (which item, which try, why, what next and when) and one for a give-up and for Stop; waiting writes nothing.'
+  revisit_if: users cannot tell that a long wait is going on.
+- chosen: 'A group that ended with failed items in "go on with the others" or "try it again after the others" fails, but passes on what worked on its normal output and a list of the failed ones (item or line, index, error, tries) on its error output; in "stop" it passes nothing on.'
+  revisit_if: a flow needs the good part to go on without the block counting as failed.
+- chosen: 'A Loop''s items'' records are written as each item ends, not when the Loop returns, so after a crash Run from this block on knows which items finished (engine.unfinished_items) and asks: carry on, each unfinished item from the block where it stopped, or run all again; on the command line --all-items, for a Loop only, runs all again.'
+  revisit_if: a Splitter's lines or a Merger's runs are asked to carry on too.
+- chosen: 'A Merger has no Retry and no Timeout in Properties, in either mode: it does no work of its own; a flow file that sets them gets a warning from Validate, not an error, so scheduled flows keep running.'
+  revisit_if: a Merger is given work of its own.
+- chosen: 'The give-up time is counted from the end of round 1 and limits only the tries again: every item always gets its first try (choice 1A).'
+  revisit_if: a group must end at a set time even before all its items had their first try.
+- chosen: 'If one fails is "stop" by default on a Loop, a Splitter''s lines and a Merger''s each-line runs alike, as before the stage (choice 2A).'
+  revisit_if: most flows set another mode.
+- chosen: 'Tries and Give up after refuse an emptied box (never_empty) instead of going back to their defaults, so a group always ends; durations are edited as written (0, 30s, 10m, 2h).'
+  revisit_if: users expect an emptied box to mean the default.
+- chosen: 'Properties shows the worst case in one sentence (rounds.worst_case), the tries and the give-up time without the wait, as the wait never makes a group last longer than its give-up time.'
+  revisit_if: the wait is allowed past the give-up time.

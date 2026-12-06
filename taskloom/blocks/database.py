@@ -2,10 +2,42 @@
 
 from __future__ import annotations
 
-from .. import jdbc
+import re
+import time
+
+from .. import failkind, jdbc
 from ..block import Block, fields, ports
 from ..params import to_qmark
+from ..rounds import in_words
 from ..table import Table
+
+# The first word of a query that only reads (after its comments); a WITH reads only without these in it.
+_READS = {"select", "with", "values", "show", "describe", "explain"}
+_WRITES = re.compile(r"\b(insert|update|delete|merge)\b", re.I)
+# Vendor codes of a wrong password or a locked account where the SQLState class is not 28: Oracle's ORA-01017, H2's
+# and MySQL's 28000, SQL Server's 18456.
+_LOGIN_CODES = {1017, 28000, 18456}
+
+
+def _refused(error) -> str | None:
+    """Why another try of the query cannot help when the database refused it so (a java.sql.SQLException's SQLState
+    class or vendor code); None for any other error."""
+    if not hasattr(error, "getSQLState"):
+        return None
+    state = str(error.getSQLState() or "")
+    if state.startswith("28") or int(error.getErrorCode()) in _LOGIN_CODES:
+        return "a wrong password or a locked account"
+    return "the database refused the query as wrong" if state.startswith("42") else None
+
+
+def _marked(error, kind: str, why: str):
+    """`error` with its kind (failkind). A Java exception takes no mark of its own: a RuntimeError telling it, raised
+    from it, takes it instead."""
+    if hasattr(error, "getStackTrace"):  # (java.lang.Throwable's)
+        wrapped = RuntimeError(str(error))
+        wrapped.__cause__ = error
+        error = wrapped
+    return failkind.mark(error, kind, why)
 
 
 class RunQuery(Block):
@@ -39,6 +71,20 @@ class RunQuery(Block):
 --   select * from customers where region in (:regions)
 --
 -- What goes out: result, the rows the query gives, as a table."""}
+    # On its Timeout the query is cancelled at the database, and its connection closed 10 s later if it goes on
+    # (jdbc._watch): the block gets that long to end, and is not tried again if it still has not.
+    stop_seconds = jdbc.CANCEL_GRACE + 2
+    still_running = "its query may still be running at the database"
+    timeout_from_query = True  # (logging in has the connection's login limit: RL-12)
+
+    def timed_out(self, seconds: float) -> str:
+        return f"the query ran past its Timeout of {in_words(seconds)} and was cancelled"
+
+    @classmethod
+    def changes_outside(cls, config) -> bool:
+        sql = re.sub(r"--[^\n]*|/\*.*?\*/", " ", config["sql"] or "", flags=re.S)
+        first = re.match(r"\W*(\w*)", sql).group(1).lower()
+        return first not in _READS or first == "with" and _WRITES.search(sql) is not None
 
     def run(self, ctx, params=None):
         if params is not None and not isinstance(params, dict):
@@ -50,11 +96,22 @@ class RunQuery(Block):
             raise KeyError(f"no value for bind parameter(s): {', '.join(':' + n for n in missing)}")
         args = [a for n in names for a in (values[n] if isinstance(values[n], list) else [values[n]])]
         out = ctx.new_path("result.parquet")
-        conn = jdbc.connect(ctx.connection(self.config.connection), jdbc.all_jars(ctx.home.connections()),
-                            ctx.home.settings()["java_home"])
+        settings = ctx.connection(self.config.connection)
         try:
+            conn = jdbc.connect(settings, jdbc.all_jars(ctx.home.connections()), ctx.home.settings()["java_home"],
+                                self.config.connection)
+        except Exception as e:  # nothing was sent yet; a wrong password can never work
+            why = _refused(e)
+            raise _marked(e, failkind.NEVER if why else failkind.UNSENT, why or "")
+        try:
+            ctx.check_cancelled()  # told to stop while it logged in: nothing is sent, and the connection is closed
             ctx.sending_query(self.title, sql, names, values)
+            ctx.query_sent = time.monotonic()  # its Timeout counts from now
             rows = jdbc.query_to_parquet(conn, sql, args, out, self.config.chunk_size, ctx)
+        except Exception as e:
+            if why := _refused(e):
+                raise _marked(e, failkind.NEVER, why)
+            raise
         finally:
             conn.close()
         ctx.log(f"query returned {rows:,} rows")

@@ -18,6 +18,7 @@ import os
 import re
 from collections import Counter
 from pathlib import Path
+from textwrap import indent
 
 import pytest
 
@@ -59,7 +60,7 @@ def passes_on(shown: str) -> tuple[str, str]:
     return key, found[0]
 
 
-def merger(mode: str | None = None, same_time=None, x=900, y=0) -> dict:
+def merger(mode: str | None = None, same_time=None, x=900, y=0, if_one_fails: str | None = None) -> dict:
     """A Merger; a setting left out (None) as it is when the block is added."""
     config = {}
     if mode is not None:
@@ -67,11 +68,17 @@ def merger(mode: str | None = None, same_time=None, x=900, y=0) -> dict:
         config[key] = value
     if same_time is not None:
         config[setting(block_class(MERGER), "At the same time")] = same_time
+    if if_one_fails is not None:
+        key = setting(block_class(MERGER), "If one fails")
+        options = getattr(block_class(MERGER).config[key], "options", None) or []
+        found = [o for o in options if normal(o) == if_one_fails]
+        assert found, f"{if_one_fails!r} is not one of the choices of If one fails: {options}"
+        config[key] = found[0]
     return {"type": MERGER, "config": config, "ui": {"x": x, "y": y}}
 
 
-def each_line(same_time=None, x=900, y=0) -> dict:
-    return merger(EACH, same_time, x=x, y=y)
+def each_line(same_time=None, x=900, y=0, if_one_fails: str | None = None) -> dict:
+    return merger(EACH, same_time, x=x, y=y, if_one_fails=if_one_fails)
 
 
 def after(merger_id: str, spec: dict, dst: str, port: str = "input") -> str:
@@ -90,11 +97,33 @@ def python(code: str, inputs=("input",), outputs=("output",), x=0, y=0) -> dict:
             "ui": {"x": x, "y": y}}
 
 
-def line(name: str, value: str, seconds: float = 0.0, y=0, x=300) -> dict:
+def until_held(file: str, text: str) -> str:
+    """Python Code that waits (60 s at most) until `file` holds `text`."""
+    return ("import os, time\nfor _ in range(1200):\n"
+            f"    if os.path.exists({file!r}) and {text!r} in open({file!r}, encoding='utf-8').read():\n"
+            "        break\n    time.sleep(0.05)\n")
+
+
+def until_said(text: str) -> str:
+    """Python Code that waits (60 s at most) until the Merger merge said in the Log (the run history, history.db in
+    the Taskloom home) a line that starts with `text`; it fails if it never does."""
+    return ("import os, sqlite3, time\nfrom contextlib import closing\n"
+            "history = os.path.join(os.environ['TASKLOOM_HOME'], 'history.db')\nfor _ in range(1200):\n"
+            "    with closing(sqlite3.connect(history, timeout=30)) as db:\n"
+            "        said = db.execute(\"SELECT 1 FROM logs WHERE block = 'merge' AND instr(message, ?) = 1\",\n"
+            f"                          ({text!r},)).fetchone()\n"
+            "    if said:\n        break\n    time.sleep(0.05)\n"
+            f"else:\n    raise TimeoutError({'the Merger never said: ' + text!r})\n")
+
+
+def line(name: str, value: str, seconds: float = 0.0, y=0, x=300, held_until: tuple[str, str] | None = None) -> dict:
     """A line of one block, `name`: it notes each time it runs (ran_<name>.txt), waits `seconds`, writes "<name> done"
-    in the Log, then passes on `value`."""
-    return python(f"import time\nopen('ran_{name}.txt', 'a', encoding='utf-8').write('x')\ntime.sleep({seconds})\n"
-                  f"print('{name} done')\noutput = {value!r}", x=x, y=y)
+    in the Log, then passes on `value`. With `held_until` (a file, a text), it first waits until that file holds that
+    text: until a block that runs only once an earlier line's block ended wrote it there, so that one ended before
+    this one does, whatever the machine's speed."""
+    held = "" if held_until is None else until_held(*held_until)
+    return python(f"import time\nopen('ran_{name}.txt', 'a', encoding='utf-8').write('x')\n{held}"
+                  f"time.sleep({seconds})\nprint('{name} done')\noutput = {value!r}", x=x, y=y)
 
 
 def three(seconds=(0.0, 0.0, 0.0)) -> dict:
@@ -185,10 +214,12 @@ def test_the_blocks_after_the_merger_run_for_a_line_as_soon_as_it_finishes_while
 def test_at_the_same_time_is_1_when_left_out_the_runs_go_one_after_another_in_the_order_the_lines_finished(env):
     """Spec 1 (At the same time, default 1) and 2: left out, the runs after the Merger go one at a time, each starting
     once the one before it has ended, in the order the lines finished (the bottom line first here), not line order."""
-    blocks, edges = front({"load_a": line("load_a", "a", 0.7, y=-300), "load_b": line("load_b", "b", 0.45, y=0),
+    # The lines finish 0.9 s apart, and c's run lasts until both others have finished (a 0.25 s gap let a's line finish
+    # before b's on a loaded machine): b's and a's runs both wait, and b's goes first.
+    blocks, edges = front({"load_a": line("load_a", "a", 2.0, y=-300), "load_b": line("load_b", "b", 1.1, y=0),
                            "load_c": line("load_c", "c", 0.2, y=300)})
     merge = each_line()
-    blocks |= {"merge": merge, "work": python(TIMED.format(seconds={"a": 0.4, "b": 0.4, "c": 0.4}), x=1200)}
+    blocks |= {"merge": merge, "work": python(TIMED.format(seconds={"a": 0.4, "b": 0.4, "c": 3.0}), x=1200)}
     flow = flow_file(env.root / "flow.yaml", blocks, [*edges, after("merge", merge, "work")])
 
     result, _ = run(env, flow)
@@ -205,11 +236,21 @@ def test_at_the_same_time_runs_that_many_and_the_next_starts_as_soon_as_one_ends
     finished; the Loop's sliding window): four lines finish bottom first; with At the same time 2, the runs for d and
     c start as their lines finish; b's waits until c's ends (not rounds of 2), while d's still runs; a's starts when
     b's ends; never more than 2 at once."""
-    blocks, edges = front({"load_a": line("load_a", "a", 0.95, y=-450), "load_b": line("load_b", "b", 0.7, y=-150),
-                           "load_c": line("load_c", "c", 0.45, y=150), "load_d": line("load_d", "d", 0.2, y=450)})
+    # Held by the flow, not by gaps of real time (mutmut's slower code let them run out of order): each run of work
+    # notes in started.txt that it started; c's line ends only once d's run started, b's once c's run did, a's once
+    # the Merger said b's line arrived; c's run ends only once it said a's arrived (b's and a's runs both wait for
+    # their turn), d's only once a's run started (60 s at most: in rounds of 2, b's would start after d's ended).
+    blocks, edges = front({"load_a": python(until_said("load_b arrived") + "output = 'a'", x=300, y=-450),
+                           "load_b": python(until_held("started.txt", "c") + "output = 'b'", x=300, y=-150),
+                           "load_c": python(until_held("started.txt", "d") + "output = 'c'", x=300, y=150),
+                           "load_d": python("output = 'd'", x=300, y=450)})
     merge = each_line(2)
-    blocks |= {"merge": merge,
-               "work": python(TIMED.format(seconds={"a": 0.3, "b": 0.3, "c": 0.6, "d": 2.0}), x=1200)}
+    work = ("import json, time\nstart = time.perf_counter()\nopen('started.txt', 'a', encoding='utf-8').write(input)\n"
+            "if input == 'd':\n" + indent(until_held("started.txt", "a"), "    ")
+            + "if input == 'c':\n" + indent(until_said("load_a arrived"), "    ")
+            + "open(f'span_{input}.json', 'w', encoding='utf-8').write(json.dumps([start, time.perf_counter()]))\n"
+            "output = input")
+    blocks |= {"merge": merge, "work": python(work, x=1200)}
     flow = flow_file(env.root / "flow.yaml", blocks, [*edges, after("merge", merge, "work")])
 
     result, _ = run(env, flow)
@@ -219,8 +260,8 @@ def test_at_the_same_time_runs_that_many_and_the_next_starts_as_soon_as_one_ends
     assert sorted(t, key=lambda n: t[n][0]) == ["d", "c", "b", "a"], t  # the order the lines finished
     at_once = max(sum(1 for s, e in t.values() if s <= start < e) for start, _ in t.values())
     assert at_once == 2, t
-    assert t["b"][0] >= t["c"][1] - TICK and t["b"][0] - t["c"][1] < 0.5, t  # b's started as soon as c's ended ...
-    assert t["d"][1] - t["b"][0] >= 0.5, t  # ... while d's still ran
+    assert t["b"][0] >= t["c"][1] - TICK, t  # b's started once c's ended ...
+    assert t["b"][0] < t["d"][1], t  # ... while d's still ran
     assert t["a"][0] >= t["b"][1] - TICK and t["a"][0] < t["d"][1], t
 
 
@@ -347,11 +388,13 @@ def test_the_merger_writes_a_log_line_as_each_line_arrives(env):
 
 # --- 4: failures -----------------------------------------------------------------------------------------------------
 
-def test_a_failed_line_has_no_run_a_failed_run_stops_no_other_and_the_merger_fails_listing_both(env):
-    """Spec 4 (the specification's example): load_costs fails (no run after the Merger for it); report fails for
-    load_stock's line, which ends first: that stops neither load_sales' line nor its run. Once every line has been
-    dealt with, the Merger fails, its error listing both ("load_costs failed: ...; report failed for line load_stock:
-    ..."), through its error output; the run fails."""
+def test_a_failed_line_has_no_run_after_a_failed_run_no_new_run_starts_and_the_merger_fails_listing_them(env):
+    """Spec 4 (the specification's example) with RL-1 (If one fails left out: stop, the maintainer's choice 2A of
+    2026-12-03): load_costs fails (no run after the Merger for it); report fails for load_stock's line, which ends
+    first: load_sales' line, already running, runs on to its end, but no new run starts after that failure, so
+    load_sales' line gets no run and is not run. Once every line has been dealt with, the Merger fails, its error
+    listing both failures ("load_costs failed: ...; report failed for line load_stock: ...") and the run not run,
+    through its error output; the run fails."""
     blocks, edges = front({
         "load_sales": line("load_sales", "sales", 1.2, y=-300),
         "load_costs": python("import time\ntime.sleep(0.3)\nraise ValueError('no costs file today')", x=300),
@@ -371,18 +414,19 @@ def test_a_failed_line_has_no_run_a_failed_run_stops_no_other_and_the_merger_fai
 
     assert result.returncode == 1
     assert env.last_run() == (run_id, "failed")
-    assert {v: ran(env.root, f"report_{v}") for v in LINE_OF} == {"sales": 1, "costs": 0, "stock": 1}
+    assert {v: ran(env.root, f"report_{v}") for v in LINE_OF} == {"sales": 0, "costs": 0, "stock": 1}
     statuses = env.block_status(run_id)
     assert (statuses["load_sales"], statuses["load_costs"], statuses["load_stock"]) == ("success", "failed", "success")
-    sales_report = read_json(env.root / "report_sales.json")
     error = result_of(env, run_id, "merge")
     assert error["status"] == "failed", error
-    for words in ("load_costs failed", "no costs file today", "report failed for line load_stock", "no stock report"):
+    for words in ("load_costs failed", "no costs file today", "report failed for line load_stock", "no stock report",
+                  "not run"):
         assert words in error["error"], (words, error)
-    failure, failed_at = read_json(env.root / "failure.json")
+    failure, _ = read_json(env.root / "failure.json")
     assert failure["block"] == "merge" and "load_costs failed" in failure["error"] and \
         "report failed for line load_stock" in failure["error"], failure
-    assert failed_at > sales_report[1]  # once every line had been dealt with
+    t = block_spans(env, run_id)
+    assert t["on_failure"][0] >= t["load_sales"][1] - dt.timedelta(seconds=TICK), t  # once every line had ended
 
 
 def test_a_line_that_delivers_nothing_without_failing_has_no_run_and_the_mergers_log_says_so(env):
@@ -408,10 +452,11 @@ def test_a_line_that_delivers_nothing_without_failing_has_no_run_and_the_mergers
 # --- 5: running again from the Merger ---------------------------------------------------------------------------------
 
 def rerun_flow(folder: Path) -> Path:
-    """The three lines (each noting its runs) -> merge (each line) -> report, which fails for load_costs' line until
-    fixed.txt exists -> gather (all lines together) -> summary (summary.json)."""
+    """The three lines (each noting its runs) -> merge (each line; If one fails: go on with the others, so the other
+    lines' runs are made whichever fails first) -> report, which fails for load_costs' line until fixed.txt exists ->
+    gather (all lines together) -> summary (summary.json)."""
     blocks, edges = front(three())
-    merge, gather = each_line(), merger(x=1500)
+    merge, gather = each_line(if_one_fails="go on with the others"), merger(x=1500)
     report = ("import os\nopen(f'ran_report_{input}.txt', 'a', encoding='utf-8').write('x')\n"
               "if input == 'costs' and not os.path.exists('fixed.txt'):\n"
               "    raise ValueError('the costs report is late')\n"
@@ -918,17 +963,23 @@ def test_validate_refuses_a_block_run_once_per_line_by_two_mergers_naming_it_and
 def test_the_runs_go_in_the_order_the_lines_finished_also_when_the_merger_starts_after_some_have(env):
     """Spec 2 (in the order the lines finished): send, run once per line, also needs recipients, a slow block outside
     the lines (added last), so the Merger starts only once every line has ended: c, then b, then a. Its runs (At the
-    same time 1) and its "arrived" Log lines still go c, b, a."""
+    same time 1) and its "arrived" Log lines still go c, b, a. (In each line, a block after its first one notes in
+    ended.txt that it ended: b ends only once C is there, a once B is; recipients waits until A is, then 0.5 s.)"""
     merge, close = each_line(), merger(x=1500)
     blocks = {"manual": MANUAL, "load": LOAD, "split": SPLIT,
-              "a": line("a", "A", 0.9, y=-200), "b": line("b", "B", 0.5, y=0), "c": line("c", "C", 0.1, y=200),
+              "a": line("a", "A", y=-200, held_until=("ended.txt", "B")),
+              "b": line("b", "B", y=0, held_until=("ended.txt", "C")), "c": line("c", "C", y=200),
+              **{f"{b}_ended": python("open('ended.txt', 'a', encoding='utf-8').write(input)", outputs=(), x=600, y=y)
+                 for b, y in (("a", -100), ("b", 100), ("c", 300))},
               "merge": merge,
               "send": python("open('sent.txt', 'a', encoding='utf-8').write(input)\noutput = input",
                              ("input", "to"), x=1200),
               "close": close,
-              "recipients": python("import time\ntime.sleep(1.5)\noutput = 'all'", inputs=(), x=900, y=400)}
+              "recipients": python(until_held("ended.txt", "A") + "time.sleep(0.5)\noutput = 'all'", inputs=(), x=900,
+                                   y=400)}
     edges = ["manual.start -> load.after", "manual.start -> recipients.after", "load.output -> split.value",
              *(f"split.lines -> {b}.input" for b in "abc"), *(f"{b}.output -> merge.lines" for b in "abc"),
+             *(f"{b}.output -> {b}_ended.input" for b in "abc"),
              after("merge", merge, "send"), "recipients.output -> send.to", "send.output -> close.lines"]
     flow = flow_file(env.root / "flow.yaml", blocks, edges)
 
@@ -974,10 +1025,12 @@ RUNS_AGAIN = {"line_order": ("line order", "ABC"), "the_order_they_finished": ("
 def test_running_again_from_the_merger_goes_in_line_order_or_in_the_order_the_lines_finished_as_set(env, order, how):
     """The user's choice (2026-11-03): running again from the Merger (or only it), the runs it does again go in line
     order, top to bottom as on the canvas (the default), or, as its setting Runs again in says, in the order the lines
-    finished in the run it carries on from. Here a (top) finished last and c (bottom) first; the flow file lists them
-    in neither order."""
+    finished in the run it carries on from. Here a (top) finished last and c (bottom) first (b ends only once send's
+    run for c has written C, a once the one for b has written B); the flow file lists them in neither order. If one
+    fails is go on with the others, so the first run makes all three runs (each fails) and all three are done
+    again."""
     shown, expected = order
-    merge = each_line()
+    merge = each_line(if_one_fails="go on with the others")
     cls = block_class(MERGER)
     key = setting(cls, "Runs again in")
     options = getattr(cls.config[key], "options", None)
@@ -987,7 +1040,8 @@ def test_running_again_from_the_merger_goes_in_line_order_or_in_the_order_the_li
     else:
         assert normal(cls.config[key].default) == "line order"
     blocks = {"manual": MANUAL, "load": LOAD, "split": SPLIT,
-              "c": line("c", "C", 0.1, y=200), "a": line("a", "A", 0.9, y=-200), "b": line("b", "B", 0.5, y=0),
+              "c": line("c", "C", y=200), "a": line("a", "A", y=-200, held_until=("sent.txt", "B")),
+              "b": line("b", "B", y=0, held_until=("sent.txt", "C")),
               "merge": merge,
               "send": python("open('sent.txt', 'a', encoding='utf-8').write(input)\nimport os\n"
                              "if not os.path.exists('fixed.txt'): raise ValueError('not yet')\noutput = input", x=1200)}

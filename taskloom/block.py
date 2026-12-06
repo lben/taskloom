@@ -14,6 +14,16 @@ AFTER = "after"
 # succeeded, to connect to another block's `after`.
 DONE = "done"
 RESERVED_INPUTS, RESERVED_OUTPUTS = {AFTER}, {DONE, "error"}
+_DURATION = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*(ms|s|m|h)?\s*$")
+_UNITS = {"ms": 0.001, "s": 1, "m": 60, "h": 3600, None: 1}
+
+
+def parse_duration(value) -> float:
+    """A time as written (30, 500ms, 30s, 10m or 2h), in seconds."""
+    match = _DURATION.match(str(value))
+    if not match:
+        raise ValueError(f"invalid duration {value!r} (examples: 30, 500ms, 30s, 10m, 2h)")
+    return float(match.group(1)) * _UNITS[match.group(2)]
 
 
 class ports:
@@ -49,6 +59,8 @@ class fields:
         # with the flow parameter `name` or, but in SQL code, the value arriving at the block's own input `name`.
         # Code is templated in SQL and in text (e.g. a web request's body).
         template = False
+        # Emptying its box in Properties is refused, coerce("") saying why, instead of setting it back to its default.
+        never_empty = False
 
         def __init__(self, default=None, required: bool | None = None, help: str = "", label: str = "",
                      examples=(), only_if: dict | None = None, writes: bool = False):
@@ -116,6 +128,13 @@ class fields:
             if value not in self.options:
                 raise ValueError(f"expected one of {self.options}, got {value!r}")
             return value
+
+    class Duration(Field):
+        """A time: 30 (seconds), 500ms, 30s, 10m or 2h (parse_duration); the block gets it in seconds, the flow file
+        keeps it as written. No placeholders."""
+
+        def coerce(self, value):
+            return parse_duration(value)
 
     class Code(Field):
         def __init__(self, language: str, default=None, script: bool = False, **kw):
@@ -293,9 +312,29 @@ class Block:
     # Start blocks (Manual Start, Schedule) begin a run; see taskloom/blocks/triggers.py.
     is_trigger: bool = False
     has_done: bool = False  # a `done` output too (see above)
+    # Runs the flow's own Python code (Python Code, reusable blocks): an error in it is tried again only when the
+    # block's Retry is on.
+    own_code: bool = False
+    # Once its Timeout ran out: the seconds it gets to end, and why it is not tried again if it still has not (None:
+    # it is, as its Retry says).
+    stop_seconds: float = 2.0
+    still_running: str | None = None
+    # Its Timeout is the time limit for its query alone (Run Query, RL-12): it counts from when run() sends the query
+    # (ctx.query_sent), not while it logs in, which only the connection's login limit ends.
+    timeout_from_query: bool = False
 
     def __init__(self, config: dict):
         self.config = SimpleNamespace(**config)
+
+    def timed_out(self, seconds: float) -> str:
+        """Its error once its Timeout of `seconds` ran out."""
+        return f"timed out after {seconds:g} s"
+
+    @classmethod
+    def changes_outside(cls, config) -> bool:
+        """Whether running it with `config` may change something outside (send a message, write to a database), so
+        that a try that failed once it had sent something is not tried again (see taskloom/failkind.py)."""
+        return False
 
     @classmethod
     def ports(cls, config: dict) -> tuple[dict, dict]:

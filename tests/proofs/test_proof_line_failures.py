@@ -1,7 +1,7 @@
-"""Proofs: what ends a Splitter's line, and what could never end. A failed line stops no other line and fails the
-Merger, naming it; after a fix, Run from here runs only that line, the Merger and what follows; Stop cancels every line
-at once. Validate refuses a layout that could never finish, and the layouts not supported yet, naming each. See
-README.md here."""
+"""Proofs: what ends a Splitter's line, and what could never end. A failed line cancels no other line (by default no
+new one starts after it) and fails the Merger, naming it; after a fix, Run from here runs only that line, the Merger
+and what follows; Stop cancels every line at once. Validate refuses a layout that could never finish, and the layouts
+not supported yet, naming each. See README.md here."""
 
 import datetime as dt
 import json
@@ -287,8 +287,9 @@ def settled(win, qtbot):
 # --- 1: a failed line, Run from here, Stop -----------------------------------------------------------------------------
 
 def test_a_failed_line_stops_no_other_line_and_run_from_here_reruns_only_it(proof, win, qtbot, tmp_path, monkeypatch):
-    p = proof("A failed line stops no other line; after a fix, Run from here runs only it", ASKED)
-    p.idea("When a line of a Splitter fails, the other lines go on to their end: nothing is cancelled. The Merger then "
+    p = proof("A failed line cancels no other line; after a fix, Run from here runs only it", ASKED)
+    p.idea("When a line of a Splitter fails, the lines already running go on to their end: nothing is cancelled. By "
+           "default (If one fails: stop) no new line starts after it; here all three start at once. The Merger then "
            "fails, saying which line failed and why (“load_costs failed: …”), in the Log too, and the blocks after it "
            "do not run. The lines that succeeded keep what they made.")
     p.idea("Once you have fixed what failed, right-click the failed block and choose Run from this block on, with the "
@@ -297,8 +298,9 @@ def test_a_failed_line_stops_no_other_line_and_run_from_here_reruns_only_it(proo
     p.idea("Stop ends every line at once: each running block is cancelled, and so is the run.")
     p.why_simplest("A line is the blocks after one of the Splitter's connections. Its blocks run one after another, "
                    "as in any flow, while the other lines run beside it. A failure already stopped only the blocks "
-                   "after the failed one: in a line, those are the rest of that line. So the other lines go on by the "
-                   "very rule that was already there; nothing new decides it.")
+                   "after the failed one: in a line, those are the rest of that line. So the lines running go on by "
+                   "the very rule that was already there; the Splitter's If one fails says only what comes after a "
+                   "failure (by default, no new line starts).")
     p.why_simplest("The Merger waits for every line it joins. When a line has delivered nothing because a block in it "
                    "failed, the Merger fails with that block's error, named, where any other block would just be "
                    "skipped: you see at once which line to fix, and why.")
@@ -307,7 +309,7 @@ def test_a_failed_line_stops_no_other_line_and_run_from_here_reruns_only_it(proo
                    "load_costs, so they do not run again; what they made is kept with that run.")
     p.alternative("Cancel the other lines as soon as one fails",
                   "Work already half done in them would be thrown away, and you would have to run them again after "
-                  "the fix. As agreed with you, nothing is cancelled silently: the other lines finish and keep what "
+                  "the fix. As agreed with you, nothing is cancelled silently: the lines running finish and keep what "
                   "they made.")
     p.alternative("Let the Merger pass on the lines that succeeded, and leave out the one that failed",
                   "The blocks after it would then run on part of the data, and the run could look as if all were well. "

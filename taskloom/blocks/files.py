@@ -17,7 +17,7 @@ import stat
 from collections import Counter
 from contextlib import ExitStack
 
-from .. import ssh
+from .. import failkind, ssh
 from ..block import IDENTIFIER, Block, fields, ports
 
 CHUNK = 1 << 20
@@ -208,8 +208,17 @@ def _copy_file(src_fs, src, dst_fs, dst, ctx):
             fout.write(chunk)
 
 
+def _source(config) -> str:
+    """The Source setting, which a copy or move cannot do without: left empty (e.g. by a parameter), it can never
+    work."""
+    if not config.source.strip():
+        raise failkind.mark(ValueError("Source is empty: there is nothing to copy or move"), failkind.NEVER,
+                            failkind.MISSING)
+    return config.source
+
+
 def _copy(ctx, config, move: bool) -> list[str]:
-    source, destination = config.source, config.destination
+    source, destination = _source(config), config.destination
     with ExitStack() as stack:
         src_fs, src_where = _open_location(ctx, config.source_server, stack)
         dst_fs, dst_where = _open_location(ctx, config.destination_server, stack)

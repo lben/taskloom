@@ -44,6 +44,22 @@ def load_row(env, run_id: int) -> tuple:
     return env.query("SELECT status, attempts, error FROM blocks WHERE run_id=? AND block='load'", run_id)[0]
 
 
+# --- 0. well within its Timeout: it is never stopped ----------------------------------------------------------------
+
+def test_a_block_that_ends_well_within_its_timeout_succeeds_and_its_log_says_nothing_of_a_timeout(env):
+    result = env.taskloom("run", load_flow(env, """
+        for _ in range(5):
+            ctx.wait(0.1)  # it watches for the stop as it works, for half a second of its minute
+        output = 'loaded'
+    """, timeout="1m"))
+
+    run_id, status = env.last_run()
+    assert load_row(env, run_id) == ("success", 1, None)
+    assert (env.root / "report.txt").read_text(encoding="utf-8") == "loaded"  # its output went on
+    assert not [line for line in logs(env, run_id, "load") if "timed out" in line], logs(env, run_id, "load")
+    assert (result.returncode, status) == (0, "success"), result.stderr
+
+
 # --- 1. finished in the grace, never having seen the stop: it keeps its result --------------------------------------
 
 def test_an_email_whose_server_answers_in_the_grace_is_sent_once_and_the_block_succeeds(env, smtp):

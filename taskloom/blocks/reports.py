@@ -335,6 +335,10 @@ class SendEmail(Block):
                                  examples=["out/email_{{day:%Y-%m-%d}}.eml", "sent/report.eml"]),
     }
 
+    @classmethod
+    def changes_outside(cls, config) -> bool:
+        return True  # (once the mail server has the message, it may send it)
+
     def run(self, ctx, body=None, attachments=None, subject=None):
         c = self.config
         subject = str(subject) if subject is not None else c.subject

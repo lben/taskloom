@@ -478,7 +478,10 @@ taskloom editor examples/daily-sales-report.yaml
   `META-INF/services/java.sql.Driver`): when the jar names several, you choose one; when it
   names none (an older driver), a note under the Driver class says so and you type it. A
   class you typed is replaced only if you say so. A typed path that does not exist is named
-  under the jar field.
+  under the jar field. **Login time limit (seconds)** is how long a database connection gets
+  to log in (empty: 30 seconds), for every block that uses that connection and for **Save and
+  test connection**; past it, the error says so: `could not log in to warehouse within 30 s`.
+  A limit that is not a whole number of seconds, 1 or more, is refused, and nothing is saved.
 - Java gets the jars of every database connection at once (one class path), so a
   connection whose own jars do not hold its driver class can still connect through another
   connection's jars. Tools → Connections warns about it on that connection, naming the
@@ -602,6 +605,26 @@ edges:
   long it waits (`⏱ waits 90 s`) and, while it waits, counts down the time left
   (`⏱ 00:01:29 left`), as a Schedule block's line counts down to its next run.
 - Every block has an `error` output; connect it to handle failures.
+- **Retry** (`retry:` above) tries a failed block again in place, after the delay its policy
+  says, up to its `max_attempts`. An error that can never work is not tried again, and the Log
+  says why (`attempt 1/5 failed: …; not tried again: a wrong password or a locked account`): a
+  query the database refuses as wrong, a wrong password or a locked account, an HTTP answer
+  from 400 to 499 other than 408 and 429, a missing setting. A block that may change
+  something outside is tried again only when it failed before it sent anything (e.g. it could
+  not connect);
+  otherwise `not tried again: it may already have happened`. Those blocks are Send Email, SSH
+  Command, Start and Stop Remote Process, an API Request that sends POST, PUT, PATCH or DELETE,
+  and a Run Query whose SQL does not start with `select`, `with`, `values`, `show`,
+  `describe` or `explain` (or a `with` that inserts, updates, deletes or merges).
+- **Run Query's Timeout** is the time limit for the query itself (none unless set). Stop or
+  the Timeout cancels the query at the database, and a cancelled query writes no result. Past
+  its Timeout the block fails: `the query ran past its Timeout of 5 minutes and was
+  cancelled`; Stop says `the query was cancelled: Stop was pressed` in the Log. If the
+  database does not let go of the query within 10 seconds, its connection is closed; a block
+  whose query still has not ended then is not tried again (`its query may still be running at
+  the database`), so a new try never starts while the old query may still be running. Logging
+  in has its own limit, the connection's Login time limit (30 seconds unless changed; see
+  Connections under The editor).
 - Results stream to Parquet on disk, so millions of rows never sit in memory.
 - **Typed values** (double-click an input with no line, see *The editor*): a block's
   `inputs:` holds a value of its own for an input, with its type (those of flow parameters):
@@ -693,7 +716,9 @@ refuses it.
   with two or more lines, each block gets its own copy of what it
   receives, so no line can change another's data.
 - The blocks outside the lines run one at a time, in the flow's order, as in a flow without
-  a Splitter; a Splitter left at one line runs it so too. While one of them waits for the
+  a Splitter; a Splitter left at one line runs it so too when its If one fails is *stop* (with
+  the other two choices that line runs as a line, so its If one fails holds). While one of
+  them waits for the
   lines (the Merger), a block after it that need not wait runs meanwhile: a line may be
   waiting for it.
 - The **Merger** passes on its lines as its **Passes on** says. *All lines together* (as the
@@ -702,16 +727,23 @@ refuses it.
   output}`, named as Python Code names inputs from several blocks: the block's name, or
   `block.output` when a block connects several of its outputs (also with only one line
   connected). *Each line as it finishes* is below.
-- **A failed line** stops no other line: the others run to their end, nothing is cancelled.
-  The Merger then fails, saying which (`load_costs failed: …`, in the Log too), and what
-  follows it does not run; its error output handles that as any block's. A line that delivered
+- **A failed line**: the Splitter's **If one fails** says what happens (see *If one fails*
+  below). *Stop* (as the block is added): no new line starts, the lines already running run to
+  their end (nothing is cancelled), and the lines that never started are skipped (`not run:
+  another line failed`). The Merger then fails, saying which (`load_costs failed: …`, in the Log
+  too), and what follows it does not run; its error output handles that as any block's. *Go on
+  with the others* runs every line; *try it again after the others* then tries the failed ones
+  again, each from the block that failed. A line that still failed makes the Merger fail all
+  the same, but it passes on `{line name: output}` of the lines that worked, so what follows
+  runs with them, and its error output lists the failed lines. A line that delivered
   nothing without failing (an If sent it nowhere) makes the Merger skipped, saying which. The
   lines that succeeded keep their outputs: once you have fixed the failed block, right-click
   it > **Run from this block on, with the same inputs** (`taskloom run flow.yaml --from
   load_costs --inputs-from 12`) runs it, the rest of its line, the Merger and what follows;
   the other lines do not run again, their kept outputs reach the Merger. **Run only this
   block** on the Merger gets the lines' kept outputs.
-- Stop cancels every running line at once; a block's Timeout ends only that block.
+- Stop cancels every running line at once, and the lines it ended show as stopped, not
+  failed; a block's Timeout ends only that block.
 - **Validate** (F7, `taskloom validate`, `taskloom check`) refuses, before any run, a layout
   that could never finish, naming the connection: one after another (or at the same time
   with an At most at once lower than the number of lines), a connection from a later line
@@ -722,7 +754,10 @@ refuses it.
   that feed each other both ways. It warns
   about a Splitter with fewer than two lines and a Merger with fewer than two connections
   (except one that closes the runs of a Merger set to *each line as it finishes*: with one
-  connection it joins every one of those runs).
+  connection it joins every one of those runs). It warns, too, about a Merger given a
+  `retry` or a `timeout` in its flow file: a Merger does no work of its own, so they could
+  never help, and the run does not use them (Properties offers no Retry and timeout box for
+  it, in either mode).
 - **A run that cannot go on** never waits forever, whatever its layout: once no block is
   running and every block still to run waits for something no block can bring any more (a
   line's turn that never comes, what a block that cannot start makes), the run ends within
@@ -747,10 +782,18 @@ refuses it.
   it; after the run, each block after it shows how its runs ended (`✓ 2 ✕ 1`), and hovering
   it shows the last one's result, saying which line.
 - A line that failed, or delivered nothing (`route has no run: it delivered nothing`), has
-  no run after the Merger; a run that fails stops no other line's run. Once every line has
-  been dealt with, the Merger fails if a line or a run failed, listing them (`load_costs
-  failed: …; report failed for line load_stock: …`), through its error output, and what
-  follows it does not run. After a fix, right-click the Merger > **Run from this block on,
+  no run after the Merger. When a run fails, the Merger's own **If one fails** (shown for this
+  mode) says what happens, as for a Loop's items (see *If one fails* below): *stop* (as it is
+  added): no new run starts, and the runs already going run to their end; *go on with the
+  others*: the other runs all go; *try it again after the others*: as go on, then each failed
+  run is tried again, from the block that failed. It tries again only its runs, never a line:
+  a line is tried again by its Splitter's If one fails, and its run starts once it worked.
+  Once every line has been dealt with, the Merger fails if a line or a run failed, listing
+  them (`load_costs failed: …; report failed for line load_stock: …`), through its error
+  output. In *stop*, what comes after its runs does not run; with the other two, the runs that
+  worked pass on what they gave (a Merger that closes them gets `{line name: what that run
+  gave it}` for those lines only), and its error output lists the failed lines and runs. After
+  a fix, right-click the Merger > **Run from this block on,
   with the same inputs** (`taskloom run flow.yaml --from merge --inputs-from 12`) runs again
   only the runs that failed or did not run: the lines do not run again (their kept outputs
   are used), the other runs keep their results. On a block run once per line, Run only this
@@ -820,19 +863,110 @@ edges:
   (`✓ 2 ✕ 1`), and hovering it shows the last item's result, saying which item it was. The
   run history keeps every item's Log lines.
 - **A failed item**: an item fails when one of its blocks fails and no error output inside the
-  Loop handles it. Then no new item starts, the items running finish, and the Loop fails,
-  listing the failed items with their errors (`2 of 5 items failed: item 2 (load failed: …),
-  item 4 (load failed: …); 1 not run`), through its error output; the blocks after its results
-  are skipped, as after any failure. Stop cancels every running item at once.
+  Loop handles it. The Loop's **If one fails** then says what happens (see *If one fails*
+  below). *Stop* (as the Loop is added): no new item starts, the items running finish, and the
+  Loop fails, listing the failed items with their errors (`2 of 5 items failed: item 2 (load
+  failed: …), item 4 (load failed: …); 1 not run`), through its error output; the blocks after
+  its results are skipped, as after any failure. *Go on with the others* runs every item, and
+  *try it again after the others* then tries the failed ones again. If some still failed, the
+  Loop fails all the same, but its **results** holds the results of the items that worked (in
+  item order; `[]` if none did), so the blocks after it run with them, and its error output
+  lists the failed items. Stop cancels every running item at once; they show as stopped, not
+  failed.
 - **Running again**: once you have fixed the cause, right-click the Loop > **Run from this
-  block on, with the same inputs** (`taskloom run flow.yaml --from each --inputs-from 12`): it
-  runs again only the items that failed or did not run, the others keeping their results from
-  that run, then what follows the Loop (**Run only this block** on the Loop does the same,
-  without what follows). Run from here and Run only this block are not offered
-  on a block inside a Loop yet: right-click the Loop.
+  block on, with the same inputs** (`taskloom run flow.yaml --from each --inputs-from 12`).
+  When the Loop did not finish all its items in that run (an item failed, Stop was pressed,
+  Taskloom crashed or the PC lost power), it asks first, e.g. `each did not finish all its
+  items in run #12: 3 of 10 done, 1 failed, 1 stopped, 5 not run.` **Carry on** (the default)
+  runs only the items that did not finish, each from the block where it stopped: its blocks
+  that worked there keep their results, and so do the items that finished. **Run all again**
+  runs every item from the start. **Cancel** runs nothing. Then what follows the Loop runs.
+  When every item finished, every item runs again, unasked. From a terminal, `--from` on a
+  Loop carries on, and `--all-items` runs every item again (on any other block it is refused:
+  `--all-items is for --from or --only on a Loop`). **Run only this block** on the Loop carries
+  on, without asking and without what follows. After a crash, open the run first with Run
+  history → **Load run state** (a crashed run shows as failed there), then run from the Loop.
+  A block inside whose results were not kept (e.g. they held a password) runs again, and the
+  Log says so (`load runs again: its results were not kept`). Run from here and Run only this
+  block are not offered on a block inside a Loop yet: right-click the Loop.
 - Validate also warns when a block inside writes or copies to a path with no `{{placeholder}}`
   (every item would write the same file), and when the Loop's results is connected but its
   result is not.
+
+### If one fails: when an item, a line or a run fails
+
+A Loop's items, a Splitter's lines and the runs after a Merger set to *each line as it
+finishes* share one setting, **If one fails**, for when one of them fails. Below, an *item*
+is any of the three, and a *try* is one attempt at an item.
+
+- *Stop* (as the block is added): after a failure no new item starts, and the items running
+  finish. The block fails; items that never started are shown as "not run".
+- *Go on with the others*: a failed item never stops or delays another item. At the end the
+  block says which items failed and why. The results of the items that worked go out on its
+  normal output (a Loop's `results`, a Merger's `value`), and a list of the failed items with
+  their errors goes out on its error output, so a flow can use the good part and report the
+  bad part. The block still ends failed: with its error output connected, that is handled
+  and the run succeeds; without, the run fails.
+- *Try it again after the others*: as *go on with the others*, in rounds. Round 1: every item
+  gets its first try. Once round 1 is fully done, round 2: every item that failed gets another
+  try, in its original order, still at most N at once. Then round 3 for the items that failed
+  again, and so on, up to **Tries** per item. Before its next try, a failed item waits
+  **Wait**, counted from its own failure; if the other items took longer than that, it starts
+  at once. Every item always gets its first try: **Give up after** limits only the tries
+  again, counted from the end of round 1. Once it is reached, no new try starts (a try under
+  way runs to its end), and the items still failing are reported as in *go on with the
+  others*.
+- **Tries** (3 unless changed: a whole number, 1 or more, the first try included), **Wait**
+  (1 minute unless changed; 0: as soon as the others have had their try) and **Give up after**
+  (1 hour unless changed: a time over 0) always have a value, so it always ends: Properties
+  refuses an empty Tries or Give up after (`Tries: write a whole number, 1 or more (without a
+  limit it might never end)`). It shows them only for *try it again after the others*, with
+  the worst case in one sentence under them, e.g. `Up to 3 tries per item; tries again for
+  at most 1 hour after the first round.` Times are written as `30s`, `10m` or `2h`. In the
+  flow file:
+
+  ```yaml
+  blocks:
+    each:
+      type: logic.loop
+      config:
+        at_the_same_time: 3
+        if_one_fails: try it again after the others
+        tries: 3
+        wait: 1m
+        give_up_after: 1h
+  ```
+
+- **A try again starts at the block that failed.** The blocks of that item that had already
+  worked are not run again; their results are reused. A block an If sent nothing to stays
+  skipped.
+- **Not tried again**: an error that can never work (see Retry under Flows: a query the
+  database refuses as wrong, a wrong password or a locked account, an HTTP answer from 400 to
+  499 other than 408 and 429, a missing setting) is not tried again after the others either,
+  nor is one from a block that may already have changed something outside (`it may already
+  have happened`). An error in your own Python
+  code (Python Code blocks, Local and Global reusable blocks) is not tried again after the
+  others unless that block's own Retry is on. The Log says `not tried again: <reason>`.
+- **A block's own Retry** still works and comes first: its attempts are part of one try. An
+  item goes to the back of the queue only when its block has failed for good.
+- **N at once**: no more than the Loop's or the Merger's **At the same time**, or the
+  Splitter's **At most at once** (one after another: 1), ever run at the same time, tries
+  again included, and no item ever runs twice at the same time. An item that is waiting (for
+  its block's own Retry, or for its next round) does not take up one of the N places.
+- **The Log and Run history** have one line per try, never one per second of waiting: which
+  item, which try, why it failed, what happens next and when, e.g. `[item 2/5] try 1 of 3
+  failed: load failed: …; tried again after the others, not before 14:05:09`, `[item 2/5] try
+  2 of 3 worked`, `[item 4/5] try 3 of 3 failed: load failed: …; not tried again: it had its 3
+  tries`. With *stop* or *go on with the others*: `[item 2/5] failed: load failed: …; no new
+  item starts` (or `the others go on`). Once the give-up time comes: `gave up at 15:00:00
+  (Give up after 1 hour): no new try starts; items 2 and 4 still failing`.
+- **What goes out**: with *go on with the others* and *try it again after the others*, the
+  error output carries `failed`, one entry per failed item: `item` (for lines and runs,
+  `line`: the line's name), `index` (from 1), `error` and `tries`. With *stop*, the block
+  passes nothing on but its error.
+- **Stop** ends any wait or round within 2 seconds. Unfinished items are shown as stopped, not
+  as failed, and the Log says which, e.g. `stopped: items 2 and 3 stopped; 4 and 5 not run`.
+  To run a Loop's unfinished items later, see **Running again** above.
 
 ## Checks
 
@@ -1775,7 +1909,9 @@ warehouse:
 ```
 
 Store the password with `taskloom secret set WAREHOUSE.password` (see Credentials). JDBC needs
-Java; set `java_home` in `settings.yaml` (or `JAVA_HOME`) if it is not found.
+Java; set `java_home` in `settings.yaml` (or `JAVA_HOME`) if it is not found. A database
+connection's `login_timeout` is its Login time limit, in whole seconds (30 unless set), e.g.
+`login_timeout: 60`; `taskloom connection test warehouse` logs in within it too.
 
 Runs are kept for `keep_runs_for` in `settings.yaml`: a number and `days`, `months` or
 `years`, e.g. `18 months` or `90 days` (5 years by default), unless their start blocks say

@@ -20,20 +20,21 @@ from pathlib import Path
 
 import polars as pl
 
+from . import failkind, rounds
 from . import params as P
-from .block import AFTER, DONE, all_ports, fields, has_done_output, setting_label
-from .flow import (API_REQUEST, AS_FINISHED, AT_ONCE, ERROR_PORT, INDEX, ITEM, ITEMS, LINES, LOOP, MERGER, ONE_AFTER_ANOTHER,
-                   RESULT, RESULTS, RUNS_AGAIN, SPLITTER, Flow, FlowError, _start_blocks, _taking_part, at_level, block_config, containers,
-                   from_inside, line_runs, lines_run, order, per_line, per_line_of, run_clock, splitter_lines,
-                   validate)
+from .block import AFTER, DONE, all_ports, fields, has_done_output, parse_duration, setting_label
+from .flow import (API_REQUEST, AS_FINISHED, AT_ONCE, ERROR_PORT, GIVE_UP_AFTER, IF_ONE_FAILS, INDEX, ITEM, ITEMS, LINES,
+                   LOOP, MERGER, ONE_AFTER_ANOTHER, RESULT, RESULTS, RUNS_AGAIN, SPLITTER, TRIES, WAIT, Flow, FlowError,
+                   _start_blocks, _taking_part, at_level, block_config, containers, from_inside, line_runs, lines_run,
+                   order, per_line, per_line_of, run_clock, splitter_lines, validate)
 from .config import REVEALED, Seen, before_now, kept_runs, runs_kept_since
 from .credentials import CredentialError
 from .history import History
 from .registry import for_flow
 from .table import Table
 
-# How long a block gets to stop on its own after a timeout or cancel before it is abandoned.
-STOP_GRACE_SECONDS = 2.0
+# How long a block gets to stop on its own after Stop before it is abandoned: the run ends within 2 s of Stop (RL-8).
+STOP_GRACE_SECONDS = 1.5
 # How long none of a run's threads may be at work, each waiting for something, before the run cannot go on (_watch):
 # well over the 0.1 s within which a waiting thread looks again whether what it waits for has come.
 STUCK_SECONDS = 0.5
@@ -44,6 +45,29 @@ _SESSIONS = threading.Lock()
 
 class Cancelled(Exception):
     pass
+
+
+# Why a block's error is not tried again (_not_again), besides the why of one that can never work (failkind.NEVER).
+MAY_HAVE_HAPPENED = "it may already have happened"
+OWN_CODE = "an error in its own Python code (turn on the block's Retry to have it tried again)"
+
+
+def _not_again(cls, config: dict, retry, error: BaseException) -> str | None:
+    """Why `error`, which a block of class `cls` run with `config` and Retry `retry` failed with, is not tried again
+    (in place by its own Retry, or after the others in a group); None when it may be. A block that may change
+    something outside is tried again only when it failed before it sent anything (failkind.UNSENT). An error in the
+    flow's own Python code is tried again after the others only with the block's Retry on: its own Retry, which asks
+    only while attempts remain, always is."""
+    kind, why = failkind.kind_of(error)
+    if kind == failkind.NEVER:
+        return why
+    if kind == failkind.UNSENT:
+        return None
+    if cls.changes_outside(config):
+        return MAY_HAVE_HAPPENED
+    if cls.own_code and retry.max_attempts == 1:
+        return OWN_CODE
+    return None
 
 
 class Failed(Exception):
@@ -135,9 +159,14 @@ def redact(value):
 class Context:
     """What a block's run() receives as `ctx`."""
 
+    # When a block whose Timeout is for its query alone (Block.timeout_from_query) sent it (time.monotonic()), as the
+    # block sets it: its Timeout counts from then (_Runner._attempt).
+    query_sent: float | None = None
+
     def __init__(self, *, block_id, attempt, params, as_of, functions, workspace, home, emit, run_cancel,
-                 attempt_cancel, answers=None, registry=None, cookies=None, run_id=None, flow_path=None):
+                 attempt_cancel, answers=None, registry=None, cookies=None, run_id=None, flow_path=None, clock=None):
         self.block_id = block_id
+        self._clock = clock or rounds.Clock()  # the run's clock (wait)
         # The run (its number in the run history) and the flow file it runs (as the run history keeps its path).
         self.run_id, self.flow_path = run_id, flow_path
         self.attempt = attempt
@@ -184,8 +213,9 @@ class Context:
     def connection(self, name: str) -> dict:
         conns = self.home.connections()
         if name not in conns:
-            raise KeyError(f"no connection named '{name}' in connections.yaml")
-        return self.home.resolve_secrets(conns[name])
+            raise failkind.mark(KeyError(f"no connection named '{name}' in connections.yaml"), failkind.NEVER,
+                                failkind.MISSING)
+        return self.home.resolve_secrets(conns[name])  # (a secret that is not set: a CredentialError, marked so too)
 
     @property
     def can_ask(self) -> bool:
@@ -220,6 +250,14 @@ class Context:
             return True
         return False
 
+    @property
+    def stopped_by(self) -> str | None:
+        """Why the block is told to stop: "stop" (Stop was pressed: the run's cancel), "timeout" (its Timeout ran
+        out), None while it is not. For a block that ends its work elsewhere (Run Query cancels its query)."""
+        if self._run_cancel.is_set():
+            return "stop"
+        return "timeout" if self._attempt_cancel.is_set() else None
+
     def check_cancelled(self):
         if self.cancelled:
             raise Cancelled()
@@ -231,11 +269,10 @@ class Context:
                     "until": until and until.isoformat(timespec="milliseconds")})
 
     def wait(self, seconds: float):
-        """Sleep, but stop early (raising Cancelled) if the run is cancelled or times out."""
-        end = time.monotonic() + seconds
-        while (remaining := end - time.monotonic()) > 0:
-            self.check_cancelled()
-            self._attempt_cancel.wait(min(0.1, remaining))
+        """Sleep on the run's clock, but stop early (raising Cancelled) if the run is cancelled or times out (both set
+        the attempt's cancel, see _Runner._attempt)."""
+        self.check_cancelled()
+        self._clock.wait(self._attempt_cancel, seconds)
         self.check_cancelled()
 
 
@@ -320,7 +357,8 @@ def _summary(produced: dict, previews: dict) -> str:
 def run_flow(flow: Flow, registry, home, overrides: dict | None = None, sinks=(), cancel: threading.Event | None = None,
              answers=None, as_of: dt.datetime | None = None, trigger: str | None = None,
              only: str | None = None, inputs_from: int | None = None, given: dict | None = None,
-             run_from: str | None = None, before_start=None, scheduled: str | None = None, claim=None) -> RunResult:
+             run_from: str | None = None, before_start=None, scheduled: str | None = None, claim=None,
+             clock=None, all_items: bool = False) -> RunResult:
     """Run a flow. `answers` (with a wait(ask_id, ctx) method) lets blocks ask the user questions.
 
     `trigger` is the Schedule block that started a scheduled run; None means a manual run.
@@ -332,6 +370,10 @@ def run_flow(flow: Flow, registry, home, overrides: dict | None = None, sinks=()
     (`taskloom run --start-at` waits there for its time). `scheduled`: the schedule the scheduler service started it for;
     `claim(db)`, done as its run is recorded, may refuse it (its run history says both: see History.start_run).
     `registry`: the blocks folder's (discover); the flow's own Local blocks come from the flow itself (for_flow).
+    `clock`: the run's clock (rounds.Clock; None: the real one): the waits of a Loop's, a Splitter's or a Merger's
+    rounds, of a block's own Retry and of ctx.wait are on it.
+    `all_items`: running from a Loop (or only it), every item runs again; otherwise it carries on (RL-17): the items
+    that succeeded in run `inputs_from` keep their results, the others run, each from the block where it stopped there.
     """
     registry = for_flow(registry, flow.local_blocks)
     fired = _fired_triggers(flow, registry, trigger)
@@ -401,7 +443,7 @@ def run_flow(flow: Flow, registry, home, overrides: dict | None = None, sinks=()
             emit({"event": "log", "level": "WARNING", "message": message})
         runner = _Runner(flow, registry, home, values, now, funcs, emit, cancel, home.runs_dir / str(run_id), answers)
         runner.taking_part, runner.outside, runner.inputs_from = part, set(flow.blocks) - part, inputs_from
-        runner.run_id = run_id
+        runner.run_id, runner.clock = run_id, clock or rounds.Clock()
         if inputs_from is not None:
             runner.earlier_ends = {b: r["finished"] or "" for b, r in history.blocks(inputs_from).items()}
         try:
@@ -414,10 +456,11 @@ def run_flow(flow: Flow, registry, home, overrides: dict | None = None, sinks=()
                     # This run holds everything the run it starts from held (so retrying another block
                     # from it works, and its tables survive that run being cleaned up), then takes its
                     # inputs from that.
-                    _carry_over(home.runs_dir / str(inputs_from), runner.workspace, start, _after(flow, start))
+                    _carry_over(home.runs_dir / str(inputs_from), runner.workspace, start, _after(flow, start),
+                                all_items)
                 given = {k: Table.from_frame(v, runner.workspace / start / "inputs" / f"{k}.parquet")
                          if Table.is_frame(v) else v for k, v in given.items()}
-                runner.only, runner.run_from = only, run_from
+                runner.only, runner.run_from, runner.all_items = only, run_from, all_items
                 source = run_id if inputs_from is not None else None
                 runner.only_inputs, runner.only_typed, runner.only_came = _only_inputs(
                     flow, registry, home, start, source, given, texts, values)
@@ -482,6 +525,212 @@ class _Watch:
         return counted
 
 
+# Why an item of a group in "try it again after the others" that failed is not tried again, besides a reason the error
+# gives (failkind) and "it had its 3 tries".
+GAVE_UP_WHY = "the give-up time has come"
+STOPPED_WHY = "the run was stopped"
+_IN_A_TRY = (rounds.WAITING, rounds.RUNNING, rounds.PAUSED, rounds.READY)
+
+
+def _listed(words: list[str]) -> str:
+    """"1", "1 and 2", "1, 2 and 3"."""
+    return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
+
+
+class _Group:
+    """The items of a group (a Loop's items, a Splitter's lines, a Merger's each-line runs) as the runner `runner`
+    drives them: which try starts when, by the model of their rounds (rounds.Rounds, its If one fails settings from
+    `config`), on the run's clock; as each try ends, its Log line (on the group's block), the progress event and the
+    item's record, kept with the block's outputs (`records`: {key: (item, status, result, tries)}). Item j (as the
+    model numbers them) is the group's item keys[j] (a Loop's item index, a line's index), tagged tags[j] in the Log
+    and named names[j] in its lines. A Loop's and a Merger's items run through _Runner._try (`given(key)`: what the
+    item's runner gets; `take(key, runner)`: its (item, result) for the record, once a try ended)."""
+
+    def __init__(self, runner, block: str, config: dict, at_once: int | None, noun: str, of: int | None = None,
+                 records: list | None = None):
+        self.runner, self.block, self.noun, self.of, self.records = runner, block, noun, of, records
+        self.mode, self.most, self.give_up = config[IF_ONE_FAILS], config[TRIES], parse_duration(config[GIVE_UP_AFTER])
+        self.rounds = rounds.Rounds(self.mode, at_once, self.most, parse_duration(config[WAIT]), self.give_up)
+        self.clock, self.lock = runner.clock, runner.changed
+        self.keys: list = []
+        self.tags: list[str] = []
+        self.names: list[str] = []
+        self.whys: dict = {}  # each key: why its last try failed
+        self.trying: set[int] = set()  # the items in a try (started, not ended)
+        self.version = 0  # how many times a try ended or paused
+        self.stopping = self.gave_up = False
+        # (set by a Loop and a Merger) the items done with no try here (kept from the run it carries on from, a line
+        # with no run), and the blocks each try runs
+        self.other: int
+        self.part: set
+        self.tried: dict = {}  # each item's runner of its last try: a new try resumes from it (_Runner._resume)
+        self.tally: dict = {}  # each block's ends over the items (_Runner._tell_items)
+        self.given = self.take = self.on_end = None
+
+    def add(self, key, tag: str, name: str) -> int:
+        self.keys.append(key)
+        self.tags.append(tag)
+        self.names.append(name)
+        return self.rounds.add()
+
+    def drive(self, launch, arrive=None, arriving=None):
+        """Run the group to its end: each try the model gives starts (launch(j)); between rounds the run's clock waits
+        (at work: the run goes on), for tries to end the thread is idle. A Merger's lines arrive as it goes: arrive()
+        adds the ones that arrived and gives tell(starting) (its Log lines), None if none did; arriving() says whether
+        one has since. Stopped, once the tries under way ended, one line says which items were stopped and which never
+        ran."""
+        runner, first = self.runner, True
+        while True:
+            with self.lock:
+                told = arrive() if arrive else None
+                if (runner.cancel.is_set() or runner.crashed) and not self.stopping:
+                    self.stopping = True
+                    self.rounds.close()
+                    self.rounds.stop()
+                starting = self.rounds.start(self.clock.now())
+                self.trying.update(starting)
+                given_up = self._given_up()  # (the give-up time came as items waited: they are done with now)
+                said = (told(starting) if told else []) + given_up
+                over, due = self.rounds.over(), None
+                if not (over or starting or told):
+                    due = None if self.trying else self.rounds.due()
+                    if due is None and not first:  # (not before its first progress is out)
+                        self._idle(arriving)
+                tell_progress = first or starting or told or given_up
+            self._say(said)
+            for j in starting:  # (in item order)
+                launch(j)
+            if tell_progress:  # (counted now, under the lock: a try that ended as they started told a newer count)
+                with self.lock:
+                    self._tell_progress()
+            first = False
+            if over:
+                break
+            if due is not None:
+                self.clock.wait(runner.cancel, due - self.clock.now())
+        if runner.cancel.is_set():
+            self._say(self._stopped())
+
+    def _idle(self, arriving):
+        """Wait (holding the lock but while waiting) until a try ends or pauses, a line arrives, or Stop."""
+        seen, runner = self.version, self.runner
+        with runner.watch.idle():
+            while self.version == seen and not (arriving and arriving()) and (
+                    self.stopping or not (runner.cancel.is_set() or runner.crashed)):
+                self.lock.wait(0.05)
+
+    def ended(self, j: int, status: str, why: str | None = None, reason: str | None = None, record=None):
+        """Item j's try ended, as `status` says (its runner's run: success, failed or cancelled); a failure's `why`,
+        and `reason`, why it is never tried again (None: it may be). Its record: (item, result)."""
+        with self.lock:
+            now, key = self.clock.now(), self.keys[j]
+            self.trying.discard(j)
+            if status == "success":
+                self.rounds.finish(j, now)
+            elif status == "cancelled":
+                self.rounds.stopped(j)
+            else:
+                self.rounds.fail(j, now, reason)
+                self.whys[key] = why or (f"the run for line {self.names[j]} failed" if self.noun == "run"
+                                         else "it did not end")
+            if self.records is not None and record is not None:
+                self.records[key] = (record[0], {"success": "success", "cancelled": "stopped"}.get(status, "failed"),
+                                     record[1], self.rounds.tries(j))
+                self.runner._keep_outputs(self.block, {ITEM_RESULTS: self.records})  # (no status yet: J7)
+            self._say(([] if status == "cancelled" else self._try_said(j, now)) + self._given_up())
+            self._tell_progress()
+            if self.final(j) and self.on_end is not None:
+                self.on_end(j)
+            self.version += 1
+            self.lock.notify_all()
+
+    def pause(self, j: int):
+        """Item j's block's own Retry waits: it gives its place to the next item (one fewer running)."""
+        with self.lock:
+            self.rounds.pause(j)
+            self._tell_progress()
+            self.version += 1
+            self.lock.notify_all()
+
+    def resume(self, j: int) -> bool:
+        """That wait is over: item j goes on in the next free place (True; one more running), or Stop stopped it
+        meanwhile (False)."""
+        with self.lock:
+            self.rounds.resume(j)
+            self.version += 1
+            self.lock.notify_all()
+            with self.runner.watch.idle():
+                while self.rounds.state(j) == rounds.READY:
+                    self.lock.wait(0.05)
+            if self.rounds.state(j) != rounds.RUNNING:
+                return False
+            self._tell_progress()
+            return True
+
+    def final(self, j: int) -> bool:
+        """Item j will have no other try."""
+        state = self.rounds.state(j)
+        return state not in _IN_A_TRY and not (state == rounds.FAILED and self.mode == rounds.TRY_AGAIN)
+
+    def failed(self) -> list[tuple[int, object]]:
+        """(j, key) of the items that did not work, in item order (not those stopped or never run)."""
+        return [(j, key) for j, key in enumerate(self.keys)
+                if self.rounds.state(j) in (rounds.FAILED, rounds.NEVER, rounds.GIVEN_UP)]
+
+    def _try_said(self, j: int, now: float) -> list[tuple[str, str]]:
+        """The Log line of item j's try that just ended (not stopped): in "try it again after the others" each try
+        says how it ended and what next; otherwise only a failure says what happens to the others."""
+        state, tag, why = self.rounds.state(j), self.tags[j], self.whys.get(self.keys[j])
+        if self.mode != rounds.TRY_AGAIN:
+            others = "the others go on" if self.mode == rounds.GO_ON else f"no new {self.noun} starts"
+            return [] if state == rounds.DONE else [("ERROR", f"{tag} failed: {why}; {others}")]
+        tried = f"{tag} try {self.rounds.tries(j)} of {self.most}"
+        if state == rounds.DONE:
+            return [("INFO", f"{tried} worked")]
+        if state == rounds.FAILED:
+            at = self.clock.wall() + dt.timedelta(seconds=self.rounds.next_try_at(j) - now)
+            return [("RETRY", f"{tried} failed: {why}; tried again after the others, not before {at:%H:%M:%S}")]
+        reason = self.rounds.reason(j) or (GAVE_UP_WHY if state == rounds.GIVEN_UP else STOPPED_WHY)
+        return [("ERROR", f"{tried} failed: {why}; not tried again: {reason}")]
+
+    def _given_up(self) -> list[tuple[str, str]]:
+        """Once the give-up time came (once): the Log line saying so, with the items still failing."""
+        given = [self.names[j] for j in range(len(self.keys)) if self.rounds.state(j) == rounds.GIVEN_UP]
+        if self.gave_up or not given:
+            return []
+        self.gave_up = True
+        return [("ERROR", f"gave up at {self.clock.wall():%H:%M:%S} (Give up after {rounds.in_words(self.give_up)}): "
+                          f"no new try starts; {self._nouns(given)} {_listed(given)} still failing")]
+
+    def _stopped(self) -> list[tuple[str, str]]:
+        """After Stop: the items it stopped, and those it left not run."""
+        states = [self.rounds.state(j) for j in range(len(self.keys))]
+        stopped = [self.names[j] for j, s in enumerate(states) if s == rounds.STOPPED]
+        not_run = [self.names[j] for j, s in enumerate(states) if s == rounds.NOT_RUN]
+        parts = [f"{self._nouns(stopped)} {_listed(stopped)} stopped"] if stopped else []
+        if not_run:
+            parts.append(("" if parts else f"{self._nouns(not_run)} ") + f"{_listed(not_run)} not run")
+        return [("INFO", "stopped: " + "; ".join(parts))] if parts else []
+
+    def _nouns(self, names: list) -> str:
+        return self.noun + ("s" if len(names) > 1 else "")
+
+    def _tell_progress(self):
+        """Tell the progress event (a Splitter's lines have none): the items done with (those waiting for a try again
+        are not), and how many hold a place now. Called holding the lock, so an older count never follows a newer
+        one."""
+        if self.of is None:
+            return
+        done = sum(self.final(j) and self.rounds.state(j) not in (rounds.STOPPED, rounds.NOT_RUN)
+                   for j in range(len(self.keys)))
+        self.runner.emit({"event": "progress", "block": self.block, "done": self.other + done, "of": self.of,
+                          "running": len(self.rounds.running())})
+
+    def _say(self, said: list[tuple[str, str]]):
+        for level, message in said:
+            self.runner.emit({"event": "log", "block": self.block, "level": level, "message": message})
+
+
 class _Runner:
     def __init__(self, flow, registry, home, values, now, funcs, emit, cancel, workspace, answers):
         self.flow, self.registry, self.home, self.answers = flow, registry, home, answers
@@ -494,6 +743,7 @@ class _Runner:
         # one of its blocks (see before_unhandled).
         self.failures: set[str] = set()
         self.errors: dict[str, str] = {}  # the blocks that failed in this run: what their failure says
+        self.reasons: dict[str, str] = {}  # of those, the ones whose error is never tried again: why (_not_again)
         self.jars: dict = {}  # the cookie jar of each Session at its level (see _session_cookies)
 
     only: str | None = None  # run just this block, with only_inputs
@@ -503,6 +753,7 @@ class _Runner:
     brought: dict = {}  # what each of those connections brought: {input: {(block, output): value}}
     taking_part: set = set()  # the blocks this run takes part in: the only ones it runs and reports
     run_from: str | None = None  # run from this block on (with only_inputs): taking_part is it and the blocks after it
+    all_items = False  # running from a Loop (or only it): every item runs again, instead of carrying on (run_flow)
     outside: set = set()  # blocks taking no part in it (nor in the run it carries on from): see _gather
     before_unhandled: dict = {}  # blocks before them: {block: the failures behind it no block that ran handled}
     inputs_from: int | None = None  # the run it carries on from
@@ -516,6 +767,11 @@ class _Runner:
     parent: "_Runner | None" = None  # the runner whose item or line this one runs (_item_runner)
     ordered: list | None = None  # the flow's blocks in order (order()), worked out once for the run
     sections: dict | None = None  # the blocks each Merger set to each line as it finishes runs (per_line), likewise
+    clock = rounds.Clock()  # the run's clock (run_flow's `clock`)
+    place: tuple | None = None  # running an item of a group: (its _Group, the item's number there)
+    # The blocks run again in a try again of the item or the line they are in (_resume, _reopen): a Loop or a Merger set
+    # to each line as it finishes among them goes on from the try before.
+    resuming: frozenset | set = frozenset()
 
     def run(self) -> str:
         """The blocks outside a Splitter's lines run here one at a time, in the flow's order (each once the blocks
@@ -524,38 +780,15 @@ class _Runner:
         level: the flow's own, or (running an item of a Loop) those directly inside the Loop; a Loop runs the blocks
         inside it (_run_loop), a Merger set to each line as it finishes the blocks after it (_run_per_line). A run that
         can no longer go on fails (_watch)."""
-        self.lines = {s: its for s, its in splitter_lines(self.flow).items() if self.flow.blocks[s].inside == self.loop}
-        self.runs = line_runs(self.flow, self.taking_part, self.lines)
-        self.ordered = self.ordered or order(self.flow, self.taking_part)
-        self.sections = per_line(self.flow, self.registry) if self.sections is None else self.sections
-        # The Mergers set to each line as it finishes at its level, with the blocks after them they run once per line:
-        # not its own (one in the runs of another runs in those).
-        mine = {m: blocks & self.taking_part for m, blocks in self.sections.items()
-                if m in self.taking_part and self.flow.blocks[m].inside == self.loop}
-        self.each_line = {m: blocks for m, blocks in mine.items() if not any(m in other for other in mine.values())}
-        owner = {b: m for m, blocks in self.each_line.items() for b in blocks}
-        self.units: dict = {}  # None (outside the lines) or (Splitter, line index): its blocks, in the flow's order
-        for block_id in [b for b in self.ordered if b in self.taking_part and self.flow.blocks[b].inside == self.loop
-                         and b not in owner]:
-            self.units.setdefault(self.runs.get(block_id), []).append(block_id)
-
-        def level(block: str) -> str | None:
-            at = at_level(self.flow, block, self.loop)
-            return owner.get(at, at)
-
-        # Each block's blocks before it that run, at its level (a block inside a Loop counts as the Loop; one run once
-        # per line, as its Merger).
-        pairs = [(level(e.src), level(e.dst)) for e in self.flow.edges
-                 if e.src in self.flow.blocks and e.dst in self.flow.blocks]
-        self.before = {b: {a for a, d in pairs if d == b and a not in (None, b) and a in self.taking_part}
-                       for unit in self.units.values() for b in unit}
-        for merger in self.each_line:  # (it starts before its lines end: they arrive as each finishes)
-            self.before[merger] -= {e.src for e in self.flow.edges if e.dst == merger and e.dst_port == LINES}
+        self._plan()
         # With lines, or for an item of a Loop or a line of a Merger (they may run at the same time), each block gets
         # its own copy of what it receives: no line, item (nor a block running meanwhile) can change another's data.
         self.copies = bool(self.item) or any(unit is not None for unit in self.units)
         self.settled: set[str] = set()  # the blocks done with: ran, skipped or cancelled
         self.ended: list[str] = []  # the same, in the order they were done with
+        self.lines_open: set[str] = set()  # the blocks of the lines whose last try is yet to end (_start_lines)
+        self.line_places: dict = {}  # each block of those lines: (its lines' _Group, its line's number there)
+        self.gone: dict = {}  # a Merger joining lines of which some failed for good: those lines' edges (_gather)
         self.changed = threading.Condition()
         self.threads: list[threading.Thread] = []
         self.crashed: list[BaseException] = []  # a line's thread ended with an error of Taskloom's own
@@ -587,6 +820,39 @@ class _Runner:
         stuck = self.watch.stuck if not self.item else self.ending
         return "failed" if self.unhandled() or stuck else "success"
 
+    def _plan(self):
+        """What run works out before its blocks run: the Splitters' lines at its level and the blocks of each (runs,
+        units), the Mergers set to each line as it finishes whose runs it runs (each_line), and each block's blocks
+        before it that run (before)."""
+        self.lines = {s: its for s, its in splitter_lines(self.flow).items() if self.flow.blocks[s].inside == self.loop}
+        self.runs = line_runs(self.flow, self.taking_part, self.lines) | self._lone_lines()
+        self.ordered = self.ordered or order(self.flow, self.taking_part)
+        self.sections = per_line(self.flow, self.registry) if self.sections is None else self.sections
+        # The Mergers set to each line as it finishes at its level, with the blocks after them they run once per line:
+        # not its own (one in the runs of another runs in those).
+        mine = {m: blocks & self.taking_part for m, blocks in self.sections.items()
+                if m in self.taking_part and self.flow.blocks[m].inside == self.loop}
+        self.each_line = {m: blocks for m, blocks in mine.items() if not any(m in other for other in mine.values())}
+        owner = {b: m for m, blocks in self.each_line.items() for b in blocks}
+        self.units: dict = {}  # None (outside the lines) or (Splitter, line index): its blocks, in the flow's order
+        for block_id in [b for b in self.ordered if b in self.taking_part and self.flow.blocks[b].inside == self.loop
+                         and b not in owner]:
+            self.units.setdefault(self.runs.get(block_id), []).append(block_id)
+        self._plan_before(owner)
+
+    def _plan_before(self, owner: dict):
+        """Each block's blocks before it that run, at its level (a block inside a Loop counts as the Loop; one run once
+        per line, as its Merger: `owner`)."""
+        def level(block: str) -> str | None:
+            at = at_level(self.flow, block, self.loop)
+            return owner.get(at, at)
+
+        pairs = [(level(e.src), level(e.dst)) for e in self.flow.edges]  # (Validate refuses an edge to no block)
+        self.before = {b: {a for a, d in pairs if d == b and a not in (None, b) and a in self.taking_part}
+                       for unit in self.units.values() for b in unit}
+        for merger in self.each_line:  # (it starts before its lines end: they arrive as each finishes)
+            self.before[merger] -= {e.src for e in self.flow.edges if e.dst == merger and e.dst_port == LINES}
+
     def unhandled(self) -> list[str]:
         """The failures it answers for that are not handled, in the flow's order. A failure is handled when its error
         reached a block that ran: an error handler that was skipped (e.g. it also needs the failed block's data)
@@ -604,7 +870,8 @@ class _Runner:
         todo = list(blocks)
         while todo:
             with self.changed, self.watch.idle():
-                while not (ready := [b for b in todo if self.before[b] <= self.settled or b in self.ending]) \
+                while not (ready := [b for b in todo if b in self.ending or self.before[b] <= self.settled and (
+                        b in self.runs or not self.before[b] & self.lines_open)]) \
                         and not self.cancel.is_set() and not self.crashed:
                     self.changed.wait(0.05)
             if self.crashed:
@@ -628,8 +895,8 @@ class _Runner:
 
     def _start_lines(self, splitter: str):
         """Run the Splitter's lines that take part in the run: at the same time (at most At most at once of them, the
-        next one starting as soon as one ends, in line order) or one after another. A Splitter that succeeded says
-        so in the Log."""
+        next one starting as soon as one ends, in line order) or one after another; once one fails, as its If one
+        fails says (_Group). A Splitter that succeeded says so in the Log."""
         mode, at_most = lines_run(self.flow, self.registry, splitter)
         if splitter in self.ran and (splitter, LINES) in self.outputs:
             names = [first for first, blocks in self.lines[splitter] if blocks & self.taking_part]
@@ -642,29 +909,101 @@ class _Runner:
                 said += (f", at most {at_most} at once" if at_most is not None else "") + ": " + ", ".join(names)
             self.emit({"event": "log", "block": splitter, "level": "INFO", "message": said})
         lines = [i for i in range(len(self.lines[splitter])) if (splitter, i) in self.units]
-        if not lines:  # (one line: it runs with the blocks around it, see line_runs)
+        if not lines:  # (one line in "stop": it runs with the blocks around it, see run)
             return
-        slots = threading.Semaphore(1 if mode == ONE_AFTER_ANOTHER else at_most or len(lines))
+        group = _Group(self, splitter, self._group_config(splitter), 1 if mode == ONE_AFTER_ANOTHER else at_most,
+                       "line")
+        group.on_end = lambda j: self.lines_open.difference_update(self.units[(splitter, group.keys[j])])
         with self.changed:
-            self.turns.update({(splitter, i): False for i in lines})
-
-        def line(i):
-            try:
-                self._run_blocks(self.units[(splitter, i)])
-            finally:
-                slots.release()
-
-        def start():
             for i in lines:
-                with self.watch.idle():
-                    while not slots.acquire(timeout=0.05):
-                        if self.crashed:
-                            return
-                with self.changed:
-                    self.turns[(splitter, i)] = True
-                self._thread(line, i)
+                first = self.lines[splitter][i][0]
+                j = group.add(i, f"[line {first}]", first)
+                self.line_places.update({b: (group, j) for b in self.units[(splitter, i)]})
+                self.lines_open.update(self.units[(splitter, i)])
+                self.turns[(splitter, i)] = False
+            group.rounds.close()
+        self._thread(self._drive_lines, group)
 
-        self._thread(start)
+    def _lone_lines(self) -> dict:
+        """The blocks of a Splitter's one line taking part in the run, by (Splitter, line index), when its If one fails
+        is not "stop": that line runs as the others would, as a group of one (line_runs leaves it with the blocks
+        around it, as "stop" has it)."""
+        runs = {}
+        for splitter, its in self.lines.items():
+            taking = [i for i, (_, blocks) in enumerate(its) if blocks & self.taking_part]
+            if len(taking) == 1 and self._group_config(splitter)[IF_ONE_FAILS] != rounds.STOP:
+                runs.update({b: (splitter, taking[0]) for b in its[taking[0]][1]})
+        return runs
+
+    def _group_config(self, block: str) -> dict:
+        """The settings of a group's block (its If one fails...), as when it is added while they cannot be read
+        (validate says what is wrong)."""
+        cls = self.registry.get(self.flow.blocks[block].type)
+        try:
+            return block_config(cls, self.flow.blocks[block])
+        except Exception:
+            return {name: f.default for name, f in cls.config.items()}
+
+    def _drive_lines(self, group: _Group):
+        """Drive a Splitter's lines (_start_lines) to their end (_try_line). The blocks of a line that never ran are
+        then skipped as after a failure (or, stopped, end as cancelled; or, the run cannot go on, fail saying what they
+        waited for: _end_stuck), and the blocks after the lines may run."""
+        splitter = group.block
+        group.drive(lambda j: self._thread(self._try_line, group, j))
+        for j, i in enumerate(group.keys):
+            unit = self.units[(splitter, i)]
+            if group.rounds.state(j) != rounds.NOT_RUN:
+                continue
+            if self.cancel.is_set() or self.ending.keys() & unit:
+                self._run_blocks(unit)
+                continue
+            for b in unit:
+                self._keep_outputs(b, {}, status=BLOCKED)
+                self.emit({"event": "block_finished", "block": b, "status": "skipped",
+                           "summary": "not run: another line failed"})
+            with self.changed:
+                self.blocked.update(unit)
+                self.settled.update(unit)
+                self.ended.extend(unit)
+        with self.changed:
+            for i in group.keys:
+                self.lines_open.difference_update(self.units[(splitter, i)])
+            self.changed.notify_all()
+
+    def _try_line(self, group: _Group, j: int):
+        """A try of line j of a Splitter's lines: its blocks run (in a try again, those that did not work: _reopen);
+        then the group hears how it ended."""
+        status, why, reason, i = "failed", None, None, group.keys[j]
+        unit = self.units[(group.block, i)]
+        try:
+            with self.changed:
+                self.turns[(group.block, i)] = True
+                again = group.rounds.tries(j) > 1
+            self._run_blocks(self._reopen(unit) if again else unit)
+            failed = [b for b in self.unhandled() if b in unit]
+            status = "failed" if failed else "cancelled" if self.cancel.is_set() else "success"
+            why, reason = self._failed_why(failed)
+        finally:
+            group.ended(j, status, why, reason)
+
+    def _reopen(self, unit: list[str]) -> list[str]:
+        """A try again of a line: its blocks that did not work (_again) are no longer done with, what they gave and how
+        they failed forgotten, and they go on from the try before (resuming); returns them, in the flow's order."""
+        with self.changed:
+            again = self._again(unit)
+            self.resuming = self.resuming | again
+            self.settled -= again
+            self.ended[:] = [b for b in self.ended if b not in again]
+            self.blocked -= again
+            self.failures -= again
+            self.ran -= again
+            for b in again:
+                self.errors.pop(b, None)
+                self.reasons.pop(b, None)
+                self.ending.pop(b, None)
+            for key in [key for key in list(self.outputs) if key[0] in again]:
+                del self.outputs[key]
+        return [b for b in unit if b in again]
 
     def _thread(self, target, *args):
         def guarded():
@@ -738,103 +1077,158 @@ class _Runner:
     def _run_loop(self, spec, inputs) -> tuple[str, dict, list | None]:
         """Run a Loop: the blocks inside it once for every item arriving at its items (a table: each row, as a dict of
         its columns), as a flow of their own (_item_runner), At the same time items at once, the next starting as soon
-        as one ends, in item order. Once an item fails (or a block of it fails with nothing at its error output, which
-        fails it) no new one starts; the items running end, then the Loop fails, listing the failed items. Running from the Loop (or only it), the items that succeeded in the run this one
-        carries on from keep the results they gave there and are not run again. Returns how it ended, its outputs, and
-        each item's (item, status, result), kept with its outputs for that (None: it could not start)."""
+        as one ends, in item order; once one fails, as its If one fails says (_Group, _loop_end). Running from the
+        Loop (or only it), or in a try again of the item or the line it is in, the items that succeeded in the run this
+        one carries on from (or in the try before) keep the results they gave there and are not run again, and the
+        others go on from the block where they stopped there (_saved_tries); with all_items, every item runs again.
+        Returns how it ended, its outputs, and each item's (item, status, result, tries), kept with its outputs for that
+        (None: it could not start)."""
         loop, cls = spec.id, self.registry.get(spec.type)
         try:
-            connected = {e.dst_port for e in self.flow.edges if e.dst == loop and not from_inside(self.flow, e)}
-            at_once = _filled(cls, block_config(cls, spec), self.values, inputs, {ITEMS}, connected,
-                              self.home.get_secret)[AT_ONCE]
+            # (no connected inputs to name: items, the one its settings may name, has always arrived if a line brings it)
+            config = _filled(cls, block_config(cls, spec), self.values, inputs, {ITEMS}, set(), self.home.get_secret)
             items = _items_of(inputs.get(ITEMS))
         except Exception as e:
             return (*self._fail(spec, 0, e, inputs), None)
         n, started = len(items), time.monotonic()
-        kept = self._earlier_items(loop, items) if loop in (self.only, self.run_from) else {}
-        records: list = [(items[k], "success", kept[k]) if k in kept else None for k in range(n)]
+        carrying, resuming = loop in (self.only, self.run_from) and not self.all_items, loop in self.resuming
+        kept = self._earlier_items(loop, items) if carrying or resuming else {}
+        records: list = [(items[k], "success", *kept[k]) if k in kept else None for k in range(n)]
         self.emit({"event": "block_started", "block": loop, "attempt": 1})
+        self.emit({"event": "log", "block": loop, "level": "INFO",
+                   "message": self._loop_said(n, config[AT_ONCE], kept, resuming)})
+        source = next((e for e in self.flow.edges if e.dst == loop and e.dst_port == RESULT), None)
+        group = _Group(self, loop, config, config[AT_ONCE], "item", n, records)
+        group.other, group.part = len(kept), {b for b in self.taking_part if loop in containers(self.flow, b)}
+        group.given = lambda k: {(loop, ITEM): items[k], (loop, INDEX): k + 1}
+        nothing: set = set()  # the items whose result nothing reached
+
+        def take(k: int, runner) -> tuple:
+            found = source is not None and (source.src, source.src_port) in runner.outputs
+            (nothing.discard if found or source is None else nothing.add)(k)
+            return items[k], runner.outputs.get((source.src, source.src_port)) if found else None
+
+        group.take = take
+        with self.changed:
+            for k in [k for k in range(n) if k not in kept]:
+                group.add(k, f"[item {k + 1}/{n}]", str(k + 1))
+            group.rounds.close()
+        if resuming or carrying and ITEMS in self.only_came:  # (the same items as there)
+            self._saved_tries(group)
+        group.drive(lambda j: self._launch(group, j))
+        if not self.item:  # (inside an item of another Loop: that Loop tells it, for all its items)
+            self._tell_items(group.tally)
+        return self._loop_end(spec, group, items, nothing, started, inputs)
+
+    def _loop_said(self, n: int, at_once: int, kept: dict, resuming: bool) -> str:
+        """The Loop's first Log line: its items, how many at once, and those that keep their results (from the try
+        before, `resuming`, or from the run this one carries on from)."""
         said = f"{n} item{'s' if n != 1 else ''}, {at_once} at the same time"
         if kept:
             numbers = [str(k + 1) for k in sorted(kept)]
             said += (f"; item {numbers[0]} keeps its result" if len(numbers) == 1 else
-                     f"; items {', '.join(numbers[:-1])} and {numbers[-1]} keep their results")
-            said += f" from run #{self.inputs_from}, where {'it' if len(numbers) == 1 else 'they'} succeeded"
-        self.emit({"event": "log", "block": loop, "level": "INFO", "message": said})
-        source = next((e for e in self.flow.edges if e.dst == loop and e.dst_port == RESULT), None)
-        part = {b for b in self.taking_part if loop in containers(self.flow, b)}  # the blocks inside it that run
-        todo = [k for k in range(n) if records[k] is None]
-        running, ended, tally, failing = set(), {}, {}, set()
-        changed = threading.Condition()
+                     f"; items {_listed(numbers)} keep their results")
+            said += (" from the try before" if resuming else f" from run #{self.inputs_from}") + \
+                f", where {'it' if len(numbers) == 1 else 'they'} succeeded"
+        return said
 
-        def run_item(k: int):
-            status, result, failed, missing = "failed", None, [], False
-            try:
-                given = {(loop, ITEM): items[k], (loop, INDEX): k + 1}
-                runner = self._item_runner(loop, f"[item {k + 1}/{n}]", k + 1, given, part, tally, changed, failing)
-                status = runner.run()
-                if source is not None:
-                    result = runner.outputs.get((source.src, source.src_port))
-                    missing = (source.src, source.src_port) not in runner.outputs
-                failed = [f"{b} failed: {runner.errors[b]}" if b in runner.errors else f"{b} failed"
-                          for b in runner.unhandled()]
-            except BaseException as e:  # a bug of Taskloom's: the run fails with it
-                self.crashed.append(e)
-            finally:
-                with changed:
-                    ended[k] = (status, result, failed, missing)
-                    changed.notify_all()
-
-        def progress(finished: int):
-            self.emit({"event": "progress", "block": loop, "done": finished, "of": n, "running": len(running)})
-
-        finished, stopping = len(kept), False
-        progress(finished)
-        while True:
-            with changed:
-                starting = []
-                while (todo and len(running) < at_once and not stopping and not failing and not self.cancel.is_set()
-                       and not self.crashed):
-                    starting.append(todo.pop(0))
-                    running.add(starting[-1])
-                if not running:
-                    break
-                if not starting:
-                    with self.watch.idle():  # (until an item ends)
-                        while not running & set(ended):
-                            changed.wait(0.05)
-                ending = sorted(running & set(ended))
-                for k in ending:
-                    running.discard(k)
-                    stopping |= ended[k][0] != "success"
-                finished += sum(ended[k][0] != "cancelled" for k in ending)  # (stopped: not done)
-            for k in starting:  # (in item order)
-                threading.Thread(target=self.watch.at_work(run_item), args=(k,), daemon=True,
-                                 name=f"{loop}-item-{k + 1}").start()
-            if starting or ending:
-                progress(finished)
-        for k, (status, result, _, _) in ended.items():
-            records[k] = (items[k], status, result)
-        if not self.item:  # (inside an item of another Loop: that Loop tells it, for all its items)
-            self._tell_items(tally)
+    def _loop_end(self, spec, group: _Group, items: list, nothing: set, started: float, inputs) -> tuple:
+        """How the Loop ends once its items did: stopped; failed (_group_failed); or done, with every item's
+        result."""
+        loop, n, records = spec.id, len(items), group.records
         if self.cancel.is_set():
             self.emit({"event": "block_finished", "block": loop, "status": "cancelled", "attempts": 1})
             return "cancelled", {}, records
-        failed = {k + 1: why for k, (status, _, why, _) in sorted(ended.items()) if status != "success"}
-        if failed:
-            error = f"{len(failed)} of {n} items failed: " + ", ".join(
-                f"item {k} ({'; '.join(why) or 'it did not end'})" for k, why in failed.items())
-            return (*self._fail(spec, 1, Failed(error + (f"; {len(todo)} not run" if todo else "")), inputs), records)
-        missing = [str(k + 1) for k, (_, _, _, nothing) in sorted(ended.items()) if nothing]
+        worked = [k for k in range(n) if records[k] is not None and records[k][1] == "success"]
+        produced = {RESULTS: [records[k][2] for k in worked]}
+        if failed := group.failed():
+            error = f"{len(failed)} of {n} items failed: " + ", ".join(f"item {k + 1} ({group.whys[k]})"
+                                                                        for _, k in failed)
+            listed = [{"item": items[k], "index": k + 1, "error": group.whys[k], "tries": group.rounds.tries(j)}
+                      for j, k in failed]
+            return (*self._group_failed(spec, group, error, listed, {**produced, DONE: True}, inputs), records)
+        missing = [str(k + 1) for k in sorted(nothing)]
         if missing:
+            source = next(e for e in self.flow.edges if e.dst == loop and e.dst_port == RESULT)
             self.emit({"event": "log", "block": loop, "level": "WARNING", "message": (
                 f"nothing reached {loop}.result for item{'s' if len(missing) > 1 else ''} {', '.join(missing)} (from "
                 f"{source.src}.{source.src_port}): {'their results are' if len(missing) > 1 else 'its result is'} "
                 "None")})
-        produced = {RESULTS: [record[2] for record in records]}
         self.emit({"event": "log", "block": loop, "level": "INFO", "message": f"{n} item{'s' if n != 1 else ''} done"})
         self._succeeded(loop, produced, started)
         return "success", {**produced, DONE: True}, records
+
+    def _group_failed(self, spec, group: _Group, error: str, listed: list, produced: dict, inputs) -> tuple[str, dict]:
+        """A group whose items (or lines, runs) failed: the block fails with `error`. In "stop" it passes nothing on,
+        and the error says how many were not run; otherwise its error output lists them (`listed`: each {"item" or
+        "line", "index", "error", "tries"}) and its normal outputs pass on what worked (`produced`)."""
+        if group.mode == rounds.STOP:
+            not_run = sum(group.rounds.state(j) == rounds.NOT_RUN for j in range(len(group.keys)))
+            return self._fail(spec, 1, Failed(error + (f"; {not_run} not run" if not_run else "")), inputs)
+        status, failed = self._fail(spec, 1, Failed(error, failed=listed), inputs)
+        return status, {**failed, **produced}
+
+    def _launch(self, group: _Group, j: int):
+        """Start a try of item j of a Loop's or a Merger's group (_try), in a thread of its own."""
+        threading.Thread(target=self.watch.at_work(self._try), args=(group, j), daemon=True,
+                         name=f"{group.block}-{group.noun}-{group.keys[j] + 1}").start()
+
+    def _try(self, group: _Group, j: int):
+        """A try of item j: its blocks run as a flow of their own (_item_runner), going on from its try before; then
+        the group hears how it ended, why it failed and whether it may be tried again."""
+        status, why, reason, record = "failed", None, None, None
+        try:
+            k = group.keys[j]
+            last = group.tried.get(j)
+            runner = group.tried[j] = self._item_runner(group.block, group.tags[j], k + 1, group.given(k), group.part,
+                                                        group.tally, (group, j), last)
+            runner.workspace.mkdir(parents=True, exist_ok=True)  # (begun: should the run end now, it was stopped)
+            status = runner.run()
+            record = group.take(k, runner)
+            why, reason = runner._failed_why(runner.unhandled(), group.names[j] if group.noun == "run" else None)
+        except BaseException as e:  # a bug of Taskloom's: the run fails with it
+            self.crashed.append(e)
+        finally:
+            group.ended(j, status, why, reason, record)
+
+    def _failed_why(self, failed: list[str], line: str | None = None) -> tuple[str, str | None]:
+        """Why a try failed (`failed`: the failures it answers for that are not handled): "load failed: ..." for each
+        ("load failed for line X: ..." in a run for line `line`); and why it is never tried again, the first reason one
+        of them gives (None: none does)."""
+        why = "; ".join(f"{b} failed" + (f" for line {line}" if line else "")
+                        + (f": {self.errors[b]}" if b in self.errors else "") for b in failed)
+        return why, next((self.reasons[b] for b in failed if self.reasons.get(b)), None)
+
+    def _retry_wait(self, block: str, delay: float) -> bool:
+        """A block's own Retry waits `delay` seconds on the run's clock; True if Stop came meanwhile. In an item (or a
+        line) of a group it gives its place to the next item meanwhile, and goes on in the next free place."""
+        group, j = self.line_places.get(block) or self.place or (None, None)
+        if group is None:
+            return self.clock.wait(self.cancel, delay)
+        group.pause(j)
+        stopped = self.clock.wait(self.cancel, delay)
+        return not group.resume(j) or stopped
+
+    def _again(self, blocks: list[str]) -> set[str]:
+        """Of `blocks` (in the flow's order), those a try again of the item (or the line) runs: the ones that failed,
+        were skipped because of a failure, were stopped or never ran, and those after them (RL-4). Those that worked
+        keep their results; one an If sent nothing to stays skipped."""
+        again: set[str] = set()
+        for b in blocks:
+            if b in self.errors or b in self.blocked or b not in self.settled or self.before[b] & again:
+                again.add(b)
+        return again
+
+    def _resume(self, last: "_Runner"):
+        """This try of an item goes on from its try before, `last`: the blocks that worked there keep their results
+        and do not run again; the others run (_again)."""
+        again = last._again([b for b in last.ordered if b in last.before])
+        for merger in [m for m in again if m in last.each_line]:
+            again |= last.each_line[merger]
+        self.outputs.update({k: v for k, v in last.outputs.items() if k not in self.outputs and k[0] not in again})
+        self.blocked = last.blocked - again
+        self.taking_part = {b for b in self.taking_part if b in again or at_level(self.flow, b, self.loop) in again}
+        self.resuming = again
 
     def _succeeded(self, block_id: str, produced: dict, started: float):
         """A Loop's or a Merger's end, over its runs: success, with what it passes on."""
@@ -844,15 +1238,14 @@ class _Runner:
                    "tables": {where: path for p, v in produced.items() for where, path in _table_files(v, p).items()},
                    "previews": previews})
 
-    def _item_runner(self, block: str, tag: str, number: int, given: dict, part: set, tally: dict, changed,
-                     failing: set | None = None) -> "_Runner":
+    def _item_runner(self, block: str, tag: str, number: int, given: dict, part: set, tally: dict,
+                     place: tuple | None = None, last: "_Runner | None" = None) -> "_Runner":
         """A runner for the blocks `part`, once for its run number `number` (from 1): an item of the Loop `block` (those
         directly inside it, see run), or a line of the Merger `block` set to each line as it finishes (the blocks after
         it). They get `given` (the item and its index, or the line's output) and what the blocks before them hold (each
         block its own copy); the run's Log lines and events carry its tag (`tag`: [item 2/5], [line load_sales]); each
-        block's end goes into `tally` (under `changed`), for _tell_items. A Loop's: number - 1 into `failing` once a
-        block directly inside it fails with nothing connected to its error output (nothing can handle it: the item
-        fails)."""
+        block's end goes into `tally`, for _tell_items. `place`: its group and its number there (_retry_wait); `last`:
+        the runner of its try before, which this one goes on from (_resume)."""
         loop = self.flow.blocks[block].type == LOOP
 
         def emit(event: dict):
@@ -862,20 +1255,19 @@ class _Runner:
             elif event.get("block"):
                 event["item"] = f"{tag} {event['item']}" if event.get("item") else tag
             if event["event"] == "block_finished" and "items" not in event:
-                with changed:
+                with self.changed:
                     tally.setdefault(event["block"], []).append(dict(event))
-                    if (loop and event["status"] == "failed" and self.flow.blocks[event["block"]].inside == block
-                            and not any(e.src == event["block"] and e.src_port == ERROR_PORT for e in self.flow.edges)):
-                        failing.add(number - 1)
             self.emit(event)
 
         runner = _Runner(self.flow, self.registry, self.home, self.values, self.now, self.funcs, emit, self.cancel,
                          self.workspace / block / ("items" if loop else "lines") / str(number), self.answers)
         runner.loop = block if loop else self.loop
         runner.item, runner.ordered, runner.sections, runner.watch = tag, self.ordered, self.sections, self.watch
-        runner.run_id = self.run_id
+        runner.run_id, runner.clock, runner.place = self.run_id, self.clock, place
         runner.taking_part, runner.outside, runner.blocked, runner.parent = part, self.outside, set(self.blocked), self
         runner.outputs = {**self.outputs, **given}
+        if last is not None:
+            runner._resume(last)
         return runner
 
     def _tell_items(self, tally: dict):
@@ -892,28 +1284,68 @@ class _Runner:
                                                    if s in statuses),
                                  "last": last["item"], "status": last["status"]}})
 
-    def _earlier_items(self, loop: str, items: list) -> dict:
-        """Running from the Loop (or only it): its items that succeeded in the run this one carries on from, the same
-        items now, with the results they gave there ({index: result}); not one whose tables are gone."""
+    def _saved_tries(self, group: _Group, items=None):
+        """Running from a Loop (or only it), carrying on (RL-17), or in a try again of the item or the line it is in
+        (RL-4; likewise a Merger set to each line as it finishes, for its runs `items`): each of its items to run that
+        began in the run this one carries on from (or in the try before) goes on from there, as a try again does from
+        its try before (_try, _resume); its blocks that worked there keep their results (their folders were carried
+        over with the Loop's, _carry_over, or are this run's)."""
+        kind = "items" if self.flow.blocks[group.block].type == LOOP else "lines"
+        for j in range(len(group.keys)) if items is None else items:
+            folder = self.workspace / group.block / kind / str(group.keys[j] + 1)
+            if j not in group.tried and folder.is_dir():
+                group.tried[j] = self._saved_try(group, j, folder)
+
+    def _saved_try(self, group: _Group, j: int, folder: Path) -> "_Runner":
+        """Item j's try in the run this one carries on from, as its saved results in `folder` tell it: a runner (not
+        run) whose done-with blocks are those that worked there (or were skipped), holding their outputs; not one whose
+        tables are gone, nor one whose results were not kept (it runs again, and its Log says so)."""
+        k = group.keys[j]
+        last = self._item_runner(group.block, group.tags[j], k + 1, group.given(k), group.part, {})
+        last._plan()
+        last.settled = set()
+        for block in last.before:
+            saved = _saved(folder, block)
+            outputs = {(block, port): _map_marks(v, Table) for port, v in saved.items() if not port.startswith("__")}
+            if saved.get(STATUS) not in ("success", SKIPPED) or any(
+                    not Path(path).exists() for (_, port), v in outputs.items()
+                    for path in _table_files(v, port).values()):
+                continue
+            if saved.get(WITHHELD):
+                last.emit({"event": "log", "block": block, "level": "INFO",
+                           "message": f"{block} runs again: its results were not kept"})
+                continue
+            last.settled.add(block)
+            last.outputs.update(outputs)
+        return last
+
+    def _earlier_items(self, group: str, items: list) -> dict:
+        """Running from the Loop (or only it), or in a try again of the item it is in; likewise a Merger set to each
+        line as it finishes: its items that succeeded in the run this one carries on from (or in the try before), the
+        same items now, with the results they gave there and their tries ({index: (result, tries)}); not one whose
+        tables are gone."""
         found = {}
-        for k, record in enumerate((_saved(self.workspace, loop).get(ITEM_RESULTS) or [])[:len(items)]):
+        for k, record in enumerate((_saved(self.workspace, group).get(ITEM_RESULTS) or [])[:len(items)]):
             if record is not None and record[1] == "success" and _same(_map_marks(record[0], Table), items[k]):
                 result = _map_marks(record[2], Table)
                 if all(Path(path).exists() for path in _table_files(result, RESULT).values()):
-                    found[k] = result
+                    found[k] = (result, record[3])
         return found
 
     def _run_per_line(self, spec, given: dict | None) -> tuple[str | None, dict, list | None]:
-        """Run a Merger set to each line as it finishes: as each line connected to its lines delivers, the blocks after
-        it (each_line) once for that line, as a flow of their own (_item_runner), getting the line's output itself; At
-        the same time of those runs at once, the next starting as soon as one ends, in the order the lines finished.
-        Its Log says as each line arrives, or that it has no run (it failed, or delivered nothing); a failed run stops
-        no other. Once every line has been dealt with, it fails if a line or a run failed, listing them. What leaves
-        the runs (into a Merger set to all lines together, which closes them) is {line name: what that run gave it}
-        (PerLine), as its own output is. No line delivered: it ends as when it joins. Running from it (or only it),
-        `given` holds its inputs: the lines' outputs in the run this one carries on from; the lines whose runs
-        succeeded there keep what those gave and do not run again. Returns how it ended (None: skipped), its outputs,
-        and each line's (output, status, what its run gave), kept with its outputs for that (None: it had no run)."""
+        """Run a Merger set to each line as it finishes: as each line connected to its lines delivers (for good: not a
+        line to be tried again), the blocks after it (each_line) once for that line, as a flow of their own
+        (_item_runner), getting the line's output itself; At the same time of those runs at once, the next starting as
+        soon as one ends, in the order the lines finished; once a run fails, as its If one fails says (_Group). Its
+        Log says as each line arrives, or that it has no run (it failed, or delivered nothing). Once every line has
+        been dealt with, it fails if a line or a run failed, listing them (_per_line_end). What leaves the runs (into a
+        Merger set to all lines together, which closes them) is {line name: what that run gave it} (PerLine), as its
+        own output is. No line delivered: it ends as when it joins. Running from it (or only it), `given` holds its
+        inputs: the lines' outputs in the run this one carries on from; the lines whose runs succeeded there keep
+        what those gave and do not run again (likewise, in a try again of the item or the line it is in, those whose
+        runs succeeded in the try before; the others go on from the block where they stopped there, _saved_tries).
+        Returns how it ended (None: skipped), its outputs, and each line's
+        (output, status, what its run gave, tries), kept with its outputs for that (None: it had no run)."""
         merger, cls = spec.id, self.registry.get(spec.type)
         edges = [e for e in self.flow.edges if e.dst == merger and e.dst_port == LINES]
         names, n, started = line_names([f"{e.src}.{e.src_port}" for e in edges]), len(edges), time.monotonic()
@@ -929,9 +1361,7 @@ class _Runner:
                        "summary": "something before it failed"})
             return None, {}, None
         try:
-            at_once = _filled(cls, block_config(cls, spec), self.values, {}, set(), set(),
-                              self.home.get_secret)[AT_ONCE]
-            as_finished = block_config(cls, spec)[RUNS_AGAIN] == AS_FINISHED
+            config = _filled(cls, block_config(cls, spec), self.values, {}, set(), set(), self.home.get_secret)
         except Exception as e:
             return (*self._fail(spec, 0, e, given or {}), None)
         leaving = list(dict.fromkeys((e.src, e.src_port) for e in self.flow.edges
@@ -944,102 +1374,114 @@ class _Runner:
                            None)
                 if key is not None:
                     values[k] = got[key]
-        kept = self._earlier_items(merger, [values.get(k, NO_VALUE) for k in range(n)]) if given is not None else {}
-        records: list = [(values[k], "success", kept[k]) if k in kept else None for k in range(n)]
+        elif merger in self.resuming:  # (a try again of the item or the line it is in: the lines that came there)
+            values = {k: self.outputs[(e.src, e.src_port)] for k, e in enumerate(edges)
+                      if (e.src, e.src_port) in self.outputs}
+        kept = self._earlier_items(merger, [values.get(k, NO_VALUE) for k in range(n)]) \
+            if given is not None or merger in self.resuming else {}
+        records: list = [(values[k], "success", *kept[k]) if k in kept else None for k in range(n)]
         self.emit({"event": "block_started", "block": merger, "attempt": 1})
         said = (f"{n} line{'s' if n != 1 else ''}, each passed on as it finishes: the blocks after it run once per "
-                f"line, {at_once} at the same time")
+                f"line, {config[AT_ONCE]} at the same time")
         if kept:
-            said += (f"; kept from run #{self.inputs_from}, where they succeeded: the runs for "
+            before = f"run #{self.inputs_from}" if given is not None else "the try before"
+            said += (f"; kept from {before}, where they succeeded: the runs for "
                      + ", ".join(names[k] for k in sorted(kept)))
         self.emit({"event": "log", "block": merger, "level": "INFO", "message": said})
+        group = _Group(self, merger, config, config[AT_ONCE], "run", n, records)
+        group.other, group.part = len(kept), part
+        group.given = lambda k: {(merger, "value"): values[k]}
+        group.take = lambda k, runner: (values[k], {source: runner.outputs[source] for source in leaving
+                                                    if source in runner.outputs})
         waiting = [k for k in range(n) if k not in kept]  # the lines not dealt with yet
-        todo, running, ended, tally = [], set(), {}, {}
+        arrive, arriving = self._lines_arriving(group, edges, names, values, waiting, given,
+                                                config[RUNS_AGAIN] == AS_FINISHED)
 
-        def run_line(k: int):
-            status, gave, failed = "failed", {}, []
-            try:
-                runner = self._item_runner(merger, f"[line {names[k]}]", k + 1, {(merger, "value"): values[k]}, part,
-                                           tally, self.changed)
-                status = runner.run()
-                gave = {source: runner.outputs[source] for source in leaving if source in runner.outputs}
-                failed = [f"{b} failed for line {names[k]}" + (f": {runner.errors[b]}" if b in runner.errors else "")
-                          for b in runner.unhandled()]
-            except BaseException as e:  # a bug of Taskloom's: the run fails with it
-                self.crashed.append(e)
-            finally:
-                with self.changed:
-                    ended[k] = (status, gave, failed)
-                    self.changed.notify_all()
+        def launch(j: int):  # (in a try again of the item or the line it is in, a run that began there goes on)
+            if merger in self.resuming:
+                self._saved_tries(group, [j])
+            self._launch(group, j)
+        group.drive(launch, arrive, arriving)
+        if not self.item:  # (in the run of an item or a line: that one tells it, for all its runs)
+            self._tell_items(group.tally)
+        return self._per_line_end(spec, group, edges, names, values, leaving, given, started)
 
+    def _lines_arriving(self, group: _Group, edges: list, names: list, values: dict, waiting: list,
+                        given: dict | None, as_finished: bool) -> tuple:
+        """How a Merger set to each line as it finishes takes its lines (_run_per_line), for its group's drive:
+        arrive() deals with the lines that arrived since (in the order they finished: values gets their outputs, and
+        each with one gets its run) and gives what its Log says of them (tell), None if none did; arriving() says
+        whether one has. Stopped, no new line is dealt with."""
         def line_place(k: int) -> tuple:  # (line order: where the line reaches it on the canvas, top to bottom)
             ui = self.flow.blocks[edges[k].src].ui
             return ui.get("y", 0), ui.get("x", 0)
 
         def ended_line(k: int) -> bool:  # (one taking no part in this run ended in the run it carries on from)
-            return given is not None or edges[k].src in self.settled or edges[k].src not in self.taking_part
+            src = edges[k].src
+            return given is not None or src in self.settled and src not in self.lines_open or src not in self.taking_part
 
-        finished = len(kept)
-        self.emit({"event": "progress", "block": merger, "done": finished, "of": n, "running": 0})
-        over = False
-        while not over:
-            said = []
-            with self.changed:
-                arrived = [] if self.cancel.is_set() or self.crashed else [k for k in waiting if ended_line(k)]
-                arrived.sort(key=lambda k: (1, self.ended.index(edges[k].src), "") if edges[k].src in self.settled
-                             else (0, self.earlier_ends.get(edges[k].src, "") if as_finished else "",
-                                   line_place(k)))
-                for k in arrived:
-                    waiting.remove(k)
-                    source = (edges[k].src, edges[k].src_port)
-                    if given is None and source in self.outputs:
-                        values[k] = self.outputs[source]
-                    if k in values:
-                        todo.append(k)
-                        continue
-                    finished += 1
-                    failed = self._failed_lines(merger, [edges[k]])
-                    said.append(f"{names[k]} has no run: " + ("; ".join(failed) if failed else "something before it "
-                                "failed" if edges[k].src in self.blocked else "it delivered nothing"))
-                starting = []
-                while todo and len(running) < at_once and not self.cancel.is_set() and not self.crashed:
-                    starting.append(todo.pop(0))
-                    running.add(starting[-1])
-                said += [f"{names[k]} arrived: its run {'starts' if k in starting else 'waits for its turn'}"
-                         for k in arrived if k in values]
-                ending = sorted(running & set(ended))
-                running -= set(ending)
-                finished += sum(ended[k][0] != "cancelled" for k in ending)  # (stopped: not done)
-                over = not running and (not (waiting or todo) or self.cancel.is_set() or self.crashed)
-                if not (over or arrived or starting or ending):
-                    with self.watch.idle():  # (until a run ends, or a line; stopped, no new one is dealt with: until
-                        # no run is left)
-                        while not (running & set(ended) or (not running if self.cancel.is_set() or self.crashed
-                                                            else any(ended_line(k) for k in waiting))):
-                            self.changed.wait(0.05)
-            for message in said:
-                self.emit({"event": "log", "block": merger, "level": "INFO", "message": message})
-            for k in starting:  # (in the order the lines finished)
-                threading.Thread(target=self.watch.at_work(run_line), args=(k,), daemon=True,
-                                 name=f"{merger}-line-{k + 1}").start()
-            if arrived or starting or ending:
-                self.emit({"event": "progress", "block": merger, "done": finished, "of": n, "running": len(running)})
-        for k, (status, gave, _) in ended.items():
-            records[k] = (values[k], status, gave)
-        if not self.item:  # (in the run of an item or a line: that one tells it, for all its runs)
-            self._tell_items(tally)
+        def arriving() -> bool:
+            return not (self.cancel.is_set() or self.crashed) and any(ended_line(k) for k in waiting)
+
+        def arrive():
+            arrived = [k for k in waiting if ended_line(k)] if arriving() else []
+            arrived.sort(key=lambda k: (1, self.ended.index(edges[k].src), "") if edges[k].src in self.settled
+                         else (0, self.earlier_ends.get(edges[k].src, "") if as_finished else "", line_place(k)))
+            said, runs = [], {}
+            for k in arrived:
+                waiting.remove(k)
+                source = (edges[k].src, edges[k].src_port)
+                if given is None and source in self.outputs:
+                    values[k] = self.outputs[source]
+                if k in values:
+                    runs[group.add(k, f"[line {names[k]}]", names[k])] = k
+                    continue
+                group.other += 1
+                failed = self._failed_lines([edges[k]])
+                said.append(f"{names[k]} has no run: " + ("; ".join(failed) if failed else "something before it "
+                            "failed" if edges[k].src in self.blocked else "it delivered nothing"))
+            if not waiting:
+                group.rounds.close()
+
+            def tell(starting: list) -> list:
+                return [("INFO", m) for m in said] + [("INFO", f"{names[k]} arrived: " + (
+                    "it gets no run, as a run failed" if group.rounds.state(j) == rounds.NOT_RUN else
+                    "its run starts" if j in starting else "its run waits for its turn")) for j, k in runs.items()]
+            return tell if arrived else None
+
+        return arrive, arriving
+
+    def _per_line_end(self, spec, group: _Group, edges: list, names: list, values: dict, leaving: list,
+                      given: dict | None, started: float) -> tuple:
+        """How a Merger set to each line as it finishes ends once its lines were dealt with: stopped; as when it joins
+        (no line delivered); failed, listing the lines and runs that failed (_group_failed); or done."""
+        merger, n, records = spec.id, len(edges), group.records
         if self.cancel.is_set():
             self.emit({"event": "block_finished", "block": merger, "status": "cancelled", "attempts": 1})
             return "cancelled", {}, records
         if not values:  # as when it joins: it fails naming the lines that failed, or is skipped saying why
             verdict = self._gather(merger) if given is None else Failed("lines: no line's output arrived")
             return (None, {}, None) if verdict is None else (*self._fail(spec, 1, verdict, given or {}), records)
-        failed = self._failed_lines(merger, edges) + [
-            why for k, (status, _, whys) in sorted(ended.items()) if status != "success"
-            for why in (whys or [f"the run for line {names[k]} failed"])]
-        if failed:
-            return (*self._fail(spec, 1, Failed("; ".join(failed)), given or {}), records)
-        ran = [k for k in range(n) if records[k] is not None]
+        ran = [k for k in range(n) if records[k] is not None and records[k][1] == "success"]
+        produced = {"value": PerLine((names[k], values[k]) for k in sorted(values))}  # (the Merger's output)
+        lines = [(k, why) for k in range(n) if k not in values and (why := self._failed_lines([edges[k]]))]
+        failed = group.failed()
+        if lines or failed:
+            listed = [{"line": names[k], "index": k + 1, "error": "; ".join(why), "tries": 0} for k, why in lines] + [
+                {"line": names[k], "index": k + 1, "error": group.whys[k], "tries": group.rounds.tries(j)}
+                for j, k in failed]
+            if group.mode != rounds.STOP:
+                self._pass_on_runs(merger, group.part, ran, leaving, names, records)
+            error = "; ".join(self._failed_lines(edges) + [group.whys[k] for _, k in failed])
+            return (*self._group_failed(spec, group, error, listed, produced, given or {}), records)
+        self._pass_on_runs(merger, group.part, ran, leaving, names, records)
+        self.emit({"event": "log", "block": merger, "level": "INFO",
+                   "message": f"{n} line{'s' if n != 1 else ''} done"})
+        self._succeeded(merger, produced, started)
+        return "success", produced, records
+
+    def _pass_on_runs(self, merger: str, part: set, ran: list, leaving: list, names: list, records: list):
+        """What leaves the runs that worked (`ran`), by line, for the blocks after them; kept over the lines too."""
         gave: dict = {b: {} for b in self._at_level(part)}
         for source in leaving:  # what leaves the runs: by line
             missing = [names[k] for k in ran if source not in records[k][2]]
@@ -1054,11 +1496,6 @@ class _Runner:
         # after the runs run on its own from this run (which may not have run it, e.g. a run of only the Merger).
         for block, by_line in gave.items():
             self._keep_outputs(block, by_line, status="success")
-        produced = {"value": PerLine((names[k], values[k]) for k in sorted(values))}  # (the Merger's output)
-        self.emit({"event": "log", "block": merger, "level": "INFO",
-                   "message": f"{n} line{'s' if n != 1 else ''} done"})
-        self._succeeded(merger, produced, started)
-        return "success", produced, records
 
     def _run_one(self, block_id: str):
         if self.cancel.is_set():
@@ -1078,8 +1515,8 @@ class _Runner:
                                typed=self.only_typed, came=self.only_came)
             self.brought = {name: _by_edge(inputs[name], came) for name, came in self.only_came.items()}
         spec = self.flow.blocks[block_id]
-        # A Loop's: each item's (item, status, result); a Merger's each line: each line's (output, status, what its run
-        # gave). For running from it again.
+        # A Loop's: each item's (item, status, result, tries); a Merger's each line: each line's (output, status, what
+        # its run gave, tries). For running from it again.
         records = None
         if isinstance(inputs, Failed):  # (a Merger: a line failed; or what it waits for can never come)
             status, produced = self._fail(spec, 0, inputs, {})
@@ -1095,14 +1532,17 @@ class _Runner:
                 self.ran.discard(block_id)
                 self.blocked |= self._at_level(self.each_line[block_id]) if block_id in self.blocked else set()
                 return
+        elif block_id in self.gone:
+            status, produced = self._run_gone(spec, inputs)
         else:
             status, produced = self._run_block(spec, inputs)
         self._keep_outputs(block_id, produced if records is None else {**produced, ITEM_RESULTS: records},
                            status=status)
         if status == "failed":
-            self.blocked.add(block_id)
             self.failures.add(block_id)
-            self.blocked |= self._at_level(self.each_line.get(block_id, set()))  # (the blocks run once per line did not run)
+            if set(produced) <= {ERROR_PORT}:  # (nothing passed on: the blocks after it do not run, nor those it
+                self.blocked.add(block_id)  # runs once per line; a group that passes on what worked is not blocked)
+                self.blocked |= self._at_level(self.each_line.get(block_id, set()))
         for port, value in produced.items():
             self.outputs[(block_id, port)] = value
 
@@ -1114,7 +1554,8 @@ class _Runner:
         incoming = [e for e in self.flow.edges if e.dst == block_id and not from_inside(self.flow, e)
                     and not (e.dst_port == AFTER and e.src in self.outside)]
         merger = self.flow.blocks[block_id].type == MERGER
-        if merger and (failed := self._failed_lines(block_id, incoming)):
+        incoming = self._without_gone(block_id, incoming)
+        if merger and (failed := self._failed_lines(incoming)):
             return Failed("; ".join(failed))
         # What the blocks inside a Loop take from outside it holds the Loop back too.
         around = [e for e in self.flow.edges if self.flow.blocks[block_id].type == LOOP and e.src in self.flow.blocks
@@ -1168,7 +1609,39 @@ class _Runner:
         except Failed as e:
             return e
 
-    def _failed_lines(self, merger: str, incoming: list) -> list[str]:
+    def _without_gone(self, block_id: str, incoming: list) -> list:
+        """The edges into a block but, into a Merger's lines, those of the lines that failed for good in a group of
+        lines in "go on with the others" or "try it again after the others": kept in gone (it fails listing them,
+        _run_gone)."""
+        gone = [e for e in incoming if e.dst_port == LINES and (e.src, e.src_port) not in self.outputs
+                and (place := self.line_places.get(e.src)) is not None and place[0].mode != rounds.STOP
+                and place[0].rounds.state(place[1]) in (rounds.FAILED, rounds.NEVER, rounds.GIVEN_UP)]
+        if not gone or self.flow.blocks[block_id].type != MERGER:
+            return incoming
+        self.gone[block_id] = gone
+        return [e for e in incoming if e not in gone]
+
+    def _run_gone(self, spec, inputs) -> tuple[str, dict]:
+        """A Merger joining lines of which some failed for good (_without_gone): it fails, listing them on its error
+        output, and passes on the outputs of the others ({line name: output}). Their failures are its own now: its
+        error output handles them."""
+        merger, gone = spec.id, self.gone[spec.id]
+        self.emit({"event": "block_started", "block": merger, "attempt": 1})
+        edges = [f"{e.src}.{e.src_port}" for e in self.flow.edges if e.dst == merger and e.dst_port == LINES]
+        names, got = line_names(edges), inputs.get(LINES) or {}
+        value = {names[k]: got[edge] for k, edge in enumerate(edges) if edge in got}
+        listed = []
+        for group, j in dict.fromkeys(self.line_places[e.src] for e in gone):
+            key = group.keys[j]
+            listed.append({"line": group.names[j], "index": key + 1, "error": group.whys[key],
+                           "tries": group.rounds.tries(j)})
+            with self.changed:
+                self.failures.difference_update(self.units[(group.block, key)])
+        status, failed = self._fail(spec, 1, Failed("; ".join(entry["error"] for entry in listed), failed=listed),
+                                    inputs)
+        return status, {**failed, "value": value}
+
+    def _failed_lines(self, incoming: list) -> list[str]:
         """For a Merger: the failures, which no error output handles, of the lines it waits for that delivered nothing
         because of them ("load_costs failed: ..." for each). A failure before the lines it joins is none of theirs."""
         stopped = [e.src for e in incoming if e.dst_port == LINES and e.src in self.blocked
@@ -1261,7 +1734,8 @@ class _Runner:
                 if port.kind == "table" and name in inputs and not isinstance(inputs[name], Table):
                     raise TypeError(f"input '{name}' expects a table, got {type(inputs[name]).__name__}")
         except Exception as e:
-            return self._fail(spec, 0, e, inputs)
+            self.reasons[spec.id] = failkind.SETTINGS
+            return self._fail(spec, 0, self._not_run(spec, e), inputs)
 
         jar = self._session_cookies(spec) if spec.session and spec.type == API_REQUEST else None
         retry = spec.retry
@@ -1273,6 +1747,7 @@ class _Runner:
                 workspace=self.workspace / spec.id / f"attempt-{attempt}", home=self.home,
                 emit=self.emit, run_cancel=self.cancel, attempt_cancel=attempt_cancel, answers=self.answers,
                 registry=self.registry, cookies=jar, run_id=self.run_id, flow_path=str(self.flow.path),
+                clock=self.clock,
             )
             started = time.monotonic()
             try:
@@ -1294,14 +1769,15 @@ class _Runner:
                 if isinstance(e, Cancelled) or self.cancel.is_set():
                     self.emit({"event": "block_finished", "block": spec.id, "status": "cancelled", "attempts": attempt})
                     return "cancelled", {}
-                if attempt == retry.max_attempts:
+                if self._last_attempt(spec, cls, config, attempt, e):
+                    self.reasons[spec.id] = _not_again(cls, config, retry, e)  # (for a group's try again)
                     return self._fail(spec, attempt, e, inputs)
                 delay = retry.delay_after(attempt)
                 self.emit({"event": "log", "block": spec.id, "level": "ERROR",
                            "message": f"attempt {attempt}/{retry.max_attempts} failed: {_told(e)}"})
                 self.emit({"event": "log", "block": spec.id, "level": "RETRY",
                            "message": f"waiting {delay:.3g} s before attempt {attempt + 1}/{retry.max_attempts}"})
-                if self.cancel.wait(delay):
+                if self._retry_wait(spec.id, delay):
                     self.emit({"event": "block_finished", "block": spec.id, "status": "cancelled", "attempts": attempt})
                     return "cancelled", {}
                 continue
@@ -1314,6 +1790,26 @@ class _Runner:
                 produced[DONE] = True  # for blocks connected done -> after
             return "success", produced
         raise AssertionError("unreachable")
+
+    def _not_run(self, spec, error: BaseException) -> BaseException:
+        """`error`, which stopped the block before it ran (its settings): it can never work, so with the block's Retry
+        on, the Log says it is not tried again."""
+        if spec.retry.max_attempts > 1:
+            self.emit({"event": "log", "block": spec.id, "level": "ERROR",
+                       "message": f"not tried again: {failkind.SETTINGS}"})
+        return error
+
+    def _last_attempt(self, spec, cls, config: dict, attempt: int, error: BaseException) -> bool:
+        """Whether the block's own Retry makes no more attempts after `error` ended attempt `attempt`: it was the last
+        one, or the error is not tried again (_not_again), which the Log then says."""
+        if attempt == spec.retry.max_attempts:
+            return True
+        reason = _not_again(cls, config, spec.retry, error)
+        if reason is not None:
+            self.emit({"event": "log", "block": spec.id, "level": "ERROR",
+                       "message": f"attempt {attempt}/{spec.retry.max_attempts} failed: {_told(error)}; "
+                                  f"not tried again: {reason}"})
+        return reason is not None
 
     def _session_cookies(self, spec) -> http.cookiejar.CookieJar:
         """The cookie jar of the Session the API Request `spec` is inside: one for the run (for each item of a Loop the
@@ -1393,7 +1889,8 @@ class _Runner:
                                        **redact(getattr(error, "carried", {}))}}
 
     def _attempt(self, block, ctx, inputs, timeout, attempt_cancel):
-        """Run block.run in a worker thread so timeouts and cancellation stay responsive."""
+        """Run block.run in a worker thread so timeouts and cancellation stay responsive. Its Timeout counts from its
+        start, or, for one whose Timeout is for its query alone, from when it sent it (Block.timeout_from_query)."""
         result: dict = {}
         done = threading.Event()
 
@@ -1406,19 +1903,27 @@ class _Runner:
                 done.set()
 
         threading.Thread(target=target, name=f"block-{ctx.block_id}", daemon=True).start()
-        deadline = time.monotonic() + timeout if timeout else None
+        started = time.monotonic()
         while not done.wait(0.05):
             if self.cancel.is_set():
                 attempt_cancel.set()
                 done.wait(STOP_GRACE_SECONDS)
                 raise Cancelled()
-            if deadline is not None and time.monotonic() > deadline:
+            begun = ctx.query_sent if block.timeout_from_query else started
+            if timeout and begun is not None and time.monotonic() > begun + timeout:
                 attempt_cancel.set()
-                # Finished in the grace without having seen the stop: its work is done, so keep it (a retry would
-                # redo it, e.g. send an email twice). One that saw the stop may have returned part of its work.
-                if done.wait(STOP_GRACE_SECONDS) and "error" not in result and not ctx._saw_stop:
+                # It gets its stop_seconds to end (Stop ends the wait at once). Finished then without having seen the
+                # stop: its work is done, so keep it (a retry would redo it, e.g. send an email twice). One that saw
+                # the stop may have returned part of its work.
+                end = time.monotonic() + block.stop_seconds
+                while not (done.wait(0.05) or self.cancel.is_set() or time.monotonic() > end):
+                    pass
+                if done.is_set() and "error" not in result and not ctx._saw_stop:
                     return result["value"]
-                raise TimeoutError(f"timed out after {timeout:g} s")
+                if not done.is_set() and block.still_running:  # (e.g. a query the database goes on with)
+                    raise failkind.mark(TimeoutError(f"{block.timed_out(timeout)}; {block.still_running}"),
+                                        failkind.NEVER, block.still_running)
+                raise TimeoutError(block.timed_out(timeout))
         if "error" in result:
             raise result["error"]
         return result["value"]
@@ -1440,7 +1945,7 @@ class _Runner:
 
 
 KEPT_OUTPUTS = "outputs.pickle"
-ITEM_RESULTS = "__items__"  # with a Loop's outputs: each item's (item, status, result), None for one not run
+ITEM_RESULTS = "__items__"  # with a Loop's outputs: each item's (item, status, result, tries), None for one not run
 KEPT_INPUTS = "inputs.pickle"  # what a block run on its own got: its inputs then, not what came before it
 KEPT_COOKIES = "cookies.pickle"  # an API Request inside a Session: the cookies it starts with when run on its own
 # (the Session's just before it ran, or as a request before it left them when that one ran on its own since)
@@ -1604,6 +2109,25 @@ def not_kept(run_dir: Path, block: str) -> dict[str, str]:
     except Exception:
         return {}
     return {port: f"it {_why_not_kept(saved, port)}" for port in saved.get(WITHHELD, ())}
+
+
+def unfinished_items(run_dir: Path, loop: str) -> dict | None:
+    """A Loop that did not finish all its items in a run, by its run folder `run_dir` (RL-17): how many of them were
+    {"done", "failed", "stopped", "not_run", "total"}; one running as the run ended (Stop, or the run process died)
+    was stopped. None: every item was done, or the Loop never began one (or what it kept cannot be read)."""
+    try:
+        records = _saved(run_dir, loop).get(ITEM_RESULTS)
+    except Exception:
+        return None
+    if not records:
+        return None
+    counts = dict.fromkeys(("done", "failed", "stopped", "not_run"), 0)
+    for k, record in enumerate(records):
+        if record is not None:
+            counts[{"success": "done"}.get(record[1], record[1])] += 1
+        else:
+            counts["stopped" if (run_dir / loop / "items" / str(k + 1)).is_dir() else "not_run"] += 1
+    return None if counts["done"] == len(records) else {**counts, "total": len(records)}
 
 
 def _why_not_kept(saved: dict, port: str) -> str:
@@ -2024,20 +2548,26 @@ def _map_marks(value, fn):
     return value
 
 
-def _carry_over(old: Path, new: Path, start: str, after_only: set[str]):
+def _carry_over(old: Path, new: Path, start: str, after_only: set[str], all_items: bool):
     """Copy the saved outputs (and inputs, and a Session's cookies) of every block of an earlier run into a new run's
     folder. Table files are hard-linked (no extra space; they outlive the old run's folder), or copied.
     Saved inputs of blocks after the one that runs (`start`) are left behind: its new outputs replace them. Its saved
-    outputs, and theirs, are marked stale: its own until it ends, when what it saves takes their place."""
+    outputs, and theirs, are marked stale: its own until it ends, when what it saves takes their place. The outputs
+    the blocks inside a Loop (or after a Merger set to each line as it finishes) saved for each item (or line) come
+    too, for a Loop to carry on from (_saved_tries): not those of the blocks after `start`, nor, with `all_items`
+    (every item runs again), those of `start`."""
+    anew = after_only | ({start} if all_items else set())
     kept_files = [*old.glob(f"*/{KEPT_OUTPUTS}"), *old.glob(f"*/{KEPT_COOKIES}"),
-                  *(f for f in old.glob(f"*/{KEPT_INPUTS}") if f.parent.name not in after_only)]
+                  *(f for f in old.glob(f"*/{KEPT_INPUTS}") if f.parent.name not in after_only),
+                  *(f for f in [*old.glob(f"*/items/**/{KEPT_OUTPUTS}"), *old.glob(f"*/lines/**/{KEPT_OUTPUTS}")]
+                    if f.relative_to(old).parts[0] not in anew)]
     for kept_file in sorted(kept_files):
-        block, copies = kept_file.parent.name, iter(range(1_000_000))
+        block, folder, copies = kept_file.parent.name, kept_file.parent.relative_to(old), iter(range(1_000_000))
 
         def relink(source: Path):
             if not source.exists():
                 return {"__table__": str(source)}  # already cleaned up: using it is refused with a clear message
-            target = new / block / "kept" / kept_file.stem / f"{next(copies)}.parquet"
+            target = new / folder / "kept" / kept_file.stem / f"{next(copies)}.parquet"
             target.parent.mkdir(parents=True, exist_ok=True)
             try:
                 os.link(source, target)
@@ -2050,8 +2580,8 @@ def _carry_over(old: Path, new: Path, start: str, after_only: set[str]):
             # Made before this run by the block that runs now (should the run end before it does, the blocks after it
             # must not take them), or by a block after it from those.
             kept[STALE] = True
-        (new / block).mkdir(parents=True, exist_ok=True)
-        (new / block / kept_file.name).write_bytes(pickle.dumps(kept))
+        (new / folder).mkdir(parents=True, exist_ok=True)
+        (new / folder / kept_file.name).write_bytes(pickle.dumps(kept))
 
 
 def run_part(flow: Flow, registry, trigger: str | None = None, only: str | None = None,

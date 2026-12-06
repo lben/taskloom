@@ -1331,7 +1331,10 @@ def test_right_click_the_loop_run_from_this_block_on_runs_again_only_the_items_t
         win, qtbot, tmp_path):
     """Spec 7, the user's path: after a run where item 2 failed (so item 3 did not run) and a fix, right-click the
     Loop > Run from this block on, with the same inputs runs items 2 and 3 only; item 1 keeps its result; what follows
-    the Loop gets every item's result."""
+    the Loop gets every item's result. (It asks once whether to carry on with the items that did not finish or run
+    all again, RL-17: Carry on is chosen.)"""
+    from tests.test_load_state import answering  # (here: test_load_state imports this module)
+
     code = ("import os\nopen(f'ran_{index}.txt', 'a', encoding='utf-8').write('x')\n"
             "if index == 2 and not os.path.exists('fixed.txt'):\n    raise ValueError('no data for b')\n"
             "output = item.upper()")
@@ -1344,9 +1347,11 @@ def test_right_click_the_loop_run_from_this_block_on_runs_again_only_the_items_t
         (tmp_path / "fixed.txt").write_text("", encoding="utf-8")
         failed = tab.runs[-1]
 
-        seen = context_menu(qtbot, win, tab, header(box(tab, "each")[0]),
-                            "Run from this block on, with the same inputs")
+        with answering("Carry on") as asked:
+            seen = context_menu(qtbot, win, tab, header(box(tab, "each")[0]),
+                                "Run from this block on, with the same inputs")
 
+        assert len(asked) == 1 and "did not finish all its items" in asked[0]["text"], asked
         assert any(text.startswith("Run from this block on, with the same inputs") and can for text, can, _ in seen), \
             seen
         qtbot.waitUntil(lambda: tab.runs[-1] is not failed and not tab.running and tab.runs[-1].status is not None,

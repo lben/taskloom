@@ -18,6 +18,7 @@ from proofs.test_proof_line_failures import (boxes_said, delete_connection, hist
                                              settled, status_message)
 from taskloom.editor.canvas import HEADER_H
 from tests.test_lines import wait_runs
+from tests.test_load_state import answering
 from tests.test_paths_editor_editing import field, flow_file, mouse_drag
 
 ASKED = "for_each block is meant to run flows? Remind me how its design was decided"
@@ -437,7 +438,12 @@ def test_a_failed_item_starts_no_new_one_and_run_from_the_loop_runs_only_the_ite
                zoom=[menu])
         choose(menu, FROM_HERE)
 
-    p.while_open(lambda: right_click_loop(tab, "each_region"), run_from_the_loop)
+    p.note("As some items did not finish, Taskloom asks once whether to carry on with them or run all the items again; "
+           "Carry on is chosen.")
+    with answering("Carry on") as asked:
+        p.while_open(lambda: right_click_loop(tab, "each_region"), run_from_the_loop)
+    p.check("The question was asked once, and Carry on chosen",
+            len(asked) == 1 and "did not finish all its items" in asked[0]["text"])
     second = wait_runs(qtbot, tab, 2)
     settled(win, qtbot)
     kept = history(win, lambda h: h.blocks(second))

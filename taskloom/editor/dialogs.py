@@ -293,6 +293,18 @@ class ConnectionsDialog(QDialog):
         self.form.addRow("Password", self.password_row)
         self.form.addRow("", self.password_status)
         right.addLayout(self.form)
+        # A database's: the seconds it gets to log in (jdbc.login_limit), empty meaning 30.
+        self.login_row = QWidget()
+        login_layout = QHBoxLayout(self.login_row)
+        login_layout.setContentsMargins(0, 0, 0, 0)
+        self.login_limit = QLineEdit(placeholderText="30")
+        self.login_limit.setMaximumWidth(80)
+        login_label = QLabel("Login time limit (seconds)")
+        login_label.setBuddy(self.login_limit)
+        login_layout.addWidget(login_label)
+        login_layout.addWidget(self.login_limit)
+        login_layout.addStretch()
+        right.addWidget(self.login_row)
         self.props_label = QLabel("Extra driver settings (name and value)")
         right.addWidget(self.props_label)
         self.props = QTableWidget(0, 2)
@@ -317,7 +329,7 @@ class ConnectionsDialog(QDialog):
         right.addWidget(buttons)
         layout.addLayout(right, 5)
         self.editor_widgets = [self.kind, *self.edits.values(), self.auth, self.dont_verify, self.password,
-                               self.credential, self.props,
+                               self.credential, self.login_limit, self.props,
                                self.add_prop, self.remove_prop, self.test_button, browse]
 
         self.names.addItems(list(self.conns))
@@ -370,6 +382,7 @@ class ConnectionsDialog(QDialog):
         self.form.setRowVisible(self.driver_note, False)  # until you give jars that name no driver class
         for w in (self.props, self.props_label, self.add_prop, self.remove_prop):
             w.setVisible(enabled and kind in ("jdbc", "api"))
+        self.login_row.setVisible(enabled and kind == "jdbc")
         api = kind == "api"  # (its headers in the table of a database's driver settings)
         self.props_label.setText("Headers every request sends (name and value)" if api else
                                  "Extra driver settings (name and value)")
@@ -463,6 +476,7 @@ class ConnectionsDialog(QDialog):
             elif text:
                 conn[key] = int(text) if key == "port" and text.isdigit() else text
         if kind == "jdbc":
+            conn.update(self._login_limit_typed())
             props = {}
             if self.edits["username"].text().strip():
                 props["user"] = self.edits["username"].text().strip()
@@ -497,6 +511,25 @@ class ConnectionsDialog(QDialog):
             self.password.clear()
         self.conns[self.current] = conn
 
+    def _login_limit_typed(self) -> dict:
+        """The Login time limit as typed: nothing when empty (30 s), whole seconds as a number, anything else as typed
+        (Save refuses it: _refused_login_limit)."""
+        text = self.login_limit.text().strip()
+        return {"login_timeout": int(text) if text.isdecimal() else text} if text else {}
+
+    def _refused_login_limit(self) -> bool:
+        """Whether a database connection's Login time limit is not whole seconds, 1 or more: then it says so."""
+        from ..jdbc import login_limit
+
+        for name, conn in self.conns.items():
+            try:
+                if conn.get("kind") == "jdbc":
+                    login_limit(conn)
+            except ValueError as e:
+                QMessageBox.warning(self, "Not saved", f"{name}: {e}.\n\nNothing is saved.")
+                return True
+        return False
+
     def _select(self, name):
         self._store_current()
         self.current = name or None
@@ -523,6 +556,7 @@ class ConnectionsDialog(QDialog):
                 edit.setText(str(props.get("user", "")))
             else:
                 edit.setText(str(conn.get(key, "")))
+        self.login_limit.setText(str(conn.get("login_timeout", "")))
         self.password.clear()
         self.props.setRowCount(0)
         for key, value in props.items():
@@ -629,6 +663,8 @@ class ConnectionsDialog(QDialog):
         """Save connections.yaml and any new passwords (to the credential store, all or none). False if they cannot
         be stored (the store cannot be used, say): it says why, and nothing is saved."""
         self._store_current()
+        if self._refused_login_limit():
+            return False
         # (each connection's card, its key named for what it is, e.g. shop.token)
         secrets = {name: f"{name}.{self.SECRET_LABELS.get(conn.get('auth'), 'key').lower()}" if conn["kind"] == "api"
                    else f"{name}.password" for name, conn in self.conns.items() if name in self.passwords}

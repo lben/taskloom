@@ -235,25 +235,28 @@ def lines_flow(folder):
 
 @pytest.mark.invariant("RR-5")
 def test_a_merger_of_each_line_rerun_alone_keeps_the_lines_runs_that_succeeded_in_the_newest_run(win, qtbot, tmp_path):
-    """Three lines into a Merger set to each line as it finishes; the report after it fails for costs and for stock in
-    the full run. Costs fixed, the Merger is re-run alone: report runs for costs and stock only, and fails again for
-    stock. Stock fixed, the Merger is re-run alone again: report runs for stock only (costs' run is kept from the
-    re-run before, sales' from the full run). Run from this block on, on the Merger, then runs report for no line
-    again, and the blocks after get all three lines' reports."""
+    """Three lines into a Merger set to each line as it finishes, If one fails left out: stop (RL-1, the maintainer's
+    choice 2A of 2026-12-03); the report after it fails for costs and for stock until fixed. In the full run the first
+    of those two runs fails and no new run starts after it, so the other gets none (and sales' none either if it came
+    later: the lines end in no fixed order). Costs fixed, the Merger is re-run alone: report runs for each line whose
+    run failed or was not run, in line order, and fails again for stock. Stock fixed, the Merger is re-run alone
+    again: report runs for stock only (costs' and sales' runs are kept from the runs before). Run from this block on,
+    on the Merger, then runs report for no line again, and the blocks after get all three lines' reports."""
     tab = win.open_flow(lines_flow(tmp_path))
     times_ran = lambda: [ran(tmp_path, f"report_{value}") for value in LINE_OF]  # noqa: E731 (sales, costs, stock)
     full = run_now(win, qtbot, tab)
-    assert full.status == "failed" and times_ran() == [1, 1, 1], full.log
+    before = times_ran()
+    assert full.status == "failed" and before[0] <= 1 and before[1] + before[2] == 1, full.log
     (tmp_path / "fixed_costs.txt").write_text("")
     first = choose(win, qtbot, tab, "merge", RUN_ONLY)
-    assert first.status == "failed" and times_ran() == [1, 2, 2], first.log
+    assert first.status == "failed" and times_ran() == [1, before[1] + 1, before[2] + 1], first.log
     (tmp_path / "fixed_stock.txt").write_text("")
 
     second = choose(win, qtbot, tab, "merge", RUN_ONLY)
     on = choose(win, qtbot, tab, "merge", RUN_ON)
 
     assert second.status == "success" and on.status == "success", (second.log, on.log)
-    assert times_ran() == [1, 2, 3]
+    assert times_ran() == [1, before[1] + 1, before[2] + 2]
     assert read_json(tmp_path / "summary.json") == WHOLE and ran(tmp_path, "summary") == 1
     assert [ran(tmp_path, line) for line in LINE_OF.values()] == [1, 1, 1]  # the lines themselves ran once
 
@@ -306,3 +309,21 @@ def test_a_request_in_a_session_rerun_alone_sends_the_cookie_the_request_before_
     assert data.status == "success" and more.status == "success", (data.log, more.log)
     assert site.seen[4:] == [("/data", {"sessionid": site.issued[1]}), ("/more", {"sessionid": site.issued[1]})]
     assert len(site.issued) == 2  # nothing logged in again
+
+
+@pytest.mark.invariant("RR-5")
+def test_a_request_in_a_session_run_first_in_a_flow_without_start_blocks_works_and_its_cookie_is_kept_for_a_rerun(env):
+    """login -> data inside a Session, in a flow without start blocks (run by the command line: the editor adds a
+    Manual Start to such a flow before it runs it): login is the first block the run runs, so its Session's cookies
+    are the first thing the run keeps. The full run works, and data, run alone from it, sends the cookie login got."""
+    with LoginSite() as site:
+        flow = flow_file(env.root / "flow.yaml", {
+            "sess": session(0, 0), **{name: api(site.url(f"/{name}"), k) for k, name in enumerate(("login", "data"))},
+        }, chain("login", "data"))
+        full = env.taskloom("run", flow)
+        assert full.returncode == 0, full.stderr
+        data = env.taskloom("run", flow, "--only", "data", "--inputs-from", "1")
+
+    assert data.returncode == 0, data.stderr
+    assert site.seen == [("/login", {}), ("/data", {"sessionid": site.issued[0]}),
+                         ("/data", {"sessionid": site.issued[0]})], site.seen

@@ -14,6 +14,11 @@ import pyarrow.parquet as pq
 
 _jvm_lock = threading.Lock()
 
+# The seconds a connection gets to log in unless its login_timeout says otherwise (RL-12).
+LOGIN_LIMIT = 30
+# The seconds a database gets to end a query it was told to cancel before its connection is closed (RL-11).
+CANCEL_GRACE = 10
+
 # java.sql.Types constants
 _INTS = {-7, -6, 5, 4, -5}  # BIT, TINYINT, SMALLINT, INTEGER, BIGINT
 _FLOATS = {6, 7, 8}  # FLOAT, REAL, DOUBLE
@@ -109,8 +114,23 @@ def borrowed_driver(name: str, connections: dict) -> str:
             f"so removing {named} breaks this connection. Give this connection the driver's jar too.")
 
 
-def connect(conn: dict, classpath: list[str], java_home: str | None = None):
-    """Open a JDBC connection: driver class, URL and driver properties (user, password, …)."""
+def login_limit(conn: dict) -> int:
+    """The seconds the connection `conn` gets to log in: its login_timeout, LOGIN_LIMIT unless set. ValueError when it
+    is not a whole number of seconds, 1 or more."""
+    value = conn.get("login_timeout")
+    if value is None:
+        return LOGIN_LIMIT
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        raise ValueError(f"its Login time limit (login_timeout) must be a whole number of seconds, 1 or more, "
+                         f"not {value!r}")
+    return value
+
+
+def connect(conn: dict, classpath: list[str], java_home: str | None, name: str):
+    """Open the JDBC connection `name` (`conn`: its driver class, URL and driver properties: user, password, …) within
+    its login limit (login_limit). getConnection runs in a thread of its own, so each connection has its own limit
+    (DriverManager.setLoginTimeout is one for the whole JVM); a connection that arrives too late is closed."""
+    limit = login_limit(conn)
     for key in ("driver", "url"):
         if not conn.get(key):
             raise ValueError(f"JDBC connection needs '{key}'")
@@ -124,7 +144,29 @@ def connect(conn: dict, classpath: list[str], java_home: str | None = None):
     props = jpype.JClass("java.util.Properties")()
     for key, value in (conn.get("properties") or {}).items():
         props.setProperty(str(key), str(value))
-    return jpype.JClass("java.sql.DriverManager").getConnection(conn["url"], props)
+    got, came, lock = {}, threading.Event(), threading.Lock()
+
+    def log_in():
+        try:
+            value = jpype.JClass("java.sql.DriverManager").getConnection(conn["url"], props)
+        except Exception as e:  # (a Java SQLException: raised in the caller's thread)
+            value = e
+        with lock:
+            if "late" in got and not isinstance(value, Exception):
+                value.close()  # (no one waits for it any more)
+            got["value"] = value
+        came.set()
+
+    # A daemon thread: a login that never ends must not keep Taskloom from exiting.
+    threading.Thread(target=log_in, name=f"login-{name}", daemon=True).start()
+    came.wait(limit)
+    with lock:
+        if "value" not in got:
+            got["late"] = True
+            raise TimeoutError(f"could not log in to {name} within {limit} s")
+    if isinstance(got["value"], Exception):
+        raise got["value"]
+    return got["value"]
 
 
 def _bind(stmt, args):
@@ -219,12 +261,50 @@ def _column(meta, i):
     return name, pa.string(), lambda rs: rs.getString(i)
 
 
+def _watch(jconn, stmt, ctx, ended: threading.Event, say_stopped):
+    """Once the block is told to stop (Stop, or its Timeout), cancels its query at the database; if the query has not
+    ended CANCEL_GRACE seconds later (a database that does not answer a cancel), closes its connection. Run in a thread
+    of its own (the query's thread waits on the database), a daemon like the block's thread that starts it: a process
+    that ends closes the connection with it."""
+    while not ended.wait(0.1):
+        why = ctx.stopped_by
+        if why is None:
+            continue
+        if why == "stop":  # (before the cancel: once cancelled, the block can end before a line said after it)
+            say_stopped()
+        try:
+            stmt.cancel()
+        except Exception:  # (a Java SQLException: a driver without cancel, or the statement just closed)
+            pass  # the close below ends it then
+        if not ended.wait(CANCEL_GRACE):
+            try:
+                jconn.close()
+            except Exception:  # (a Java SQLException: nothing more can be done for it)
+                pass
+        return
+
+
 def query_to_parquet(jconn, sql: str, args: list, path: Path, chunk_size: int, ctx) -> int:
-    """Run a query and write its rows to `path`, one Parquet row group per chunk.
+    """Run a query and write its rows to `path`, one Parquet row group per chunk; the file is there only once every
+    row came (a query that is stopped leaves none). Stop or the block's Timeout cancels the query at the database
+    (_watch).
 
     Only one chunk is in memory at a time. Returns the number of rows written.
     """
     stmt = jconn.prepareStatement(sql)
+    ended, saying, said = threading.Event(), threading.Lock(), False
+
+    def say_stopped():
+        """The Log says Stop was pressed, once: whichever thread finds out first says it (this one, between two
+        chunks, can end before _watch looks), and the other waits until it is said: so before the block ends."""
+        nonlocal said
+        with saying:
+            if not said:
+                said = True
+                ctx.log("the query was cancelled: Stop was pressed")
+
+    threading.Thread(target=_watch, args=(jconn, stmt, ctx, ended, say_stopped), name=f"cancel-{ctx.block_id}").start()
+    part = path.with_name(path.name + ".part")
     try:
         stmt.setFetchSize(chunk_size)
         _bind(stmt, args)
@@ -234,7 +314,7 @@ def query_to_parquet(jconn, sql: str, args: list, path: Path, chunk_size: int, c
         schema = pa.schema([(name, type_) for name, type_, _ in columns])
         readers = [reader for _, _, reader in columns]
         total = 0
-        with pq.ParquetWriter(path, schema) as writer:
+        with pq.ParquetWriter(part, schema) as writer:
             while True:
                 ctx.check_cancelled()
                 data = [[] for _ in readers]
@@ -249,6 +329,14 @@ def query_to_parquet(jconn, sql: str, args: list, path: Path, chunk_size: int, c
                     ctx.log(f"streamed {total:,} rows to parquet")
                 if rows < chunk_size:
                     break
+        ctx.check_cancelled()  # every row came, but told to stop meanwhile: it may have been cut short, so not kept
+        part.replace(path)
         return total
+    except BaseException:
+        if ctx.stopped_by == "stop":  # (ended without its rows on Stop; a Timeout's words come from the engine)
+            say_stopped()
+        raise
     finally:
+        ended.set()
+        part.unlink(missing_ok=True)
         stmt.close()

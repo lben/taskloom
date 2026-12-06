@@ -42,7 +42,7 @@ def test_connection(home, name: str) -> str:
             server.noop()
         return f"The mail server {conn['host']}:{port} answered" + (" and accepted the login" if conn.get("username") else "")
     if kind == "jdbc":
-        connection = jdbc.connect(conn, jdbc.all_jars(conns), home.settings()["java_home"])
+        connection = jdbc.connect(conn, jdbc.all_jars(conns), home.settings()["java_home"], name)
         try:
             meta = connection.getMetaData()
             borrowed = jdbc.borrowed_driver(name, conns)

@@ -27,9 +27,10 @@ from .. import params as P, relay
 from ..block import Block, fields, has_placeholders, ports, setting_label
 from ..expr import evaluate, functions
 from ..engine import Failed, SecretStr, _masked, inline, line_names, preview, secret_forms
-from ..flow import (ALL_LINES, AS_FINISHED, AT_MOST, AT_ONCE, EACH_LINE, INDEX, ITEM, ITEMS, LINE_ORDER, LINES,
-                    LINES_RUN, LOOP, MERGER, ONE_AFTER_ANOTHER, PASSES_ON, RESULT, RESULTS, RUNS_AGAIN, SAME_TIME,
-                    SPLITTER, BlockSpec, block_config)
+from ..flow import (ALL_LINES, AS_FINISHED, AT_MOST, AT_ONCE, EACH_LINE, GIVE_UP_AFTER, IF_ONE_FAILS, INDEX, ITEM, ITEMS,
+                    LINE_ORDER, LINES, LINES_RUN, LOOP, MERGER, ONE_AFTER_ANOTHER, PASSES_ON, RESULT, RESULTS,
+                    RUNS_AGAIN, SAME_TIME, SPLITTER, TRIES, WAIT, BlockSpec, block_config)
+from ..rounds import GO_ON, STOP, TRY_AGAIN
 from ..registry import LOCAL
 from ..table import Table
 
@@ -78,6 +79,7 @@ class PythonCode(Block):
     description = 'Runs a few lines of Python that you write. Use it when no other block does what you need.'
     category = "Logic"
     has_done = True  # it may set none of its outputs
+    own_code = True
     config = {
         "inputs": fields.Names(default=["input"], help="Variables your code receives.",
                                examples=["input", "sales, regions", "load_sales, ask_region"]),
@@ -412,6 +414,59 @@ _AT_MOST = fields.Int(required=False, minimum=1, label="At most at once", only_i
                       examples=["2", "4", "8"])
 _AT_MOST.template = False  # (see Splitter.problems)
 
+NEVER_ENDS = "(without a limit it might never end)"
+
+
+class _Tries(fields.Int):
+    """Tries: a whole number, 1 or more; no placeholders; not empty."""
+
+    template = False
+    never_empty = True
+
+    def coerce(self, value):
+        if isinstance(value, bool) or not isinstance(value, (int, str)):
+            raise ValueError(f"expected an integer, got {value!r}")
+        tries = int(value) if str(value).strip() else 0
+        if tries < 1:
+            raise ValueError(f"write a whole number, 1 or more {NEVER_ENDS}")
+        return tries
+
+
+class _GiveUpAfter(fields.Duration):
+    """Give up after: a time over 0; not empty."""
+
+    never_empty = True
+
+    def coerce(self, value):
+        seconds = super().coerce(value) if str(value).strip() else 0
+        if seconds <= 0:
+            raise ValueError(f"write a time over 0, such as 30m or 2h {NEVER_ENDS}")
+        return seconds
+
+
+def _if_one_fails(unit: str, only_if: dict | None = None) -> dict:
+    """The settings of a group (a Loop's items, a Splitter's lines, a Merger's each-line runs; `unit`: "item" or
+    "line") saying what happens when one of them fails (engine._Group), each for `only_if` too."""
+    again = {**(only_if or {}), IF_ONE_FAILS: [TRY_AGAIN]}
+    return {
+        IF_ONE_FAILS: fields.Choice(
+            [STOP, GO_ON, TRY_AGAIN], default=STOP, only_if=only_if,
+            help=f"stop: no new {unit} starts, those running end, then it fails; go on with the others: every {unit} "
+                 f"runs once, then it passes on the {unit}s that worked and lists the failed ones on its error output; "
+                 f"try it again after the others: as go on with the others, but each failed {unit} is tried again "
+                 "once the others have had their try, up to Tries times"),
+        TRIES: _Tries(default=3, only_if=again, examples=["2", "3", "5"],
+                      help=f"How many tries each {unit} has at most, the first one included: a whole number, 1 or "
+                           "more. A block's own Retry makes its attempts within each try."),
+        WAIT: fields.Duration(default="1m", only_if=again, examples=["0", "1m", "10m"],
+                              help=f"How long after its failure {'an' if unit == 'item' else 'a'} {unit} is tried "
+                                   "again at the earliest (0: as soon as the others have had their try), e.g. 30s, 10m "
+                                   "or 1h."),
+        GIVE_UP_AFTER: _GiveUpAfter(default="1h", only_if=again, examples=["30m", "1h", "4h"],
+                                    help=f"How long after every {unit} has had its first try a try again may still "
+                                         "start, e.g. 30m or 2h; a try under way then runs to its end."),
+    }
+
 
 class Splitter(Block):
     type_id = SPLITTER
@@ -420,7 +475,10 @@ class Splitter(Block):
                    "the value that arrived. A line is the block that connection goes to and the blocks after it, up "
                    "to a Merger, which joins the lines. The lines run at the same time (no more than At most at once "
                    "of them, if you set it) or one after another, top to bottom as on the canvas, each to its end "
-                   "before the next starts. A line may use what another line makes; a failed line stops no other.")
+                   "before the next starts. A line may use what another line makes. If one fails says what a failed "
+                   "line does: stop (as it is added): once a line fails, no new line starts and the lines already "
+                   "running finish; go on with the others: the other lines all run; try it again after the others: "
+                   "as go on, then the failed line is tried again.")
     inputs_help = "value: anything (optional): each line gets its own copy of it."
     category = "Logic"
     inputs = {"value": ports.Any(required=False)}
@@ -431,6 +489,7 @@ class Splitter(Block):
                                       "another; one after another: line 1 runs to its end, then line 2, and so on, "
                                       "top to bottom as on the canvas (the canvas numbers the connections)"),
         AT_MOST: _AT_MOST,
+        **_if_one_fails("line"),
     }
 
     @classmethod
@@ -459,7 +518,10 @@ class Merger(Block):
                    "output (the value itself), and the blocks after it run once for that line, at the same time for "
                    "as many lines as At the same time says, up to the end of the flow or up to a Merger set to all "
                    "lines together, which waits for every one of those runs and passes on {line name: what that run "
-                   "gave it}. A line that failed, or delivered nothing, has no run; a failed run stops no other. Once "
+                   "gave it}. A line that failed, or delivered nothing, has no run. If one fails says what a failed "
+                   "run does: stop (as it is added): once a run fails, no new run starts and the runs already going "
+                   "finish; go on with the others: the other runs all go; try it again after the others: as go on, "
+                   "then the failed run is tried again. Once "
                    "every line has been dealt with, it fails if a line or a run failed, listing them. Right-click it > "
                    "Run from this block on runs again only the runs that failed or did not run. It works inside a "
                    "Loop's box, and in the runs of another Merger set to each line as it finishes.")
@@ -484,6 +546,7 @@ class Merger(Block):
                                        "runs it does again go in line order (top to bottom, as on the canvas) or in "
                                        "the order the lines finished in the run it carries on from. A run from the "
                                        "start always goes in the order the lines finish."),
+        **_if_one_fails("line", {PASSES_ON: [EACH_LINE]}),
     }
 
     def run(self, ctx, lines):
@@ -612,9 +675,12 @@ class Loop(Block):
                    "in the items' order (not the order they finished). At the same time sets how many items run at "
                    "once; blocks outside may connect into blocks inside (each item gets its own copy), but blocks "
                    "inside connect out of it only through result. If an item fails (a block inside fails and no error "
-                   "output inside handles it), no new item starts, the items running finish, and the Loop fails, "
-                   "listing the failed items. Right-click the Loop > Run from this block on runs again only the items "
-                   "that failed or did not run.")
+                   "output inside handles it), If one fails says what happens: stop (as it is added): no new item "
+                   "starts, the items running finish, and the Loop fails, listing the failed items; go on with the "
+                   "others: the other items all run; try it again after the others: as go on, then the failed item is "
+                   "tried again. Right-click the Loop > Run from this block on, after a run that did not finish all "
+                   "its items, asks first: carry on (only the items that did not finish, each from the block where it "
+                   "stopped) or run all the items again.")
     inputs_help = ("items: a list, or a table (one item per row, as a dict of its columns). Inside the box, result: "
                    "what each item gives back.")
     category = "Logic"
@@ -624,7 +690,8 @@ class Loop(Block):
     config = {AT_ONCE: fields.Int(default=1, minimum=1, label="At the same time",
                                   help="How many items run at once: a whole number, 1 or more (1: one after another). "
                                        "The next item starts as soon as one ends, in item order.",
-                                  examples=["1", "4", "8"])}
+                                  examples=["1", "4", "8"]),
+              **_if_one_fails("item")}
 
 
 PICTURE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".svg", ".webp"}

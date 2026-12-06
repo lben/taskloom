@@ -562,9 +562,11 @@ def test_failed_runs_run_again_from_the_merger_in_the_order_you_choose_and_valid
         proof, win, qtbot, tmp_path, monkeypatch):
     p = proof("The Merger's each line as it finishes: a failed line or run, running again from the Merger, and "
               "Validate", f"{ASKED} … {ORDER_ASKED[0].upper()}{ORDER_ASKED[1:]}.")
-    p.idea("When a line fails, it has no run after the Merger; when a run fails, it stops no other. Once every line "
-           "has been dealt with, the Merger fails, listing each failure (“load_costs failed: …; report failed for "
-           "line load_sales: …”), and what follows it does not run, as after any failure.")
+    p.idea("When a line fails, it has no run after the Merger. When a run fails, a run already going goes on to its "
+           "end, but no new run starts: If one fails is stop unless you choose otherwise, for these runs as for a "
+           "Loop's items and a Splitter's lines. Once every line has been dealt with, the Merger fails, listing each "
+           "failure and how many runs did not run (“load_costs failed: …; report failed for line load_stock: …; 1 "
+           "not run”), and what follows it does not run, as after any failure.")
     p.idea("Once you have fixed what failed, right-click the Merger and choose Run from this block on, with the same "
            "inputs: it runs again only the runs that failed or did not run. The lines do not run again (what they "
            "gave in that run is used), and the runs that succeeded keep what they gave, so the Merger that closes the "
@@ -590,15 +592,13 @@ def test_failed_runs_run_again_from_the_merger_in_the_order_you_choose_and_valid
                    "choose that.")
     p.alternative("Stop the other runs as soon as one fails",
                   "Work already half done would be thrown away, and you would have to run it again after the fix. As "
-                  "with the lines, where a failed line stops no other line, nothing is cancelled: the other runs go on "
-                  "to their end and keep what they made. A Loop is different: once one of its items fails, it starts "
-                  "no new one (the items already running still end).")
-    p.alternative("Start no new run once one fails, as a Loop does",
-                  "The runs follow the rule of the lines they come from: a failed line stops no other line, and a run "
-                  "that fails stops no other line's run. Otherwise a line that finished later would get no run only "
-                  "for being slower, and there would be more to run again after the fix. The price, seen in the first "
-                  "run below: when the runs fail for a reason they share (there, a missing layout), each one still "
-                  "runs and fails, and the Log says so for each.")
+                  "with a Loop's items and a Splitter's lines, nothing is cancelled: a run already going goes on to "
+                  "its end and keeps what it made; all a failure changes is that no new run starts.")
+    p.alternative("Go on with the other runs by default, and fail at the end",
+                  "A problem shared by every run (in the first run below, a missing layout) would make each of them "
+                  "fail, one after another, before you hear of it. As you decided, If one fails is stop by default, "
+                  "as for a Loop's items and a Splitter's lines: the first failure ends the runs soon, and the runs "
+                  "left are listed as not run, and run after the fix. Go on with the others is one of its choices.")
     p.alternative("Run every line's run again after a fix",
                   "The runs that succeeded would run again for nothing, and write their files again. Keeping them is "
                   "what Run from this block on already does with a Loop's items.")
@@ -625,7 +625,7 @@ def test_failed_runs_run_again_from_the_merger_in_the_order_you_choose_and_valid
         p.step("Open the flow month-end.yaml (File > Open…): the flow of the proof before, with merge set to each line "
                "as it finishes. In its folder, costs.csv has not arrived yet, and layouts/ has only the costs layout: "
                "the sales and stock reports have none yet.")
-        p.note(f"So ① load_costs fails at once, and ② report fails for the sales and stock lines: it works for "
+        p.note(f"So ① load_costs fails at once, and ② report fails for the stock line: it works for "
                f"{REPORT_SECONDS:g} seconds, then finds no layout. The lines finish as before: load_costs, load_stock, "
                "then load_sales.")
         make_room(win)
@@ -639,18 +639,18 @@ def test_failed_runs_run_again_from_the_merger_in_the_order_you_choose_and_valid
         lines, ended = log_of(win, first), ends(win, first)
         spans = report_spans(lines)
         p.shot(win, "① load_costs failed: its line has no run. ② report ran for load_stock's line and failed (no "
-                    "layout), then ran for load_sales' line all the same, and failed too: ✕ 2. ③ The Merger failed, so "
-                    "④ gather and summary did not run.",
+                    "layout): ✕ 1. After that failure no new run starts, so load_sales' line got none. ③ The Merger "
+                    "failed, so ④ gather and summary did not run.",
                highlight=["load_costs", "report", "merge", ["gather", "summary"]], badges=True,
                zoom=[*LINES, "merge", "report", "gather", "summary"])
         p.check(f"Run #{first} failed", tab.runs[-1].status == "failed")
         p.check("① load_costs failed; load_sales and load_stock succeeded",
                 {b: tab.scene.nodes[b].status for b in LINES}
                 == {"load_sales": "success", "load_costs": "failed", "load_stock": "success"})
-        p.check("② report shows ✕ 2: it ran for load_stock's line and for load_sales', and failed for both",
-                tab.scene.nodes["report"].status_text == "✕ 2" and set(spans) == {"load_stock", "load_sales"})
-        p.check("② A failed run stops no other: report began its run for load_sales' line after its run for "
-                "load_stock's had failed", spans["load_sales"][0] >= spans["load_stock"][1] - TICK)
+        p.check("② report shows ✕ 1: it ran for load_stock's line, and failed",
+                tab.scene.nodes["report"].status_text == "✕ 1" and set(spans) == {"load_stock"})
+        p.check("② After a failed run no new run starts: load_sales' line ended, and report made no run for it",
+                tab.scene.nodes["load_sales"].status == "success" and "load_sales" not in spans)
         p.check("③ The Merger failed; ④ gather and summary were skipped",
                 {b: tab.scene.nodes[b].status for b in ("merge", "gather", "summary")}
                 == {"merge": "failed", "gather": "skipped", "summary": "skipped"})
@@ -659,24 +659,24 @@ def test_failed_runs_run_again_from_the_merger_in_the_order_you_choose_and_valid
         click_block(win, "merge")
         error = kept(win, lambda h: h.blocks(first))["merge"]["error"] or ""
         said = ["[merge] INFO load_costs has no run: load_costs failed", "[merge] INFO load_stock arrived: its run starts",
-                "[merge] INFO load_sales arrived: its run", "[merge] ERROR merge (Merger) failed: load_costs failed"]
+                "[merge] INFO load_sales arrived: ", "[merge] ERROR merge (Merger) failed: load_costs failed"]
         p.shot(win, "The outlined lines: as each line was dealt with, the Merger said so (load_costs has no run: it "
                     "failed; load_stock and load_sales arrived); once all three had been dealt with, it failed, listing "
                     "each failure. That last line goes on past the close-up: the whole error is above.",
                highlight=[in_log(win, said, inset=4)],
                zoom=[in_log(win, [f"run #{first} · ", *said, "lines ← load_stock.output"])])
-        p.text("The Merger's error, in full (as the run history keeps it; one failure on each line here)",
+        p.text("The Merger's error, in full (as the run history keeps it; a failure on two lines here, and the run "
+               "not run)",
                error.replace("; ", ";\n"))
         listed = error.split("; ")
-        p.check("The Merger's error lists load_costs' failure and report's for each of the two lines: "
+        p.check("The Merger's error lists load_costs' failure, report's for load_stock's line and the run not run: "
                 "“load_costs failed: FileNotFoundError: costs.csv has not arrived …”, “report failed for line "
-                "load_sales: FileNotFoundError: no layout for the sales report …”, and the same for load_stock",
+                "load_stock: FileNotFoundError: no layout for the stock report …”, “1 not run”",
                 len(listed) == 3 and listed[0].startswith("load_costs failed: FileNotFoundError: costs.csv has not "
                                                           "arrived")
-                and listed[1].startswith("report failed for line load_sales: FileNotFoundError: no layout for the "
-                                         "sales report")
-                and listed[2].startswith("report failed for line load_stock: FileNotFoundError: no layout for the "
-                                         "stock report"))
+                and listed[1].startswith("report failed for line load_stock: FileNotFoundError: no layout for the "
+                                         "stock report")
+                and listed[2] == "1 not run")
         QTest.mouseClick(win.log.clear_filter, Qt.LeftButton)
 
         p.step("Put costs.csv in the flow's folder, then right-click merge and choose “Run from this block on, with the "
@@ -697,19 +697,18 @@ def test_failed_runs_run_again_from_the_merger_in_the_order_you_choose_and_valid
         second = run_ended(qtbot, tab, 3)
         lines, ended = log_of(win, second), ends(win, second)
         error = kept(win, lambda h: h.blocks(second))["merge"]["error"] or ""
-        p.shot(win, f"Run #{second}: ① load_costs succeeded, and so did report's run for its line; report's runs for "
-                    "the sales and stock lines failed again (no layouts yet): ✓ 1 ✕ 2. ② The Merger failed, listing "
-                    "them.",
+        p.shot(win, f"Run #{second}: ① load_costs succeeded, and so did report's run for its line; report's run for "
+                    "the stock line failed again (no layout yet), so the sales line got no run: ✓ 1 ✕ 1. ② The "
+                    "Merger failed, listing the failure and the run not run.",
                highlight=[["load_costs", "report"], "merge"], badges=True,
                zoom=[*LINES, "merge", "report", "gather", "summary"])
-        p.check(f"Run #{second} failed: all three lines succeeded; report shows ✓ 1 ✕ 2",
+        p.check(f"Run #{second} failed: all three lines succeeded; report shows ✓ 1 ✕ 1",
                 tab.runs[-1].status == "failed"
                 and all(tab.scene.nodes[b].status == "success" for b in LINES)
-                and tab.scene.nodes["report"].status_text == "✓ 1 ✕ 2")
+                and tab.scene.nodes["report"].status_text == "✓ 1 ✕ 1")
         p.check("① report wrote reports/costs.txt", written(folder, "costs"))
-        p.check("② The Merger lists report's failure for load_sales' line and for load_stock's, and nothing else",
-                [why.split(": ")[0] for why in error.split("; ")]
-                == ["report failed for line load_sales", "report failed for line load_stock"])
+        p.check("② The Merger lists report's failure for load_stock's line and the one run not run, and nothing else",
+                [why.split(": ")[0] for why in error.split("; ")] == ["report failed for line load_stock", "1 not run"])
         finished_then = sorted(LINES, key=lambda b: ended[b])
         p.check(f"In run #{second} the lines finished in the order {', '.join(finished_then)}",
                 finished_then == FINISHED)
@@ -752,7 +751,8 @@ def test_failed_runs_run_again_from_the_merger_in_the_order_you_choose_and_valid
         p.while_open(lambda: right_click(tab, "merge"), run_from_the_merger)
         third = run_ended(qtbot, tab, 4)
         lines = log_of(win, third)
-        p.shot(win, f"Run #{third} succeeded: ① report says ✓ 2: it ran again for the two lines whose runs had failed; "
+        p.shot(win, f"Run #{third} succeeded: ① report says ✓ 2: it ran for the two lines whose runs had failed or "
+                    "not run; "
                     f"② gather got every line's report and summary made “{SUMMARY}”. The lines did not run again: they "
                     f"show their results from run #{second}.",
                highlight=["report", ["gather", "summary"]], badges=True,
@@ -802,10 +802,10 @@ def test_failed_runs_run_again_from_the_merger_in_the_order_you_choose_and_valid
                 == [(str(third), "from merge", "success"), (str(second), "start_by_hand", "failed")])
         click_row(table, row_of(table, str(second)), double=True)
         QTest.qWait(200)
-        p.check(f"The canvas shows run #{second} again: merge's result is from it, and failed; report shows ✓ 1 ✕ 2",
+        p.check(f"The canvas shows run #{second} again: merge's result is from it, and failed; report shows ✓ 1 ✕ 1",
                 (tab.block_info.get("merge") or {}).get("run_id") == second
                 and tab.scene.nodes["merge"].status == "failed"
-                and tab.scene.nodes["report"].status_text == "✓ 1 ✕ 2")
+                and tab.scene.nodes["report"].status_text == "✓ 1 ✕ 1")
         click_bottom_tab(win, win.log)
 
         p.step("Click merge, and rest the mouse on Runs again in, in Properties.")

@@ -34,12 +34,13 @@ from ..block import AFTER
 from ..blocks.logic import reusable_name, write_reusable_block
 from ..blocks.servers import api_connection, curl_command, hidden
 from ..config import Home
-from ..engine import KEPT_OUTPUTS, Failed, _filled, block_inputs, finished_text, input_ports, not_kept, run_part
+from ..engine import (KEPT_OUTPUTS, Failed, _filled, block_inputs, finished_text, input_ports, not_kept, run_part,
+                      unfinished_items)
 from ..flow import (API_REQUEST, LOOP, RESULT, SESSION, BlockSpec, FlowError, block_config, flow_file_data,
                    flow_from_data, keep_source_names, load_flow, per_line_of, read_flow_file, real_path, run_clock,
                    renamed_credentials, schedules_of, validate, version_id)
 from ..schedule import Trigger
-from ..history import History, run_label
+from ..history import CRASHED, History, run_label
 from ..launch import frozen, run_alive, runner_command
 from ..scheduler import (counted_from, forget_schedules, paused, request_turn_off, running_scheduler_version,
                          runs_going, service_running, set_paused, tell_crashed, version_tuple)
@@ -1315,8 +1316,8 @@ class MainWindow(QMainWindow):
             choose.triggered.connect(lambda: self.run_block_with_inputs(tab, block_id))
             onwards = menu.addAction(f"Run from this block on, with the same inputs{shown}")
             onwards.setToolTip("This block and every block after it; the blocks before it are not run again"
-                               + ("; of its items, only those that failed or did not run then"
-                                  if cls is not None and cls.type_id == LOOP else
+                               + ("; of its items, if some did not finish then, it asks whether to carry on with "
+                                  "those or run all of them again" if cls is not None and cls.type_id == LOOP else
                                   "; of its lines' runs, only those that failed or did not run then"
                                   if block_id in sections else ""))
             onwards.setEnabled(run_id is not None and not tab.running)
@@ -1550,7 +1551,33 @@ class MainWindow(QMainWindow):
         flow = self._ready_to_run(tab, {"run_from" if on else "only": block_id})  # saves your fix and checks the flow
         if flow is None:
             return
-        self.start_run(tab, {}, ["--from" if on else "--only", block_id, "--inputs-from", str(run_id)], rerun=True)
+        items = self._which_items(flow, block_id, run_id) if on else []
+        if items is None:
+            return
+        self.start_run(tab, {}, ["--from" if on else "--only", block_id, "--inputs-from", str(run_id), *items],
+                       rerun=True)
+
+    def _which_items(self, flow, block_id: str, run_id: int) -> list[str] | None:
+        """Running from a Loop on (RL-17): when some of its items did not finish in run `run_id`, it asks whether to
+        carry on, running only those, each from the block where it stopped ([]), or to run all again (--all-items);
+        None: Cancel. When every item finished, all of them run again, unasked. Any other block: []."""
+        if flow.blocks[block_id].type != LOOP:
+            return []
+        left = unfinished_items(self.home.runs_dir / str(run_id), block_id)
+        if left is None:
+            return ["--all-items"]
+        box = QMessageBox(QMessageBox.Question, f"Run from {block_id} on",
+                          f"{block_id} did not finish all its items in run #{run_id}: {left['done']} of "
+                          f"{left['total']} done, {left['failed']} failed, {left['stopped']} stopped, "
+                          f"{left['not_run']} not run.", parent=self)
+        box.setInformativeText("Carry on runs only the items that did not finish, each from the block where it "
+                               "stopped. Run all again runs every item from the start.")
+        carry = box.addButton("Carry on", QMessageBox.AcceptRole)
+        again = box.addButton("Run all again", QMessageBox.AcceptRole)
+        box.addButton(QMessageBox.Cancel)
+        box.setDefaultButton(carry)
+        box.exec()
+        return {carry: [], again: ["--all-items"]}.get(box.clickedButton())
 
     def run_block_with_inputs(self, tab: FlowTab, block_id: str, on: bool = False):
         """Run one block (`on`: and the blocks after it) with input values you type for it (filled in with what
@@ -2100,10 +2127,15 @@ class MainWindow(QMainWindow):
         if run is not None and run["status"] == "running":
             return "still going"
         folder = self.home.runs_dir / str(run_id)
-        # (A block inside a Loop keeps its results in the Loop's folder, by item.)
-        if run is None or not folder.is_dir() or any(
-                info["status"] in ("success", "failed", "skipped") and "items" not in info
-                and not (folder / block / KEPT_OUTPUTS).exists() for block, info in history.blocks(run_id).items()):
+
+        def kept(block: str, info: dict) -> bool:
+            """(A block inside a Loop keeps its results in the Loop's folder, by item: all of them told once the Loop
+            ended, or found there; a block a crash ended never ended, and kept nothing.)"""
+            return (info["status"] not in ("success", "failed", "skipped") or "items" in info
+                    or info["error"] == CRASHED or (folder / block / KEPT_OUTPUTS).exists()
+                    or any(folder.glob(f"**/items/*/{block}/{KEPT_OUTPUTS}")))
+
+        if run is None or not folder.is_dir() or not all(kept(b, info) for b, info in history.blocks(run_id).items()):
             return "its files are gone: cleaned up or deleted"
         return ""
 

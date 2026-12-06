@@ -372,3 +372,18 @@ def test_a_bug_that_makes_the_tests_own_process_die_is_caught(tmp_path):
 
     assert done.returncode == 0, done.stdout + done.stderr
     assert (result["score"], result["survivors"], result["unjudged"]) == (100.0, [], [])
+
+
+def test_a_bug_that_makes_the_code_fail_to_import_is_caught(tmp_path):
+    """A function the code calls as it is imported (in Taskloom: a group's settings, made as its block's class is
+    defined) can be planted with a bug that makes the import fail, a key it gives renamed: pytest then cannot collect
+    the tests (its exit code 2). The tests passed with no bug planted and did not pass with it, so it counts as
+    caught, not as a mutant left with no verdict."""
+    made = 'def unit(n):\n    return {"n": n}\n\n\nUNIT = unit(1)["n"]\n'
+    done, result = standin(tmp_path, made, {
+        "tests/test_calc.py": "from pkg.calc import UNIT\n\n\ndef test_unit():\n    assert UNIT == 1\n"},
+        {"mutate": ["pkg/calc.py unit"], "tests": ["tests/test_calc.py"]})
+
+    assert "exit 2" not in done.stdout and done.returncode == 0, done.stdout + done.stderr
+    assert (result["score"], result["survivors"], result["unjudged"]) == (100.0, [], [])
+    assert result["killed"] >= 2, result

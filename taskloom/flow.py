@@ -17,7 +17,8 @@ from zoneinfo import ZoneInfo
 import yaml
 
 from . import params as P
-from .block import AFTER, DONE, IDENTIFIER, all_ports, applies, fields, has_placeholders, setting_label
+from .block import (AFTER, DONE, IDENTIFIER, all_ports, applies, fields, has_placeholders, parse_duration,
+                    setting_label)
 from .calendars import load_calendar
 from .config import SECRET_PREFIX, keep_runs_for
 from .credentials import CredentialError, cards, holder
@@ -38,8 +39,6 @@ OVERLAP_POLICIES = ("skip", "queue", "allow")
 BLOCK_KEYS = {"type", "version", "config", "retry", "timeout", "ui", "inside", "inputs"}
 ERROR_PORT = "error"
 _EDGE = re.compile(r"^\s*(\w+)\.(\w+)\s*->\s*(\w+)\.(\w+)\s*$")
-_DURATION = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*(ms|s|m|h)?\s*$")
-_UNITS = {"ms": 0.001, "s": 1, "m": 60, "h": 3600, None: 1}
 # Said after a problem only blocks that do not take part have: in a run, and in the flow as a whole (they take part in
 # no run).
 NOT_IN_RUN = "not taking part in this run"
@@ -54,6 +53,9 @@ SAME_TIME, ONE_AFTER_ANOTHER = "at the same time", "one after another"
 # `result` is each item's, collected, in the items' order, in its `results`. Its setting At the same time.
 LOOP, ITEMS, ITEM, INDEX, RESULT, RESULTS = "logic.loop", "items", "item", "index", "result", "results"
 AT_ONCE = "at_the_same_time"
+# What a Loop, a Splitter and a Merger set to each line as it finishes do when one of their items fails (If one fails:
+# rounds.STOP, GO_ON or TRY_AGAIN), and in "try it again after the others" their Tries, Wait and Give up after.
+IF_ONE_FAILS, TRIES, WAIT, GIVE_UP_AFTER = "if_one_fails", "tries", "wait", "give_up_after"
 # The Merger's setting Passes on: all lines together (as it is added: it joins them) or each line as it finishes (the
 # blocks after it run once per line, see per_line; At the same time, AT_ONCE, of those runs at once).
 PASSES_ON, ALL_LINES, EACH_LINE = "passes_on", "all lines together", "each line as it finishes"
@@ -68,13 +70,6 @@ class FlowError(Exception):
     def __init__(self, errors: list[str]):
         super().__init__("\n".join(errors))
         self.errors = errors
-
-
-def parse_duration(value) -> float:
-    match = _DURATION.match(str(value))
-    if not match:
-        raise ValueError(f"invalid duration {value!r} (examples: 30, 500ms, 30s, 10m, 2h)")
-    return float(match.group(1)) * _UNITS[match.group(2)]
 
 
 @dataclass
@@ -673,6 +668,23 @@ def _needed(flow: Flow, registry, connections: dict) -> list[tuple[str, str, str
     return needed
 
 
+def _connection_problems(setting: str, name: str, conn: dict | None, kind: str) -> list[str]:
+    """What is wrong with the connection `name` (`conn`, None if there is none) that the setting `setting` names for
+    a block that needs one of kind `kind`."""
+    from .jdbc import login_limit
+
+    if conn is None:
+        return [f"{setting}: no connection named '{name}' in connections.yaml"]
+    if conn["kind"] != kind:
+        return [f"{setting}: connection '{name}' is {conn['kind']}, expected {kind}"]
+    try:
+        if kind == "jdbc":
+            login_limit(conn)
+    except ValueError as e:
+        return [f"{setting}: the connection {name}: {e}"]
+    return []
+
+
 def validate(flow: Flow, registry, home, part: set[str] | None = None,
              values: bool = False) -> tuple[list[str], list[str]]:
     """Return (errors, warnings). A flow with errors cannot run.
@@ -771,11 +783,7 @@ def validate(flow: Flow, registry, home, part: set[str] | None = None,
                 missing = set(P.to_qmark(value)[1]) - set(flow.params)
                 found += [f"{setting}: unknown bind parameter :{m}" for m in sorted(missing)]
             if isinstance(f, fields.Connection):
-                conn = connections.get(value)
-                if conn is None:
-                    found.append(f"{setting}: no connection named '{value}' in connections.yaml")
-                elif conn["kind"] != f.kind:
-                    found.append(f"{setting}: connection '{value}' is {conn['kind']}, expected {f.kind}")
+                found += _connection_problems(setting, value, connections.get(value), f.kind)
 
     needed = _needed(flow, registry, connections)
     if needed:
@@ -814,7 +822,7 @@ def validate(flow: Flow, registry, home, part: set[str] | None = None,
     warnings += unconnected_starts(flow, registry)
     loop_errors, loop_warnings = _loop_problems(flow, registry)
     errors += loop_errors
-    warnings += loop_warnings
+    warnings += loop_warnings + _merger_warnings(flow)
     if not errors:
         try:
             order(flow)
@@ -872,6 +880,14 @@ def _level_pairs(flow: Flow) -> list[tuple[str, str]]:
         if a is not None and b is not None:
             pairs.append((a, b))
     return pairs
+
+
+def _merger_warnings(flow: Flow) -> list[str]:
+    """A Merger whose flow file gives it a retry or a timeout (RL-18): it does no work of its own, so they are never
+    used. A warning, not an error, so that a scheduled flow keeps running."""
+    return [f"{block_id}: a Merger has no retry or timeout of its own: it does no work of its own, so they could never "
+            "help (remove them)" for block_id, spec in flow.blocks.items()
+            if spec.type == MERGER and (spec.retry.policy != "none" or spec.timeout is not None)]
 
 
 def _loop_problems(flow: Flow, registry) -> tuple[list[str], list[str]]:

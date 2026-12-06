@@ -560,7 +560,7 @@ def test_a_block_timeout_ends_a_query_that_never_returns(jdbc_env, h2_server):
 
     assert time.monotonic() - started < 20
     assert run.returncode == 1
-    assert "timed out" in block_error(jdbc_env)
+    assert "the query ran past its Timeout of 2 seconds and was cancelled" in block_error(jdbc_env)  # RL-12's words
 
 
 # --- connections, secrets and their failures -------------------------------------------------------------------

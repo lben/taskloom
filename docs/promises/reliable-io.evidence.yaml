@@ -1,0 +1,160 @@
+# How each agreed row of docs/promises/reliable-io.yaml is kept, and why a row is not green (read by
+# packaging/ledger.py; the reviewer checks these words against the code). A row is green only when a checker that
+# tries every state or case covers all of its words. not_green says which of its words only tests check.
+# The model is specs/formal/ItemRounds.tla (with ItemRounds.cfg): a group of three items, two at once, three tries
+# each of two blocks, a wait of 1 tick and a give-up time of 3 ticks after round 1, with Stop and an old query still
+# draining at the database. TLC checks in every state of those bounds that at most N run at once (AtMostN), no item
+# runs twice at once (NoItemTwice), no try starts while its old query may still run (NoTryWhileDraining), a block
+# that worked is not run again (NoWorkedBlockAgain), no item has more than its tries (TriesBounded), no try starts
+# after the give-up time (NoStartAfterGiveUp), nothing waits and nothing is failed after Stop (NothingWaitsAfterStop,
+# StoppedNotFailed), and that every item always ends (AlwaysEnds). Its design rules are switches: each one off, TLC
+# finds the break of its invariant. tests/test_item_rounds_model.py runs those checks and checks a trace of the real
+# taskloom/rounds.py against the model (TraceItemRounds.tla); they run in the Linux test job, which fetches TLC, and
+# skip where TLC is missing. As they are tests, not a checker, and the model is small, its rows are not green.
+RL-1:
+  enforced: >-
+    rounds.Rounds.fail in "stop" (the default, logic._if_one_fails) halts the group: the items not yet begun, and any
+    added later, are NOT_RUN (Rounds._halt), and start gives no new try. engine._Group drives the Loop's items
+    (_Runner._run_loop), the Splitter's lines (_Runner._start_lines) and the Merger's each-line runs
+    (_Runner._run_per_line) on it; the Log says "failed: <why>; no new item starts" (_Group._try_said), and
+    _Runner._group_failed ends the block failed, passing nothing on, its error saying how many were not run.
+  not_green: >-
+    Tests fail one item of a Loop, a Splitter's line and a Merger's each-line run at once and one after another, and
+    read the statuses and the Log; no check tries every group and every moment of a failure.
+RL-2:
+  enforced: >-
+    rounds.Rounds.fail in "go on with the others" makes the item a final FAILED and stops nothing; the others start
+    as places free up. At the end _Runner._group_failed ends the block failed but passes on what worked: a Loop's
+    results of the items that worked, in item order (_Runner._loop_end), a Merger's runs that worked
+    (_Runner._pass_on_runs), a Merger joining lines the outputs of the lines that worked (_Runner._without_gone,
+    _Runner._run_gone); its error output lists each failed item or line with its index, error and tries.
+  not_green: >-
+    Tests fail some items, lines and runs, connect and leave unconnected the error output, and read both outputs;
+    that a failed item never delays another is checked by the model's rounds in tests only, not for every flow.
+RL-3:
+  enforced: >-
+    rounds.Rounds: round 1 gives every item its first try in item order, at most at_once at once (Rounds.start,
+    Rounds._next_try); once the group is closed and round 1 is over (Rounds._settle), each next round gives the items
+    that failed another try in item order, none before its wait after its own failure (Rounds.next_try_at,
+    Rounds.due), up to its tries (Rounds.fail gives NEVER "it had its 3 tries"). The give-up time is counted from the
+    end of round 1; from then no try again starts and the items still failing are given up. _Group.drive waits on
+    the run's clock until Rounds.due.
+  not_green: >-
+    TLC checks the rounds in every state of a small model (3 items, 2 at once, 3 tries, 2 blocks), as a test; tests
+    drive rounds.Rounds with random events (tests/test_rounds.py) and run_flow with random scripts on a fake clock
+    (tests/test_group_random.py). No check tries every number of items, tries and times.
+RL-4:
+  enforced: >-
+    A try again of an item goes on from its try before (_Runner._resume): _Runner._again runs only the blocks that
+    failed, were skipped because of a failure, were stopped or never ran, and those after them; the blocks that worked
+    keep their results and do not run again. A Splitter's line is reopened the same way (_Runner._reopen).
+  not_green: >-
+    The model's NoWorkedBlockAgain holds in every state of its bounds (2 blocks an item), as a test; tests count the
+    runs of each block of items and lines tried again, including one an If sent nothing to.
+RL-5:
+  enforced: >-
+    taskloom/failkind.py marks an error NEVER (with why), LATER or UNSENT. Run Query marks a query refused as wrong
+    and a wrong password or locked account (database._refused, _marked), API Request an answer of 400-499 but 408 and
+    429 (servers._for_good), Send Email and SSH a refused login (mail.send, ssh.connect), the engine a setting that is
+    missing or wrong (_Runner._not_run), a CredentialError itself. engine._not_again gives the reason, for the
+    block's own Retry (_Runner._last_attempt) and for a group's try again; a block that may change something outside
+    (changes_outside) is tried again only when nothing was sent, and the flow's own Python code only with its Retry
+    on. The Log says "not tried again: <reason>".
+  not_green: >-
+    Tests make each kind of error with a test database (H2), a test HTTP server, a mail stub and a test SSH server,
+    and read the tries and the Log; other databases' codes, and an SSH line cut after the command was sent, are not
+    tried.
+RL-6:
+  enforced: >-
+    _Group.ended writes one Log line on the group's block as each try ends (_Group._try_said), through the run's
+    events into Run history's logs table: which item, which try, why it failed and what next, with the time of the
+    next try; the give-up and Stop lines once each (_Group._given_up, _Group._stopped). Waiting writes nothing.
+  not_green: >-
+    Tests read the Log and Run history's lines of groups with tries, waits on a fake clock, a give-up and Stop, and
+    count one line per try; no check tries every sequence of tries.
+RL-7:
+  enforced: >-
+    logic._if_one_fails gives Tries (3), Wait (1m) and Give up after (1h) their defaults; _Tries.coerce and
+    _GiveUpAfter.coerce refuse 0 and an emptied box (fields.Field.never_empty), in Properties and in the flow file
+    alike, and the engine reads them with block.parse_duration (_Runner._group_config). Rounds stops tries at the
+    tries and the give-up time, so the group ends. Properties shows rounds.worst_case's sentence under the fields
+    (panels._worst_case, PropertiesPanel._worst_case_label), changed as they change.
+  not_green: >-
+    The model's TriesBounded, NoStartAfterGiveUp and AlwaysEnds hold in every state of its bounds, as a test; tests
+    check the sentence for tries, waits, give-up times and groups, and the refusals in Properties and Validate.
+RL-8:
+  enforced: >-
+    Stop sets the run's cancel, which wakes every wait on the run's clock (rounds.Clock.wait: the rounds' waits in
+    _Group.drive, a block's own Retry in _Runner._retry_wait, Context.wait); a block that does not end gets
+    STOP_GRACE_SECONDS (1.5 s) in _Runner._attempt. Rounds.stop and Rounds.stopped make the unfinished items stopped
+    or not run, never failed, and the Log says which (_Group._stopped).
+  not_green: >-
+    The model's NothingWaitsAfterStop and StoppedNotFailed hold in every state of its bounds, as a test; tests press
+    Stop during a round, the wait between rounds and a block's own Retry wait, and time the run's end on the real
+    clock.
+RL-9:
+  enforced: >-
+    rounds.Rounds.start begins a try only in a free place, at most at_once running, and an item is in one try at a
+    time. An item whose block's own Retry waits gives up its place (Rounds.pause through _Runner._retry_wait) and,
+    its wait over, takes the next free place (Rounds.resume); an item waiting for its next round holds none.
+  not_green: >-
+    The model's AtMostN and NoItemTwice hold in every state of its bounds, as a test; tests count the items running
+    at once from the run's events, with random scripts on a fake clock (tests/test_group_random.py).
+RL-10:
+  enforced: >-
+    A try of an item runs its blocks with their own Retry first (_Runner._run_block, attempts at once in place); the
+    group hears of the try only once its block failed for good (_Runner._try, _Group.ended), and only then does the
+    item wait for a later round.
+  not_green: >-
+    Tests fail a block with its own Retry on inside items and lines and read the order of the attempts and the tries
+    in the Log; no check tries every timing.
+RL-11:
+  enforced: >-
+    jdbc.query_to_parquet runs a watcher thread (jdbc._watch) that cancels the statement at the database once the
+    block is told to stop (Context.stopped_by: Stop or its Timeout) and closes the connection if the query has not
+    ended within CANCEL_GRACE (10 s); its result file is renamed from .part only once every row came. On a Timeout
+    _Runner._attempt waits Run Query's stop_seconds (12 s); a query still going then fails with "its query may still
+    be running at the database", marked NEVER, so no new try starts while it may run.
+  not_green: >-
+    The model's NoTryWhileDraining holds in every state of its bounds, as a test; tests stop and time out long
+    queries on a test database (H2) and read its list of running statements; other databases' answers to a cancel are
+    not tried.
+RL-12:
+  enforced: >-
+    jdbc.login_limit reads a connection's login_timeout (30 unless set; a whole number, 1 or more), set in
+    Connections… as Login time limit (ConnectionsDialog._login_limit_typed, _refused_login_limit) and checked by
+    Validate (flow._connection_problems). jdbc.connect runs getConnection in a thread of its own and gives up after
+    that limit, "could not log in to <name> within 30 s"; DriverManager.setLoginTimeout is never called. Run Query's
+    Timeout is the query's own limit (RunQuery.timed_out: "the query ran past its Timeout of 5 minutes and was
+    cancelled").
+  not_green: >-
+    Tests log in to a server that never answers with limits set and left empty, and run queries past their Timeout;
+    other drivers' logins are not tried.
+RL-17:
+  enforced: >-
+    A Loop's items' records are kept as each ends (_Group.ended), so engine.unfinished_items counts the items done,
+    failed, stopped and not run after a crash too. MainWindow._which_items asks "carry on", "run all again" or
+    Cancel before Run from this block on; carrying on, _carry_over brings each item's kept results and
+    _Runner._saved_tries goes on from the block where each stopped (_Runner._saved_try); --all-items runs all again.
+    A crashed run shows as failed (History.mark_crashed) and Load run state opens it (MainWindow._not_loadable).
+  not_green: >-
+    Tests end a Loop's run by a crash during an item, at once in several items and in the wait between rounds, by a
+    failure and by Stop, and answer each choice in the editor and on the command line; no check tries every moment
+    of a crash.
+RL-18:
+  enforced: >-
+    PropertiesPanel.refresh shows no Retry or Timeout for a Merger, in either mode; Validate warns when a flow file
+    sets them (flow._merger_warnings). A Merger set to each line as it finishes has If one fails (logic._if_one_fails,
+    only for that mode), and its runs are driven by the same _Group as a Loop's items (_Runner._run_per_line).
+  not_green: >-
+    Tests open a Merger in Properties in both modes, validate a flow file that sets its retry and timeout, and run
+    its each-line runs in the three modes; RL-1 to RL-10 for its runs are checked by the tests of each row.
+
+# The checkers of this feature: mutation testing of the functions the stage touched, which are the scope in
+# reliable-io.mutants.yaml. The model check of a group's items runs in about a minute, so it is a test
+# (tests/test_item_rounds_model.py), run with the others on Linux, where the test job fetches TLC.
+checkers:
+  - name: Mutation testing
+    kind: mutation
+    command: python packaging/mutants.py . --run --explained docs/promises/reliable-io.mutants.yaml --out {out}/mutants.json
+    key: '^(PASSED|FAILED): mutation score'
