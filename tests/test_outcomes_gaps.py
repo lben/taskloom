@@ -23,8 +23,8 @@ import yaml
 import test_outcomes_engine
 from test_group_modes import (EACH_LINE, MANUAL, MERGER, MODES, SPLITTER, failed_entries, plan, run, starts, step,
                               write_flow)
-from test_outcomes_engine import (AT, answered_in_turn, call_alone, fixed, matching, messages, outside, run_outside,
-                                  what)
+from test_outcomes_engine import (AT, answered_in_turn, call_alone, fixed, gaps, matching, messages, outside,
+                                  run_outside, what)
 
 from tests.test_api_request import serving
 from tests.test_paths_scheduler import T0, emails, runs, service, stop_services, write
@@ -181,5 +181,5 @@ def test_the_blocks_own_retry_says_a_server_wait_of_an_hour_in_plain_digits(tmp_
         ran = run(tmp_path, call_alone(tmp_path, f"{api.base}/orders", retry=fixed("0s", 2)))
 
     assert "waiting 3600 s before attempt 2/2" in messages(ran, "call", "RETRY"), messages(ran, "call")
-    assert len(times) == 2 and times[1] - times[0] == 3600, times
+    assert gaps(times) == [3600], times  # (rounded: the fake clock's times are floats)
     assert ran.status == "success"
