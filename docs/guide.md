@@ -629,6 +629,25 @@ edges:
   Process, Move, Copy and Delete Files, an API Request that sends POST, PUT, PATCH or DELETE,
   and a Run Query whose SQL does not start with `select`, `with`, `values`, `show`,
   `describe` or `explain` (or a `with` that inserts, updates, deletes or merges).
+- **Running again by hand** after such a try (`taskloom run flow.yaml --only send
+  --inputs-from 12`, `--from`, carrying a Loop on, `--all-items`): when the new run would do
+  again what may already have happened in run 12, it is refused before anything runs, naming
+  each one: `run #12 has what may already have happened, and this run would do it again:`,
+  then `  item 3, send: the email "Sales" to ana@example.com may already have been sent at
+  09:02` (outside a Loop `  send: …`, on a Splitter's line `  line north, send: …`), then
+  `check whether it happened first, then add --repeat to do it again, or --no-repeat to leave
+  it and run the rest`. With `--repeat` it is done again. With `--no-repeat` it is not: the
+  block (or the Loop's item) shows needs you, the Log says `needs you: the email "Sales" to
+  ana@example.com may already have been sent at 09:02:13 (not run again)`, the blocks after
+  it do not run, and the rest of the run does (the Loop's other items too, even with
+  *stop*). A block marked `safe_to_repeat: true` is never asked about, and carrying a Loop on
+  never runs again a block that worked or whose `error` output took care of it. A block that
+  did part of its work does only the rest when you run from it or carry its Loop on (after
+  `part done: 1.csv and 2.csv copied`, it copies 3.csv on); run from a block before it, it
+  does all its work again, as what it gets may have changed. Any other of these blocks that
+  was still at work when Taskloom crashed or the PC lost power counts as may have happened
+  from the start of that try (`send may already have done its work`, or the block's own words
+  once it began to send). A scheduled run and a whole run of the flow never ask.
 - **Run Query's Timeout** is the time limit for the query itself (none unless set). Stop or
   the Timeout cancels the query at the database, and a cancelled query writes no result. Past
   its Timeout the block fails: `the query ran past its Timeout of 5 minutes and was
@@ -896,7 +915,9 @@ edges:
   runs every item from the start. **Cancel** runs nothing. Then what follows the Loop runs.
   When every item finished, every item runs again, unasked. From a terminal, `--from` on a
   Loop carries on, and `--all-items` runs every item again (on any other block it is refused:
-  `--all-items is for --from or --only on a Loop`). **Run only this block** on the Loop carries
+  `--all-items is for --from or --only on a Loop`); an item that needs you is not run again
+  until you add `--repeat` or `--no-repeat` (see Running again by hand under Flows).
+  **Run only this block** on the Loop carries
   on, without asking and without what follows. After a crash, open the run first with Run
   history → **Load run state** (a crashed run shows as failed there), then run from the Loop.
   A block inside whose results were not kept (e.g. they held a password) runs again, and the
