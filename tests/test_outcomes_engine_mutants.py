@@ -184,9 +184,9 @@ def told_over_items(ran, block: str) -> dict:
 def test_carrying_a_loop_on_with_no_repeat_leaves_item_2_needing_you_with_its_tries_and_runs_the_others(tmp_path):
     """RL-15: a Loop tries a failed item again after the others (2 tries); item 2's second try may have happened, item
     3 and item 4 fail both tries. Carried on with --no-repeat: item 2 is not run again; the Loop's Log says once that
-    it needs you, what for and when; its record and its entry in the failed list say "needs you" with its 2 tries and
-    "not run again"; the Loop's error says why each item failed; items 3 and 4 run again (3 works); the progress
-    counts all 4 items done."""
+    it needs you, what for and when; its record (which keeps no item, as a failed item's) and its entry in the failed
+    list say "needs you" with its 2 tries and "not run again"; the Loop's error says why each item failed; items 3
+    and 4 run again (3 works); the progress counts all 4 items done."""
     flow = write_flow(tmp_path, {**items_of(["i1", "i2", "i3", "i4"]), "each": loop(**{"mode": "T", "tries": 2,
                                                                                          "wait": "0"}),
                                  "send": outside("send", inside="each", y=100)},
@@ -205,7 +205,7 @@ def test_carrying_a_loop_on_with_no_repeat_leaves_item_2_needing_you_with_its_tr
     at = re.search(AT + r" \(not run again\)$", said[0]).group(1)
     needs = f"{what('send/i2')} at {at}"
     records = kept_records(home_of(tmp_path).runs_dir, ran.run_id)
-    assert records[1] == ("i2", "needs you", None, 2), records
+    assert records[1] == (None, "needs you", None, 2), records
     entries = failed_entries(ran.output("each", "error"), "item")
     assert {k: entries[2][k] for k in ("error", "tries", "needs_you")} == {
         "error": "not run again", "tries": 2, "needs_you": needs}, entries
@@ -270,7 +270,7 @@ def test_after_a_crash_while_item_1_sent_its_email_no_repeat_leaves_it_needing_y
         env, mailer):
     """RL-15: the run process is killed while the mail server holds its answer to item 1's email (of 2); no item ended,
     so none has a record yet. `taskloom run --from each --no-repeat` leaves item 1 needing you, its record saying 1
-    try, the Log saying what for and when; item 2's email is sent."""
+    try (and keeping no item, as a failed item's), the Log saying what for and when; item 2's email is sent."""
     flow = mail_loop_flow(env.root, ["Report a", "Report b"])
     mailer.plan = ["hold"]
     crashed, begun, killed = crashed_while_holding(env, mailer, flow)
@@ -287,7 +287,7 @@ def test_after_a_crash_while_item_1_sent_its_email_no_repeat_leaves_it_needing_y
     found = [m for m in map(line.fullmatch, said) if m]
     assert len(found) == 1 and found[0][1] in times(begun, killed, "%H:%M:%S"), said
     records = kept_records(env.home / "runs", run_id, EACH)
-    assert records[0] == ("Report a", "needs you", None, 1), records
+    assert records[0] == (None, "needs you", None, 1), records
 
 
 # --- what the Log says of a try that may have happened (RL-14, RL-15) --------------------------------------------------
