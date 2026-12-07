@@ -643,14 +643,12 @@ def _send(call: _Call, data: bytes | None, content_type: str | None, follow: boo
             return response.status, response.reason, response.headers, response.read(), response.geturl()
     except urllib.error.URLError as e:  # (before the request went: nothing was sent, but after a redirect)
         if isinstance(e.reason, ssl.SSLCertVerificationError):
-            raise failkind.mark(Failed(
+            raise Failed(
                 f"{where}: its certificate is not trusted ({e.reason.verify_message}): set CA certificate file to the "
-                "certificate of the authority that signed it, or tick Don't verify certificates"),
-                failkind.LATER) from None
+                "certificate of the authority that signed it, or tick Don't verify certificates") from None
         if isinstance(e.reason, TimeoutError):  # (connecting, or sending the request, took longer)
-            raise failkind.mark(Failed(f"no answer from {where} within {timeout:g} s"), failkind.LATER) from None
-        raise failkind.mark(Failed(f"could not reach {where}: {getattr(e.reason, 'strerror', None) or e.reason}"),
-                            failkind.LATER) from None
+            raise Failed(f"no answer from {where} within {timeout:g} s") from None
+        raise Failed(f"could not reach {where}: {getattr(e.reason, 'strerror', None) or e.reason}") from None
     except TimeoutError:  # (waiting for the answer, or for its next part)
         raise Failed(f"no answer from {where} within {timeout:g} s") from None
     except (http.client.HTTPException, OSError) as e:
