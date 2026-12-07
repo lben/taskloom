@@ -15,16 +15,18 @@ import posixpath
 import shutil
 import stat
 from collections import Counter
-from contextlib import ExitStack
+from contextlib import ExitStack, suppress
 
 from .. import failkind, ssh
-from ..block import IDENTIFIER, Block, fields, ports
+from ..block import IDENTIFIER, Block, fields, listed, ports
 
 CHUNK = 1 << 20
 
 
 class LocalFiles:
     sep_join = staticmethod(os.path.join)
+    split = staticmethod(os.path.split)
+    replace = staticmethod(os.replace)  # (a file already at the target is replaced)
 
     def expand(self, path: str) -> list[str]:
         path = os.path.expanduser(path)
@@ -81,6 +83,7 @@ class LocalFiles:
 
 class ServerFiles:
     sep_join = staticmethod(posixpath.join)
+    split = staticmethod(posixpath.split)
 
     def __init__(self, client):
         self.client = client
@@ -152,6 +155,9 @@ class ServerFiles:
         else:
             self.sftp.remove(path)
 
+    def replace(self, path: str, target: str):
+        self.sftp.posix_rename(path, target)  # (a file already at the target is replaced)
+
     def close(self):
         self.sftp.close()
         self.client.close()
@@ -201,11 +207,24 @@ def _within(fs, path: str, folder: str) -> bool:
     return fs.sep_join(fs.key(path), "").casefold().startswith(fs.sep_join(fs.key(folder), "").casefold())
 
 
-def _copy_file(src_fs, src, dst_fs, dst, ctx):
-    with src_fs.open(src, "rb") as fin, dst_fs.open(dst, "wb") as fout:
-        while chunk := fin.read(CHUNK):
-            ctx.check_cancelled()
-            fout.write(chunk)
+def _put_file(src_fs, src, dst_fs, dst, ctx):
+    """Copies the file src to dst through a hidden part file beside dst, put in place only once complete: a copy that
+    fails leaves nothing at dst, and its part file is removed. A file at dst it may not write stays refused
+    ("Permission denied"), as writing it would be, although putting another in its place might be allowed."""
+    folder, name = dst_fs.split(dst)
+    part = dst_fs.sep_join(folder, f".{name}.taskloom-part")
+    if dst_fs.exists(dst):
+        dst_fs.open(dst, "r+b").close()
+    try:
+        with src_fs.open(src, "rb") as fin, dst_fs.open(part, "wb") as fout:
+            while chunk := fin.read(CHUNK):
+                ctx.check_cancelled()
+                fout.write(chunk)
+        dst_fs.replace(part, dst)
+    except BaseException:
+        with suppress(OSError):
+            dst_fs.remove(part)
+        raise
 
 
 def _source(config) -> str:
@@ -217,59 +236,102 @@ def _source(config) -> str:
     return config.source
 
 
-def _copy(ctx, config, move: bool) -> list[str]:
+def _plan(config, move: bool, src_fs, src_where: str, dst_fs, dst_where: str, done: list) -> tuple[list, list]:
+    """(the folders to make, [(a match of Source, whether it is a folder, [(each of its files, its target)])]) of a
+    copy or move. Nothing left at Source is no failure when an earlier try did the work (`done`)."""
     source, destination = _source(config), config.destination
+    dst = dst_fs.norm(destination)
+    matches = src_fs.expand(source)
+    if not matches:
+        if done:
+            return [], []
+        raise FileNotFoundError(f"nothing found at {_shown(source, config.source_server)}")
+    into_folder = (len(matches) > 1 or src_fs.is_dir(matches[0]) or destination.endswith(("/", "\\"))
+                   or dst_fs.is_dir(dst))
+    folders, plan = [], []  # every folder is made, so empty ones are kept too
+    for match in matches:
+        base = os.path.basename(match.rstrip("/\\"))
+        target = dst_fs.sep_join(dst, base) if into_folder else dst
+        if not src_fs.is_dir(match):
+            plan.append((match, False, [(match, target)]))
+            continue
+        # A move deletes its sources once copied, so it would delete a copy made inside one.
+        if move and src_where == dst_where and _within(dst_fs, target, match):
+            raise ValueError(f"cannot move a folder into itself: {match}")
+        folders.append(target)
+        pairs = []
+        for found, rel, is_folder in src_fs.walk(match):
+            to = dst_fs.sep_join(target, *rel.replace("\\", "/").split("/"))
+            if is_folder:
+                folders.append(to)
+            else:
+                pairs.append((found, to))
+        plan.append((match, True, pairs))
+    return folders, plan
+
+
+def _check(config, same_place: str | None, dst_fs, pairs: list, before: dict):
+    """Refuses a copy or move that would lose files, before anything is copied. `same_place`: where both Source and
+    Destination are, None when apart; `before`: {file: its step} of the earlier tries."""
+    if same_place:
+        same = [t for f, t in pairs if _same_file(same_place, dst_fs, f, t)]
+        if same:  # writing a file onto itself would empty it (and a move would then delete it)
+            raise ValueError(f"cannot copy a file onto itself: {', '.join(same[:5])}")
+    # Names that differ only in case are one file on Windows, macOS and many servers and network folders.
+    keys = [dst_fs.key(t).casefold() for _, t in pairs]
+    counts = Counter(keys)
+    clashes = sorted({t for (_, t), k in zip(pairs, keys) if counts[k] > 1})
+    if clashes:  # the last would replace the others (and a move would then delete them all)
+        raise ValueError("several files would be copied to the same place (names that differ only in case "
+                         f"count as one): {', '.join(clashes[:5])}")
+    if not config.overwrite:  # (a file an earlier try put there is its own)
+        existing = [t for f, t in pairs if f not in before and dst_fs.exists(t)]
+        if existing:
+            raise FileExistsError(f"already exists (turn on Overwrite to replace it): {', '.join(existing[:5])}")
+
+
+def _put(ctx, src_fs, source: str, dst_fs, target: str, move: bool, step: str | None):
+    """One file copied (and for a move its source removed), each step told (ctx.did); `step`: the one an earlier try
+    did, which is not done again."""
+    if step is None:
+        _put_file(src_fs, source, dst_fs, target, ctx)
+        ctx.did({"source": source, "target": target, "step": "copied"})
+    if move and step != "moved":
+        src_fs.remove(source)
+        ctx.did({"source": source, "target": target, "step": "moved"})
+
+
+def _copy(ctx, config, move: bool) -> list[str]:
+    """Copies or moves file by file, each step told (ctx.did); the next try does only the rest. Its output, and the
+    count in the Log, take in the files the earlier tries did."""
     with ExitStack() as stack:
         src_fs, src_where = _open_location(ctx, config.source_server, stack)
         dst_fs, dst_where = _open_location(ctx, config.destination_server, stack)
-        dst = dst_fs.norm(destination)
-        matches = src_fs.expand(source)
-        if not matches:
-            raise FileNotFoundError(f"nothing found at {_shown(source, config.source_server)}")
-        into_folder = (len(matches) > 1 or src_fs.is_dir(matches[0]) or destination.endswith(("/", "\\"))
-                       or dst_fs.is_dir(dst))
-        folders, pairs = [], []  # every folder is made, so empty ones are kept too
-        for match in matches:
-            base = os.path.basename(match.rstrip("/\\"))
-            target = dst_fs.sep_join(dst, base) if into_folder else dst
-            if src_fs.is_dir(match):
-                # A move deletes its sources once copied, so it would delete a copy made inside one.
-                if move and src_where == dst_where and _within(dst_fs, target, match):
-                    raise ValueError(f"cannot move a folder into itself: {match}")
-                folders.append(target)
-                for found, rel, is_folder in src_fs.walk(match):
-                    to = dst_fs.sep_join(target, *rel.replace("\\", "/").split("/"))
-                    if is_folder:
-                        folders.append(to)
-                    else:
-                        pairs.append((found, to))
-            else:
-                pairs.append((match, target))
-        if src_where == dst_where:
-            same = [t for f, t in pairs if _same_file(src_where, dst_fs, f, t)]
-            if same:  # writing a file onto itself would empty it (and a move would then delete it)
-                raise ValueError(f"cannot copy a file onto itself: {', '.join(same[:5])}")
-        # Names that differ only in case are one file on Windows, macOS and many servers and network folders.
-        keys = [dst_fs.key(t).casefold() for _, t in pairs]
-        counts = Counter(keys)
-        clashes = sorted({t for (_, t), k in zip(pairs, keys) if counts[k] > 1})
-        if clashes:  # the last would replace the others (and a move would then delete them all)
-            raise ValueError("several files would be copied to the same place (names that differ only in case "
-                             f"count as one): {', '.join(clashes[:5])}")
-        if not config.overwrite:
-            existing = [t for _, t in pairs if dst_fs.exists(t)]
-            if existing:
-                raise FileExistsError(f"already exists (turn on Overwrite to replace it): {', '.join(existing[:5])}")
+        folders, plan = _plan(config, move, src_fs, src_where, dst_fs, dst_where, ctx.done)
+        pairs = [pair for _, _, files in plan for pair in files]
+        before = {s["source"]: s["step"] for s in ctx.done}
+        _check(config, src_where if src_where == dst_where else None, dst_fs, pairs, before)
         for folder in folders:
             dst_fs.makedirs(folder)
-        for src_file, target in pairs:
-            _copy_file(src_fs, src_file, dst_fs, target, ctx)
-        ctx.log(f"{'moved' if move else 'copied'} {len(pairs)} file(s) to "
-                f"{_shown(destination, config.destination_server)}")
-        if move:
-            for match in matches:
+        for match, is_folder, files in plan:
+            for source, target in files:
+                _put(ctx, src_fs, source, dst_fs, target, move, before.get(source))
+            if move and is_folder:  # (its files are gone)
                 src_fs.remove(match)
-        return [t for _, t in pairs]
+        sources = {source for source, _ in pairs}
+        targets = [s["target"] for s in ctx.done if s["source"] not in sources] + [t for _, t in pairs]
+        ctx.log(f"{'moved' if move else 'copied'} {len(targets)} file(s) to "
+                f"{_shown(config.destination, config.destination_server)}")
+        return targets
+
+
+def _said(done: list[dict], copied: str = "copied") -> str:
+    """The files of each step done, as the Log's "part done:" line tells them: 1.csv and 2.csv moved."""
+    words = {"moved": "moved", "copied": copied, "deleted": "deleted"}
+    names = {}
+    for step in done:
+        names.setdefault(step["step"], []).append(os.path.basename(step["source"].rstrip("/\\")))
+    return "; ".join(f"{listed(files)} {words[step]}" for step, files in names.items())
 
 
 WHERE = ("This computer (its folders and network folders, e.g. \\\\fileserver\\share), or the server of one of "
@@ -299,6 +361,15 @@ class CopyFiles(Block):
             "On: a file already at the destination is replaced. Off: if any file is already there, nothing is "
             "copied and the block fails.")),
     }
+    counts_steps = True
+
+    @classmethod
+    def changes_outside(cls, config) -> bool:
+        return True
+
+    @classmethod
+    def part_done(cls, done: list[dict]) -> str:
+        return _said(done)
 
     def run(self, ctx, after=None):
         return {"files": _copy(ctx, self.config, move=False)}
@@ -310,6 +381,10 @@ class MoveFiles(CopyFiles):
     description = ("Moves a file, a folder with everything in it, or the files matching a pattern: copies them, then "
                    "deletes them where they were. For the source and the destination, choose where each is: this "
                    "computer (also network folders) or a server.")
+
+    @classmethod
+    def part_done(cls, done: list[dict]) -> str:
+        return _said(done, "copied, its source not removed")
 
     def run(self, ctx, after=None):
         return {"files": _copy(ctx, self.config, move=True)}
@@ -328,13 +403,26 @@ class DeleteFiles(Block):
         "path": _Path("Path on", help=f"What to delete: {FILES}. A link is deleted, never what it points to.",
                       examples=["C:/data/old/*.csv", "~/logs/app-*.log", "C:/temp/export"]),
     }
+    counts_steps = True
+
+    @classmethod
+    def changes_outside(cls, config) -> bool:
+        return True
+
+    @classmethod
+    def part_done(cls, done: list[dict]) -> str:
+        return _said(done)
 
     def run(self, ctx, after=None):
+        """Deletes match by match, each told (ctx.did): the next try deletes only the rest (never a file of the same
+        name made since). Its output, and the count in the Log, take in what the earlier tries deleted."""
+        before = [s["source"] for s in ctx.done]
         with ExitStack() as stack:
             fs, _ = _open_location(ctx, self.config.server, stack)
-            matches = fs.expand(self.config.path)
+            matches = [m for m in fs.expand(self.config.path) if m not in before]
             for match in matches:
                 fs.remove(match)
-        ctx.log(f"deleted {len(matches)} item(s)")
-        return {"deleted": matches}
+                ctx.did({"source": match, "target": None, "step": "deleted"})
+        ctx.log(f"deleted {len(before) + len(matches)} item(s)")
+        return {"deleted": before + matches}
 

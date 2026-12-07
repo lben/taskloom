@@ -30,14 +30,20 @@ def _refused(error) -> str | None:
     return "the database refused the query as wrong" if state.startswith("42") else None
 
 
-def _marked(error, kind: str, why: str):
-    """`error` with its kind (failkind). A Java exception takes no mark of its own: a RuntimeError telling it, raised
-    from it, takes it instead."""
+def _marked(error, kind: str, why: str, outcome: str | None = None):
+    """`error` with its kind and outcome (failkind). A Java exception takes no mark of its own: a RuntimeError telling
+    it, raised from it, takes it instead."""
     if hasattr(error, "getStackTrace"):  # (java.lang.Throwable's)
         wrapped = RuntimeError(str(error))
         wrapped.__cause__ = error
         error = wrapped
-    return failkind.mark(error, kind, why)
+    return failkind.mark(error, kind, why, outcome=outcome)
+
+
+def _first_word(sql: str | None) -> tuple[str, str]:
+    """(a query's first word, in lower case; the query without its comments)."""
+    sql = re.sub(r"--[^\n]*|/\*.*?\*/", " ", sql or "", flags=re.S)
+    return re.match(r"\W*(\w*)", sql).group(1).lower(), sql
 
 
 class RunQuery(Block):
@@ -82,8 +88,7 @@ class RunQuery(Block):
 
     @classmethod
     def changes_outside(cls, config) -> bool:
-        sql = re.sub(r"--[^\n]*|/\*.*?\*/", " ", config["sql"] or "", flags=re.S)
-        first = re.match(r"\W*(\w*)", sql).group(1).lower()
+        first, sql = _first_word(config["sql"])
         return first not in _READS or first == "with" and _WRITES.search(sql) is not None
 
     def run(self, ctx, params=None):
@@ -105,12 +110,15 @@ class RunQuery(Block):
             raise _marked(e, failkind.NEVER if why else failkind.UNSENT, why or "")
         try:
             ctx.check_cancelled()  # told to stop while it logged in: nothing is sent, and the connection is closed
+            if self.changes_outside(vars(self.config)):
+                ctx.began_sending(f"the {_first_word(self.config.sql)[0].upper()} on {self.config.connection} "
+                                  "may already have run")
             ctx.sending_query(self.title, sql, names, values)
             ctx.query_sent = time.monotonic()  # its Timeout counts from now
             rows = jdbc.query_to_parquet(conn, sql, args, out, self.config.chunk_size, ctx)
         except Exception as e:
-            if why := _refused(e):
-                raise _marked(e, failkind.NEVER, why)
+            if why := _refused(e):  # (refused so, the query did nothing)
+                raise _marked(e, failkind.NEVER, why, failkind.NOTHING_DONE)
             raise
         finally:
             conn.close()

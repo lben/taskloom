@@ -610,10 +610,14 @@ edges:
   says why (`attempt 1/5 failed: …; not tried again: a wrong password or a locked account`): a
   query the database refuses as wrong, a wrong password or a locked account, an HTTP answer
   from 400 to 499 other than 408 and 429, a missing setting. A block that may change
-  something outside is tried again only when it failed before it sent anything (e.g. it could
-  not connect);
-  otherwise `not tried again: it may already have happened`. Those blocks are Send Email, SSH
-  Command, Start and Stop Remote Process, an API Request that sends POST, PUT, PATCH or DELETE,
+  something outside tells how far a failed try got, in its `error` output's `outcome`:
+  `nothing done` (it failed before anything went out, e.g. it could not connect, or the
+  server refused it), `part done` (the files it did, also in the Log: `part done: 1.csv and
+  2.csv moved`) or `may have happened` (with what and when, e.g. `the email "Sales" to
+  ana@example.com may already have been sent`). A try that did nothing is tried again, one
+  that did part of its work is tried again for the rest only; otherwise `not tried again: it
+  may already have happened`. Those blocks are Send Email, SSH Command, Start and Stop Remote
+  Process, Move, Copy and Delete Files, an API Request that sends POST, PUT, PATCH or DELETE,
   and a Run Query whose SQL does not start with `select`, `with`, `values`, `show`,
   `describe` or `explain` (or a `with` that inserts, updates, deletes or merges).
 - **Run Query's Timeout** is the time limit for the query itself (none unless set). Stop or
@@ -1589,8 +1593,14 @@ on**, **Path on**), with the path in its own field:
 - **Destination**: a folder, ending with `/` (`~/incoming/`): what is copied goes into it, a
   folder with its name; or, for one file, its new name. Missing folders are made.
 - **Overwrite** (on unless you untick it) replaces a file already there; off, nothing is
-  copied if any file is already there, and the block fails. Move Files copies, then deletes
-  the source.
+  copied if any file is already there (one its own earlier try put there does not count),
+  and the block fails.
+
+They go file by file. Each file is copied to a hidden `.<name>.taskloom-part` beside its
+target and put in place once complete, so a copy that fails leaves no half file there.
+Move Files deletes each source right after its copy (a folder once its files are moved). A
+block that fails part way says which files it did (`part done: 1.csv and 2.csv moved`), and
+its next try does only the rest.
 
 ```yaml
 fetch:
@@ -1661,8 +1671,10 @@ tabs, a line above each group in Properties:
   authority to trust (e.g. your company's), and **Don't verify certificates** checks none, which
   the Log warns about on every run. Requests go through the proxy `HTTPS_PROXY` or `HTTP_PROXY`
   names (but to the hosts `NO_PROXY` lists), or else through the system's proxy settings.
-- **Retry and timeout** as for every block, e.g. a Timeout of `30s` for a server that does not
-  answer.
+- **Retry and timeout** as for every block. Without a Timeout it gives up on a server that
+  sends nothing for 60 s (`no answer from api.example.com:443 within 60 s`), never on one that
+  keeps sending, e.g. a long download. A Timeout, e.g. `30s`, replaces the 60 s and is also
+  the limit for the whole request.
 
 `{{name}}` placeholders work in the URL, Params, Headers and Content. Its outputs are `response`
 (as Response as says), `status` (a number), `headers` (a dict; a `Set-Cookie` header shows as

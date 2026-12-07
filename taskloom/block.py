@@ -322,6 +322,11 @@ class Block:
     # Its Timeout is the time limit for its query alone (Run Query, RL-12): it counts from when run() sends the query
     # (ctx.query_sent), not while it logs in, which only the connection's login limit ends.
     timeout_from_query: bool = False
+    # It works step by step, telling each step done (ctx.did): Move, Copy and Delete Files, file by file. A failed
+    # try of it is "part done" or "nothing done", never "may have happened", and its next try does only the rest.
+    counts_steps: bool = False
+    # The verb of the question before it is run again by hand while it may already have happened (Run it again?).
+    again_verb: str = "Run"
 
     def __init__(self, config: dict):
         self.config = SimpleNamespace(**config)
@@ -333,8 +338,15 @@ class Block:
     @classmethod
     def changes_outside(cls, config) -> bool:
         """Whether running it with `config` may change something outside (send a message, write to a database), so
-        that a try that failed once it had sent something is not tried again (see taskloom/failkind.py)."""
+        that a failed try of it tells how far it got (the engine's _outcome) and one that may already have happened
+        is not tried again (see taskloom/failkind.py)."""
         return False
+
+    @classmethod
+    def part_done(cls, done: list[dict]) -> str:
+        """The words after "part done: " in the Log for the steps `done` ({"source", "target", "step"}) of a failed
+        try of a block that counts steps (counts_steps)."""
+        return f"{len(done)} step(s) done"
 
     @classmethod
     def ports(cls, config: dict) -> tuple[dict, dict]:
@@ -369,6 +381,13 @@ class Block:
 
     def run(self, ctx, **inputs) -> dict:
         raise NotImplementedError
+
+
+def listed(names: list[str], most: int = 3) -> str:
+    """"a", "a and b", "a, b and c"; over `most` names, the first `most` and how many more: "a, b, c and 2 more"."""
+    if len(names) > most:
+        return f"{', '.join(names[:most])} and {len(names) - most} more"
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
 def has_done_output(cls, outputs: dict) -> bool:

@@ -70,6 +70,23 @@ def _not_again(cls, config: dict, retry, error: BaseException) -> str | None:
     return None
 
 
+def _outcome(cls, config: dict, ctx: Context, error: BaseException) -> dict | None:
+    """How far the failed (or stopped) try `ctx` of a block of class `cls` run with `config` got (RL-13): None for a
+    block that changes nothing outside; else the outcome the block marked on `error` (failkind.outcome_of), or "part
+    done" with the steps done so far, or "may have happened" once it began sending, or "nothing done"."""
+    if not cls.changes_outside(config):
+        return None
+    done, sent_at, what = ctx.so_far()
+    outcome = failkind.outcome_of(error) or (failkind.PART_DONE if done else
+                                             failkind.MAY_HAVE if sent_at else failkind.NOTHING_DONE)
+    if outcome == failkind.PART_DONE:
+        return redact({"outcome": outcome, "done": done, "said": cls.part_done(done)})
+    if outcome == failkind.MAY_HAVE:
+        at = (sent_at or ctx._clock.wall()).isoformat(timespec="seconds")
+        return {"outcome": outcome, "at": at, "what": what or f"{ctx.block_id} may already have done its work"}
+    return {"outcome": outcome}
+
+
 class Failed(Exception):
     """A failure the block expects, which its message says all about (e.g. no answer was given): told by that
     message alone, without the Python traceback an unexpected error (a bug) keeps. Otherwise an ordinary failure:
@@ -164,8 +181,18 @@ class Context:
     query_sent: float | None = None
 
     def __init__(self, *, block_id, attempt, params, as_of, functions, workspace, home, emit, run_cancel,
-                 attempt_cancel, answers=None, registry=None, cookies=None, run_id=None, flow_path=None, clock=None):
+                 attempt_cancel, answers=None, registry=None, cookies=None, run_id=None, flow_path=None, clock=None,
+                 timeout=None, done=()):
         self.block_id = block_id
+        self.timeout = timeout  # the block's Timeout in seconds, None when it has none (API Request waits so long)
+        # The steps the earlier tries of this block (in this item) finished, as ctx.did recorded them: a block that
+        # counts its steps (Block.counts_steps) skips them.
+        self.done = list(done)
+        # When this try's work began going out (the run's clock's wall time) and what may then have happened: see
+        # began_sending. The engine reads them, with this try's steps, through so_far when the try ends (_outcome).
+        self.sent_at = self.what = None
+        self._steps: dict = {}
+        self._lock = threading.Lock()
         self._clock = clock or rounds.Clock()  # the run's clock (wait)
         # The run (its number in the run history) and the flow file it runs (as the run history keeps its path).
         self.run_id, self.flow_path = run_id, flow_path
@@ -204,6 +231,29 @@ class Context:
         bound = [f"<hidden: secret {name}>" if isinstance(value, SecretStr) else P.sql_literal(value)
                  for name in names for value in (values[name] if isinstance(values[name], list) else [values[name]])]
         self._emit({"event": "query", "block": self.block_id, "title": title, "sql": sql, "values": bound})
+
+    def began_sending(self, what: str):
+        """Called by a block that may change something outside (Block.changes_outside) at the moment its work starts
+        going out: from then on a failed try may have happened, and `what` says what may have (in the block's words).
+        Only the first call of a try counts. Raises Cancelled after Stop or the block's Timeout, so nothing goes out
+        once the engine has given up on the try (it has then already read so_far)."""
+        with self._lock:
+            self.check_cancelled()
+            if self.sent_at is None:
+                self.sent_at, self.what = self._clock.wall(), redact(what)
+
+    def did(self, step: dict):
+        """Record one finished step of a block that counts its steps (Block.counts_steps): {"source", "target", "step"},
+        step "copied", "moved" or "deleted" (target None). A step with the same source replaces the earlier one."""
+        with self._lock:
+            self._steps[step["source"]] = dict(step)
+
+    def so_far(self) -> tuple[list[dict], dt.datetime | None, str | None]:
+        """(the steps done: ctx.done with this try's, when this try began sending, what may have happened)."""
+        with self._lock:
+            steps = {step["source"]: step for step in self.done}
+            steps.update(self._steps)
+            return list(steps.values()), self.sent_at, self.what
 
     def new_path(self, name: str) -> Path:
         """A path inside this attempt's private workspace folder."""
@@ -1738,17 +1788,11 @@ class _Runner:
             return self._fail(spec, 0, self._not_run(spec, e), inputs)
 
         jar = self._session_cookies(spec) if spec.session and spec.type == API_REQUEST else None
-        retry = spec.retry
+        retry, done = spec.retry, []
         for attempt in range(1, retry.max_attempts + 1):
             self.emit({"event": "block_started", "block": spec.id, "attempt": attempt})
             attempt_cancel = threading.Event()
-            ctx = Context(
-                block_id=spec.id, attempt=attempt, params=self.values, as_of=self.now, functions=self.funcs,
-                workspace=self.workspace / spec.id / f"attempt-{attempt}", home=self.home,
-                emit=self.emit, run_cancel=self.cancel, attempt_cancel=attempt_cancel, answers=self.answers,
-                registry=self.registry, cookies=jar, run_id=self.run_id, flow_path=str(self.flow.path),
-                clock=self.clock,
-            )
+            ctx = self._context(spec, attempt, attempt_cancel, jar, done)
             started = time.monotonic()
             try:
                 own = inputs if AFTER in in_ports else {k: v for k, v in inputs.items() if k != AFTER}
@@ -1765,13 +1809,15 @@ class _Runner:
                 summary = ("its lines start with nothing: no value arrived" if spec.type == SPLITTER
                            and "value" not in own else _summary(produced, previews))
             except Exception as e:
+                outcome = self._told_outcome(spec, cls, config, ctx, e)  # (also when stopped: how far it got)
                 # Stopped: whatever the block raised as it stopped (e.g. a closed query or connection) is not a failure.
                 if isinstance(e, Cancelled) or self.cancel.is_set():
                     self.emit({"event": "block_finished", "block": spec.id, "status": "cancelled", "attempts": attempt})
                     return "cancelled", {}
                 if self._last_attempt(spec, cls, config, attempt, e):
                     self.reasons[spec.id] = _not_again(cls, config, retry, e)  # (for a group's try again)
-                    return self._fail(spec, attempt, e, inputs)
+                    return self._fail(spec, attempt, e, inputs, outcome)
+                done = ctx.so_far()[0]  # (the next attempt skips the steps done)
                 delay = retry.delay_after(attempt)
                 self.emit({"event": "log", "block": spec.id, "level": "ERROR",
                            "message": f"attempt {attempt}/{retry.max_attempts} failed: {_told(e)}"})
@@ -1781,6 +1827,7 @@ class _Runner:
                     self.emit({"event": "block_finished", "block": spec.id, "status": "cancelled", "attempts": attempt})
                     return "cancelled", {}
                 continue
+            self._keep_outcome(spec.id, None)
             self.emit({"event": "block_finished", "block": spec.id, "status": "success", "attempts": attempt,
                        "duration": round(time.monotonic() - started, 3), "summary": summary,
                        "tables": {where: path for p, v in produced.items()
@@ -1790,6 +1837,38 @@ class _Runner:
                 produced[DONE] = True  # for blocks connected done -> after
             return "success", produced
         raise AssertionError("unreachable")
+
+    def _context(self, spec, attempt: int, attempt_cancel: threading.Event, jar, done: list) -> Context:
+        """The ctx of attempt `attempt` of block `spec`, given the steps its earlier attempts finished (`done`)."""
+        return Context(
+            block_id=spec.id, attempt=attempt, params=self.values, as_of=self.now, functions=self.funcs,
+            workspace=self.workspace / spec.id / f"attempt-{attempt}", home=self.home,
+            emit=self.emit, run_cancel=self.cancel, attempt_cancel=attempt_cancel, answers=self.answers,
+            registry=self.registry, cookies=jar, run_id=self.run_id, flow_path=str(self.flow.path),
+            clock=self.clock, timeout=spec.timeout, done=done,
+        )
+
+    def _told_outcome(self, spec, cls, config: dict, ctx: Context, error: BaseException) -> dict | None:
+        """The outcome of block `spec`'s try `ctx` that ended with `error` (_outcome), kept on disk (_keep_outcome);
+        the Log says what a part-done try did."""
+        outcome = _outcome(cls, config, ctx, error)
+        self._keep_outcome(spec.id, outcome)
+        if outcome and outcome["outcome"] == failkind.PART_DONE:
+            self.emit({"event": "log", "block": spec.id, "level": "WARNING",
+                       "message": f"part done: {outcome['said']}"})
+        return outcome
+
+    def _keep_outcome(self, block_id: str, outcome: dict | None):
+        """Keep a "part done" or "may have happened" outcome in the block's KEPT_OUTCOME (beside its outputs), for
+        Load run state and a next try by hand; any other (none, "nothing done": a try that worked) removes it."""
+        import json
+
+        path = self.workspace / block_id / KEPT_OUTCOME
+        if outcome and outcome["outcome"] in (failkind.PART_DONE, failkind.MAY_HAVE):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(outcome, ensure_ascii=False), encoding="utf-8")
+        else:
+            path.unlink(missing_ok=True)
 
     def _not_run(self, spec, error: BaseException) -> BaseException:
         """`error`, which stopped the block before it ran (its settings): it can never work, so with the block's Retry
@@ -1853,7 +1932,9 @@ class _Runner:
                 if self.flow.blocks[block].session == session and self.flow.blocks[block].type == API_REQUEST:
                     self._keep_cookies(block, _held(jar))
 
-    def _fail(self, spec, attempts, error, inputs) -> tuple[str, dict]:
+    def _fail(self, spec, attempts, error, inputs, outcome: dict | None = None) -> tuple[str, dict]:
+        """Block `spec` failed with `error` after `attempts` attempts: the Log and its error output, which also carries
+        the last try's `outcome` (_outcome) when it has one."""
         block_id = spec.id
         cls = self.registry.get(spec.type)
         # Scrubbed here too: the error goes on to error handlers, which may email it.
@@ -1886,7 +1967,8 @@ class _Runner:
         self.emit({"event": "log", "block": block_id, "level": "ERROR", "message": redact("\n".join(report))})
         self.emit({"event": "block_finished", "block": block_id, "status": "failed", "attempts": attempts, "error": message})
         return "failed", {ERROR_PORT: {"block": block_id, "error": message, "traceback": tb, "attempts": attempts,
-                                       **redact(getattr(error, "carried", {}))}}
+                                       **redact(getattr(error, "carried", {})),
+                                       **({"outcome": outcome} if outcome else {})}}
 
     def _attempt(self, block, ctx, inputs, timeout, attempt_cancel):
         """Run block.run in a worker thread so timeouts and cancellation stay responsive. Its Timeout counts from its
@@ -1945,6 +2027,7 @@ class _Runner:
 
 
 KEPT_OUTPUTS = "outputs.pickle"
+KEPT_OUTCOME = "outcome.json"  # beside it: how far the block's last try got, when it was part done or may have happened
 ITEM_RESULTS = "__items__"  # with a Loop's outputs: each item's (item, status, result, tries), None for one not run
 KEPT_INPUTS = "inputs.pickle"  # what a block run on its own got: its inputs then, not what came before it
 KEPT_COOKIES = "cookies.pickle"  # an API Request inside a Session: the cookies it starts with when run on its own

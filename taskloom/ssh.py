@@ -50,12 +50,15 @@ def connect(conn: dict, home, timeout: float = 20) -> paramiko.SSHClient:
 
 
 def run(client: paramiko.SSHClient, command: str, check_cancelled=lambda: None,
-        input: bytes | None = None) -> tuple[int, str, str]:
+        input: bytes | None = None, sending=None) -> tuple[int, str, str]:
     """Run a shell command; returns (exit code, stdout, stderr). Stops waiting when check_cancelled() raises.
-    `input`: written to its stdin, which then ends."""
-    _, stdout, stderr = client.exec_command(command)
-    channel = stdout.channel
+    `input`: written to its stdin, which then ends. `sending` (if given) is called once the server opened a channel
+    for it, just before the command goes."""
+    channel = client.get_transport().open_session()
     try:
+        if sending:
+            sending()
+        channel.exec_command(command)
         if input is not None:
             channel.sendall(input)
             channel.shutdown_write()
@@ -82,13 +85,14 @@ class Session:
         self.conn, self.home = conn, home
         self.client = connect(conn, home)
 
-    def run(self, command: str, check_cancelled=lambda: None, input: bytes | None = None) -> tuple[int, str, str]:
+    def run(self, command: str, check_cancelled=lambda: None, input: bytes | None = None,
+            sending=None) -> tuple[int, str, str]:
         try:
-            return run(self.client, command, check_cancelled, input)
-        except paramiko.ChannelException:
+            return run(self.client, command, check_cancelled, input, sending)
+        except paramiko.ChannelException:  # (refused before the command went)
             self.client.close()
             self.client = connect(self.conn, self.home)
-            return run(self.client, command, check_cancelled, input)
+            return run(self.client, command, check_cancelled, input, sending)
 
     def close(self):
         self.client.close()
