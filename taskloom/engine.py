@@ -53,9 +53,8 @@ OWN_CODE = "an error in its own Python code (turn on the block's Retry to have i
 OWN_RETRY_MOST = 3600  # the longest a block's own Retry waits for what a server asked (seconds)
 
 
-def _not_again(cls, config: dict, retry, error: BaseException, outcome: dict | None,
-               safe: bool) -> str | None:
-    """Why `error`, which a block of class `cls` run with `config` and Retry `retry` failed with, is not tried again
+def _not_again(cls, retry, error: BaseException, outcome: dict | None, safe: bool) -> str | None:
+    """Why `error`, which a block of class `cls` with Retry `retry` failed with, is not tried again
     (in place by its own Retry, or after the others in a group); None when it may be. One that can never work never
     is, even marked safe to repeat; a try that may have happened (its `outcome`, _outcome) is not, unless the block is
     marked safe to repeat (`safe`); one that did nothing or part of its work is. An error in the flow's own Python code
@@ -194,7 +193,7 @@ class Context:
     query_sent: float | None = None
 
     def __init__(self, *, block_id, attempt, params, as_of, functions, workspace, home, emit, run_cancel,
-                 attempt_cancel, answers=None, registry=None, cookies=None, run_id=None, flow_path=None, clock=None,
+                 attempt_cancel, answers=None, cookies=None, run_id=None, flow_path=None, clock=None,
                  timeout=None, done=(), earlier=()):
         self.block_id = block_id
         self.timeout = timeout  # the block's Timeout in seconds, None when it has none (API Request waits so long)
@@ -226,7 +225,6 @@ class Context:
         self._run_cancel = run_cancel
         self._attempt_cancel = attempt_cancel
         self._answers = answers
-        self.registry = registry  # for blocks that run other flows
         # An API Request inside a Session: the Session's cookie jar (http.cookiejar.CookieJar, for urllib's
         # HTTPCookieProcessor), whose cookies its requests send and to which the responses add theirs; else None.
         self.cookies = cookies
@@ -755,7 +753,8 @@ class _Group:
                 self.whys[key] = why or (f"the run for line {self.names[j]} failed" if self.noun == "run"
                                          else "it did not end")
             if self.records is not None and record is not None:
-                self.records[key] = (record[0], rounds.NEEDS_YOU if self.rounds.state(j) == rounds.NEEDS_YOU else
+                self.records[key] = (redact(record[0]) if status == "success" else None,
+                                     rounds.NEEDS_YOU if self.rounds.state(j) == rounds.NEEDS_YOU else
                                      {"success": "success", "cancelled": "stopped"}.get(status, "failed"),
                                      record[1], self.rounds.tries(j))
                 self.runner._keep_outputs(self.block, {ITEM_RESULTS: self.records})  # (no status yet: J7)
@@ -795,11 +794,11 @@ class _Group:
         return state not in _IN_A_TRY and not (state == rounds.FAILED and self.mode == rounds.TRY_AGAIN)
 
     def failed(self) -> list[tuple[int | None, object]]:
-        """(j, key) of the items that did not work, in item order (not those stopped or never run); those left as they
-        were (j None) among them, by key."""
+        """(j, key) of the items that did not work, in item order, by key (a Merger's runs: in line order, not the order
+        the lines finished; not those stopped or never run); those left as they were (j None) among them."""
         found = [(j, key) for j, key in enumerate(self.keys)
                  if self.rounds.state(j) in (rounds.FAILED, rounds.NEVER, rounds.GIVEN_UP, rounds.NEEDS_YOU)]
-        return sorted(found + [(None, key) for key in self.left], key=lambda f: f[1]) if self.left else found
+        return sorted(found + [(None, key) for key in self.left], key=lambda f: f[1])
 
     def why(self, key) -> str:
         """Why the item `key` failed, as the group's error says it: also what it needs you for."""
@@ -1255,7 +1254,7 @@ class _Runner:
         n, started = len(items), time.monotonic()
         carrying, resuming = loop in (self.only, self.run_from) and not self.all_items, loop in self.resuming
         kept = self._earlier_items(loop, items) if carrying or resuming else {}
-        records: list = [(items[k], "success", *kept[k]) if k in kept else None for k in range(n)]
+        records: list = [(redact(items[k]), "success", *kept[k]) if k in kept else None for k in range(n)]
         self.emit({"event": "block_started", "block": loop, "attempt": 1})
         self.emit({"event": "log", "block": loop, "level": "INFO",
                    "message": self._loop_said(n, config[AT_ONCE], kept, resuming)})
@@ -1308,7 +1307,7 @@ class _Runner:
             if key in group.left:  # (another of its blocks)
                 continue
             tries = earlier[key][3] if key < len(earlier) and earlier[key] is not None else 1
-            group.records[key] = (item_of(key), rounds.NEEDS_YOU, None, tries)
+            group.records[key] = (redact(item_of(key)), rounds.NEEDS_YOU, None, tries)
             group.left[key], group.whys[key], group.needs[key] = tries, "not run again", redact(_needs_you(entry))
             group.other += 1
             self.emit({"event": "log", "block": group.block, "level": "ERROR",
@@ -1491,8 +1490,9 @@ class _Runner:
         """Item j's try in the run this one carries on from, as its saved results in `folder` tell it: a runner (not
         run) whose done-with blocks are those that worked there (or were skipped), holding their outputs; not one whose
         tables are gone, nor one whose results were not kept (it runs again, and its Log says so). As in a try again
-        (_again), one that worked there and changes something outside, and one whose try may have happened there, its
-        error output handled (holding its error output), never run again (kept_out; RL-14)."""
+        (_again), one that worked there and changes something outside (CHANGED_OUTSIDE: as its settings said once filled
+        there), and one whose try may have happened there, its error output handled (holding its error output), never
+        run again (kept_out; RL-14)."""
         k = group.keys[j]
         last = self._item_runner(group.block, group.tags[j], k + 1, group.given(k), group.part, {})
         last._plan()
@@ -1512,21 +1512,11 @@ class _Runner:
                 continue
             last.settled.add(block)
             last.outputs.update(outputs)
-            if held or saved.get(STATUS) == "success" and self._changes_outside(block):
+            if held or saved.get(STATUS) == "success" and saved.get(CHANGED_OUTSIDE):
                 last.kept_out.add(block)
             if held:
                 last.blocked.add(block)
         return last
-
-    def _changes_outside(self, block: str) -> bool:
-        """Whether `block` may change something outside (Block.changes_outside), as its settings say (no, when they
-        cannot be read)."""
-        spec = self.flow.blocks[block]
-        cls = self.registry.get(spec.type)
-        try:
-            return cls is not None and bool(cls.changes_outside(block_config(cls, spec)))
-        except Exception:
-            return False
 
     def _earlier_items(self, group: str, items: list) -> dict:
         """Running from the Loop (or only it), or in a try again of the item it is in; likewise a Merger set to each
@@ -1535,7 +1525,8 @@ class _Runner:
         tables are gone."""
         found = {}
         for k, record in enumerate((_saved(self.workspace, group).get(ITEM_RESULTS) or [])[:len(items)]):
-            if record is not None and record[1] == "success" and _same(_map_marks(record[0], Table), items[k]):
+            if record is not None and record[1] == "success" and _same(_map_marks(record[0], Table),
+                                                                       redact(items[k])):
                 result = _map_marks(record[2], Table)
                 if all(Path(path).exists() for path in _table_files(result, RESULT).values()):
                     found[k] = (result, record[3])
@@ -1588,7 +1579,7 @@ class _Runner:
                       if (e.src, e.src_port) in self.outputs}
         kept = self._earlier_items(merger, [values.get(k, NO_VALUE) for k in range(n)]) \
             if given is not None or merger in self.resuming else {}
-        records: list = [(values[k], "success", *kept[k]) if k in kept else None for k in range(n)]
+        records: list = [(redact(values[k]), "success", *kept[k]) if k in kept else None for k in range(n)]
         self.emit({"event": "block_started", "block": merger, "attempt": 1})
         said = (f"{n} line{'s' if n != 1 else ''}, each passed on as it finishes: the blocks after it run once per "
                 f"line, {config[AT_ONCE]} at the same time")
@@ -1929,6 +1920,8 @@ class _Runner:
         kept[WITHHELD], kept[PASSWORDS] = withheld, passwords
         if status is not None:
             kept[STATUS] = status
+        if status == "success" and block_id in self.kept_out:
+            kept[CHANGED_OUTSIDE] = True
         typed = {hole: text for hole, text in (typed or {}).items()
                  if not any(form in str(text).encode() for form in stored)}
         if typed:
@@ -1992,7 +1985,7 @@ class _Runner:
                 if isinstance(e, Cancelled) or self.cancel.is_set():
                     self.emit({"event": "block_finished", "block": spec.id, "status": "cancelled", "attempts": attempt})
                     return "cancelled", {}
-                delay = self._next_attempt(spec, cls, config, attempt, e, outcome)
+                delay = self._next_attempt(spec, cls, attempt, e, outcome)
                 if delay is None:
                     return self._fail(spec, attempt, e, inputs, outcome)
                 if self._retry_wait(spec.id, delay):
@@ -2023,7 +2016,7 @@ class _Runner:
             block_id=spec.id, attempt=attempt, params=self.values, as_of=self.now, functions=self.funcs,
             workspace=self.workspace / spec.id / f"attempt-{attempt}", home=self.home,
             emit=self.emit, run_cancel=self.cancel, attempt_cancel=attempt_cancel, answers=self.answers,
-            registry=self.registry, cookies=jar, run_id=self.run_id, flow_path=str(self.flow.path),
+            cookies=jar, run_id=self.run_id, flow_path=str(self.flow.path),
             clock=self.clock, timeout=spec.timeout, done=done, earlier=_read_steps(folder / KEPT_EARLIER),
         )
         if cls.counts_steps:
@@ -2101,15 +2094,14 @@ class _Runner:
                        "message": f"not tried again: {failkind.SETTINGS}"})
         return error
 
-    def _next_attempt(self, spec, cls, config: dict, attempt: int, error: BaseException,
-                      outcome: dict | None) -> float | None:
+    def _next_attempt(self, spec, cls, attempt: int, error: BaseException, outcome: dict | None) -> float | None:
         """The seconds the block's own Retry waits after `error` ended attempt `attempt` (its `outcome`): its delay, or
         what the server asked when longer (RL-16). None when it makes no more attempts: that was the last one, the error
         is not tried again (_not_again), or the server asked for more than OWN_RETRY_MOST; the Log says why. Then why it
         is not tried again and what the server asked are kept for a group's try again (reasons, asks): the rounds weigh
         the server's ask themselves."""
         retry = spec.retry
-        reason = _not_again(cls, config, retry, error, outcome, spec.safe_to_repeat)
+        reason = _not_again(cls, retry, error, outcome, spec.safe_to_repeat)
         ask = failkind.wait_of(error) or 0.0
         own = reason or (f"the server asked to wait {rounds.in_words(ask)}, more than the "
                          f"{rounds.in_words(OWN_RETRY_MOST)} a block's own Retry waits" if ask > OWN_RETRY_MOST else None)
@@ -2288,6 +2280,8 @@ KEPT_OUTCOME = "outcome.json"  # beside it: how far the block's last try got, wh
 KEPT_STEPS = "steps.jsonl"  # beside it: each step its try now going did, a line each as it was done (_add_step)
 KEPT_EARLIER = "earlier.jsonl"  # the steps its tries did in an earlier run, with what it got then (_carry_over)
 ITEM_RESULTS = "__items__"  # with a Loop's outputs: each item's (item, status, result, tries), None for one not run
+# (its item with each secret as *** (redact), to tell it from another when carrying on: None for one that did not work,
+# but for one --no-repeat left, _leave_items)
 KEPT_INPUTS = "inputs.pickle"  # what a block run on its own got: its inputs then, not what came before it
 KEPT_COOKIES = "cookies.pickle"  # an API Request inside a Session: the cookies it starts with when run on its own
 # (the Session's just before it ran, or as a request before it left them when that one ran on its own since)
@@ -2299,6 +2293,9 @@ CAME = "__came__"  # the connections the other inputs came by (see _came)
 STALE = "__stale__"  # not current: a block before it ran again on its own since, or a re-run of it ended before it did
 WITHHELD = "__withheld__"  # outputs that were produced but not saved (passwords, things that cannot be saved)
 PASSWORDS = "__passwords__"  # of those, the ones not saved because they held a password
+# It worked and may have changed something outside, as its settings said once filled (_worked): carrying on, it is not
+# run again in its item (_saved_try).
+CHANGED_OUTSIDE = "__changed_outside__"
 
 
 # What a placeholder can write into a setting: a single value (a bool is an int; a datetime is a date).
@@ -2465,12 +2462,13 @@ def _kept_outcome(folder: Path) -> dict | None:
 
 def _add_step(path: Path, step: dict):
     """Keep one step a block did (Context.did) at the end of its KEPT_STEPS, as one line written at once: a crash can
-    cut off only that line, which _read_steps then leaves out. Appending costs the same for the 1000th file as for the
-    first; other programs may read the file meanwhile."""
+    cut off only that line, which _read_steps then leaves out. Written whole, or OSError (a raw write may take only part
+    of it); in the file once this returns. Appending costs the same for the 1000th file as for the first; other programs
+    may read the file meanwhile."""
     import json
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("ab", buffering=0) as f:
+    with path.open("ab") as f:
         f.write((json.dumps(redact(step)) + "\n").encode("utf-8"))  # (escaped, a name that is not UTF-8 comes back)
 
 
@@ -2548,7 +2546,7 @@ def may_repeat(flow: Flow, registry, run_dir: Path, *, only: str | None = None, 
     for entry in outcomes(run_dir):
         block, group, item = entry["block"], entry["group"], entry["item"]
         if (entry["outcome"] != failkind.MAY_HAVE or block not in flow.blocks or flow.blocks[block].safe_to_repeat
-                or (group or block) not in flow.blocks or (group or block) not in part):
+                or (group or block) not in flow.blocks or (group or block) not in part or block not in part):
             continue
         if group == start and not all_items and (
                 item <= len(records) and records[item - 1] is not None and records[item - 1][1] == "success"
@@ -3018,7 +3016,10 @@ def _carry_over(old: Path, new: Path, start: str, after_only: set[str], all_item
                    } if parts[0] in anew else {}
         for name in [name for name in names if (was / name).exists()]:
             now.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(was / name, now / name)
+            data = (was / name).read_bytes()
+            # Steps: their whole lines only. A last line a crash cut short (_read_steps leaves it out) would join the
+            # first step the try going on keeps (_add_step), and that step would be lost.
+            (now / name).write_bytes(data if name == KEPT_OUTCOME else data[:data.rfind(b"\n") + 1])
         for step in earlier.values():
             _add_step(now / KEPT_EARLIER, step)
     kept_files = [*old.glob(f"*/{KEPT_OUTPUTS}"), *old.glob(f"*/{KEPT_COOKIES}"),
