@@ -34,6 +34,10 @@ found:
     found_by: mutation testing of may_repeat (a test writer on its survivors)
     fixed_in: 83dcc30
     guarded_by: tests/test_outcomes_hand_mutants.py::test_carrying_a_loop_on_asks_nothing_about_a_block_inside_it_whose_lines_were_deleted_since
+  - what: 'Run from this block on, from a block outside a Loop that gives to a block inside it, ran that block and not the Loop, so the block inside kept its old outputs and nothing after it ran with the new one (RR-8); there in 0.44.0 already.'
+    found_by: mutation testing of may_repeat (a test writer on its survivors)
+    fixed_in: 444e8f7
+    guarded_by: tests/test_outcomes_gate6_p_mutants.py::test_running_from_a_block_outside_a_loop_that_gives_to_a_block_inside_it_runs_the_loop_again
 lighter:
   - "A kept step written short (a full disk, a quota) is not tried: _add_step writes through Python's buffered writer, which writes the whole line or raises (it wrote unbuffered and ignored a short write until 83dcc30; found by mutation testing of _add_step, checked by reading)."
   - "TLC checks a group's items with outcomes in a small model only: the blocks safe to repeat are none or all, part done is a try that did nothing, a Timeout is not modelled on a handled block, and a run by hand is not modelled; larger flows are checked by tests with random loops."
