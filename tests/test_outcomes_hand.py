@@ -1,10 +1,10 @@
 """Trying again after a failed try, by the block's own Retry, in rounds and by hand on the command line: rows P1, P2,
-Q6 and R5 of stage 7b's combinations table, for the promises RL-14 and RL-15 of docs/promises/outcomes.yaml (agreed
-2026-12-03).
+P16, P17, Q6 and R5 of stage 7b's combinations table, for the promises RL-14 and RL-15 of docs/promises/outcomes.yaml
+(agreed 2026-12-03).
 
 Through the engine's run (engine.run_flow, on the fake clock of tests/fakeclock.py) where a test must act between two
 tries, and through the real `taskloom run` everywhere else. A crash is made by killing the run process while its Send
-Email block sends.
+Email block sends, or while its Copy Files block reads a named pipe (P17).
 
 Send Email sends through a mail server of this file's own (MailServer, the connection `mailer`): each connection does
 what the next entry of its plan says, "ok" once the plan is used up:
@@ -29,8 +29,10 @@ have done its work" for a block that had not begun sending at a crash; the Log l
 of sending (or of the try's start, at a crash).
 """
 
+import asyncio
 import datetime as dt
 import email
+import errno
 import json
 import os
 import re
@@ -38,10 +40,13 @@ import socketserver
 import subprocess
 import sys
 import threading
+import time
 from email import policy
 from pathlib import Path
 
+import asyncssh
 import pytest
+from sshserver import PASSWORD, SSHTestServer
 from test_group_modes import LOOP, MANUAL, python, rounds, run, write_flow
 
 EXIT_OK, EXIT_FAILED, EXIT_INVALID = 0, 1, 2
@@ -282,18 +287,18 @@ def start(env, flow: Path, *args) -> tuple[subprocess.Popen, Path]:
     return proc, log
 
 
-def crashed_while_holding(env, mailer: MailServer, flow: Path) -> tuple[int, dt.datetime, dt.datetime]:
-    """Run the flow and kill the run process once the mail server holds a connection: (that run, when it started,
-    when it was killed)."""
+def crashed_while_holding(env, server: "MailServer | HeldServer", flow: Path) -> tuple[int, dt.datetime, dt.datetime]:
+    """Run the flow and kill the run process once the server (the mail server, or the HeldServer) holds what it was
+    sent: (that run, when it started, when it was killed)."""
     begun = dt.datetime.now()
     proc, log = start(env, flow)
     try:
-        held = mailer.holding.wait(90)
+        held = server.holding.wait(90)
     finally:
         proc.kill()
         proc.wait(30)
     killed = dt.datetime.now()
-    assert held, "the mail server was never reached:\n" + log.read_text(encoding="utf-8")[-3000:]
+    assert held, "the server was never reached:\n" + log.read_text(encoding="utf-8")[-3000:]
     return env.last_run()[0], begun, killed
 
 
@@ -430,6 +435,181 @@ def test_p2_running_from_copy_by_hand_after_it_failed_at_file_3_copies_only_3_to
     result = cli(env, flow, "--from", "copy", "--inputs-from", failed_run)
 
     assert copied(env.root) == SOURCES, result.stdout[-3000:] + result.stderr[-3000:]
+    assert result.returncode == EXIT_OK, result.stdout[-3000:] + result.stderr[-3000:]
+
+
+# --- P16: run by hand from a block before a part-done Copy Files, it does all its files again (RL-14) -----------------
+
+def make_then_copy_flow(folder: Path, overwrite: bool) -> Path:
+    """manual -> make (the block before copy, which may make copy's sources again) -> copy."""
+    return write_flow(folder, {"manual": MANUAL, "make": python("output = 'made'", inputs=(), x=-300),
+                               "copy": copy_block(folder, overwrite)},
+                      ["manual.start -> make.after", "make.output -> copy.after"])
+
+
+# row P16
+@pytest.mark.invariant("RL-14")
+def test_p16_running_by_hand_from_the_block_before_a_part_done_copy_copies_all_five_again_over_its_own_copies(
+        env, files):
+    """P16: Copy Files (Overwrite off) copied 1.csv and 2.csv, then failed at 3.csv; their sources are made again with
+    new content. `taskloom run --from make`, the block before copy, runs copy anew: it copies all five again, none
+    skipped, and replaces out/1.csv and out/2.csv, which its own earlier try put there, instead of failing on them."""
+    flow = make_then_copy_flow(env.root, overwrite=False)
+    cli(env, flow, code=EXIT_FAILED)
+    failed_run = env.last_run()[0]
+    assert copied(env.root) == {"1.csv": "one", "2.csv": "two"}
+    let_the_rest_be_copied(env.root, files)
+
+    result = cli(env, flow, "--from", "make", "--inputs-from", failed_run)
+
+    assert copied(env.root) == {**SOURCES, "1.csv": CHANGED, "2.csv": CHANGED}, (result.stdout[-3000:]
+                                                                                  + result.stderr[-3000:])
+    assert result.returncode == EXIT_OK, result.stdout[-3000:] + result.stderr[-3000:]
+
+
+# row P16
+@pytest.mark.invariant("RL-14")
+def test_p16_running_by_hand_from_the_block_before_a_part_done_copy_still_fails_on_a_file_there_before_it(env, files):
+    """P16, the guard: out/6.csv was at the target before the first try (with no 6.csv to copy then); copy (Overwrite
+    off) copied 1.csv and 2.csv, then failed at 3.csv. With in/6.csv made since, `taskloom run --from make` fails on
+    out/6.csv, which is not copy's own, and leaves it as it was."""
+    (env.root / "out").mkdir()
+    (env.root / "out" / "6.csv").write_text("there before", encoding="utf-8")
+    flow = make_then_copy_flow(env.root, overwrite=False)
+    cli(env, flow, code=EXIT_FAILED)
+    failed_run = env.last_run()[0]
+    assert copied(env.root) == {"1.csv": "one", "2.csv": "two", "6.csv": "there before"}
+    files.release()
+    (env.root / "in" / "6.csv").write_text("six", encoding="utf-8")
+
+    result = cli(env, flow, "--from", "make", "--inputs-from", failed_run, "--json-events", code=EXIT_FAILED)
+
+    assert (env.root / "out" / "6.csv").read_text(encoding="utf-8") == "there before"
+    why = [e.get("error", "") for e in events(result.stdout) if e.get("event") == "block_finished"
+           and e.get("block") == "copy" and e.get("status") != "success"]
+    assert len(why) == 1 and "already exists" in why[0] and "out/6.csv" in why[0], what_copy_said(events(result.stdout))
+
+
+# --- P17: after a crash part way through Copy Files, carrying on copies only the rest (RL-14) -------------------------
+
+def a_pipe_at_3(folder: Path) -> Path:
+    """in/1.csv to in/5.csv, but in/3.csv a named pipe: a copy that opens it waits for the test to open its other end,
+    then for what the test writes to it (nothing). Returns the pipe."""
+    (folder / "in").mkdir()
+    for name, text in SOURCES.items():
+        if name != "3.csv":
+            (folder / "in" / name).write_text(text, encoding="utf-8")
+    os.mkfifo(folder / "in" / "3.csv")
+    return folder / "in" / "3.csv"
+
+
+def crashed_while_copying_3(env, flow: Path, pipe: Path) -> int:
+    """Run the flow and kill the run process while its copy reads 3.csv (the pipe, held open by the test with nothing
+    written), so after 1.csv and 2.csv were copied: that run."""
+    proc, log = start(env, flow)
+    end, give_up = None, time.monotonic() + 90
+    try:
+        while end is None and proc.poll() is None and time.monotonic() < give_up:
+            try:  # opens only once copy has the pipe open to read it
+                end = os.open(pipe, os.O_WRONLY | os.O_NONBLOCK)
+            except OSError as e:
+                if e.errno != errno.ENXIO:  # (ENXIO: no reader yet)
+                    raise
+                time.sleep(0.02)
+    finally:
+        proc.kill()
+        proc.wait(30)
+        if end is not None:
+            os.close(end)
+    assert end is not None, "copy never read 3.csv:\n" + log.read_text(encoding="utf-8")[-3000:]
+    return env.last_run()[0]
+
+
+# row P17
+@pytest.mark.invariant("RL-14")
+@pytest.mark.skipif(sys.platform == "win32", reason="holds the copy at 3.csv with a named pipe (POSIX only)")
+@pytest.mark.parametrize("overwrite", [True, False], ids=["Overwrite on", "Overwrite off"])
+@pytest.mark.parametrize("where", ["outside a group", "in a Loop"])
+def test_p17_after_a_crash_while_copy_files_was_part_way_carrying_on_by_hand_copies_only_the_rest(
+        env, where, overwrite):
+    """P17: the run process is killed while Copy Files reads 3.csv, 1.csv and 2.csv copied; their sources change
+    since. Carrying on by hand (`taskloom run --from copy`, or `--from each` in a Loop) copies 3 to 5 only: out/1.csv
+    and out/2.csv keep what was copied first, and with Overwrite off it does not fail on them."""
+    pipe = a_pipe_at_3(env.root)
+    flow, again = ((copy_flow(env.root, overwrite), "copy") if where == "outside a group"
+                   else (copy_loop_flow(env.root, overwrite), EACH))
+    crashed = crashed_while_copying_3(env, flow, pipe)
+    assert copied(env.root) == {"1.csv": "one", "2.csv": "two"}
+    pipe.unlink()
+    for name, text in (("1.csv", CHANGED), ("2.csv", CHANGED), ("3.csv", "three")):
+        (env.root / "in" / name).write_text(text, encoding="utf-8")
+
+    result = cli(env, flow, "--from", again, "--inputs-from", crashed)
+
+    assert copied(env.root) == SOURCES, result.stdout[-3000:] + result.stderr[-3000:]
+    assert result.returncode == EXIT_OK, result.stdout[-3000:] + result.stderr[-3000:]
+
+
+class HeldServer(SSHTestServer):
+    """The tests' SSH server (tests/sshserver.py, its home env.root / "server"), whose SFTP holds the first file it is
+    sent whose name holds 3.csv, before writing it, until the test ends (`holding` is set then; `release` ends it)."""
+
+    def __init__(self, home: Path):
+        super().__init__(home)
+        self.holding, self.release, self.held = threading.Event(), threading.Event(), False
+
+    def _sftp(self, chan):
+        home, server = self.home.encode(), self
+
+        class Held(asyncssh.SFTPServer):
+            def map_path(self, path):
+                return path if path.startswith(b"/") else os.path.join(home, path)
+
+            async def open(self, path, pflags, attrs):
+                if pflags & asyncssh.FXF_WRITE and b"3.csv" in path.rsplit(b"/", 1)[-1] and not server.held:
+                    server.held = True
+                    server.holding.set()
+                    await asyncio.get_running_loop().run_in_executor(None, server.release.wait, 120)
+                    raise asyncssh.SFTPFailure("the test ended")
+                return super().open(path, pflags, attrs)
+
+        return Held(chan)
+
+
+@pytest.fixture
+def held_server(env):
+    """The HeldServer, as the connection `appserver` of the test's Taskloom home."""
+    (env.root / "server").mkdir()
+    server = HeldServer(env.root / "server").start()
+    env.write("home/connections.yaml", server.connection())
+    env.set_secret("appserver.password", PASSWORD)
+    yield server
+    server.release.set()
+    server.stop()
+
+
+# row P17
+@pytest.mark.invariant("RL-14")
+def test_p17_after_a_crash_while_copy_files_sent_file_3_to_a_server_carrying_on_by_hand_sends_only_the_rest(
+        env, held_server):
+    """P17, on every system (Windows too): Copy Files (Overwrite off) sends in/1.csv to in/5.csv to the server's out/;
+    the run process is killed while the server holds file 3, 1.csv and 2.csv sent; their sources change since.
+    `taskloom run --from copy` sends 3 to 5 only: the server's out/1.csv and out/2.csv keep what was sent first, and it
+    does not fail on them."""
+    (env.root / "in").mkdir()
+    for name, text in SOURCES.items():
+        (env.root / "in" / name).write_text(text, encoding="utf-8")
+    flow = write_flow(env.root, {"manual": MANUAL, "copy": {"type": "files.copy", "config": {
+        "source": (env.root / "in").as_posix() + "/*.csv", "destination_server": "appserver", "destination": "out/",
+        "overwrite": False}, "ui": {"x": 0, "y": 0}}}, ["manual.start -> copy.after"])
+    crashed, _, _ = crashed_while_holding(env, held_server, flow)
+    assert copied(env.root / "server") == {"1.csv": "one", "2.csv": "two"}
+    for name in ("1.csv", "2.csv"):
+        (env.root / "in" / name).write_text(CHANGED, encoding="utf-8")
+
+    result = cli(env, flow, "--from", "copy", "--inputs-from", crashed)
+
+    assert copied(env.root / "server") == SOURCES, result.stdout[-3000:] + result.stderr[-3000:]
     assert result.returncode == EXIT_OK, result.stdout[-3000:] + result.stderr[-3000:]
 
 
