@@ -1,4 +1,3 @@
-# Mutation testing of reliable queries and groups (read by packaging/mutants.py --explained). scope: what the bugs
 # are planted in, the functions the stage touched (git diff main...stage7-reliable-io -- taskloom/: the rounds a
 # Loop's items, a Splitter's lines and a Merger's each-line runs are tried in, the errors that are not tried again,
 # Run Query's Timeout, cancel and login time limit, Stop, carrying on from a Loop, If one fails and its worst case in
@@ -199,6 +198,7 @@ scope:
         - tests/test_outcomes_engine.py -k "p4_ or p5_ or p10_ or p11_ or p12_ or p14_ or s4_ or s6_"
         - tests/test_outcomes_gaps.py -k p10_p11_p12
         - tests/test_outcomes_reliable_io_mutants.py -k "second_try or inner_loop or no_repeat_on_a_loop"
+        - tests/test_outcomes_gate6_q_mutants.py -k failed_item_holds
     # A Loop's items (RL-1 to RL-4). Of test_loop_container, all but its guide test, which reads README.md: the
     # mutation folder holds docs/ but no README.md.
     - mutate:
@@ -215,6 +215,7 @@ scope:
         - tests/test_outcomes_engine.py -k "p10_ or p11_ or p12_ or p14_"
         - tests/test_outcomes_hand.py -k item_2
         - tests/test_outcomes_reliable_io_mutants.py -k no_repeat_on_a_loop
+        - tests/test_outcomes_gate6_q_mutants.py -k "carrying_a_loop_on_twice or holds_a_password_in_a_pair"
     # A Splitter's lines, and what a Merger joining them passes on (RL-1 to RL-4).
     - mutate:
         - taskloom/engine.py _Runner.run
@@ -251,6 +252,7 @@ scope:
         - tests/test_reliable_io_merger_mutants.py
         - tests/test_reliable_io_wave2_runner_mutants.py -k without_a_y
         - tests/test_outcomes_reliable_io_mutants.py -k no_repeat_on_a_merger
+        - tests/test_outcomes_gate6_q_mutants.py -k merger_twice
     # Carrying on from a Loop: which items did not finish, and where each stopped (RL-17).
     - mutate:
         - taskloom/engine.py unfinished_items
@@ -272,6 +274,7 @@ scope:
         - tests/test_outcomes_hand.py
         - tests/test_outcomes_editor.py -k "crash_in_a_loop or carrying_on_a_loop or stop_while_an_item_posts"
         - tests/test_outcomes_reliable_io_mutants.py -k "carrying or only_the_block_before or part_done_again"
+        - tests/test_outcomes_hand_mutants.py -k carrying_on_twice
     # Carrying on from a Loop in the editor: the question, and a run a crash ended (RL-17).
     - mutate:
         - taskloom/editor/window.py MainWindow.rerun_block
@@ -420,15 +423,15 @@ kinds:
       against 0; 2 is after 0 too), then by the order they ended in this run. That place in the order is different for
       every line, so the third part of the key is never compared: "XXXX" there instead of "" changes no order.
     mutants:
-      - taskloom.engine.xǁ_Runnerǁ_lines_arriving__mutmut_48
-      - taskloom.engine.xǁ_Runnerǁ_lines_arriving__mutmut_51
+      - taskloom.engine.xǁ_Runnerǁ_lines_arriving__mutmut_44
+      - taskloom.engine.xǁ_Runnerǁ_lines_arriving__mutmut_47
   - kind: The same text for every line in line order's sort key
     why: >-
       With Runs again in set to line order, the middle part of the sort key of the lines that did not end in this run is
       the same text for each of them ("" or "XXXX"), so it never decides their order: their place on the canvas does, as
       before.
     mutants:
-      - taskloom.engine.xǁ_Runnerǁ_lines_arriving__mutmut_61
+      - taskloom.engine.xǁ_Runnerǁ_lines_arriving__mutmut_57
   - kind: Looking for the runs kept from an earlier run when the Merger was given no inputs
     why: >-
       Not run from the Merger (or only it), no line has an output yet when it starts, and a run is kept from the run
@@ -562,12 +565,16 @@ kinds:
   - kind: a try's status before it is known
     why: >-
       A try's status starts as "failed" and is replaced by its run's own status; it stays only if that run raised (a bug
-      of Taskloom's, and the run fails with it). The group treats every status but success and cancelled as a failure,
-      and the item's record says failed for every other status, so spelling it otherwise ("XXfailedXX", "FAILED")
-      changes nothing, nor does the line's failed status spelled so.
+      of Taskloom's, and the run fails with it; an item's record is then None, so nothing is kept for it). The group
+      treats every status but success and cancelled as a failure, and the item's record says failed for every other
+      status, so spelling it otherwise ("XXfailedXX", "FAILED") changes nothing, for an item's try as for a line's.
     mutants:
       - taskloom.engine.xǁ_Runnerǁ_try_line__mutmut_20
       - taskloom.engine.xǁ_Runnerǁ_try_line__mutmut_21
+      - taskloom.engine.xǁ_Runnerǁ_try__mutmut_2
+      - taskloom.engine.xǁ_Runnerǁ_try__mutmut_3
+      - taskloom.engine.xǁ_Runnerǁ_try_line__mutmut_2
+      - taskloom.engine.xǁ_Runnerǁ_try_line__mutmut_3
   - kind: only after a bug of Taskloom's
     why: >-
       _Group.ended has two callers, _try and _try_line, and both pass the wait _failed_why gives; its default (0.0 or
@@ -652,13 +659,19 @@ kinds:
       - taskloom.engine.xǁ_Runnerǁ_item_runner__mutmut_35
   - kind: A reason that is never read
     why: >-
-      kind_of's answer for an error no one marked is LATER, and a LATER error's reason is ignored (a mark's reason is
-      read only for NEVER), so "" or "XXXX" there gives the same Log and the same run.
+      A mark's reason is read only for an error that can never work (NEVER: the engine's _not_again gives it as why it
+      is not tried again; the Log's line on a try that may have happened reads only the kind). A reason left out or
+      given as "" goes only with may pass later: kind_of's answer for an error no one marked is LATER, _for_good gives
+      "" only to an answer that may pass later, Run Query marks NEVER only when it has a reason, and every mark that
+      leaves the reason out (API Request's untrusted certificate, no answer and could not reach; Send Email's failure
+      before its message ended) is LATER, while every NEVER mark gives its own. So "" or "XXXX" there gives the same Log
+      and the same run (seen with mark's default "XXXX" planted: the same events in runs reaching each of those marks).
     mutants:
       - taskloom.blocks.database.xǁRunQueryǁrun__mutmut_55
       - taskloom.failkind.x_kind_of__mutmut_8
       - taskloom.blocks.servers.x__for_good__mutmut_43
       - taskloom.blocks.servers.x__for_good__mutmut_44
+      - taskloom.failkind.x_mark__mutmut_1
   - kind: A stand-in text that is read only by its first characters
     why: >-
       A database error without an SQLState is read as "" or "XXXX": neither starts with 28 (a refused login) nor 42 (a
@@ -729,6 +742,7 @@ kinds:
       and a second more on a wait that long cannot be told from the network's own delays.
     mutants:
       - taskloom.ssh.x_connect__mutmut_1
+      - taskloom.mail.x_send__mutmut_1
   - kind: The name of a thread of Run Query's login or cancel
     why: >-
       A thread's name shows nowhere a user looks: not in the Log, the run history, an error, a result or the editor.
@@ -868,3 +882,23 @@ kinds:
       nothing.
     mutants:
       - taskloom.blocks.database.xǁRunQueryǁrun__mutmut_53
+  - kind: a block that goes on is given its own done steps again as earlier steps
+    why: >-
+      Carrying a run on, a block that goes on from where it stopped (not run anew) gets its kept outcome, steps and
+      earlier steps copied whole; the mutant also adds, to its earlier steps, the earlier steps it already has and its
+      done steps (_kept_steps of the old folder: its kept outcome's and its steps file's whole lines, which are exactly
+      the steps its first try in the new run is given as done, and which every later try's done keeps, ctx.so_far). The
+      only reader of a try's earlier steps is Copy and Move Files' Overwrite check (blocks/files.py:317), which takes
+      the targets of done and earlier together, as a set: the same set. Carried on again, the run after reads the same
+      steps (by source and target) into earlier, and a block that works forgets them all (_worked). Nothing shows the
+      earlier steps (the editor, the Log and the run history do not read them).
+    mutants:
+      - taskloom.engine.x__carry_over__mutmut_22
+  - kind: No kind in place of may pass later
+    why: >-
+      A mark's kind is read only as can never work (NEVER) or not: the engine's two readers (whether to try again and
+      the Log's line on it) compare it with NEVER, and an error marked with no kind still stops kind_of at it, as one
+      marked LATER does. So Send Email's mark of a failure the server refused once it had the message (kept for its
+      outcome, nothing done) gives the same tries, outcome and Log with no kind as with LATER.
+    mutants:
+      - taskloom.mail.x_send__mutmut_93

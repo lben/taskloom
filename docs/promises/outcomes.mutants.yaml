@@ -1,4 +1,3 @@
-# Mutation testing of the outcomes of a failed try (read by packaging/mutants.py --explained). scope: what the bugs
 # are planted in, the functions the release touched (git diff v0.44.0...stage7b-outcomes -- taskloom/: how far a
 # failed try got, kept on disk and told; the block's own Retry and a group's rounds, which never repeat by themselves
 # what may have happened; part done carried on file by file; the server's wait after a 429 or 503; trying again by
@@ -78,6 +77,7 @@ scope:
         - tests/test_reliable_io_errors_mutants.py -k "missing_connection_or_secret or setting_it_cannot_have or secret_was_deleted or may_still_be_running_says_so"
         - tests/test_outcomes_gaps.py -k "p10_p11_p12 or safe_to_repeat_is_not or plain_digits"
         - tests/test_outcomes_engine_mutants.py
+        - tests/test_paths_servers.py -k ssh_command_gives_what_it_printed
     # How a block inside a Loop, or after a Merger set to each line, ended over its items: one that needs you is
     # counted with ! (RL-15).
     - mutate:
@@ -127,6 +127,7 @@ scope:
         - tests/test_paths_servers.py -k "ssh_command and not editor"
         - tests/test_error_kinds.py -k "d3_ or (n1_ and ssh)"
         - tests/test_outcomes_blocks_mutants.py -k what_may_have_run_shows
+        - tests/test_outcomes_gate6_p_mutants.py -k ssh_command_still_running
     # Run Query: only a query other than a SELECT may have happened (RL-13).
     - mutate:
         - taskloom/blocks/database.py _first_word
@@ -185,6 +186,7 @@ scope:
         - tests/test_outcomes_editor_mutants.py -k "handled_inside or ssh_command"
         - tests/test_outcomes_hand_mutants.py
         - tests/test_outcomes_engine_mutants.py -k "no_repeat or on_any_encoding or part_done_copy or starts_afresh"
+        - tests/test_outcomes_gate6_p_mutants.py -k "moved_out_of_its_loop or outside_a_loop"
     # The editor: needs you in purple with what and when, the question before trying it again, and Safe to repeat in
     # Properties (RL-14 to RL-16).
     - mutate:
@@ -214,6 +216,22 @@ scope:
       tests:
         - tests/test_upgrade.py -k manual_start
         - tests/test_api_session.py -k run_now_on_a_flow_without_start_blocks
+    # Two fixes mutation testing's survivors led to: running from a block that gives to a block inside a Loop runs the
+    # Loop again, and what comes after it (RR-8); a password inside a pair is kept and shown as *** too, so a Loop
+    # whose item holds one in a pair is asked about as any other (RL-17).
+    - mutate:
+        - taskloom/engine.py _after
+        - taskloom/engine.py redact
+      tests:
+        - tests/test_outcomes_gate6_p_mutants.py -k outside_a_loop
+        - tests/test_outcomes_gate6_q_mutants.py -k holds_a_password_in_a_pair
+        - tests/test_rerun_carries_on.py
+        - tests/test_rerun_refusal_seen.py
+        - tests/test_rerun_stopped_and_cleaned.py
+        - tests/test_rerun_old_and_kept.py
+        - tests/test_run_scope.py
+        - tests/test_credentials_sinks.py
+        - tests/test_credentials_sinks_more.py
 not_tested:
   taskloom/engine.py _Runner.__init__: >-
     The run's state, to which the release added four lines (the waits servers asked for, what each block needs you
@@ -451,3 +469,24 @@ kinds:
       - taskloom.engine.x_may_repeat__mutmut_85
       - taskloom.engine.x_may_repeat__mutmut_86
       - taskloom.engine.x_may_repeat__mutmut_87
+  - kind: The start's kept items read when they are not used
+    why: >-
+      may_repeat uses the start's kept items (records) only for an entry with group == start and not all_items. Such an
+      entry's group is in the flow: an entry whose group (or block) the flow no longer has is skipped just before. So
+      when the start is not in the flow (a block renamed since that run), or all_items is set (--all-items, Run all
+      again), the records are never looked at, and reading them anyway changes nothing: _saved only reads the start's
+      kept outputs (pickle), and a failure to read them is caught (records = []). The same entries are found, and the
+      refusal or question is the same.
+    mutants:
+      - taskloom.engine.x_may_repeat__mutmut_14
+      - taskloom.engine.x_may_repeat__mutmut_21
+  - kind: The codec the kept outcome is read in
+    why: >-
+      The kept outcome (outcome.json) is written only by _Runner._keep_outcome, as json.dumps' text, which escapes every
+      character outside ASCII (é as é), so it is ASCII only; carrying a run on (_carry_over) copies its bytes unchanged,
+      and no released version wrote one (it is new in this release). The codec Python reads text in by default (UTF-8 on
+      macOS and Linux and in UTF-8 mode; on Windows the ANSI code page: cp1250 to cp1258, cp874, cp932, cp936, cp949 or
+      cp950) reads ASCII as the same characters as UTF-8 does, so json.loads gives the same outcome, with the same words
+      and time.
+    mutants:
+      - taskloom.engine.x__kept_outcome__mutmut_2
