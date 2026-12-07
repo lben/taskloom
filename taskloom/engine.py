@@ -1272,7 +1272,7 @@ class _Runner:
             return items[k], runner.outputs.get((source.src, source.src_port)) if found else None
 
         group.take = take
-        self._leave_items(group, lambda k: items[k], lambda k: f"[item {k + 1}/{n}]")
+        self._leave_items(group, lambda k: f"[item {k + 1}/{n}]")
         with self.changed:
             for k in [k for k in range(n) if k not in kept and k not in group.left]:
                 group.add(k, f"[item {k + 1}/{n}]", str(k + 1))
@@ -1296,11 +1296,11 @@ class _Runner:
                 f", where {'it' if len(numbers) == 1 else 'they'} succeeded"
         return said
 
-    def _leave_items(self, group: _Group, item_of, tag_of):
+    def _leave_items(self, group: _Group, tag_of):
         """--no-repeat (left): each item of `group` (a Loop's, a Merger's runs) whose try in the run this one carries
         on from may have happened, and which this run would run again, is not run: it needs you, as there, its record
-        saying so (with its tries there), and the Log says what for. `item_of(key)`: its item (a line's output) for the
-        record; `tag_of(key)`: its tag in the Log."""
+        saying so (with its tries there; no item, as for one that failed: only one that worked is told from another by
+        its item, _earlier_items), and the Log says what for. `tag_of(key)`: its tag in the Log."""
         mine = [e for e in self.left if e["group"] == group.block and e["item"] <= len(group.records)
                 and group.records[e["item"] - 1] is None]
         earlier = (_saved(self.workspace, group.block).get(ITEM_RESULTS) or []) if mine else []
@@ -1309,7 +1309,7 @@ class _Runner:
             if key in group.left:  # (another of its blocks)
                 continue
             tries = earlier[key][3] if key < len(earlier) and earlier[key] is not None else 1
-            group.records[key] = (redact(item_of(key)), rounds.NEEDS_YOU, None, tries)
+            group.records[key] = (None, rounds.NEEDS_YOU, None, tries)
             group.left[key], group.whys[key], group.needs[key] = tries, "not run again", redact(_needs_you(entry))
             group.other += 1
             self.emit({"event": "log", "block": group.block, "level": "ERROR",
@@ -1615,7 +1615,7 @@ class _Runner:
         each with one gets its run) and gives what its Log says of them (tell), None if none did; arriving() says
         whether one has. Stopped, no new line is dealt with. A run --no-repeat leaves as it was is none of them
         (_leave_items)."""
-        self._leave_items(group, lambda k: values.get(k), lambda k: f"[line {names[k]}]")
+        self._leave_items(group, lambda k: f"[line {names[k]}]")
         waiting[:] = [k for k in waiting if k not in group.left]
 
         def line_place(k: int) -> tuple:  # (line order: where the line reaches it on the canvas, top to bottom)
@@ -2282,8 +2282,7 @@ KEPT_OUTCOME = "outcome.json"  # beside it: how far the block's last try got, wh
 KEPT_STEPS = "steps.jsonl"  # beside it: each step its try now going did, a line each as it was done (_add_step)
 KEPT_EARLIER = "earlier.jsonl"  # the steps its tries did in an earlier run, with what it got then (_carry_over)
 ITEM_RESULTS = "__items__"  # with a Loop's outputs: each item's (item, status, result, tries), None for one not run
-# (its item with each secret as *** (redact), to tell it from another when carrying on: None for one that did not work,
-# but for one --no-repeat left, _leave_items)
+# (its item with each secret as *** (redact), to tell it from another when carrying on: None for one that did not work)
 KEPT_INPUTS = "inputs.pickle"  # what a block run on its own got: its inputs then, not what came before it
 KEPT_COOKIES = "cookies.pickle"  # an API Request inside a Session: the cookies it starts with when run on its own
 # (the Session's just before it ran, or as a request before it left them when that one ran on its own since)
