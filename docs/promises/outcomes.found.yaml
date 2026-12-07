@@ -1,0 +1,16 @@
+# The bugs proving the outcomes of a failed try found, each fixed and guarded by a test since (the proof PDF counts
+# and lists them before the details; tests/test_promises_found.py checks each test exists), and where it is checked
+# more lightly.
+found:
+  - what: 'Copy, Move and Delete Files kept nothing on disk while they ran, so after a crash carrying on did every file again, and Copy Files with Overwrite off failed on the copies its own crashed try had made (RL-14).'
+    found_by: the implementer of trying again by hand (its own report of what it left open)
+    fixed_in: 033cedc
+    guarded_by: tests/test_outcomes_hand.py::test_p17_after_a_crash_while_copy_files_was_part_way_carrying_on_by_hand_copies_only_the_rest
+lighter:
+  - "TLC checks a group's items with outcomes in a small model only: the blocks safe to repeat are none or all, part done is a try that did nothing, a Timeout is not modelled on a handled block, and a run by hand is not modelled; larger flows are checked by tests with random loops."
+  - "Each block's outcome is tried against stand-ins only: the SMTP stub, the test HTTP server (its Retry-After too), the SSH stand-in, H2 and the SFTP stand-in; other mail, web, SSH and database servers are not tried."
+  - "Part done after a crash is tried by ending the run process while Copy Files waits on a named pipe (on Linux and macOS) or on the SFTP stand-in (on Windows); a power loss, which may lose the last steps written without fsync, is not tried."
+  - "A Splitter's line or a Merger's each-line run that needs you has no test of its own; only a Loop's items are tried."
+  - "The scheduler counting a run whose block needs you as failed has no test of its own."
+  - "The block's own Retry saying a wait over 999 s in plain digits (7a's wording wrote 3.6e+03) is read by no test."
+  - "A flow file whose safe_to_repeat is not true or false is refused, but no test reads the refusal."

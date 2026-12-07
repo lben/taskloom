@@ -1,0 +1,316 @@
+# Mutation testing of the outcomes of a failed try (read by packaging/mutants.py --explained). scope: what the bugs
+# are planted in, the functions the release touched (git diff v0.44.0...stage7b-outcomes -- taskloom/: how far a
+# failed try got, kept on disk and told; the block's own Retry and a group's rounds, which never repeat by themselves
+# what may have happened; part done carried on file by file; the server's wait after a 429 or 503; trying again by
+# hand, on the command line and in the editor; needs you on the canvas and Safe to repeat in Properties; and the
+# Session's Manual Start fix folded into the release), in groups: each group's bugs run the tests that can see them
+# (each line of tests: is one pytest run, a file with -k words or without). The functions that are new or mostly
+# rewritten are tested whole. A function in which the release touched a line or a few, among much that was there
+# before, is under not_tested: its bugs are planted and counted, not run, and its reason names the tests that run the
+# lines changed (none of these was checked by taking the lines out by hand).
+# Overlap: a function that another feature's mutation testing already tests whole is left out of this scope, and this
+# release's tests that can see its bugs are added to that feature's group instead. That costs the least: each of its
+# bugs is planted and run once, not in two runs; engine.py, which every test process loads with all its mutants,
+# stays smaller here; and this run's key (what CI compares to reuse a run) takes in no file for them. Each such bug
+# still runs the tests of both features. They are, in reliable-io.mutants.yaml: taskloom/rounds.py and
+# taskloom/failkind.py (whole); in taskloom/engine.py _not_again, _Group.__init__, ended, failed, _try_said and
+# _given_up, and _Runner._try_line, _reopen, _run_loop, _loop_end, _group_failed, _try, _failed_why, _again,
+# _resume, _saved_try, _lines_arriving, _per_line_end, _without_gone and _run_gone, unfinished_items and _carry_over;
+# in taskloom/blocks/database.py _marked, RunQuery.changes_outside and RunQuery.run; in taskloom/blocks/servers.py
+# _send, _for_good and ApiRequest.run; taskloom/mail.py send; MainWindow._which_items. In
+# server-credentials.mutants.yaml: taskloom/ssh.py run and Session.run. In the scheduler's (pyproject.toml):
+# Scheduler._read, which now counts a run whose block needs you as failed. Two functions reliable-io lists under
+# not_tested, which this release rewrote, are tested whole here: taskloom/blocks/files.py _copy and Context.__init__.
+# Nothing is planted in Block.part_done and engine._needs_you, each one f-string, in which mutmut changes nothing:
+# test_r5_with_no_repeat_the_email_is_not_sent_again_and_shows_needs_you_with_when_it_went reads _needs_you's words;
+# no block of Taskloom says Block.part_done's (Copy, Move and Delete Files say their own). The release's other lines
+# are not functions (imports, constants such as NEEDS_YOU, KEPT_OUTCOME, KEPT_STEPS, KEPT_EARLIER, OWN_RETRY_MOST,
+# NO_ANSWER_SECONDS and DIED, class attributes such as counts_steps, again_verb and safe_to_repeat, the guide), or
+# changed only a docstring (Block.changes_outside, Rounds.reason).
+# The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants it explains) or
+# one by one (mutant name: why it changes nothing a user could notice). Only those no user could notice are explained:
+# the others stay without a reason until a test catches them.
+# parts: the CI jobs its mutants run in at once, each job every Nth mutant (packaging/mutants.py --part K/N), the parts
+# scored as one run in one job. It has not run whole yet: 8 is set from its size, about 1,470 mutants (about 2.85 a
+# line of code tested, as in reliable-io), at about 48 s of a worker's time each, as in reliable-io's first full run
+# (run 47591613946: about 300 mutants a part, jobs of 66 to 98 minutes): about 37 minutes a part on 4 workers, and 20
+# for the setup and the runs with no mutant; to be set again from the first full run's minutes.
+parts: 8
+scope:
+  mutate:
+    # How far a failed try got (nothing done, part done, may have happened), kept beside the block's outputs and
+    # told in the Log and on its error output; whether the block's own Retry tries it again, and after what wait;
+    # an item or a block that ends needing you (RL-13 to RL-16).
+    - mutate:
+        - taskloom/engine.py _outcome
+        - taskloom/engine.py _first_of
+        - taskloom/engine.py Context.__init__
+        - taskloom/engine.py Context.began_sending
+        - taskloom/engine.py Context.did
+        - taskloom/engine.py Context.so_far
+        - taskloom/engine.py _Group.why
+        - taskloom/engine.py _Group.entry
+        - taskloom/engine.py _Group.needs_said
+        - taskloom/engine.py _Group._late
+        - taskloom/engine.py _Runner._context
+        - taskloom/engine.py _Runner._told_outcome
+        - taskloom/engine.py _Runner._may_have_said
+        - taskloom/engine.py _Runner._keep_outcome
+        - taskloom/engine.py _Runner._handled
+        - taskloom/engine.py _Runner._worked
+        - taskloom/engine.py _Runner._changes_outside
+        - taskloom/engine.py _Runner._next_attempt
+        - taskloom/engine.py _Runner._ending
+        - taskloom/flow.py _true_or_false
+        - taskloom/engine.py _Runner.__init__
+        - taskloom/engine.py _Runner._run_block
+        - taskloom/engine.py _Runner._fail
+        - taskloom/flow.py flow_from_data
+      tests:
+        - tests/test_outcomes_engine.py
+        - tests/test_outcomes_blocks.py -k "o2_ or o4_ or o7_ or o11_ or o17_ or o18_"
+        - tests/test_outcomes_hand.py -k "p17_ or q6_"
+        - tests/test_group_random.py -k t2_
+        - tests/test_error_kinds.py
+        - tests/test_group_modes.py -k "a_each_mode or i1_i2 or i3_ or f2_ or f3_ or f4_"
+        - tests/test_engine.py -k flaky_block_succeeds
+        - tests/test_timeout_grace.py -k is_retried
+        - tests/test_reliable_io_errors_mutants.py -k "missing_connection_or_secret or setting_it_cannot_have or secret_was_deleted or may_still_be_running_says_so"
+    # How a block inside a Loop, or after a Merger set to each line, ended over its items: one that needs you is
+    # counted with ! (RL-15).
+    - mutate:
+        - taskloom/engine.py _Runner._tell_items
+      tests:
+        - tests/test_reliable_io_driver_mutants.py -k "end_over_the_items_is_told_once or counts_each_end_once"
+        - tests/test_loop_container.py -k shows_how_its_items_ended
+        - tests/test_merger_each_line.py -k shows_how_its_runs_ended
+        - tests/test_outcomes_editor.py -k item_left_unanswered
+        - tests/test_outcomes_engine.py -k "p10_ or p11_ or p12_ or p14_"
+    # Send Email: nothing done until the mail server is asked to take the message, may have happened from then until
+    # it took it, and what may have been sent (RL-13, RL-16).
+    - mutate:
+        - taskloom/mail.py _Watched.mail
+        - taskloom/mail.py _Watched.send
+        - taskloom/block.py listed
+        - taskloom/blocks/reports.py SendEmail.run
+      tests:
+        - tests/test_outcomes_blocks.py -k "o1_ or o2_ or o3_"
+        - tests/test_error_kinds.py -k "n1_ and (message or send_email)"
+        - tests/test_outcomes_engine.py -k q1_
+        - tests/test_outcomes_hand.py -k p1_
+    # API Request: may have happened once the request began to go, its 60 s without an answer, and the wait the
+    # server asks for (RL-13, RL-16).
+    - mutate:
+        - taskloom/blocks/servers.py _Watched.__init__
+        - taskloom/blocks/servers.py _Watched.do_open
+        - taskloom/blocks/servers.py _retry_after
+      tests:
+        - tests/test_outcomes_blocks.py -k "o4_ or o5_ or o6_ or s8_ or s9_ or s10_"
+        - tests/test_outcomes_engine.py -k "s1_ or s2_ or s3_ or s4_ or s6_ or s7_"
+        - tests/test_api_request.py
+    # The SSH blocks: may have happened once the server opened a channel for the command, and what may have run
+    # (RL-13).
+    - mutate:
+        - taskloom/blocks/servers.py _run
+        - taskloom/blocks/servers.py _short
+        - taskloom/blocks/servers.py SSHCommand.run
+        - taskloom/blocks/servers.py StartProcess.run
+        - taskloom/blocks/servers.py StopProcess.run
+      tests:
+        - tests/test_outcomes_blocks.py -k "o8_ or o9_ or o10_ or p15_"
+        - tests/test_paths_servers.py -k "ssh_command and not editor"
+        - tests/test_error_kinds.py -k "d3_ or (n1_ and ssh)"
+    # Run Query: only a query other than a SELECT may have happened (RL-13).
+    - mutate:
+        - taskloom/blocks/database.py _first_word
+      tests:
+        - tests/test_outcomes_blocks.py -k o7_
+        - tests/test_outcomes_editor.py -k safe_to_repeat_box_shows_only
+        - tests/test_error_kinds.py -k "n1_ and run_query"
+    # Copy, Move and Delete Files: each file done is noted at once, a file is put in place whole or not at all, and
+    # part done carries on with the rest (RL-13, RL-14).
+    - mutate:
+        - taskloom/blocks/files.py ServerFiles.replace
+        - taskloom/blocks/files.py _put_file
+        - taskloom/blocks/files.py _plan
+        - taskloom/blocks/files.py _check
+        - taskloom/blocks/files.py _put
+        - taskloom/blocks/files.py _copy
+        - taskloom/blocks/files.py _said
+        - taskloom/blocks/files.py CopyFiles.changes_outside
+        - taskloom/blocks/files.py CopyFiles.part_done
+        - taskloom/blocks/files.py MoveFiles.part_done
+        - taskloom/blocks/files.py DeleteFiles.changes_outside
+        - taskloom/blocks/files.py DeleteFiles.part_done
+        - taskloom/blocks/files.py DeleteFiles.run
+      tests:
+        - tests/test_outcomes_blocks.py -k "o11_ or o12_ or o13_ or o14_ or o15_ or o16_ or o17_ or o18_"
+        - tests/test_outcomes_hand.py -k "p2_ or p16_ or p17_"
+        - tests/test_paths_files.py
+        - tests/test_error_kinds.py -k d4_
+        - tests/test_reliable_io_errors_mutants.py -k empty_source
+    # Trying again by hand: what may already have happened in the run whose inputs are used, kept on disk, asked
+    # about (--repeat, --no-repeat), and left needing you (RL-14, RL-15).
+    - mutate:
+        - taskloom/engine.py _by_hand
+        - taskloom/engine.py _where
+        - taskloom/engine.py may_repeat
+        - taskloom/engine.py outcomes
+        - taskloom/engine.py _outcome_folders
+        - taskloom/engine.py _kept_outcome
+        - taskloom/engine.py _kept_steps
+        - taskloom/engine.py _read_steps
+        - taskloom/engine.py _add_step
+        - taskloom/engine.py _forget
+        - taskloom/engine.py _Runner._leave_items
+        - taskloom/engine.py _Runner._run_single
+        - taskloom/engine.py _Runner._leave
+        - taskloom/engine.py run_flow
+        - taskloom/engine.py _Runner._run_one
+        - taskloom/cli.py cmd_run
+        - taskloom/cli.py main
+      tests:
+        - tests/test_outcomes_hand.py
+        - tests/test_outcomes_editor.py -k "crash or stop_while or carrying_on or run_all_again or running_a_block or cancel_in or did_nothing"
+        - tests/test_carry_on.py
+    # The editor: needs you in purple with what and when, the question before trying it again, and Safe to repeat in
+    # Properties (RL-14 to RL-16).
+    - mutate:
+        - taskloom/editor/canvas.py _needs_you_shown
+        - taskloom/editor/panels.py PropertiesPanel._show_safe
+        - taskloom/editor/window.py MainWindow._repeat_question
+        - taskloom/editor/window.py MainWindow._needs_you
+        - taskloom/editor/canvas.py NodeItem.paint
+        - taskloom/editor/canvas.py LoopItem.paint
+        - taskloom/editor/canvas.py FlowScene.show_result
+        - taskloom/editor/docs.py _properties_page
+        - taskloom/editor/panels.py PropertiesPanel.__init__
+        - taskloom/editor/panels.py PropertiesPanel.refresh
+        - taskloom/editor/panels.py PropertiesPanel._set
+        - taskloom/editor/panels.py PropertiesPanel._retry_box
+        - taskloom/editor/window.py MainWindow.rerun_block
+        - taskloom/editor/window.py MainWindow.run_block_with_inputs
+        - taskloom/editor/window.py MainWindow._apply_block_result
+        - taskloom/editor/window.py MainWindow._on_finished
+      tests:
+        - tests/test_outcomes_editor.py
+    # The fix folded into the release: Run now, or taskloom check --fix, on a flow without start blocks whose first
+    # blocks are inside a Session connects the Manual Start it adds to those blocks, never to the Session's box.
+    - mutate:
+        - taskloom/upgrade.py first_blocks
+      tests:
+        - tests/test_upgrade.py -k manual_start
+        - tests/test_api_session.py -k run_now_on_a_flow_without_start_blocks
+not_tested:
+  taskloom/engine.py _Runner.__init__: >-
+    The run's state, to which the release added four lines (the waits servers asked for, what each block needs you
+    for, the steps each block's failed tries did, and the blocks a try again of their item leaves out): every run in
+    which a block fails uses them;
+    test_p3_a_try_that_may_have_happened_is_not_tried_again_by_its_retry_nor_in_rounds_and_its_item_needs_you and
+    test_p4_a_handled_send_that_may_have_happened_is_not_sent_again_when_a_later_block_of_its_item_fails run them.
+  taskloom/engine.py _Runner._run_block: >-
+    One block's run with its own Retry, about sixty lines, in which the release changed six: its Context comes from
+    _context, how far a failed try got from _told_outcome, whether and after what wait it is tried again from
+    _next_attempt, and a try that worked is noted by _worked (all tested whole); its last failure gives _fail the
+    outcome. test_p3_a_try_that_may_have_happened_is_not_tried_again_by_its_retry_nor_in_rounds_and_its_item_needs_you,
+    test_s1_a_retry_after_of_5_seconds_is_waited_or_the_set_wait_when_that_is_longer and
+    test_o11_o12_the_next_try_of_a_part_done_move_or_copy_does_only_the_rest run them.
+  taskloom/engine.py _Runner._fail: >-
+    A block that failed for good, its Log and its error output, about thirty-five lines, in which the release changed
+    three places: the last try's outcome goes on the error output, and the block ends failed or needs you, as _ending
+    (tested whole) says.
+    test_p13_a_block_outside_any_group_whose_try_may_have_happened_shows_needs_you_and_the_run_fails and
+    test_p11_in_go_on_the_item_that_needs_you_goes_to_the_error_output_with_what_and_when_and_the_others_go_on run
+    them.
+  taskloom/flow.py flow_from_data: >-
+    A flow read from its file, about ninety lines, to which the release added one: a block's safe_to_repeat, read
+    through _true_or_false (tested whole);
+    test_p6_a_block_marked_safe_to_repeat_is_tried_again_after_a_try_that_may_have_happened_and_the_log_says_why runs
+    it.
+  taskloom/blocks/reports.py SendEmail.run: >-
+    Send Email's work, about thirty lines, in which the release changed three: what may have been sent (its subject,
+    and its first three addresses through listed, tested whole) is told to the engine when the mail server is asked to
+    take the message. test_o2_what_may_have_been_sent_names_the_first_three_addresses_and_how_many_more and
+    test_q1_the_log_says_an_email_needs_you_in_its_own_words_to_whom_and_its_subject_with_the_time run them.
+  taskloom/blocks/servers.py StartProcess.run: >-
+    Start Remote Process's work, about thirty-five lines, in which the release changed one call: what may have been
+    started is given to _run (tested whole).
+    test_o8_an_ssh_block_whose_line_dropped_after_its_command_went_may_have_done_it runs it, for each SSH block.
+  taskloom/blocks/servers.py StopProcess.run: >-
+    Stop Remote Process's work, about twenty lines, in which the release changed one call: what may have been sent is
+    given to _run (tested whole).
+    test_o8_stop_remote_process_whose_line_dropped_before_the_stop_signal_went_did_nothing and
+    test_o9_stop_remote_process_whose_reconnect_failed_after_the_stop_signal_went_may_have_sent_it run it.
+  taskloom/engine.py run_flow: >-
+    The whole of a run, about ninety lines, in which the release changed three: it passes --repeat or --no-repeat to
+    _by_hand (tested whole), which now holds the two refusals that were here (a block inside a Loop, or after a Merger
+    set to each line, run on its own), and gives the runner what _by_hand leaves as it is.
+    test_r5_taskloom_run_by_hand_on_an_email_that_may_have_been_sent_is_refused_naming_it_and_the_flags and
+    test_r5_with_no_repeat_a_loop_leaves_item_2_needing_you_and_runs_the_rest run them.
+  taskloom/engine.py _Runner._run_one: >-
+    One block's run and its record, about forty lines, in which the release changed one: the block runs through
+    _run_single (tested whole), which leaves as it is a block that --no-repeat leaves;
+    test_r5_with_no_repeat_the_email_is_not_sent_again_and_shows_needs_you_with_when_it_went runs it.
+  taskloom/cli.py cmd_run: >-
+    A run from the command line, about seventy lines, in which the release changed one: it passes --repeat or
+    --no-repeat on. test_r5_with_repeat_the_email_that_may_have_been_sent_is_sent_again and
+    test_r5_with_no_repeat_the_email_is_not_sent_again_and_shows_needs_you_with_when_it_went run it.
+  taskloom/cli.py main: >-
+    The command line's parser, about a hundred and thirty lines, to which the release added --repeat and --no-repeat
+    (one option): the r5 tests of tests/test_outcomes_hand.py give them.
+  taskloom/editor/canvas.py NodeItem.paint: >-
+    A block drawn on the canvas, about fifty-five lines, in which the release changed one: its border is as thick when
+    it needs you as when it failed.
+    test_a_post_left_unanswered_shows_needs_you_in_purple_on_the_canvas_and_from_run_history_and_the_run_stays_failed
+    runs it; no test reads the border's width.
+  taskloom/editor/canvas.py LoopItem.paint: >-
+    A Loop drawn on the canvas, about seventy lines, in which the release changed one: its border is as thick when it
+    needs you as when it failed.
+    test_an_item_left_unanswered_shows_needs_you_on_its_loop_in_purple_and_on_the_block_inside_also_from_run_history
+    runs it; no test reads the border's width.
+  taskloom/editor/canvas.py FlowScene.show_result: >-
+    A block's result shown on the canvas, about thirty-five lines, in which the release changed three: one that needs
+    you shows what for and when (_needs_you_shown, tested whole), with its error on hover as a failed one has.
+    test_a_post_left_unanswered_shows_needs_you_in_purple_on_the_canvas_and_from_run_history_and_the_run_stays_failed
+    runs them.
+  taskloom/editor/docs.py _properties_page: >-
+    The guide's page on Properties, about twenty-five lines, to which the release added a few words to one sentence
+    (Every block: on a block that may change something outside, also whether it is safe to repeat);
+    tests/test_docs_help.py and tests/test_docs_site.py build the guide, and none reads those words.
+  taskloom/editor/panels.py PropertiesPanel.__init__: >-
+    The Properties panel, to which the release added one line (no Safe to repeat box yet); refresh sets it again
+    before any block's fields are shown, so no test can see it.
+  taskloom/editor/panels.py PropertiesPanel.refresh: >-
+    A block's fields in Properties, about a hundred lines, in which the release changed two: no Safe to repeat box
+    until _retry_box makes one, which is now given the block's kind.
+    test_the_safe_to_repeat_box_shows_only_on_blocks_whose_try_may_have_happened runs them.
+  taskloom/editor/panels.py PropertiesPanel._set: >-
+    A field's value set from Properties, about a dozen lines, in which the release changed four: the Safe to repeat
+    box follows the value at once (_show_safe, tested whole), as the worst-case sentence does;
+    test_the_safe_to_repeat_box_follows_the_method_chosen_in_api_request runs them.
+  taskloom/editor/panels.py PropertiesPanel._retry_box: >-
+    A block's Retry and Timeout in Properties, about fifty lines, in which the release changed nine: API Request's
+    Timeout reads "60 s without an answer" when none is set, and the Safe to repeat box, only on a block that may
+    change something outside and does not count its steps, is saved only when ticked.
+    test_api_requests_timeout_says_it_waits_60_s_for_an_answer_when_none_is_set,
+    test_the_safe_to_repeat_box_shows_only_on_blocks_whose_try_may_have_happened and
+    test_safe_to_repeat_is_unticked_on_a_block_from_a_file_without_it_and_on_a_new_block_and_saved_only_when_ticked
+    run them.
+  taskloom/editor/window.py MainWindow.rerun_block: >-
+    Run only this block, or from it on, about twenty-five lines, in which the release changed four: first
+    _repeat_question (tested whole) asks about what needs you, and its answer goes on the command line; Cancel runs
+    nothing. test_running_a_block_that_needs_you_again_by_hand_asks_first_and_yes_sends_it_again and
+    test_cancel_in_the_question_before_trying_again_runs_nothing run them.
+  taskloom/editor/window.py MainWindow.run_block_with_inputs: >-
+    A block run with the inputs of a run chosen, about thirty-five lines, to which the release added four: the same
+    question first. test_running_a_block_that_needs_you_again_by_hand_asks_first_and_yes_sends_it_again (its case with
+    the inputs chosen) runs them.
+  taskloom/editor/window.py MainWindow._apply_block_result: >-
+    A block's result from Run History or Load run state shown, to which the release added one line: what it needs you
+    for, read from the run folder (_needs_you, tested whole);
+    test_after_a_crash_while_post_waits_for_its_answer_load_run_state_shows_it_needs_you runs it.
+  taskloom/editor/window.py MainWindow._on_finished: >-
+    The end of a run in the editor, about twenty-five lines, in which the release changed one: the error of the
+    blocks a run process that died was running is DIED, the same words as before. The crash tests of
+    tests/test_outcomes_editor.py, which end the run process, run it.
+kinds: []

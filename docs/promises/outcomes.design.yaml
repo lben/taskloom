@@ -1,0 +1,38 @@
+# The design decisions of the outcomes of a failed try, one line each (read by packaging/proof_pdf.py): what was
+# chosen, and when to look at it again.
+- chosen: 'How far a failed try got is decided in one place, engine._outcome, in this order: what the block marked on its error (e.g. API Request''s 400-499 or 503 to a POST: nothing done), then part done when it did some steps, then may have happened once it began sending (Context.began_sending), else nothing done. The outcome is kept apart from 7a''s kind: a refused login can never work and did nothing.'
+  revisit_if: a block can tell from its server's answer that a try it sent was not carried out, so it could mark nothing done itself.
+- chosen: 'The time of may have happened is when the try began sending; a try that ended before it knew (a crash or Stop while it ran) gives the time it started.'
+  revisit_if: users find the start time of a crashed try misleading for a block that sends long after it starts.
+- chosen: 'Where a block begins sending: Send Email when the mail server is asked to take the message (smtplib''s mail(), seen through a subclass, as smtplib has no hook), until the end of the message is accepted; API Request once its connection is open (a redirect''s or proxy''s too); the SSH blocks once the server opened the channel for the command; Run Query, only when its query is not a SELECT, right after its login.'
+  revisit_if: a server or library is found whose sending starts before these points (e.g. SMTP pipelining sending the message with the commands).
+- chosen: 'Once the mail server accepted Send Email''s message, any later error (closing the connection) is ignored: the mail went, and the block worked.'
+  revisit_if: a mail server is found that accepts a message and then drops it when the connection is not closed cleanly.
+- chosen: 'Safe to repeat is a box in Properties, off by default, shown only on a block that may change something outside with its settings as they are now (API Request with POST, PUT, PATCH or DELETE; Run Query when not a SELECT; Send Email; the SSH blocks); never on Copy, Move or Delete Files, which count their steps and are never may have happened.'
+  revisit_if: a Files block gets a way to end may have happened (e.g. a server that cannot say whether a rename went).
+- chosen: 'A block whose error output is connected handles its may have happened: it shows failed, not needs you, and is never run again in its item, even when marked safe to repeat; a run by hand that would run it again asks first, as for needs you.'
+  revisit_if: users want a handled block marked safe to repeat to be tried again in its item.
+- chosen: 'Needs you is a status of the block and of the group''s item; the run itself stays failed (no new run status, no new icon). A Loop in go on or try again whose error output is connected handles its items, so its run may end success while an item needs you; the item and the Loop''s Run history row still show it.'
+  revisit_if: users miss a needs you because the run's own status does not show it (e.g. in the scheduler's emails or the run list).
+- chosen: 'The server''s wait: the block''s own Retry waits the longer of its own wait and the server''s, and not at all past 1 hour (OWN_RETRY_MOST); in a group, an item''s wait is the longest its blocks were asked, and it holds back the items after it in its round, as in 7a.'
+  revisit_if: a server asks for waits over an hour that users want waited for, or a waiting item holding the others back makes runs too slow.
+- chosen: 'In round 1 the give-up time is known only when the round ends, so an item whose server''s wait ends after it is given up then, at once, saying why; only when the server''s wait is longer than the set Wait (one due only by its own Wait keeps 7a''s give-up).'
+  revisit_if: users expect such an item to be given up as soon as it fails in round 1.
+- chosen: 'API Request: to POST, PUT, PATCH or DELETE a 400-499 answer and 503 mean nothing was done, 429 and 503 ask for a wait, and any other 500-599 may have happened; to GET, HEAD or OPTIONS any 500-599 asks for a wait.'
+  revisit_if: a server is found that answers 503 after carrying a request out, or 500 to a request it never began.
+- chosen: 'API Request waits 60 s (NO_ANSWER_SECONDS) for each answer from the server when no Timeout is set: a limit per socket operation, so a download that keeps sending is never cut; a Timeout set replaces it.'
+  revisit_if: users call servers that are silent for more than 60 s before answering and do not set a Timeout.
+- chosen: 'Copy, Move and Delete Files keep part done file by file: each file is written to a hidden .name.taskloom-part beside its target and put in place whole (os.replace here, SFTP posix-rename on a server), Move removes each source after its copy, and each step is appended at once as a JSON line to steps.jsonl beside outcome.json.'
+  revisit_if: a server refuses posix-rename or hidden files in the target folder.
+- chosen: 'steps.jsonl is written without fsync: a crash of Taskloom keeps every whole line, a line cut off is left out; a power loss may lose the last lines, and then Overwrite off fails on those files instead of skipping them.'
+  revisit_if: a power loss is seen to make a carried-on Copy fail, or users ask for runs to survive one.
+- chosen: 'Part done is carried on only where the block carries on (the block a run by hand starts at, or a Loop''s items carried on); a block run anew after the blocks before it does all its work again, as its inputs may have changed, and with Overwrite off replaces the files its own earlier tries put there (earlier.jsonl), never one that was there before.'
+  revisit_if: users want a block run anew to skip what an earlier run did when its inputs are the same.
+- chosen: 'outcome.json beside a block''s outputs holds part done or may have happened; for a block that may change something outside it is written as a try starts and again when it begins sending, so a crash leaves may have happened and Load run state shows it; a Stop goes through the try''s end and removes it when nothing went out.'
+  revisit_if: the extra write at each try's start is seen to slow runs of many short tries.
+- chosen: 'A run by hand from a run that has may have happened is refused before it is recorded, naming each with what and when, until --repeat (do it again) or --no-repeat (leave it needing you and run the rest) says; a scheduled run or a whole run never asks. The editor asks one question (Yes, No, Cancel; Cancel the default) before Run only this block, Run from this block on, Carry on and Run all again, ending "Send it again?" for Send Email and API Request and "Run it again?" for the others.'
+  revisit_if: users of scheduled flows or scripts want a standing choice in place of the refusal.
+- chosen: 'A Merger joining a Splitter''s lines counts a line that needs you as failed for good, lists it with needs_you, and ends needs you when its error output goes to no block, as a Loop does.'
+  revisit_if: users want the lines that need you passed on, or left out without failing the Merger.
+- chosen: 'The model (specs/formal/ItemRounds.tla) keeps only what a later step reads, takes the blocks safe to repeat as none or all and part done as a try that did nothing, and does not model a Timeout on a handled block: with any set of safe blocks its check had not ended after 900 s.'
+  revisit_if: a bug is found that only a mix of safe and unsafe blocks in one item, or part done in the rounds, shows.

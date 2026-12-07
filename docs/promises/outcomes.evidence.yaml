@@ -1,0 +1,92 @@
+# How each agreed row of docs/promises/outcomes.yaml is kept, and why a row is not green (read by packaging/ledger.py;
+# the reviewer checks these words against the code). A row is green only when a checker that tries every state or
+# case covers all of its words. not_green says which of its words only tests check.
+# The model of a group's items, specs/formal/ItemRounds.tla (with ItemRounds.cfg), now also has how far a try got.
+# Its new state: the blocks marked safe to repeat (safe: none or all of them), the blocks whose error output is
+# connected (handled: any of the others), each item's blocks whose try may have done its work (mayHave), whether one
+# ran again (repeated), and in round 1 an item that waits as its server asked (serverWait: a wait of up to MaxAsk = 4
+# ticks against a give-up time of 3); an item can end needing you (the final state needsyou). Its new design rules
+# are switches: NoRepeatMayHave (a try that may have done its work, on a block neither safe to repeat nor handled,
+# ends the item as needs you) and KeepHandled (a try again, and the rest of a try, skip the blocks that worked and
+# those whose may have happened went to their error output). TLC checks in every state of those bounds the invariant
+# NoMayHaveAgain (no block that may have done its work runs again) and the property NeedsYouFinal (an item that needs
+# you stays so: not tried again, given up or stopped), with the invariants and AlwaysEnds of reliable-io; each new
+# rule off, TLC finds the break of its invariant. The trace check (TraceItemRounds.tla) also takes a trace of the
+# real taskloom/rounds.py with items that need you and servers' waits. tests/test_item_rounds_model.py (its t1 tests)
+# runs those checks in the Linux test job, which fetches TLC, and skips where TLC is missing. As they are tests, not a
+# checker, and the model is small (part done is modelled as a try that did nothing; a Timeout is not modelled on a
+# handled block; the hand run is not modelled), no row is green.
+RL-13:
+  enforced: >-
+    Block.changes_outside says which blocks record an outcome: Send Email, the SSH blocks, Copy, Move and Delete Files
+    (CopyFiles.changes_outside, DeleteFiles.changes_outside) always; API Request with POST, PUT, PATCH or DELETE; Run
+    Query whose query is not a SELECT (database._first_word). engine._outcome decides how far a failed or stopped try
+    got: the outcome the block marked on its error (failkind.outcome_of, e.g. servers._for_good's nothing done), else
+    part done with the steps done (Context.did, Context.so_far; Copy and Move Files note each file as it is done,
+    files._put, and Delete Files each match, DeleteFiles.run), else may have happened once the try began sending
+    (Context.began_sending: mail._Watched.mail, servers._Watched.do_open, servers._run when the SSH server opens a
+    channel, Run Query once its query went), else nothing done. _Runner._told_outcome keeps it beside the block's
+    outputs (_Runner._keep_outcome, engine._add_step), the Log says the part done and what may have happened
+    (_Runner._may_have_said, files._said, block.listed), and _Runner._fail puts it on the block's error output.
+  not_green: >-
+    Tests make each of these blocks fail before, during and after its work against stand-ins (the SMTP stub, the
+    test HTTP server, the SSH stand-in, H2 and the SFTP stand-in), stop them and end their run process, and read the
+    outcome kept, logged and passed on; no check tries every moment of a failure, and the model takes part done as a
+    try that did nothing.
+RL-14:
+  enforced: >-
+    engine._not_again: an error that can never work is never tried again, even on a block marked safe to repeat; a
+    try that may have happened is not, unless the block is marked safe to repeat (spec.safe_to_repeat, false unless
+    set, read by flow._true_or_false); one that did nothing or part of its work is. The block's own Retry asks it
+    (_Runner._next_attempt), and a group's rounds take the answer: an item whose try may have happened needs you for
+    good (rounds.Rounds.needs). A block whose error output is handled and whose try may have happened, or that worked
+    and changes something outside, is not run again in a try again of its item (_Runner._ending, _Runner._worked,
+    kept_out). Part done: the next try gets the steps done (_Runner._context, Context.done) and does only the rest
+    (files._plan, files._check, which never fails on the block's own earlier copies); each file is put in place whole
+    or not at all (files._put_file, ServerFiles.replace). Properties shows the Safe to repeat box, unticked, only on a
+    block that may change something outside and does not count its steps (PropertiesPanel._retry_box, _show_safe).
+  not_green: >-
+    TLC checks NoMayHaveAgain and NeedsYouFinal only in the small model above, with safe none or all; tests run each
+    block that records an outcome with Safe to repeat on and off, in each group mode, in random flows
+    (test_t2_random_loops_with_outcomes_never_repeat_what_may_have_happened_nor_redo_a_done_part), and part done
+    after a failure, a run anew and a crash; no check tries every flow.
+RL-15:
+  enforced: >-
+    _Runner._ending: a block failed for good whose last try may have happened, not safe to repeat and its error
+    output going to no block, or one of whose items needs you, ends "needs you" (rounds.NEEDS_YOU), the run staying
+    failed, and the Log says what for and when (engine._needs_you: when sending began, else when the try started).
+    A group's error output lists it with needs_you (_Group.entry, _Group.why, _Group.needs_said, engine._first_of),
+    and a Loop counts it with ! (_Runner._tell_items). Kept on disk from a try's start (_Runner._context,
+    Context.began_sending), so a crash or Stop leaves it as may have happened (engine.outcomes). The canvas shows it in
+    purple with what and when (FlowScene.show_result, canvas._needs_you_shown), also from Run History and Load run
+    state (MainWindow._needs_you). Trying again by hand: taskloom run --only or --from with --inputs-from refuses,
+    naming each with what and when, until --repeat or --no-repeat says (engine._by_hand, may_repeat, _where);
+    --no-repeat leaves them needing you (_Runner._leave, _Runner._leave_items). The editor asks one question first,
+    Cancel the default (MainWindow._repeat_question, from rerun_block and run_block_with_inputs).
+  not_green: >-
+    Tests show needs you on the canvas, from Run History and after a crash, and answer the question with Yes, No and
+    Cancel in each way of running again, and on the command line with and without --repeat; the model keeps needs you
+    final (NeedsYouFinal) but has no run by hand, and no check tries every way of running again.
+RL-16:
+  enforced: >-
+    servers._for_good: 429 and 503, and any 500-599 to GET, HEAD or OPTIONS, carry the server's wait
+    (servers._retry_after: Retry-After in seconds or as a date; none, 0, past or unreadable gives the set wait); to
+    POST, PUT, PATCH or DELETE 503 did nothing and any other 500-599 may have happened. The block's own Retry waits
+    the longer of its own wait and the server's (failkind.wait_of, _Runner._next_attempt), and not at all when the
+    server asks for more than 1 hour (OWN_RETRY_MOST); a group's rounds wait it too (rounds.Rounds.fail, Rounds._due)
+    and give the item up at once when it ends after the give-up time (Rounds._late, Rounds._give_up_late). Send Email
+    (mail.send, mail._Watched) did nothing until the mail server is asked to take the message, so it is tried again;
+    from then until the server took it, it may have happened; after it took it, the block worked.
+  not_green: >-
+    Tests answer API Request with each status and Retry-After from the test HTTP server, with the block's own Retry
+    and in a group's rounds, past the give-up time and past 1 hour, and cut Send Email's line before, during and
+    after the message against the SMTP stub; TLC checks a server's wait in round 1 of the small model only.
+
+# The checkers of this feature: mutation testing of the functions the release touched, which are the scope in
+# outcomes.mutants.yaml. The model check of a group's items runs in about a minute, so it is a test
+# (tests/test_item_rounds_model.py), run with the others on Linux, where the test job fetches TLC.
+checkers:
+  - name: Mutation testing
+    kind: mutation
+    command: python packaging/mutants.py . --run --explained docs/promises/outcomes.mutants.yaml --out {out}/mutants.json
+    key: '^(PASSED|FAILED): mutation score'

@@ -33,6 +33,8 @@ scope:
         - tests/test_group_log.py -k "h2_ or e1_ or e2_"
         - tests/test_reliable_io_driver_mutants.py
         - tests/test_reliable_io_limits_mutants.py -k million_seconds
+        - tests/test_group_random.py -k t2_
+        - tests/test_outcomes_engine.py -k "p10_ or p11_ or p12_ or p14_ or s4_ or s6_"
     # The errors that are not tried again, and what a block that failed is told (RL-5, RL-6).
     - mutate:
         - taskloom/failkind.py
@@ -40,7 +42,6 @@ scope:
         - taskloom/engine.py Context.connection
         - taskloom/engine.py _Runner.__init__
         - taskloom/engine.py _Runner._not_run
-        - taskloom/engine.py _Runner._last_attempt
         - taskloom/engine.py _Runner._run_block
         - taskloom/block.py Block.changes_outside
         - taskloom/credentials.py CredentialError.__init__
@@ -55,6 +56,8 @@ scope:
         - tests/test_group_modes.py -k "f2_ or f3_ or f4_"
         - tests/test_timeout_grace.py
         - tests/test_reliable_io_errors_mutants.py -k "cannot_be_filled or empty_source or missing_connection_or_secret or its_own_cause or remote_process"
+        - tests/test_outcomes_engine.py -k "p3_ or p6_ or p9_ or s1_ or s7_"
+        - tests/test_outcomes_blocks.py -k "o1_ or o3_ or o7_ or o8_"
     # Run Query: which of its errors are tried again, and its Timeout (RL-5, RL-11, RL-12).
     - mutate:
         - taskloom/blocks/database.py _refused
@@ -67,6 +70,7 @@ scope:
         - tests/test_run_query_cancel.py -k "timeout_cancels or neither"
         - tests/test_paths_database.py -k "bad_sql or not_a_query or wrong_password or broken_connection or block_timeout"
         - tests/test_reliable_io_errors_mutants.py -k "query or login_past or wrong_password or database_that_refuses"
+        - tests/test_outcomes_blocks.py -k o7_
     # A database connection's login time limit (RL-12).
     - mutate:
         - taskloom/jdbc.py login_limit
@@ -115,6 +119,7 @@ scope:
         - tests/test_reliable_io_errors_mutants.py -k "send_email and not seconds"
         - tests/test_reliable_io_errors_mutants.py -k "send_email and seconds"
         - tests/test_reliable_io_wave2_group_mutants.py -k send_email
+        - tests/test_outcomes_blocks.py -k "o1_ or o2_ or o3_"
     # SSH: which of its errors are tried again (RL-5).
     - mutate:
         - taskloom/ssh.py connect
@@ -136,6 +141,8 @@ scope:
         - tests/test_api_request.py
         - tests/test_reliable_io_errors_mutants.py -k "(api or post or session or answer_took or certificate_not_trusted or dont_verify or server_that or ftp) and not seconds"
         - tests/test_reliable_io_errors_mutants.py -k "api_connection and seconds"
+        - tests/test_outcomes_blocks.py -k "o4_ or o5_ or o6_ or s8_ or s9_ or s10_"
+        - tests/test_outcomes_engine.py -k "s1_ or s2_ or s3_ or s7_"
     # What the Log says of a group's tries, waits and ends (RL-6).
     - mutate:
         - taskloom/engine.py _Group._try_said
@@ -152,6 +159,7 @@ scope:
         - tests/test_merger_each_line.py -k done_of_n
         - tests/test_reliable_io_driver_mutants.py
         - tests/test_reliable_io_progress_order.py
+        - tests/test_outcomes_engine.py -k "p10_ or p11_ or p12_ or p14_ or s4_"
     # The one driver of a group's rounds: places, waits, a block's own Retry inside an item, Stop (RL-1 to RL-4,
     # RL-8 to RL-10).
     - mutate:
@@ -183,6 +191,7 @@ scope:
         - tests/test_reliable_io_driver_mutants.py
         - tests/test_reliable_io_progress_order.py
         - tests/test_reliable_io_wave2_group_mutants.py -k "own_retry or give_up or waits_0_seconds"
+        - tests/test_outcomes_engine.py -k "p4_ or p5_ or p10_ or p11_ or p12_ or p14_ or s4_ or s6_"
     # A Loop's items (RL-1 to RL-4). Of test_loop_container, all but its guide test, which reads README.md: the
     # mutation folder holds docs/ but no README.md.
     - mutate:
@@ -196,6 +205,8 @@ scope:
         - tests/test_group_resume.py
         - tests/test_group_random.py
         - tests/test_reliable_io_loop_mutants.py
+        - tests/test_outcomes_engine.py -k "p10_ or p11_ or p12_ or p14_"
+        - tests/test_outcomes_hand.py -k item_2
     # A Splitter's lines, and what a Merger joining them passes on (RL-1 to RL-4).
     - mutate:
         - taskloom/engine.py _Runner.run
@@ -248,6 +259,8 @@ scope:
         - tests/test_rerun_mutants.py -k "loop_rerun_alone or closing_merger"
         - tests/test_reliable_io_loop_mutants.py
         - tests/test_reliable_io_wave2_runner_mutants.py -k carry_on_question
+        - tests/test_outcomes_hand.py
+        - tests/test_outcomes_editor.py -k "crash_in_a_loop or carrying_on_a_loop or stop_while_an_item_posts"
     # Carrying on from a Loop in the editor: the question, and a run a crash ended (RL-17).
     - mutate:
         - taskloom/editor/window.py MainWindow.rerun_block
@@ -259,6 +272,7 @@ scope:
         - tests/test_load_state.py -k "l7_ or l1_a_loaded or l8_a_loaded_run_shows"
         - tests/test_reliable_io_loop_mutants.py -k carry_on_question
         - tests/test_reliable_io_wave2_runner_mutants.py -k carry_on_question
+        - tests/test_outcomes_editor.py -k "carrying_on_a_loop or run_all_again or stop_while_an_item_posts or cancel_in_the_question"
     # Tries, Give up after and If one fails, read and shown with their worst case (RL-7, RL-18).
     - mutate:
         - taskloom/blocks/logic.py _Tries.coerce
@@ -283,14 +297,16 @@ not_tested:
   taskloom/blocks/files.py _copy: >-
     Copy Files' and Move Files' work, about fifty lines, in which the stage changed one: the Source setting is read
     through _source (tested whole), which marks an empty one as never working;
-    test_d4_copy_files_with_its_source_setting_left_empty_is_tried_once runs it.
+    test_d4_copy_files_with_its_source_setting_left_empty_is_tried_once runs it. Release 7b rewrote it to keep part
+    done file by file, so outcomes.mutants.yaml tests it whole.
   taskloom/engine.py _Runner.__init__: >-
     The run's state, to which the stage added one line (the reasons a block's error is not tried again, kept by
     _run_block): every run in which a block fails uses it,
     test_d1_run_query_errors_that_can_never_work_are_tried_once among them.
   taskloom/engine.py _Runner._run_block: >-
     One block's run with its own Retry, about seventy lines, in which the stage changed four: a setting that cannot
-    be filled is not tried again, the run's clock, the last try asked of _last_attempt (tested whole) and the Retry's
+    be filled is not tried again, the run's clock, the last try asked of _Runner._next_attempt (since release 7b,
+    which replaced _last_attempt; tested whole in outcomes.mutants.yaml) and the Retry's
     wait of _retry_wait (tested whole). test_d5_a_setting_that_cannot_be_filled_is_tried_once_in_every_block,
     test_d6_the_blocks_own_retry_does_not_send_again_an_answer_of_404,
     test_f2_an_item_waiting_for_its_blocks_own_retry_gives_its_place_and_takes_the_next_free_one and
@@ -354,7 +370,8 @@ not_tested:
     test_j6_all_items_runs_every_item_of_the_loop_again run them.
   taskloom/engine.py Context.__init__: >-
     A block's view of its run, to which the stage added the run's clock (Context.wait, tested whole, waits on it):
-    test_b4_the_wait_is_counted_from_the_items_own_failure runs it.
+    test_b4_the_wait_is_counted_from_the_items_own_failure runs it. Release 7b added the steps done and what was
+    sent, so outcomes.mutants.yaml tests it whole.
   taskloom/engine.py _Runner.run: >-
     The run of a flow's blocks, from which the stage moved the planning out to _plan (tested whole) and to which it
     added three lines (the lines yet to end, and the Merger's lines that failed for good):
