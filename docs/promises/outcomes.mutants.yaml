@@ -76,6 +76,7 @@ scope:
         - tests/test_engine.py -k flaky_block_succeeds
         - tests/test_timeout_grace.py -k is_retried
         - tests/test_reliable_io_errors_mutants.py -k "missing_connection_or_secret or setting_it_cannot_have or secret_was_deleted or may_still_be_running_says_so"
+        - tests/test_outcomes_gaps.py -k "p10_p11_p12 or safe_to_repeat_is_not or plain_digits"
     # How a block inside a Loop, or after a Merger set to each line, ended over its items: one that needs you is
     # counted with ! (RL-15).
     - mutate:
@@ -86,6 +87,7 @@ scope:
         - tests/test_merger_each_line.py -k shows_how_its_runs_ended
         - tests/test_outcomes_editor.py -k item_left_unanswered
         - tests/test_outcomes_engine.py -k "p10_ or p11_ or p12_ or p14_"
+        - tests/test_outcomes_gaps.py -k p10_p11_p12
     # Send Email: nothing done until the mail server is asked to take the message, may have happened from then until
     # it took it, and what may have been sent (RL-13, RL-16).
     - mutate:

@@ -292,7 +292,7 @@ def test_ssh_command_that_fails_stops_the_flow_with_its_exit_code_and_stderr(env
     }, ["cmd.stdout -> out.input"])
 
     assert result.returncode == 1
-    assert status == {"cmd": "failed", "out": "skipped"}
+    assert status == {"cmd": "needs you", "out": "skipped"}  # (the command went: it may have done its work, RL-13)
     assert _error(env, run_id, "cmd") == "RuntimeError: command exited with code 3: no such table: sales"
     assert not (env.root / "stdout.json").exists()
 
@@ -371,7 +371,7 @@ def test_ssh_command_timeout_stops_waiting_for_the_server(env, server):
         result, run_id, status = _run(env, {"cmd": {**_ssh("sleep 9.137; echo too late"), "timeout": "1s"}})
 
         assert result.returncode == 1
-        assert status == {"cmd": "failed"}
+        assert status == {"cmd": "needs you"}  # (a Timeout after the command went: it may have run, RL-13)
         assert _error(env, run_id, "cmd") == "TimeoutError: timed out after 1 s"
         assert _took(env, run_id, "cmd") < 6
     finally:
@@ -421,7 +421,8 @@ def test_a_password_the_server_prints_never_reaches_logs_or_history(env, server)
     }, ["cmd.stdout -> count.input", "count.output -> save.input", "cmd.stdout -> fail.input"])
 
     assert result.returncode == 1
-    assert status == {"cmd": "success", "count": "success", "save": "success", "fail": "failed", "leak": "failed"}
+    # row O8: leak's command went, so its try may have happened: needs you
+    assert status == {"cmd": "success", "count": "success", "save": "success", "fail": "failed", "leak": "needs you"}
     assert _saved(env, "count.json") == len(f"db_user=app\ndb_password={PASSWORD}\n")  # the value itself got through
     assert PASSWORD not in result.stdout + result.stderr
     assert _files_holding(env.home, PASSWORD) == []
@@ -784,7 +785,7 @@ def test_start_process_with_the_commands_own_log_file_as_the_readme_shows(env, s
 
         script.write_text("#!/bin/sh\necho 'error: settings.ini is missing'\nexit 2\n")
         result, run_id, status = _run(env, {"start": start})
-        assert status == {"start": "failed"}
+        assert status == {"start": "needs you"}  # row O8: the start script went, so the try may have happened
         error = _error(env, run_id, "start")
         assert "exited with code 2" in error
         assert "writes its output to its own file" in error  # points to app.log, where the reason is
@@ -796,7 +797,7 @@ def test_start_process_with_the_commands_own_log_file_as_the_readme_shows(env, s
 def test_start_process_of_a_command_that_finishes_at_once_says_to_untick_must_keep_running(env, server):
     result, run_id, status = _run(env, {"start": _start("echo service started")})
 
-    assert result.returncode == 1 and status == {"start": "failed"}
+    assert result.returncode == 1 and status == {"start": "needs you"}  # row O8: the start script went
     error = _error(env, run_id, "start")
     assert "exit code 0" in error and "must_keep_running" in error
     assert "service started" in error  # the last lines of its log
@@ -805,7 +806,7 @@ def test_start_process_of_a_command_that_finishes_at_once_says_to_untick_must_ke
 def test_start_process_in_a_folder_that_does_not_exist_fails_and_says_why(env, server):
     result, run_id, status = _run(env, {"start": _start("sleep 9.647", workdir="~/no such folder")})
 
-    assert result.returncode == 1 and status == {"start": "failed"}
+    assert result.returncode == 1 and status == {"start": "needs you"}  # row O8: the start script went
     error = _error(env, run_id, "start")
     assert "no such folder" in error
     assert not _running("sleep 9.647")
@@ -818,7 +819,7 @@ def test_start_process_checks_after_check_after_seconds(env, server):
         assert status == {"start": "success"}, result.stderr  # still running when checked
 
         result, run_id, status = _run(env, {"start": _start("sleep 0.3; exit 4", check_after=1.5)})
-        assert status == {"start": "failed"}
+        assert status == {"start": "needs you"}  # row O8: the start script went, so the try may have happened
         assert "the command exited with code 4 right after starting" in _error(env, run_id, "start")
     finally:
         _kill_from_pid_file(pid_file)
@@ -827,7 +828,7 @@ def test_start_process_checks_after_check_after_seconds(env, server):
 def test_start_process_that_crashes_shows_the_exit_code_and_last_log_lines(env, server):
     result, run_id, status = _run(env, {"start": _start("echo starting; echo 'error: port 8501 in use' >&2; exit 3")})
 
-    assert result.returncode == 1 and status == {"start": "failed"}
+    assert result.returncode == 1 and status == {"start": "needs you"}  # row O8: the start script went
     error = _error(env, run_id, "start")
     assert "exited with code 3 right after starting" in error
     assert "Last lines of ~/app/app.log" in error and "error: port 8501 in use" in error
@@ -843,7 +844,7 @@ def test_must_keep_running_off_accepts_a_command_that_finishes_but_not_one_that_
         assert any("finished with exit code 0" in m and "service started" in m for _, m in _logs(env, run_id, "start"))
 
         result, run_id, status = _run(env, {"start": _start("echo cannot start; exit 2", must_keep_running=False)})
-        assert status == {"start": "failed"}
+        assert status == {"start": "needs you"}  # row O8: the start script went, so the try may have happened
         assert "exited with code 2" in _error(env, run_id, "start")
 
         result, _, status = _run(env, {"start": _start("sleep 9.751", must_keep_running=False)})
@@ -863,7 +864,7 @@ def test_start_process_with_a_pid_file_relative_to_the_login_folder_and_another_
 
         result, run_id, status = _run(env, {"start": _start("exit 3", workdir="~/work", pid_file="app.pid",
                                                             log_file="app.log")})
-        assert status == {"start": "failed"}
+        assert status == {"start": "needs you"}  # row O8: the start script went, so the try may have happened
         assert "exited with code 3" in _error(env, run_id, "start")
     finally:
         _kill_from_pid_file(pid_file)

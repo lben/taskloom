@@ -351,7 +351,8 @@ def test_a_statement_that_is_not_a_query_fails_with_a_clear_error(jdbc_env):
     run = jdbc_env.taskloom("run", flow)
 
     assert run.returncode == 1
-    assert jdbc_env.block_status(jdbc_env.last_run()[0]) == {"q": "failed"}
+    # row O7: a statement that is not a SELECT failed after it was sent, so its try may have happened: needs you
+    assert jdbc_env.block_status(jdbc_env.last_run()[0]) == {"q": "needs you"}
     assert "query" in block_error(jdbc_env).lower()
 
 

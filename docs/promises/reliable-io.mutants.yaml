@@ -192,6 +192,7 @@ scope:
         - tests/test_reliable_io_progress_order.py
         - tests/test_reliable_io_wave2_group_mutants.py -k "own_retry or give_up or waits_0_seconds"
         - tests/test_outcomes_engine.py -k "p4_ or p5_ or p10_ or p11_ or p12_ or p14_ or s4_ or s6_"
+        - tests/test_outcomes_gaps.py -k p10_p11_p12
     # A Loop's items (RL-1 to RL-4). Of test_loop_container, all but its guide test, which reads README.md: the
     # mutation folder holds docs/ but no README.md.
     - mutate:
