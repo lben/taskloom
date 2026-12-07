@@ -2917,13 +2917,19 @@ def _evaluate_inputs(texts: dict, params: dict) -> dict:
 
 
 def _after(flow: Flow, block: str) -> set[str]:
-    """The blocks that come after `block` (directly or through others)."""
+    """The blocks that come after `block` (directly or through others). A connection from outside a Loop into a block
+    inside it orders the Loop after its source (the Loop runs its blocks): the Loop, and what comes after it, too."""
     found, todo = set(), [block]
     while todo:
         for edge in flow.edges:
-            if edge.src == todo[-1] and edge.dst not in found and not from_inside(flow, edge):
-                found.add(edge.dst)
-                todo.insert(0, edge.dst)
+            if edge.src == todo[-1] and not from_inside(flow, edge):
+                entered = [] if edge.dst not in flow.blocks or edge.src not in flow.blocks else [
+                    loop for loop in containers(flow, edge.dst)
+                    if loop != edge.src and loop not in containers(flow, edge.src)]
+                for b in [edge.dst, *entered]:
+                    if b not in found:
+                        found.add(b)
+                        todo.insert(0, b)
         todo.pop()
     return found
 
