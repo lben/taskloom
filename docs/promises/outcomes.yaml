@@ -19,6 +19,11 @@ asked:
   - date: 2026-12-03
     # RL-13 to RL-16 as drafted.
     words: "I am ok with the rest"
+  - date: 2026-12-06
+    # RL-16 reworded at 7b's start: the block's own Retry and the rounds both use the server's wait, the own Retry
+    # waits at most 1 hour for it (1A); to POST, PUT, PATCH or DELETE only 429 and 503 mean nothing was done, any
+    # other 500-599 answer counts as "may have happened" (2A).
+    words: "A for both"
 # The proofs on screen of this feature: the modules in tests/proofs whose names start so.
 proofs: [test_proof_outcomes]
 rows:
@@ -34,6 +39,7 @@ rows:
     An item stopped by "may have happened" is reported as "needs you", with what may have happened and when. Trying it
     again by hand asks first, for example "may already have been sent at 09:02; send again?".
   RL-16: >-
-    API Request: an error 429 or any 500-599 answer is tried again after the wait the server asks for (Retry-After,
-    seconds or a date), but never past the give-up time. Send Email is tried again only while the mail server has not
-    yet accepted the message.
+    API Request: an error 429 or 503 answer, and for GET, HEAD or OPTIONS any 500-599 answer, is tried again after the
+    wait the server asks for (Retry-After, seconds or a date), but never past the give-up time, and the block's own
+    Retry never waits more than 1 hour for it. To a POST, PUT, PATCH or DELETE, any other 500-599 answer counts as
+    "may have happened". Send Email is tried again only while the mail server has not yet accepted the message.
