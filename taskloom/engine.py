@@ -2088,7 +2088,7 @@ class _Runner:
         path = self.workspace / block_id / KEPT_OUTCOME
         if outcome and outcome["outcome"] in (failkind.PART_DONE, failkind.MAY_HAVE):
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(outcome, ensure_ascii=False), encoding="utf-8")
+            path.write_text(json.dumps(outcome), encoding="utf-8")  # (escaped, as its steps: _add_step)
         else:
             path.unlink(missing_ok=True)
         _forget(path.parent / KEPT_STEPS)
@@ -2471,7 +2471,7 @@ def _add_step(path: Path, step: dict):
 
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("ab", buffering=0) as f:
-        f.write((json.dumps(redact(step), ensure_ascii=False) + "\n").encode("utf-8"))
+        f.write((json.dumps(redact(step)) + "\n").encode("utf-8"))  # (escaped, a name that is not UTF-8 comes back)
 
 
 def _forget(path: Path):
