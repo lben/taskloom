@@ -20,14 +20,16 @@ import re
 
 import pytest
 import yaml
+import test_outcomes_engine
 from test_group_modes import (EACH_LINE, MANUAL, MERGER, MODES, SPLITTER, failed_entries, plan, run, starts, step,
                               write_flow)
-from test_outcomes_engine import no_proxies  # noqa: F401 (a fixture of these tests)
 from test_outcomes_engine import (AT, answered_in_turn, call_alone, fixed, matching, messages, outside, run_outside,
                                   what)
 
 from tests.test_api_request import serving
 from tests.test_paths_scheduler import T0, emails, runs, service, stop_services, write
+
+no_proxies = test_outcomes_engine.no_proxies  # (a fixture of these tests)
 
 SPLIT_ONE_BY_ONE = {"lines_run": "one after another"}  # (lines l1, l2, l3 run in that order: what comes after is known)
 
