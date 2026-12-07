@@ -53,8 +53,8 @@ OWN_CODE = "an error in its own Python code (turn on the block's Retry to have i
 OWN_RETRY_MOST = 3600  # the longest a block's own Retry waits for what a server asked (seconds)
 
 
-def _not_again(cls, config: dict, retry, error: BaseException, outcome: dict | None = None,
-               safe: bool = False) -> str | None:
+def _not_again(cls, config: dict, retry, error: BaseException, outcome: dict | None,
+               safe: bool) -> str | None:
     """Why `error`, which a block of class `cls` run with `config` and Retry `retry` failed with, is not tried again
     (in place by its own Retry, or after the others in a group); None when it may be. One that can never work never
     is, even marked safe to repeat; a try that may have happened (its `outcome`, _outcome) is not, unless the block is
@@ -2532,7 +2532,7 @@ def outcomes(run_dir: Path) -> list[dict]:
 
 
 def may_repeat(flow: Flow, registry, run_dir: Path, *, only: str | None = None, run_from: str | None = None,
-               all_items: bool = False) -> list[dict]:
+               all_items: bool) -> list[dict]:
     """The "may have happened" outcomes of a run (its folder `run_dir`: outcomes) that a run by hand from it would do
     again (RL-15), each with its block's verb (Block.again_verb): `only` runs that block, `run_from` it and the blocks
     after it (run_part), every item of the groups among them; but carrying a Loop (or a Merger set to each line as it
@@ -2548,7 +2548,7 @@ def may_repeat(flow: Flow, registry, run_dir: Path, *, only: str | None = None, 
     for entry in outcomes(run_dir):
         block, group, item = entry["block"], entry["group"], entry["item"]
         if (entry["outcome"] != failkind.MAY_HAVE or block not in flow.blocks or flow.blocks[block].safe_to_repeat
-                or (group or block) not in part):
+                or (group or block) not in flow.blocks or (group or block) not in part):
             continue
         if group == start and not all_items and (
                 item <= len(records) and records[item - 1] is not None and records[item - 1][1] == "success"
