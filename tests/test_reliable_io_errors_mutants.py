@@ -872,4 +872,6 @@ def test_errors_testing_an_api_connection_whose_server_never_answers_fails_after
         connections(env, api1={"kind": "api", "base_url": f"http://127.0.0.1:{api.gate.port}"})
         tested = env.taskloom("connection", "test", "api1", timeout=70)
         assert api.gate.seen == 1, tested.stderr
-    assert tested.returncode != 0 and "(TimeoutError: timed out)" in tested.stderr, tested.stderr
+    # Row S8 of stage 7b (RL-16): the test shares API Request's sending, so it says how long it waited for an answer.
+    said = f"no answer from 127.0.0.1:{api.gate.port} within 30 s"
+    assert tested.returncode != 0 and said in tested.stderr, tested.stderr
