@@ -790,16 +790,18 @@ def test_errors_ssh_with_a_password_never_logs_in_with_a_key_of_the_ssh_agent(en
 # --- Start and Stop Remote Process: they change something on the server (RL-5) ----------------------------------------
 
 @pytest.mark.invariant("RL-5")
+@pytest.mark.invariant("RL-13")
 @pytest.mark.parametrize("block", [{"type": "servers.start_process", "config": {"command": "sleep 60"}},
                                    {"type": "servers.stop_process", "config": {}}])
-def test_errors_start_or_stop_remote_process_past_its_timeout_is_not_tried_again(env, server, block):
-    """RL-5 (the guide: Start and Stop Remote Process may change something outside): past its Timeout it may already
-    have started or stopped the program, so its Retry (3 attempts) does not try again."""
+def test_errors_start_or_stop_remote_process_past_its_timeout_before_it_logged_in_is_tried_again(env, server, block):
+    """RL-5 with RL-13 (row P15 of stage 7b): past its Timeout before it even logged in (the server took the
+    connection and said nothing), nothing was sent: "nothing done", so its Retry (3 attempts) tries it again. (7a
+    counted any Timeout of these blocks as may have happened: tried once.)"""
     with ssh(env, server, plan=["silent"] * 3) as box:
         step = {**block, "config": {**block["config"], "connection": "appserver"}, "timeout": "1s"}
         r = run(env, write_flow(env, alone(step, retry=RETRY3)), timeout=60)
-        assert box.gate.seen == 1, shown(r)
-    assert finished(r)["attempts"] == 1 and says_not_again(r, SENT), shown(r)
+        assert box.gate.seen == 3, shown(r)
+    assert finished(r)["attempts"] == 3 and not says_not_again(r, SENT), shown(r)
 
 
 # --- A server that never answers: each library's own time limit ends the block (RL-7). Slow: in mutation testing

@@ -434,7 +434,9 @@ def test_move_with_overwrite_off_keeps_the_source_when_the_target_exists(env):
 
 
 @PERMISSIONS
-def test_a_move_whose_copy_fails_keeps_every_source(env):
+def test_a_move_whose_copy_fails_keeps_the_sources_it_did_not_move(env):
+    # Row O11 of stage 7b (RL-13): Move moves each file in turn, its source removed right after its copy, so a.csv,
+    # moved before b.csv failed, is gone from the inbox (7a kept every source until all were copied).
     make(env.root, {"inbox/a.csv": "a", "inbox/b.csv": "b", "processed/b.csv": "read-only"})
     (env.root / "processed" / "b.csv").chmod(0o444)
     result, run_id = run(env, """
@@ -446,7 +448,8 @@ def test_a_move_whose_copy_fails_keeps_every_source(env):
 
     assert result.returncode == 1
     assert "Permission denied" in error(env, run_id, "move")
-    assert tree(env.root / "inbox") == {"a.csv": "a", "b.csv": "b"}
+    assert tree(env.root / "inbox") == {"b.csv": "b"}
+    assert (env.root / "processed" / "a.csv").read_text() == "a"
     assert (env.root / "processed" / "b.csv").read_text() == "read-only"
 
 
