@@ -620,15 +620,24 @@ edges:
   going to no block, ends **needs you**: check whether it happened before you run it again.
   The Log says what and when, once (`needs you: the email "Sales" to ana@example.com may
   already have been sent at 09:02:13`), Run history shows the block as needs you, and the run
-  fails. With its `error` output connected, the block ends failed and the Log says `may have
-  happened: … at 09:02:13`. When doing its work twice does no harm, add
-  `safe_to_repeat: true` to the block in the flow file: a try that may have happened is then
+  fails. On the canvas the block shows needs you in purple, with what and when (`needs you:
+  the email "Sales" to ana@example.com may already have been sent at 09:02`; rest the mouse on
+  it for the whole text); a Loop with an item that needs you shows so too, and under the block
+  inside it that item is counted with `!` (`! 1 ✓ 2`). Opened from Run history, or with Load
+  run state, the run shows the same, also for a block that was sending when Taskloom crashed.
+  With its `error` output connected, the block ends failed and the Log says `may have
+  happened: … at 09:02:13`. When doing its work twice does no harm, tick **Safe to repeat** in
+  its Retry and timeout box (`safe_to_repeat: true` in the flow file; unticked, the key is
+  left out): a try that may have happened is then
   tried again like one that did nothing, and the Log says `may have happened: … at 09:02:13;
   it is marked safe to repeat, so it may be tried again` (an error that can never work is
   still not tried again). Those blocks are Send Email, SSH Command, Start and Stop Remote
   Process, Move, Copy and Delete Files, an API Request that sends POST, PUT, PATCH or DELETE,
   and a Run Query whose SQL does not start with `select`, `with`, `values`, `show`,
-  `describe` or `explain` (or a `with` that inserts, updates, deletes or merges).
+  `describe` or `explain` (or a `with` that inserts, updates, deletes or merges). Properties
+  shows the Safe to repeat box on these blocks only (on an API Request, as soon as you choose
+  one of those methods), but not on the Files blocks: they keep track of each file, so their
+  tries never may have happened.
 - **Running again by hand** after such a try (`taskloom run flow.yaml --only send
   --inputs-from 12`, `--from`, carrying a Loop on, `--all-items`): when the new run would do
   again what may already have happened in run 12, it is refused before anything runs, naming
@@ -640,7 +649,13 @@ edges:
   block (or the Loop's item) shows needs you, the Log says `needs you: the email "Sales" to
   ana@example.com may already have been sent at 09:02:13 (not run again)`, the blocks after
   it do not run, and the rest of the run does (the Loop's other items too, even with
-  *stop*). A block marked `safe_to_repeat: true` is never asked about, and carrying a Loop on
+  *stop*). In the editor (Run only this block, Run from this block on, and on a Loop Carry on
+  or Run all again) one question asks first, before anything runs, naming each one with what
+  and when, e.g. `Item 3 (send): the email "Sales" to ana@example.com may already have been
+  sent at 09:02 (run #12).`, then `Send it again?` (`Run it again?` for a block that does not
+  send). **Yes** does it again (`--repeat`), **No** leaves it as needs you and runs the rest
+  (`--no-repeat`), **Cancel** (the default) runs nothing. A block marked `safe_to_repeat:
+  true` is never asked about, and carrying a Loop on
   never runs again a block that worked or whose `error` output took care of it. A block that
   did part of its work does only the rest when you run from it or carry its Loop on (after
   `part done: 1.csv and 2.csv copied`, it copies 3.csv on), also after Taskloom crashed
@@ -915,6 +930,8 @@ edges:
   runs only the items that did not finish, each from the block where it stopped: its blocks
   that worked there keep their results, and so do the items that finished. **Run all again**
   runs every item from the start. **Cancel** runs nothing. Then what follows the Loop runs.
+  Items that need you are counted after the failed ones (`1 failed, 2 need you`), and before
+  either runs them again it asks about them (see Running again by hand under Flows).
   When every item finished, every item runs again, unasked. From a terminal, `--from` on a
   Loop carries on, and `--all-items` runs every item again (on any other block it is refused:
   `--all-items is for --from or --only on a Loop`); an item that needs you is not run again
@@ -1716,7 +1733,8 @@ tabs, a line above each group in Properties:
   authority to trust (e.g. your company's), and **Don't verify certificates** checks none, which
   the Log warns about on every run. Requests go through the proxy `HTTPS_PROXY` or `HTTP_PROXY`
   names (but to the hosts `NO_PROXY` lists), or else through the system's proxy settings.
-- **Retry and timeout** as for every block. Without a Timeout it gives up on a server that
+- **Retry and timeout** as for every block. Without a Timeout (its box reads `60 s without an
+  answer`) it gives up on a server that
   sends nothing for 60 s (`no answer from api.example.com:443 within 60 s`), never on one that
   keeps sending, e.g. a long download. A Timeout, e.g. `30s`, replaces the 60 s and is also
   the limit for the whole request. When the server answers 429 or 503 (to GET, HEAD and

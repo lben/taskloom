@@ -35,7 +35,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QAbstract
 
 from .. import credentials
 from .. import params as P
-from ..block import IDENTIFIER, RESERVED_OUTPUTS, applies, fields, has_placeholders, setting_label
+from ..block import IDENTIFIER, RESERVED_OUTPUTS, Block, applies, fields, has_placeholders, setting_label
 from ..blocks.logic import ReusableBlock
 from ..blocks.servers import REQUEST, connection_note, from_curl, shown_url, url_and_params
 from ..calendars import load_calendar
@@ -833,6 +833,7 @@ class PropertiesPanel(QScrollArea):
         self.setWidgetResizable(True)
         self.doc = self.block_id = self.note_id = None
         self.worst = None  # the sentence on the worst case in try it again after the others (_worst_case_label)
+        self.safe = None  # the Safe to repeat box (_retry_box)
         self._committing = False
         self._custom_when = None  # (flow, block) whose schedule you chose to write as a cron line
         self.card = HelpCard(self)
@@ -909,7 +910,7 @@ class PropertiesPanel(QScrollArea):
 
     def refresh(self):
         self.card.dismiss()  # its row is going
-        self.worst = None  # (going with its block's fields)
+        self.worst = self.safe = None  # (going with its block's fields)
         body = QWidget()
         layout = QVBoxLayout(body)
         layout.setAlignment(Qt.AlignTop)
@@ -1018,7 +1019,7 @@ class PropertiesPanel(QScrollArea):
             layout.addWidget(self._keep_box(config, cls))
         # (the blocks inside a Loop or a Session have their own retry and timeout; a Merger does no work of its own)
         if cls.type_id not in (LOOP, SESSION, MERGER):
-            layout.addWidget(self._retry_box(spec))
+            layout.addWidget(self._retry_box(spec, cls))
         self._show_problems()
 
     # --- how a start block's runs are kept ---------------------------------------------------
@@ -1390,8 +1391,11 @@ class PropertiesPanel(QScrollArea):
         cls = self.registry.get(self.doc.blocks[self.block_id].get("type"))
         if section == "config" and cls and any(key in f.only_if for f in cls.config.values()):
             self.refresh()  # the settings shown change with it
-        elif self.worst is not None and cls:
-            self._say_worst_case(cls, self.doc.settings(self.block_id))  # (at once, as the value changes)
+        elif cls:  # (at once, as the value changes)
+            if self.worst is not None:
+                self._say_worst_case(cls, self.doc.settings(self.block_id))
+            if self.safe is not None:
+                self._show_safe(cls)
 
     def _worst_case_label(self, cls, config: dict) -> QLabel:
         """The grey sentence under a Loop's, a Splitter's or a Merger's If one fails saying the worst case of try it
@@ -1745,7 +1749,7 @@ class PropertiesPanel(QScrollArea):
             line_edit.setText(path)
             commit()
 
-    def _retry_box(self, spec):
+    def _retry_box(self, spec, cls):
         retry = dict(spec.get("retry") or {})
         box = QGroupBox("Retry and timeout")
         form = QFormLayout(box)
@@ -1761,8 +1765,17 @@ class PropertiesPanel(QScrollArea):
         for key in shown:
             edits[key] = QLineEdit(_to_text(retry.get(key)), placeholderText=placeholders[key])
             self._add_row(form, f"retry.{key}", edits[key])
-        timeout = QLineEdit(_to_text(spec.get("timeout")), placeholderText="none, e.g. 20m")
+        timeout = QLineEdit(_to_text(spec.get("timeout")), placeholderText=(  # (API Request's own limit: S9)
+            "60 s without an answer, e.g. 5m" if cls.type_id == API_REQUEST else "none, e.g. 20m"))
         self._add_row(form, "timeout", timeout)
+        # (only on a block that may change something outside with some settings; one whose steps are counted, as Copy,
+        # Move and Delete Files, never may have happened)
+        if cls.changes_outside.__func__ is not Block.changes_outside.__func__ and not cls.counts_steps:
+            self.safe = QCheckBox(docs.ROWS["safe_to_repeat"][0], checked=bool(spec.get("safe_to_repeat")))
+            self.safe.toggled.connect(lambda on: self._set("safe_to_repeat", on or None, section=None))
+            form.addRow(self.safe)
+            self._row_help("safe_to_repeat", None, self.safe)
+            self._show_safe(cls)
 
         def commit_retry():
             data = {"policy": policy.currentText()}
@@ -1789,6 +1802,12 @@ class PropertiesPanel(QScrollArea):
             edit.editingFinished.connect(lambda: self._commit(commit_retry))
         timeout.editingFinished.connect(lambda: self._commit(commit_timeout))
         return box
+
+    def _show_safe(self, cls):
+        """Show the Safe to repeat box only while its block's try may already have happened (RL-14): while it may
+        change something outside as it is set now (API Request: by its method; Run Query: by its SQL)."""
+        config = {**{key: f.default for key, f in cls.config.items()}, **self.doc.settings(self.block_id)}
+        self.safe.setVisible(cls.changes_outside(config))
 
     def _note_form(self, layout):
         note = self.doc.notes[self.note_id]
