@@ -108,6 +108,10 @@ class Gate:
         self.sock.close()
         with self.lock:
             for s in self.held:
+                try:  # (on Linux, close alone leaves a line open while a _pump waits in recv on it)
+                    s.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
                 try:
                     s.close()
                 except OSError:
