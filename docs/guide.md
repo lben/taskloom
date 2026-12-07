@@ -615,8 +615,17 @@ edges:
   server refused it), `part done` (the files it did, also in the Log: `part done: 1.csv and
   2.csv moved`) or `may have happened` (with what and when, e.g. `the email "Sales" to
   ana@example.com may already have been sent`). A try that did nothing is tried again, one
-  that did part of its work is tried again for the rest only; otherwise `not tried again: it
-  may already have happened`. Those blocks are Send Email, SSH Command, Start and Stop Remote
+  that did part of its work is tried again for the rest only, one that may have happened is
+  not (`not tried again: it may already have happened`). Such a block, its `error` output
+  going to no block, ends **needs you**: check whether it happened before you run it again.
+  The Log says what and when, once (`needs you: the email "Sales" to ana@example.com may
+  already have been sent at 09:02:13`), Run history shows the block as needs you, and the run
+  fails. With its `error` output connected, the block ends failed and the Log says `may have
+  happened: … at 09:02:13`. When doing its work twice does no harm, add
+  `safe_to_repeat: true` to the block in the flow file: a try that may have happened is then
+  tried again like one that did nothing, and the Log says `may have happened: … at 09:02:13;
+  it is marked safe to repeat, so it may be tried again` (an error that can never work is
+  still not tried again). Those blocks are Send Email, SSH Command, Start and Stop Remote
   Process, Move, Copy and Delete Files, an API Request that sends POST, PUT, PATCH or DELETE,
   and a Run Query whose SQL does not start with `select`, `with`, `values`, `show`,
   `describe` or `explain` (or a `with` that inserts, updates, deletes or merges).
@@ -946,12 +955,16 @@ is any of the three, and a *try* is one attempt at an item.
 
 - **A try again starts at the block that failed.** The blocks of that item that had already
   worked are not run again; their results are reused. A block an If sent nothing to stays
-  skipped.
+  skipped. A block that may change something outside (see Retry under Flows) is never run
+  again in that item once it worked, or once its try may have happened with its `error`
+  output connected, even when a block before it runs again: it keeps what it gave.
 - **Not tried again**: an error that can never work (see Retry under Flows: a query the
   database refuses as wrong, a wrong password or a locked account, an HTTP answer from 400 to
-  499 other than 408 and 429, a missing setting) is not tried again after the others either,
-  nor is one from a block that may already have changed something outside (`it may already
-  have happened`). An error in your own Python
+  499 other than 408 and 429, a missing setting) is not tried again after the others either.
+  An item whose block may already have done its work, that block's `error` output going to
+  no block, **needs you**: it is never tried again, nor reported as given up or stopped, and
+  with *stop* no new item starts after it. A block marked `safe_to_repeat: true` is tried
+  again. An error in your own Python
   code (Python Code blocks, Local and Global reusable blocks) is not tried again after the
   others unless that block's own Retry is on. The Log says `not tried again: <reason>`.
 - **A block's own Retry** still works and comes first: its attempts are part of one try. An
@@ -966,11 +979,16 @@ is any of the three, and a *try* is one attempt at an item.
   2 of 3 worked`, `[item 4/5] try 3 of 3 failed: load failed: …; not tried again: it had its 3
   tries`. With *stop* or *go on with the others*: `[item 2/5] failed: load failed: …; no new
   item starts` (or `the others go on`). Once the give-up time comes: `gave up at 15:00:00
-  (Give up after 1 hour): no new try starts; items 2 and 4 still failing`.
+  (Give up after 1 hour): no new try starts; items 2 and 4 still failing`. An item that needs
+  you says so in place of why it failed: `[item 3/5] needs you: the email "Sales" to
+  ana@example.com may already have been sent at 09:02:13; the others go on`, `[item 3/5] try
+  1 of 3 needs you: …; not tried again`.
 - **What goes out**: with *go on with the others* and *try it again after the others*, the
   error output carries `failed`, one entry per failed item: `item` (for lines and runs,
-  `line`: the line's name), `index` (from 1), `error` and `tries`. With *stop*, the block
-  passes nothing on but its error.
+  `line`: the line's name), `index` (from 1), `error` and `tries`, and for an item that needs
+  you `needs_you` (what and when). With *stop*, the block passes nothing on but its error. The
+  block's error says it too (`item 3 (send failed: …; needs you: … at 09:02:13)`), and with
+  its `error` output going to no block it ends needs you.
 - **Stop** ends any wait or round within 2 seconds. Unfinished items are shown as stopped, not
   as failed, and the Log says which, e.g. `stopped: items 2 and 3 stopped; 4 and 5 not run`.
   To run a Loop's unfinished items later, see **Running again** above.
@@ -1677,7 +1695,13 @@ tabs, a line above each group in Properties:
 - **Retry and timeout** as for every block. Without a Timeout it gives up on a server that
   sends nothing for 60 s (`no answer from api.example.com:443 within 60 s`), never on one that
   keeps sending, e.g. a long download. A Timeout, e.g. `30s`, replaces the 60 s and is also
-  the limit for the whole request.
+  the limit for the whole request. When the server answers 429 or 503 (to GET, HEAD and
+  OPTIONS, any status from 500 to 599) with a Retry-After, Retry waits what it asks if that
+  is longer than its delay; an item of a Loop gives its place to the next meanwhile, and Stop
+  ends the wait. Retry waits at most an hour: `not tried again: the server asked to wait 2
+  hours, more than the 1 hour a block's own Retry waits` (a Loop that tries it again after the
+  others may still do so later). A POST, PUT, PATCH or DELETE answered with another status
+  from 500 to 599 may have been carried out: it needs you (see Retry under Flows).
 
 `{{name}}` placeholders work in the URL, Params, Headers and Content. Its outputs are `response`
 (as Response as says), `status` (a number), `headers` (a dict; a `Set-Cookie` header shows as

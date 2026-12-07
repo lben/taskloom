@@ -50,24 +50,37 @@ class Cancelled(Exception):
 # Why a block's error is not tried again (_not_again), besides the why of one that can never work (failkind.NEVER).
 MAY_HAVE_HAPPENED = "it may already have happened"
 OWN_CODE = "an error in its own Python code (turn on the block's Retry to have it tried again)"
+OWN_RETRY_MOST = 3600  # the longest a block's own Retry waits for what a server asked (seconds)
 
 
-def _not_again(cls, config: dict, retry, error: BaseException) -> str | None:
+def _not_again(cls, config: dict, retry, error: BaseException, outcome: dict | None = None,
+               safe: bool = False) -> str | None:
     """Why `error`, which a block of class `cls` run with `config` and Retry `retry` failed with, is not tried again
-    (in place by its own Retry, or after the others in a group); None when it may be. A block that may change
-    something outside is tried again only when it failed before it sent anything (failkind.UNSENT). An error in the
-    flow's own Python code is tried again after the others only with the block's Retry on: its own Retry, which asks
-    only while attempts remain, always is."""
+    (in place by its own Retry, or after the others in a group); None when it may be. One that can never work never
+    is, even marked safe to repeat; a try that may have happened (its `outcome`, _outcome) is not, unless the block is
+    marked safe to repeat (`safe`); one that did nothing or part of its work is. An error in the flow's own Python code
+    is tried again after the others only with the block's Retry on: its own Retry, which asks only while attempts
+    remain, always is."""
     kind, why = failkind.kind_of(error)
     if kind == failkind.NEVER:
         return why
-    if kind == failkind.UNSENT:
-        return None
-    if cls.changes_outside(config):
+    if outcome and outcome["outcome"] == failkind.MAY_HAVE and not safe:
         return MAY_HAVE_HAPPENED
     if cls.own_code and retry.max_attempts == 1:
         return OWN_CODE
     return None
+
+
+def _first_of(said: list[str]) -> str | None:
+    """The first of several things that need you, saying how many more there are; None for none."""
+    if not said:
+        return None
+    return said[0] + (f" (and {len(said) - 1} more)" if len(said) > 1 else "")
+
+
+def _needs_you(outcome: dict) -> str:
+    """What a try that may have happened (its `outcome`, _outcome) needs you for: "<what> at 09:02:13"."""
+    return f"{outcome['what']} at {dt.datetime.fromisoformat(outcome['at']):%H:%M:%S}"
 
 
 def _outcome(cls, config: dict, ctx: Context, error: BaseException) -> dict | None:
@@ -606,6 +619,8 @@ class _Group:
         self.tags: list[str] = []
         self.names: list[str] = []
         self.whys: dict = {}  # each key: why its last try failed
+        self.needs: dict = {}  # each key whose item needs you: what for ("<what> at 09:02:13")
+        self.said_late: set[int] = set()  # the items given up as round 1 ended whose Log line is out (_given_up)
         self.trying: set[int] = set()  # the items in a try (started, not ended)
         self.version = 0  # how many times a try ended or paused
         self.stopping = self.gave_up = False
@@ -669,9 +684,11 @@ class _Group:
                     self.stopping or not (runner.cancel.is_set() or runner.crashed)):
                 self.lock.wait(0.05)
 
-    def ended(self, j: int, status: str, why: str | None = None, reason: str | None = None, record=None):
+    def ended(self, j: int, status: str, why: str | None = None, reason: str | None = None, record=None,
+              needs: str | None = None, wait: float = 0.0):
         """Item j's try ended, as `status` says (its runner's run: success, failed or cancelled); a failure's `why`,
-        and `reason`, why it is never tried again (None: it may be). Its record: (item, result)."""
+        `reason`, why it is never tried again (None: it may be), what it needs you for (`needs`: it is never tried
+        again, rounds.needs) and the seconds its server asked to wait (`wait`). Its record: (item, result)."""
         with self.lock:
             now, key = self.clock.now(), self.keys[j]
             self.trying.discard(j)
@@ -680,11 +697,16 @@ class _Group:
             elif status == "cancelled":
                 self.rounds.stopped(j)
             else:
-                self.rounds.fail(j, now, reason)
+                if needs:
+                    self.needs[key] = needs
+                    self.rounds.needs(j, now)
+                else:
+                    self.rounds.fail(j, now, reason, wait)
                 self.whys[key] = why or (f"the run for line {self.names[j]} failed" if self.noun == "run"
                                          else "it did not end")
             if self.records is not None and record is not None:
-                self.records[key] = (record[0], {"success": "success", "cancelled": "stopped"}.get(status, "failed"),
+                self.records[key] = (record[0], rounds.NEEDS_YOU if self.rounds.state(j) == rounds.NEEDS_YOU else
+                                     {"success": "success", "cancelled": "stopped"}.get(status, "failed"),
                                      record[1], self.rounds.tries(j))
                 self.runner._keep_outputs(self.block, {ITEM_RESULTS: self.records})  # (no status yet: J7)
             self._say(([] if status == "cancelled" else self._try_said(j, now)) + self._given_up())
@@ -725,32 +747,64 @@ class _Group:
     def failed(self) -> list[tuple[int, object]]:
         """(j, key) of the items that did not work, in item order (not those stopped or never run)."""
         return [(j, key) for j, key in enumerate(self.keys)
-                if self.rounds.state(j) in (rounds.FAILED, rounds.NEVER, rounds.GIVEN_UP)]
+                if self.rounds.state(j) in (rounds.FAILED, rounds.NEVER, rounds.GIVEN_UP, rounds.NEEDS_YOU)]
+
+    def why(self, key) -> str:
+        """Why the item `key` failed, as the group's error says it: also what it needs you for."""
+        return self.whys[key] + (f"; needs you: {self.needs[key]}" if key in self.needs else "")
+
+    def entry(self, j: int, key, **named) -> dict:
+        """Item j's entry in the group's failed list: `named` ("item" or "line", and "index"), why it failed, its
+        tries, and what it needs you for."""
+        return {**named, "error": self.whys[key], "tries": self.rounds.tries(j),
+                **({"needs_you": self.needs[key]} if key in self.needs else {})}
+
+    def needs_said(self) -> str | None:
+        """What the group's items need you for, the first in item order (None: none does)."""
+        return _first_of([self.needs[key] for key in self.keys if key in self.needs])
 
     def _try_said(self, j: int, now: float) -> list[tuple[str, str]]:
         """The Log line of item j's try that just ended (not stopped): in "try it again after the others" each try
-        says how it ended and what next; otherwise only a failure says what happens to the others."""
+        says how it ended and what next; otherwise only a failure says what happens to the others. One that needs you
+        says what for, in place of why it failed."""
         state, tag, why = self.rounds.state(j), self.tags[j], self.whys.get(self.keys[j])
+        failed = f"needs you: {self.needs[self.keys[j]]}" if state == rounds.NEEDS_YOU else f"failed: {why}"
         if self.mode != rounds.TRY_AGAIN:
             others = "the others go on" if self.mode == rounds.GO_ON else f"no new {self.noun} starts"
-            return [] if state == rounds.DONE else [("ERROR", f"{tag} failed: {why}; {others}")]
+            return [] if state == rounds.DONE else [("ERROR", f"{tag} {failed}; {others}")]
         tried = f"{tag} try {self.rounds.tries(j)} of {self.most}"
         if state == rounds.DONE:
             return [("INFO", f"{tried} worked")]
         if state == rounds.FAILED:
             at = self.clock.wall() + dt.timedelta(seconds=self.rounds.next_try_at(j) - now)
             return [("RETRY", f"{tried} failed: {why}; tried again after the others, not before {at:%H:%M:%S}")]
+        if state == rounds.NEEDS_YOU:
+            return [("ERROR", f"{tried} {failed}; not tried again")]
+        if self._late(j):  # (its try ended round 1: _given_up says why it is not tried again)
+            return [("ERROR", f"{tried} failed: {why}")]
         reason = self.rounds.reason(j) or (GAVE_UP_WHY if state == rounds.GIVEN_UP else STOPPED_WHY)
         return [("ERROR", f"{tried} failed: {why}; not tried again: {reason}")]
 
+    def _late(self, j: int) -> bool:
+        """Item j was given up as round 1 ended, its server's wait falling after the give-up time (rounds.Rounds)."""
+        return self.rounds.state(j) == rounds.GIVEN_UP and self.rounds.reason(j) is not None \
+            and self.rounds.tries(j) == 1
+
     def _given_up(self) -> list[tuple[str, str]]:
-        """Once the give-up time came (once): the Log line saying so, with the items still failing."""
-        given = [self.names[j] for j in range(len(self.keys)) if self.rounds.state(j) == rounds.GIVEN_UP]
+        """Once round 1 ended, once for each: the items given up then, as their server's wait falls after the give-up
+        time, each with its line. Once the give-up time came (once): the Log line saying so, with the items still
+        failing."""
+        late = [j for j in range(len(self.keys)) if self._late(j) and j not in self.said_late]
+        self.said_late.update(late)
+        said = [("ERROR", f"{self.tags[j]} not tried again: {self.rounds.reason(j)}") for j in late]
+        given = [self.names[j] for j in range(len(self.keys))
+                 if self.rounds.state(j) == rounds.GIVEN_UP and self.rounds.reason(j) is None]
         if self.gave_up or not given:
-            return []
+            return said
         self.gave_up = True
-        return [("ERROR", f"gave up at {self.clock.wall():%H:%M:%S} (Give up after {rounds.in_words(self.give_up)}): "
-                          f"no new try starts; {self._nouns(given)} {_listed(given)} still failing")]
+        return said + [("ERROR", f"gave up at {self.clock.wall():%H:%M:%S} (Give up after "
+                                 f"{rounds.in_words(self.give_up)}): no new try starts; {self._nouns(given)} "
+                                 f"{_listed(given)} still failing")]
 
     def _stopped(self) -> list[tuple[str, str]]:
         """After Stop: the items it stopped, and those it left not run."""
@@ -794,6 +848,12 @@ class _Runner:
         self.failures: set[str] = set()
         self.errors: dict[str, str] = {}  # the blocks that failed in this run: what their failure says
         self.reasons: dict[str, str] = {}  # of those, the ones whose error is never tried again: why (_not_again)
+        self.asks: dict[str, float] = {}  # of those, the seconds a server asked them to wait (0: none)
+        self.needs: dict[str, str] = {}  # of those, the ones that need you: what for ("<what> at 09:02:13")
+        self.steps: dict[str, list] = {}  # the steps each block's failed tries did (Context.done), for its next try
+        # The blocks never run again in a try again of their item or line (_again): those that worked and change
+        # something outside, and those whose try may have happened, their error output handled.
+        self.kept_out: set[str] = set()
         self.jars: dict = {}  # the cookie jar of each Session at its level (see _session_cookies)
 
     only: str | None = None  # run just this block, with only_inputs
@@ -1023,7 +1083,7 @@ class _Runner:
     def _try_line(self, group: _Group, j: int):
         """A try of line j of a Splitter's lines: its blocks run (in a try again, those that did not work: _reopen);
         then the group hears how it ended."""
-        status, why, reason, i = "failed", None, None, group.keys[j]
+        status, told, i = "failed", {}, group.keys[j]
         unit = self.units[(group.block, i)]
         try:
             with self.changed:
@@ -1032,9 +1092,9 @@ class _Runner:
             self._run_blocks(self._reopen(unit) if again else unit)
             failed = [b for b in self.unhandled() if b in unit]
             status = "failed" if failed else "cancelled" if self.cancel.is_set() else "success"
-            why, reason = self._failed_why(failed)
+            told = self._failed_why(failed)
         finally:
-            group.ended(j, status, why, reason)
+            group.ended(j, status, **told)
 
     def _reopen(self, unit: list[str]) -> list[str]:
         """A try again of a line: its blocks that did not work (_again) are no longer done with, what they gave and how
@@ -1048,9 +1108,8 @@ class _Runner:
             self.failures -= again
             self.ran -= again
             for b in again:
-                self.errors.pop(b, None)
-                self.reasons.pop(b, None)
-                self.ending.pop(b, None)
+                for kept in (self.errors, self.reasons, self.asks, self.needs, self.ending):
+                    kept.pop(b, None)
             for key in [key for key in list(self.outputs) if key[0] in again]:
                 del self.outputs[key]
         return [b for b in unit if b in again]
@@ -1192,10 +1251,9 @@ class _Runner:
         worked = [k for k in range(n) if records[k] is not None and records[k][1] == "success"]
         produced = {RESULTS: [records[k][2] for k in worked]}
         if failed := group.failed():
-            error = f"{len(failed)} of {n} items failed: " + ", ".join(f"item {k + 1} ({group.whys[k]})"
+            error = f"{len(failed)} of {n} items failed: " + ", ".join(f"item {k + 1} ({group.why(k)})"
                                                                         for _, k in failed)
-            listed = [{"item": items[k], "index": k + 1, "error": group.whys[k], "tries": group.rounds.tries(j)}
-                      for j, k in failed]
+            listed = [group.entry(j, k, item=items[k], index=k + 1) for j, k in failed]
             return (*self._group_failed(spec, group, error, listed, {**produced, DONE: True}, inputs), records)
         missing = [str(k + 1) for k in sorted(nothing)]
         if missing:
@@ -1209,13 +1267,16 @@ class _Runner:
         return "success", {**produced, DONE: True}, records
 
     def _group_failed(self, spec, group: _Group, error: str, listed: list, produced: dict, inputs) -> tuple[str, dict]:
-        """A group whose items (or lines, runs) failed: the block fails with `error`. In "stop" it passes nothing on,
-        and the error says how many were not run; otherwise its error output lists them (`listed`: each {"item" or
-        "line", "index", "error", "tries"}) and its normal outputs pass on what worked (`produced`)."""
+        """A group whose items (or lines, runs) failed: the block fails with `error` (it needs you when one of them
+        does: _ending). In "stop" it passes nothing on, and the error says how many were not run; otherwise its error
+        output lists them (`listed`: each {"item" or "line", "index", "error", "tries"}, and "needs_you" for one that
+        needs you) and its normal outputs pass on what worked (`produced`)."""
+        needs = group.needs_said()
         if group.mode == rounds.STOP:
             not_run = sum(group.rounds.state(j) == rounds.NOT_RUN for j in range(len(group.keys)))
-            return self._fail(spec, 1, Failed(error + (f"; {not_run} not run" if not_run else "")), inputs)
-        status, failed = self._fail(spec, 1, Failed(error, failed=listed), inputs)
+            return self._fail(spec, 1, Failed(error + (f"; {not_run} not run" if not_run else "")), inputs,
+                              needs=needs)
+        status, failed = self._fail(spec, 1, Failed(error, failed=listed), inputs, needs=needs)
         return status, {**failed, **produced}
 
     def _launch(self, group: _Group, j: int):
@@ -1226,7 +1287,7 @@ class _Runner:
     def _try(self, group: _Group, j: int):
         """A try of item j: its blocks run as a flow of their own (_item_runner), going on from its try before; then
         the group hears how it ended, why it failed and whether it may be tried again."""
-        status, why, reason, record = "failed", None, None, None
+        status, record, told = "failed", None, {}
         try:
             k = group.keys[j]
             last = group.tried.get(j)
@@ -1235,19 +1296,22 @@ class _Runner:
             runner.workspace.mkdir(parents=True, exist_ok=True)  # (begun: should the run end now, it was stopped)
             status = runner.run()
             record = group.take(k, runner)
-            why, reason = runner._failed_why(runner.unhandled(), group.names[j] if group.noun == "run" else None)
+            told = runner._failed_why(runner.unhandled(), group.names[j] if group.noun == "run" else None)
         except BaseException as e:  # a bug of Taskloom's: the run fails with it
             self.crashed.append(e)
         finally:
-            group.ended(j, status, why, reason, record)
+            group.ended(j, status, record=record, **told)
 
-    def _failed_why(self, failed: list[str], line: str | None = None) -> tuple[str, str | None]:
-        """Why a try failed (`failed`: the failures it answers for that are not handled): "load failed: ..." for each
-        ("load failed for line X: ..." in a run for line `line`); and why it is never tried again, the first reason one
-        of them gives (None: none does)."""
+    def _failed_why(self, failed: list[str], line: str | None = None) -> dict:
+        """How a try failed (`failed`: the failures it answers for that are not handled), as _Group.ended takes it:
+        why, "load failed: ..." for each ("load failed for line X: ..." in a run for line `line`); the reason it is
+        never tried again, the first one of them gives (None: none does); what it needs you for, the first of them
+        that does (None: none); and the longest wait a server asked of them."""
         why = "; ".join(f"{b} failed" + (f" for line {line}" if line else "")
                         + (f": {self.errors[b]}" if b in self.errors else "") for b in failed)
-        return why, next((self.reasons[b] for b in failed if self.reasons.get(b)), None)
+        return {"why": why, "reason": next((self.reasons[b] for b in failed if self.reasons.get(b)), None),
+                "needs": _first_of([self.needs[b] for b in failed if b in self.needs]),
+                "wait": max([self.asks.get(b, 0.0) for b in failed], default=0.0)}
 
     def _retry_wait(self, block: str, delay: float) -> bool:
         """A block's own Retry waits `delay` seconds on the run's clock; True if Stop came meanwhile. In an item (or a
@@ -1262,23 +1326,26 @@ class _Runner:
     def _again(self, blocks: list[str]) -> set[str]:
         """Of `blocks` (in the flow's order), those a try again of the item (or the line) runs: the ones that failed,
         were skipped because of a failure, were stopped or never ran, and those after them (RL-4). Those that worked
-        keep their results; one an If sent nothing to stays skipped."""
+        keep their results; one an If sent nothing to stays skipped. A block kept out (one that worked and changes
+        something outside, one whose try may have happened, its error output handled) never runs again, even after a
+        block that does: it keeps what it gave (RL-14)."""
         again: set[str] = set()
         for b in blocks:
-            if b in self.errors or b in self.blocked or b not in self.settled or self.before[b] & again:
+            if b not in self.kept_out and (b in self.errors or b in self.blocked or b not in self.settled
+                                           or self.before[b] & again):
                 again.add(b)
         return again
 
     def _resume(self, last: "_Runner"):
         """This try of an item goes on from its try before, `last`: the blocks that worked there keep their results
-        and do not run again; the others run (_again)."""
+        and do not run again; the others run (_again), each given the steps its earlier tries did."""
         again = last._again([b for b in last.ordered if b in last.before])
         for merger in [m for m in again if m in last.each_line]:
             again |= last.each_line[merger]
         self.outputs.update({k: v for k, v in last.outputs.items() if k not in self.outputs and k[0] not in again})
         self.blocked = last.blocked - again
         self.taking_part = {b for b in self.taking_part if b in again or at_level(self.flow, b, self.loop) in again}
-        self.resuming = again
+        self.resuming, self.steps = again, dict(last.steps)
 
     def _succeeded(self, block_id: str, produced: dict, started: float):
         """A Loop's or a Merger's end, over its runs: success, with what it passes on."""
@@ -1324,12 +1391,13 @@ class _Runner:
         """How each block inside a Loop ended over its items (e.g. ✓ 4 ✕ 1), or each block after a Merger set to
         each line as it finishes over its lines' runs, with what the last to end gave it: told as its result in the run
         (`tally`: each block's ends, in the order they came)."""
-        marks = {"success": "✓", "failed": "✕", "skipped": "skipped", "cancelled": "cancelled"}
+        marks = {rounds.NEEDS_YOU: "!", "success": "✓", "failed": "✕", "skipped": "skipped", "cancelled": "cancelled"}
         for block, ends in tally.items():
             statuses, last = [e["status"] for e in ends], ends[-1]
             self.emit({**{k: last[k] for k in ("attempts", "summary", "error", "tables", "previews") if k in last},
                        "event": "block_finished", "block": block,
-                       "status": next(s for s in ("failed", "cancelled", "success", "skipped") if s in statuses),
+                       "status": next(s for s in (rounds.NEEDS_YOU, "failed", "cancelled", "success", "skipped")
+                                      if s in statuses),
                        "items": {"ended": " ".join(f"{mark} {statuses.count(s)}" for s, mark in marks.items()
                                                    if s in statuses),
                                  "last": last["item"], "status": last["status"]}})
@@ -1518,11 +1586,10 @@ class _Runner:
         failed = group.failed()
         if lines or failed:
             listed = [{"line": names[k], "index": k + 1, "error": "; ".join(why), "tries": 0} for k, why in lines] + [
-                {"line": names[k], "index": k + 1, "error": group.whys[k], "tries": group.rounds.tries(j)}
-                for j, k in failed]
+                group.entry(j, k, line=names[k], index=k + 1) for j, k in failed]
             if group.mode != rounds.STOP:
                 self._pass_on_runs(merger, group.part, ran, leaving, names, records)
-            error = "; ".join(self._failed_lines(edges) + [group.whys[k] for _, k in failed])
+            error = "; ".join(self._failed_lines(edges) + [group.why(k) for _, k in failed])
             return (*self._group_failed(spec, group, error, listed, produced, given or {}), records)
         self._pass_on_runs(merger, group.part, ran, leaving, names, records)
         self.emit({"event": "log", "block": merger, "level": "INFO",
@@ -1665,7 +1732,7 @@ class _Runner:
         _run_gone)."""
         gone = [e for e in incoming if e.dst_port == LINES and (e.src, e.src_port) not in self.outputs
                 and (place := self.line_places.get(e.src)) is not None and place[0].mode != rounds.STOP
-                and place[0].rounds.state(place[1]) in (rounds.FAILED, rounds.NEVER, rounds.GIVEN_UP)]
+                and place[0].rounds.state(place[1]) in (rounds.FAILED, rounds.NEVER, rounds.GIVEN_UP, rounds.NEEDS_YOU)]
         if not gone or self.flow.blocks[block_id].type != MERGER:
             return incoming
         self.gone[block_id] = gone
@@ -1680,15 +1747,15 @@ class _Runner:
         edges = [f"{e.src}.{e.src_port}" for e in self.flow.edges if e.dst == merger and e.dst_port == LINES]
         names, got = line_names(edges), inputs.get(LINES) or {}
         value = {names[k]: got[edge] for k, edge in enumerate(edges) if edge in got}
-        listed = []
+        listed, whys = [], []
         for group, j in dict.fromkeys(self.line_places[e.src] for e in gone):
             key = group.keys[j]
-            listed.append({"line": group.names[j], "index": key + 1, "error": group.whys[key],
-                           "tries": group.rounds.tries(j)})
+            listed.append(group.entry(j, key, line=group.names[j], index=key + 1))
+            whys.append(group.why(key))
             with self.changed:
                 self.failures.difference_update(self.units[(group.block, key)])
-        status, failed = self._fail(spec, 1, Failed("; ".join(entry["error"] for entry in listed), failed=listed),
-                                    inputs)
+        status, failed = self._fail(spec, 1, Failed("; ".join(whys), failed=listed), inputs,
+                                    needs=_first_of([entry["needs_you"] for entry in listed if "needs_you" in entry]))
         return status, {**failed, "value": value}
 
     def _failed_lines(self, incoming: list) -> list[str]:
@@ -1788,11 +1855,10 @@ class _Runner:
             return self._fail(spec, 0, self._not_run(spec, e), inputs)
 
         jar = self._session_cookies(spec) if spec.session and spec.type == API_REQUEST else None
-        retry, done = spec.retry, []
-        for attempt in range(1, retry.max_attempts + 1):
+        for attempt in range(1, spec.retry.max_attempts + 1):
             self.emit({"event": "block_started", "block": spec.id, "attempt": attempt})
             attempt_cancel = threading.Event()
-            ctx = self._context(spec, attempt, attempt_cancel, jar, done)
+            ctx = self._context(spec, attempt, attempt_cancel, jar, self.steps.get(spec.id, []))
             started = time.monotonic()
             try:
                 own = inputs if AFTER in in_ports else {k: v for k, v in inputs.items() if k != AFTER}
@@ -1814,20 +1880,14 @@ class _Runner:
                 if isinstance(e, Cancelled) or self.cancel.is_set():
                     self.emit({"event": "block_finished", "block": spec.id, "status": "cancelled", "attempts": attempt})
                     return "cancelled", {}
-                if self._last_attempt(spec, cls, config, attempt, e):
-                    self.reasons[spec.id] = _not_again(cls, config, retry, e)  # (for a group's try again)
+                delay = self._next_attempt(spec, cls, config, attempt, e, outcome)
+                if delay is None:
                     return self._fail(spec, attempt, e, inputs, outcome)
-                done = ctx.so_far()[0]  # (the next attempt skips the steps done)
-                delay = retry.delay_after(attempt)
-                self.emit({"event": "log", "block": spec.id, "level": "ERROR",
-                           "message": f"attempt {attempt}/{retry.max_attempts} failed: {_told(e)}"})
-                self.emit({"event": "log", "block": spec.id, "level": "RETRY",
-                           "message": f"waiting {delay:.3g} s before attempt {attempt + 1}/{retry.max_attempts}"})
                 if self._retry_wait(spec.id, delay):
                     self.emit({"event": "block_finished", "block": spec.id, "status": "cancelled", "attempts": attempt})
                     return "cancelled", {}
                 continue
-            self._keep_outcome(spec.id, None)
+            self._worked(spec, cls, config)
             self.emit({"event": "block_finished", "block": spec.id, "status": "success", "attempts": attempt,
                        "duration": round(time.monotonic() - started, 3), "summary": summary,
                        "tables": {where: path for p, v in produced.items()
@@ -1849,14 +1909,44 @@ class _Runner:
         )
 
     def _told_outcome(self, spec, cls, config: dict, ctx: Context, error: BaseException) -> dict | None:
-        """The outcome of block `spec`'s try `ctx` that ended with `error` (_outcome), kept on disk (_keep_outcome);
-        the Log says what a part-done try did."""
+        """The outcome of block `spec`'s try `ctx` that ended with `error` (_outcome), kept on disk (_keep_outcome),
+        and the steps it did, for its next try (steps). The Log says what a part-done try did, and what may have
+        happened (_may_have_said)."""
         outcome = _outcome(cls, config, ctx, error)
         self._keep_outcome(spec.id, outcome)
+        self.steps[spec.id] = ctx.so_far()[0]
+        said = None
         if outcome and outcome["outcome"] == failkind.PART_DONE:
-            self.emit({"event": "log", "block": spec.id, "level": "WARNING",
-                       "message": f"part done: {outcome['said']}"})
+            said = f"part done: {outcome['said']}"
+        elif outcome and outcome["outcome"] == failkind.MAY_HAVE:
+            said = self._may_have_said(spec, outcome, error)
+        if said:
+            self.emit({"event": "log", "block": spec.id, "level": "WARNING", "message": redact(said)})
         return outcome
+
+    def _may_have_said(self, spec, outcome: dict, error: BaseException) -> str | None:
+        """The Log's line on a try of block `spec` that may have happened (`outcome`) and ended with `error`: stopped,
+        its error output handled, or the block marked safe to repeat, "may have happened: <what> at 09:02:13" (on one
+        marked safe to repeat, that may be tried again, saying so); None for one that needs you (_ending says so)."""
+        stopped, handled = isinstance(error, Cancelled) or self.cancel.is_set(), self._handled(spec.id)
+        if not (stopped or handled or spec.safe_to_repeat):
+            return None
+        said = f"may have happened: {_needs_you(outcome)}"
+        if stopped or handled or failkind.kind_of(error)[0] == failkind.NEVER:
+            return said
+        return said + "; it is marked safe to repeat, so it may be tried again"
+
+    def _handled(self, block_id: str) -> bool:
+        """Whether the block's error output goes to a block of this run."""
+        return any(e.src == block_id and e.src_port == ERROR_PORT and e.dst in self.taking_part for e in self.flow.edges)
+
+    def _worked(self, spec, cls, config: dict):
+        """Block `spec` worked: no outcome is kept for it, and one that changes something outside is never run again in
+        a try again of its item or line (kept_out)."""
+        self._keep_outcome(spec.id, None)
+        self.steps.pop(spec.id, None)
+        if cls.changes_outside(config):
+            self.kept_out.add(spec.id)
 
     def _keep_outcome(self, block_id: str, outcome: dict | None):
         """Keep a "part done" or "may have happened" outcome in the block's KEPT_OUTCOME (beside its outputs), for
@@ -1878,17 +1968,30 @@ class _Runner:
                        "message": f"not tried again: {failkind.SETTINGS}"})
         return error
 
-    def _last_attempt(self, spec, cls, config: dict, attempt: int, error: BaseException) -> bool:
-        """Whether the block's own Retry makes no more attempts after `error` ended attempt `attempt`: it was the last
-        one, or the error is not tried again (_not_again), which the Log then says."""
-        if attempt == spec.retry.max_attempts:
-            return True
-        reason = _not_again(cls, config, spec.retry, error)
-        if reason is not None:
-            self.emit({"event": "log", "block": spec.id, "level": "ERROR",
-                       "message": f"attempt {attempt}/{spec.retry.max_attempts} failed: {_told(error)}; "
-                                  f"not tried again: {reason}"})
-        return reason is not None
+    def _next_attempt(self, spec, cls, config: dict, attempt: int, error: BaseException,
+                      outcome: dict | None) -> float | None:
+        """The seconds the block's own Retry waits after `error` ended attempt `attempt` (its `outcome`): its delay, or
+        what the server asked when longer (RL-16). None when it makes no more attempts: that was the last one, the error
+        is not tried again (_not_again), or the server asked for more than OWN_RETRY_MOST; the Log says why. Then why it
+        is not tried again and what the server asked are kept for a group's try again (reasons, asks): the rounds weigh
+        the server's ask themselves."""
+        retry = spec.retry
+        reason = _not_again(cls, config, retry, error, outcome, spec.safe_to_repeat)
+        ask = failkind.wait_of(error) or 0.0
+        own = reason or (f"the server asked to wait {rounds.in_words(ask)}, more than the "
+                         f"{rounds.in_words(OWN_RETRY_MOST)} a block's own Retry waits" if ask > OWN_RETRY_MOST else None)
+        failed = f"attempt {attempt}/{retry.max_attempts} failed: {_told(error)}"
+        if attempt == retry.max_attempts or own is not None:
+            if attempt < retry.max_attempts:
+                self.emit({"event": "log", "block": spec.id, "level": "ERROR",
+                           "message": f"{failed}; not tried again: {own}"})
+            self.reasons[spec.id], self.asks[spec.id] = reason, ask
+            return None
+        delay = max(retry.delay_after(attempt), ask)
+        self.emit({"event": "log", "block": spec.id, "level": "ERROR", "message": failed})
+        self.emit({"event": "log", "block": spec.id, "level": "RETRY",
+                   "message": f"waiting {round(delay, 3):g} s before attempt {attempt + 1}/{retry.max_attempts}"})
+        return delay
 
     def _session_cookies(self, spec) -> http.cookiejar.CookieJar:
         """The cookie jar of the Session the API Request `spec` is inside: one for the run (for each item of a Loop the
@@ -1932,9 +2035,11 @@ class _Runner:
                 if self.flow.blocks[block].session == session and self.flow.blocks[block].type == API_REQUEST:
                     self._keep_cookies(block, _held(jar))
 
-    def _fail(self, spec, attempts, error, inputs, outcome: dict | None = None) -> tuple[str, dict]:
+    def _fail(self, spec, attempts, error, inputs, outcome: dict | None = None,
+              needs: str | None = None) -> tuple[str, dict]:
         """Block `spec` failed with `error` after `attempts` attempts: the Log and its error output, which also carries
-        the last try's `outcome` (_outcome) when it has one."""
+        the last try's `outcome` (_outcome) when it has one. It ends "failed" or "needs you" (_ending; `needs`: what a
+        group's item needs you for)."""
         block_id = spec.id
         cls = self.registry.get(spec.type)
         # Scrubbed here too: the error goes on to error handlers, which may email it.
@@ -1965,10 +2070,29 @@ class _Runner:
             report.append(tb)
         self.errors[block_id] = message
         self.emit({"event": "log", "block": block_id, "level": "ERROR", "message": redact("\n".join(report))})
-        self.emit({"event": "block_finished", "block": block_id, "status": "failed", "attempts": attempts, "error": message})
+        self.emit({"event": "block_finished", "block": block_id, "status": self._ending(spec, outcome, needs),
+                   "attempts": attempts, "error": message})
         return "failed", {ERROR_PORT: {"block": block_id, "error": message, "traceback": tb, "attempts": attempts,
                                        **redact(getattr(error, "carried", {})),
                                        **({"outcome": outcome} if outcome else {})}}
+
+    def _ending(self, spec, outcome: dict | None, needs: str | None) -> str:
+        """How block `spec`, failed for good, ends (RL-15): "needs you" when its error output goes to no block and its
+        last try may have happened (`outcome`), it not being marked safe to repeat, or one of its items needs you
+        (`needs`); the Log then says what for, once. Else "failed" (STATUS stays "failed" either way). One whose try may
+        have happened, its error output handled, is never run again in its item (kept_out)."""
+        may_have = outcome is not None and outcome["outcome"] == failkind.MAY_HAVE
+        if self._handled(spec.id):
+            if may_have:
+                self.kept_out.add(spec.id)
+            return "failed"
+        if may_have and not spec.safe_to_repeat:
+            needs = _needs_you(outcome)
+            self.emit({"event": "log", "block": spec.id, "level": "ERROR", "message": redact(f"needs you: {needs}")})
+        if needs is None:
+            return "failed"
+        self.needs[spec.id] = redact(needs)
+        return rounds.NEEDS_YOU
 
     def _attempt(self, block, ctx, inputs, timeout, attempt_cancel):
         """Run block.run in a worker thread so timeouts and cancellation stay responsive. Its Timeout counts from its

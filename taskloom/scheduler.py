@@ -761,7 +761,7 @@ class Scheduler:
                 continue
             if event.get("event") == "run_started":
                 run.run_id = event["run_id"]
-            elif event.get("event") == "block_finished" and event.get("status") == "failed":
+            elif event.get("event") == "block_finished" and event.get("status") in ("failed", "needs you"):
                 run.errors.append(f"{event['block']}: {event.get('error')}")
             elif event.get("event") == "run_finished":
                 run.status = event["status"]
