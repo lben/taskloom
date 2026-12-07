@@ -270,9 +270,10 @@ def _plan(config, move: bool, src_fs, src_where: str, dst_fs, dst_where: str, do
     return folders, plan
 
 
-def _check(config, same_place: str | None, dst_fs, pairs: list, before: dict):
+def _check(config, same_place: str | None, dst_fs, pairs: list, before: dict, own: set):
     """Refuses a copy or move that would lose files, before anything is copied. `same_place`: where both Source and
-    Destination are, None when apart; `before`: {file: its step} of the earlier tries."""
+    Destination are, None when apart; `before`: {file: its step} of the earlier tries; `own`: the targets its tries
+    wrote in an earlier run (ctx.earlier), which it does again."""
     if same_place:
         same = [t for f, t in pairs if _same_file(same_place, dst_fs, f, t)]
         if same:  # writing a file onto itself would empty it (and a move would then delete it)
@@ -285,7 +286,7 @@ def _check(config, same_place: str | None, dst_fs, pairs: list, before: dict):
         raise ValueError("several files would be copied to the same place (names that differ only in case "
                          f"count as one): {', '.join(clashes[:5])}")
     if not config.overwrite:  # (a file an earlier try put there is its own)
-        existing = [t for f, t in pairs if f not in before and dst_fs.exists(t)]
+        existing = [t for f, t in pairs if f not in before and t not in own and dst_fs.exists(t)]
         if existing:
             raise FileExistsError(f"already exists (turn on Overwrite to replace it): {', '.join(existing[:5])}")
 
@@ -310,7 +311,8 @@ def _copy(ctx, config, move: bool) -> list[str]:
         folders, plan = _plan(config, move, src_fs, src_where, dst_fs, dst_where, ctx.done)
         pairs = [pair for _, _, files in plan for pair in files]
         before = {s["source"]: s["step"] for s in ctx.done}
-        _check(config, src_where if src_where == dst_where else None, dst_fs, pairs, before)
+        _check(config, src_where if src_where == dst_where else None, dst_fs, pairs, before,
+               {s["target"] for s in ctx.earlier})
         for folder in folders:
             dst_fs.makedirs(folder)
         for match, is_folder, files in plan:

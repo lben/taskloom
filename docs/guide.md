@@ -643,11 +643,13 @@ edges:
   *stop*). A block marked `safe_to_repeat: true` is never asked about, and carrying a Loop on
   never runs again a block that worked or whose `error` output took care of it. A block that
   did part of its work does only the rest when you run from it or carry its Loop on (after
-  `part done: 1.csv and 2.csv copied`, it copies 3.csv on); run from a block before it, it
-  does all its work again, as what it gets may have changed. Any other of these blocks that
-  was still at work when Taskloom crashed or the PC lost power counts as may have happened
-  from the start of that try (`send may already have done its work`, or the block's own words
-  once it began to send). A scheduled run and a whole run of the flow never ask.
+  `part done: 1.csv and 2.csv copied`, it copies 3.csv on), also after Taskloom crashed
+  while it was at work; run from a block before it, it does all its work again, as what it
+  gets may have changed (with Overwrite off it replaces the files it put there itself, never
+  one that was there before). Any other of these blocks that was still at work when Taskloom
+  crashed or the PC lost power counts as may have happened from the start of that try (`send
+  may already have done its work`, or the block's own words once it began to send). A
+  scheduled run and a whole run of the flow never ask.
 - **Run Query's Timeout** is the time limit for the query itself (none unless set). Stop or
   the Timeout cancels the query at the database, and a cancelled query writes no result. Past
   its Timeout the block fails: `the query ran past its Timeout of 5 minutes and was
@@ -1642,7 +1644,8 @@ They go file by file. Each file is copied to a hidden `.<name>.taskloom-part` be
 target and put in place once complete, so a copy that fails leaves no half file there.
 Move Files deletes each source right after its copy (a folder once its files are moved). A
 block that fails part way says which files it did (`part done: 1.csv and 2.csv moved`), and
-its next try does only the rest.
+its next try does only the rest. Each file is noted in the run's folder as soon as it is done,
+so after a crash, carrying on by hand also does only the rest.
 
 ```yaml
 fetch:

@@ -195,12 +195,16 @@ class Context:
 
     def __init__(self, *, block_id, attempt, params, as_of, functions, workspace, home, emit, run_cancel,
                  attempt_cancel, answers=None, registry=None, cookies=None, run_id=None, flow_path=None, clock=None,
-                 timeout=None, done=()):
+                 timeout=None, done=(), earlier=()):
         self.block_id = block_id
         self.timeout = timeout  # the block's Timeout in seconds, None when it has none (API Request waits so long)
         # The steps the earlier tries of this block (in this item) finished, as ctx.did recorded them: a block that
         # counts its steps (Block.counts_steps) skips them.
         self.done = list(done)
+        # The steps its tries did in an earlier run, with what it got then: not skipped, but the targets they wrote are
+        # its own (a block that counts its steps may replace them, Overwrite off).
+        self.earlier = list(earlier)
+        self.on_did = None  # (the engine's) on_did(step) keeps each step on disk as it is done
         # When this try's work began going out (the run's clock's wall time) and what may then have happened: see
         # began_sending. The engine reads them, with this try's steps, through so_far when the try ends (_outcome).
         self.sent_at = self.what = None
@@ -261,9 +265,12 @@ class Context:
 
     def did(self, step: dict):
         """Record one finished step of a block that counts its steps (Block.counts_steps): {"source", "target", "step"},
-        step "copied", "moved" or "deleted" (target None). A step with the same source replaces the earlier one."""
+        step "copied", "moved" or "deleted" (target None). A step with the same source replaces the earlier one. The
+        engine keeps it on disk at once (on_did), should the run end before the try does."""
         with self._lock:
             self._steps[step["source"]] = dict(step)
+            if self.on_did is not None:
+                self.on_did(step)
 
     def so_far(self) -> tuple[list[dict], dt.datetime | None, str | None]:
         """(the steps done: ctx.done with this try's, when this try began sending, what may have happened)."""
@@ -2005,19 +2012,23 @@ class _Runner:
 
     def _context(self, spec, cls, config: dict, attempt: int, attempt_cancel: threading.Event, jar) -> Context:
         """The ctx of attempt `attempt` of block `spec` (of class `cls`, run with `config`), given the steps its earlier
-        tries finished: in this run, or as its kept outcome says (a part-done try in the run this one carries on from).
-        One whose try may happen outside (not by steps) is kept "may have happened" from the try's start, and from when
-        it begins sending: should the run end before the try does (Stop, the run process dying), so it stays (RL-15)."""
-        done = (self.steps[spec.id] if spec.id in self.steps
-                else (_kept_outcome(self.workspace / spec.id) or {}).get("done", []))
+        tries finished: in this run, or as kept on disk (a part-done try in the run this one carries on from, _kept_steps),
+        and those of an earlier run it does again (KEPT_EARLIER). Should the run end before the try does (Stop, the run
+        process dying), what it did stays on disk: each step of one that counts its steps as it is done (P17); for
+        another whose try may happen outside, "may have happened" from the try's start, and from when it begins sending
+        (RL-15)."""
+        folder = self.workspace / spec.id
+        done = self.steps[spec.id] if spec.id in self.steps else _kept_steps(folder)
         ctx = Context(
             block_id=spec.id, attempt=attempt, params=self.values, as_of=self.now, functions=self.funcs,
             workspace=self.workspace / spec.id / f"attempt-{attempt}", home=self.home,
             emit=self.emit, run_cancel=self.cancel, attempt_cancel=attempt_cancel, answers=self.answers,
             registry=self.registry, cookies=jar, run_id=self.run_id, flow_path=str(self.flow.path),
-            clock=self.clock, timeout=spec.timeout, done=done,
+            clock=self.clock, timeout=spec.timeout, done=done, earlier=_read_steps(folder / KEPT_EARLIER),
         )
-        if cls.changes_outside(config) and not cls.counts_steps:
+        if cls.counts_steps:
+            ctx.on_did = lambda step: _add_step(folder / KEPT_STEPS, step)
+        elif cls.changes_outside(config):
             def keep(at: dt.datetime, what: str):
                 self._keep_outcome(spec.id, {"outcome": failkind.MAY_HAVE, "at": at.isoformat(timespec="seconds"),
                                              "what": what})
@@ -2059,16 +2070,19 @@ class _Runner:
         return any(e.src == block_id and e.src_port == ERROR_PORT and e.dst in self.taking_part for e in self.flow.edges)
 
     def _worked(self, spec, cls, config: dict):
-        """Block `spec` worked: no outcome is kept for it, and one that changes something outside is never run again in
-        a try again of its item or line (kept_out)."""
+        """Block `spec` worked: no outcome is kept for it, nor the steps of an earlier run (all it wrote is from a try
+        that worked), and one that changes something outside is never run again in a try again of its item or line
+        (kept_out)."""
         self._keep_outcome(spec.id, None)
+        _forget(self.workspace / spec.id / KEPT_EARLIER)
         self.steps.pop(spec.id, None)
         if cls.changes_outside(config):
             self.kept_out.add(spec.id)
 
     def _keep_outcome(self, block_id: str, outcome: dict | None):
         """Keep a "part done" or "may have happened" outcome in the block's KEPT_OUTCOME (beside its outputs), for
-        Load run state and a next try by hand; any other (none, "nothing done": a try that worked) removes it."""
+        Load run state and a next try by hand; any other (none, "nothing done": a try that worked) removes it. The try's
+        steps kept as they were done (KEPT_STEPS) are in it now, or over."""
         import json
 
         path = self.workspace / block_id / KEPT_OUTCOME
@@ -2077,6 +2091,7 @@ class _Runner:
             path.write_text(json.dumps(outcome, ensure_ascii=False), encoding="utf-8")
         else:
             path.unlink(missing_ok=True)
+        _forget(path.parent / KEPT_STEPS)
 
     def _not_run(self, spec, error: BaseException) -> BaseException:
         """`error`, which stopped the block before it ran (its settings): it can never work, so with the block's Retry
@@ -2270,6 +2285,8 @@ class _Runner:
 
 KEPT_OUTPUTS = "outputs.pickle"
 KEPT_OUTCOME = "outcome.json"  # beside it: how far the block's last try got, when it was part done or may have happened
+KEPT_STEPS = "steps.jsonl"  # beside it: each step its try now going did, a line each as it was done (_add_step)
+KEPT_EARLIER = "earlier.jsonl"  # the steps its tries did in an earlier run, with what it got then (_carry_over)
 ITEM_RESULTS = "__items__"  # with a Loop's outputs: each item's (item, status, result, tries), None for one not run
 KEPT_INPUTS = "inputs.pickle"  # what a block run on its own got: its inputs then, not what came before it
 KEPT_COOKIES = "cookies.pickle"  # an API Request inside a Session: the cookies it starts with when run on its own
@@ -2446,12 +2463,58 @@ def _kept_outcome(folder: Path) -> dict | None:
         return None
 
 
+def _add_step(path: Path, step: dict):
+    """Keep one step a block did (Context.did) at the end of its KEPT_STEPS, as one line written at once: a crash can
+    cut off only that line, which _read_steps then leaves out. Appending costs the same for the 1000th file as for the
+    first; other programs may read the file meanwhile."""
+    import json
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("ab", buffering=0) as f:
+        f.write((json.dumps(redact(step), ensure_ascii=False) + "\n").encode("utf-8"))
+
+
+def _forget(path: Path):
+    """Remove kept steps (KEPT_STEPS, KEPT_EARLIER); while another program reads them (Windows does not let a file
+    open elsewhere be removed), empty them instead: no line, no step."""
+    try:
+        path.unlink(missing_ok=True)
+    except PermissionError:
+        path.write_bytes(b"")
+
+
+def _read_steps(path: Path) -> list[dict]:
+    """The steps kept a line each in `path` (KEPT_STEPS, KEPT_EARLIER): the whole lines only ([]: none)."""
+    import json
+
+    try:
+        lines = path.read_bytes().split(b"\n")[:-1]  # (the last piece has no line end: cut off, or empty)
+    except OSError:
+        return []
+    steps = []
+    for line in lines:
+        try:
+            steps.append(json.loads(line))
+        except ValueError:
+            continue
+    return steps
+
+
+def _kept_steps(folder: Path) -> list[dict]:
+    """The steps a block's tries did, as kept in its folder: its kept outcome's, then those of the try going on when
+    the run ended (KEPT_STEPS); a step with the same source replaces the earlier one, as in Context.so_far."""
+    steps = {step["source"]: step for step in (_kept_outcome(folder) or {}).get("done", [])}
+    steps.update((step["source"], step) for step in _read_steps(folder / KEPT_STEPS))
+    return list(steps.values())
+
+
 def _outcome_folders(run_dir: Path) -> list[tuple]:
-    """The folders in a run's folder `run_dir` holding a kept outcome (KEPT_OUTCOME), each as its parts: (block,), or
-    (group, "items" or "lines", number, ...) inside a group; in order, items by their number."""
-    found = [parts for path in run_dir.glob(f"**/{KEPT_OUTCOME}")
+    """The folders in a run's folder `run_dir` holding a kept outcome or steps (KEPT_OUTCOME, KEPT_STEPS,
+    KEPT_EARLIER), each as its parts: (block,), or (group, "items" or "lines", number, ...) inside a group; in order,
+    items by their number."""
+    found = {parts for name in (KEPT_OUTCOME, KEPT_STEPS, KEPT_EARLIER) for path in run_dir.glob(f"**/{name}")
              if len(parts := path.parent.relative_to(run_dir).parts) % 3 == 1
-             and all(kind in ("items", "lines") for kind in parts[1::3]) and all(n.isdigit() for n in parts[2::3])]
+             and all(kind in ("items", "lines") for kind in parts[1::3]) and all(n.isdigit() for n in parts[2::3])}
     return sorted(found, key=lambda parts: [int(p) if i % 3 == 2 else p for i, p in enumerate(parts)])
 
 
@@ -2943,15 +3006,21 @@ def _carry_over(old: Path, new: Path, start: str, after_only: set[str], all_item
     outputs, and theirs, are marked stale: its own until it ends, when what it saves takes their place. The outputs
     the blocks inside a Loop (or after a Merger set to each line as it finishes) saved for each item (or line) come
     too, for a Loop to carry on from (_saved_tries): not those of the blocks after `start`, nor, with `all_items`
-    (every item runs again), those of `start`. The kept outcomes come too: what may have happened outside stays so
-    until a try of its block says otherwise (RL-15); what was part done, only where its block goes on from there (P2),
-    never for one that runs anew, whose inputs may differ."""
+    (every item runs again), those of `start`. The kept outcomes and steps come too: what may have happened outside
+    stays so until a try of its block says otherwise (RL-15); what was done, where its block goes on from there (P2,
+    P17); for one that runs anew, whose inputs may differ, only as earlier steps (P16): done again, over its own."""
     anew = after_only | ({start} if all_items else set())
     for parts in _outcome_folders(old):
-        if parts[0] in anew and (_kept_outcome(old.joinpath(*parts)) or {}).get("outcome") != failkind.MAY_HAVE:
-            continue
-        new.joinpath(*parts).mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(old.joinpath(*parts, KEPT_OUTCOME), new.joinpath(*parts, KEPT_OUTCOME))
+        was, now = old.joinpath(*parts), new.joinpath(*parts)
+        names = [KEPT_OUTCOME, KEPT_STEPS, KEPT_EARLIER] if parts[0] not in anew else [KEPT_OUTCOME] if (
+            _kept_outcome(was) or {}).get("outcome") == failkind.MAY_HAVE else []
+        earlier = {(step["source"], step["target"]): step for step in _read_steps(was / KEPT_EARLIER) + _kept_steps(was)
+                   } if parts[0] in anew else {}
+        for name in [name for name in names if (was / name).exists()]:
+            now.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(was / name, now / name)
+        for step in earlier.values():
+            _add_step(now / KEPT_EARLIER, step)
     kept_files = [*old.glob(f"*/{KEPT_OUTPUTS}"), *old.glob(f"*/{KEPT_COOKIES}"),
                   *(f for f in old.glob(f"*/{KEPT_INPUTS}") if f.parent.name not in after_only),
                   *(f for f in [*old.glob(f"*/items/**/{KEPT_OUTPUTS}"), *old.glob(f"*/lines/**/{KEPT_OUTPUTS}")]
