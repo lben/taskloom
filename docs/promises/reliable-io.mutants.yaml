@@ -478,7 +478,7 @@ kinds:
       files (whether each is still there), never at the labels, so another label finds the same files.
     mutants:
       - taskloom.engine.xǁ_Runnerǁ_saved_try__mutmut_58
-      - taskloom.engine.xǁ_Runnerǁ_earlier_items__mutmut_34
+      - taskloom.engine.xǁ_Runnerǁ_earlier_items__mutmut_35
   - kind: A saved try's bookkeeping kept among its blocks' outputs
     why: >-
       With the prefix changed, a saved try's entries that are not outputs (how the block ended, whether its outputs were
@@ -493,7 +493,7 @@ kinds:
       The copies of the tables of one saved file are numbered 0, 1, 2...; a limit of 1,000,001 instead of 1,000,000
       differs only for a block that gave over a million tables in one output, far beyond any run (each is a file).
     mutants:
-      - taskloom.engine.x__carry_over__mutmut_66
+      - taskloom.engine.x__carry_over__mutmut_72
   - kind: The name of the folder the carried tables are linked into
     why: >-
       A carried-over table is hard-linked (or copied) to <run>/<block>/kept/<file>/<n>.parquet, and the path is written
@@ -501,8 +501,8 @@ kinds:
       "XXkeptXX" or "KEPT" is no block's folder nor clashes with one (a block's own folder holds attempt-N, items and
       lines).
     mutants:
-      - taskloom.engine.x__carry_over__mutmut_76
-      - taskloom.engine.x__carry_over__mutmut_77
+      - taskloom.engine.x__carry_over__mutmut_82
+      - taskloom.engine.x__carry_over__mutmut_83
   - kind: The path written for a table already gone when carried over
     why: >-
       A table whose file was cleaned up before the carry-over is marked with its old path so that using it is refused;
@@ -510,7 +510,7 @@ kinds:
       (_earlier_items, _saved_try look only at whether the file is there), and a refusal names the run whose files were
       cleaned up, never the path.
     mutants:
-      - taskloom.engine.x__carry_over__mutmut_70
+      - taskloom.engine.x__carry_over__mutmut_76
   - kind: Making Carry on the carry-on question's default button
     why: >-
       Without setDefaultButton, Qt picks the same one itself: as the question shows, its button box makes its first
@@ -527,7 +527,7 @@ kinds:
       before.
     mutants:
       - taskloom.engine.xǁ_Groupǁ__init____mutmut_26
-      - taskloom.engine.xǁ_Groupǁended__mutmut_83
+      - taskloom.engine.xǁ_Groupǁended__mutmut_89
       - taskloom.engine.xǁ_Groupǁpause__mutmut_4
       - taskloom.engine.xǁ_Groupǁresume__mutmut_4
   - kind: None for False in flags only tested for truth
@@ -695,7 +695,6 @@ kinds:
       These values are read only as true or false (whether a redirect was followed, whether the message was being sent,
       paramiko's allow_agent), and None is false as False is.
     mutants:
-      - taskloom.blocks.servers.xǁ_Redirectsǁ__init____mutmut_2
       - taskloom.ssh.x_connect__mutmut_30
   - kind: A header's name written in another case
     why: >-
@@ -814,7 +813,7 @@ kinds:
       no test can make happen on purpose. A pause and a resume that come back to back (a block's own Retry that waits 0
       seconds) do meet that way, and their test catches them counted down (the run never ends).
     mutants:
-      - taskloom.engine.xǁ_Groupǁended__mutmut_82
+      - taskloom.engine.xǁ_Groupǁended__mutmut_88
   - kind: Rounds.pause after Stop
     why: >-
       A block's own Retry wait pauses its item after Stop only when Stop comes in the instant between the block's failed

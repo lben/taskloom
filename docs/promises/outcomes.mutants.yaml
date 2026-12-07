@@ -380,15 +380,8 @@ kinds:
       Python finds a codec by its name in either case: "UTF-8" is the codec "utf-8", so a kept step is written as the
       same bytes and a kept outcome is read as the same text.
     mutants:
-      - taskloom.engine.x__add_step__mutmut_25
+      - taskloom.engine.x__add_step__mutmut_17
       - taskloom.engine.x__kept_outcome__mutmut_5
-  - kind: None in place of False for ensure_ascii
-    why: >-
-      json.dumps reads ensure_ascii only as true or false (json/__init__.py takes its fast path only when it is true,
-      and JSONEncoder picks its string encoder by "if self.ensure_ascii"): None writes a kept step as the same text as
-      False, for every step.
-    mutants:
-      - taskloom.engine.x__add_step__mutmut_18
   - kind: One part or two parts of a folder are both inside a group
     why: >-
       outcomes reads only the folders _outcome_folders gives, whose parts are 1, 4, 7, ... long ((block,), or (group,
@@ -410,7 +403,7 @@ kinds:
       (_attempt); None and False both read as false there, so a block that ends within the grace after its Timeout gives
       its result either way.
     mutants:
-      - taskloom.engine.xǁContextǁ__init____mutmut_28
+      - taskloom.engine.xǁContextǁ__init____mutmut_27
   - kind: Nothing for the Log yet, as an empty text in place of None
     why: >-
       In _told_outcome, said is read only by "if said:" (and, when true, as the Log's words); it stays as set at first
@@ -426,7 +419,7 @@ kinds:
     mutants:
       - taskloom.engine.xǁ_Runnerǁ_keep_outcome__mutmut_15
       - taskloom.engine.xǁ_Runnerǁ_keep_outcome__mutmut_17
-      - taskloom.engine.xǁ_Runnerǁ_keep_outcome__mutmut_24
+      - taskloom.engine.xǁ_Runnerǁ_keep_outcome__mutmut_20
   - kind: Kept steps another program has open, which only Windows keeps from removal
     why: >-
       On Linux, where mutation testing runs, a file is removed even while another program has it open (unlink does not
@@ -439,3 +432,22 @@ kinds:
     mutants:
       - taskloom.engine.x__forget__mutmut_3
       - taskloom.engine.x__forget__mutmut_4
+  - kind: A cut line is always a steps file's last piece
+    why: >-
+      _read_steps reads whole lines only (split(b"\n")[:-1]); _add_step writes each step as one line ending in "\n", so
+      the only line json.loads refuses is a cut one; it is always the last (_carry_over carries whole lines only, so a
+      later try never appends after a cut one), so there is no line after it for continue to read and break to skip.
+    mutants:
+      - taskloom.engine.x__read_steps__mutmut_9
+  - kind: The verb of a block whose kind is not known
+    why: >-
+      may_repeat lists only blocks the run takes part in; one of a kind the registry does not know cannot take part:
+      validate refuses it (flow.py:746) before may_repeat is called (run_flow: engine.py:455, then _by_hand at 462; the
+      editor: _ready_to_run, window.py:1553, before _repeat_question), and every kind the registry knows is a Block
+      (registry.py:42), which has again_verb (block.py:329): the default "Run" is never read.
+    mutants:
+      - taskloom.engine.x_may_repeat__mutmut_78
+      - taskloom.engine.x_may_repeat__mutmut_81
+      - taskloom.engine.x_may_repeat__mutmut_85
+      - taskloom.engine.x_may_repeat__mutmut_86
+      - taskloom.engine.x_may_repeat__mutmut_87
