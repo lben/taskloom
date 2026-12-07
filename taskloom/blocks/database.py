@@ -107,7 +107,7 @@ class RunQuery(Block):
                                 self.config.connection)
         except Exception as e:  # nothing was sent yet; a wrong password can never work
             why = _refused(e)
-            raise _marked(e, failkind.NEVER if why else failkind.UNSENT, why or "")
+            raise _marked(e, failkind.NEVER if why else failkind.LATER, why or "")
         try:
             ctx.check_cancelled()  # told to stop while it logged in: nothing is sent, and the connection is closed
             if self.changes_outside(vars(self.config)):

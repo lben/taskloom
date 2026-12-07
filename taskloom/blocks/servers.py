@@ -545,8 +545,6 @@ def _payload(call: _Call) -> tuple[bytes | None, str | None]:
 
 
 class _NoRedirects(urllib.request.HTTPRedirectHandler):
-    followed = False
-
     def redirect_request(self, *args, **kw):
         return None  # (urllib then gives the redirect as the answer)
 
@@ -564,11 +562,9 @@ class _Redirects(urllib.request.HTTPRedirectHandler):
 
     def __init__(self, credentials: set):
         self.credentials = credentials
-        self.followed = False  # (then the first request was sent and answered)
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         new = super().redirect_request(req, fp, code, msg, headers, newurl)
-        self.followed = self.followed or new is not None
         if new is not None and _place(new.full_url) != _place(req.full_url):
             new.headers = {k: v for k, v in new.headers.items() if k.lower() not in self.credentials}
         return new
@@ -646,15 +642,15 @@ def _send(call: _Call, data: bytes | None, content_type: str | None, follow: boo
         with response:
             return response.status, response.reason, response.headers, response.read(), response.geturl()
     except urllib.error.URLError as e:  # (before the request went: nothing was sent, but after a redirect)
-        kind = failkind.LATER if redirects.followed else failkind.UNSENT
         if isinstance(e.reason, ssl.SSLCertVerificationError):
             raise failkind.mark(Failed(
                 f"{where}: its certificate is not trusted ({e.reason.verify_message}): set CA certificate file to the "
-                "certificate of the authority that signed it, or tick Don't verify certificates"), kind) from None
+                "certificate of the authority that signed it, or tick Don't verify certificates"),
+                failkind.LATER) from None
         if isinstance(e.reason, TimeoutError):  # (connecting, or sending the request, took longer)
-            raise failkind.mark(Failed(f"no answer from {where} within {timeout:g} s"), kind) from None
+            raise failkind.mark(Failed(f"no answer from {where} within {timeout:g} s"), failkind.LATER) from None
         raise failkind.mark(Failed(f"could not reach {where}: {getattr(e.reason, 'strerror', None) or e.reason}"),
-                            kind) from None
+                            failkind.LATER) from None
     except TimeoutError:  # (waiting for the answer, or for its next part)
         raise Failed(f"no answer from {where} within {timeout:g} s") from None
     except (http.client.HTTPException, OSError) as e:

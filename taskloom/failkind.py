@@ -1,5 +1,5 @@
 """What kind of error a block's failure is, which says whether another try can help: one that can never work (a
-wrong setting, a refused password), one that may pass later (the default), or one before anything was sent. And,
+wrong setting, a refused password) or one that may pass later (the default). And,
 for a block that may change something outside, how far its failed try got (its outcome): nothing done, part done,
 or it may have happened."""
 
@@ -7,7 +7,6 @@ from __future__ import annotations
 
 NEVER = "can never work"
 LATER = "may pass later"
-UNSENT = "nothing sent yet"
 
 # Whys of errors that can never work: a setting the block cannot do without (a connection or a secret that is not
 # there); a setting that is wrong (e.g. a placeholder that cannot be filled in).

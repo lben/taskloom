@@ -122,9 +122,7 @@ def send(conn: dict, msg: EmailMessage, timeout: float = 60, sending=None) -> di
     except Exception as e:
         if refused is not None:  # accepted: only the goodbye failed
             return refused
-        if not (server and server.began):
-            failkind.mark(e, failkind.UNSENT)
-        elif not server.ended or isinstance(e, smtplib.SMTPResponseException):
+        if server and server.began and (not server.ended or isinstance(e, smtplib.SMTPResponseException)):
             failkind.mark(e, failkind.LATER, outcome=failkind.NOTHING_DONE)
         raise
 

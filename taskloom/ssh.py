@@ -44,8 +44,6 @@ def connect(conn: dict, home, timeout: float = 20) -> paramiko.SSHClient:
         )
     except paramiko.AuthenticationException as e:
         raise failkind.mark(e, failkind.NEVER, "a wrong password or key")
-    except Exception as e:  # (refused, cut before the login, a changed host key)
-        raise failkind.mark(e, failkind.UNSENT)
     return client
 
 
