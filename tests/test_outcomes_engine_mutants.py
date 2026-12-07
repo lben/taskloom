@@ -470,11 +470,11 @@ def test_running_again_by_hand_is_refused_naming_what_a_first_block_may_have_sen
     with_outside(env.root)
     flow = write_flow(env.root, {"send": outside("café")}, [])
     plan(env.root, {"café/None": ["may"]})
-    first = cli(env, flow, code=EXIT_FAILED)
+    first = cli(env, flow, code=EXIT_FAILED, encoding="utf-8")
     failed_run = env.last_run()[0]
     assert env.block_status(failed_run).get("send") == "needs you", first.stdout[-3000:] + first.stderr[-3000:]
 
-    result = cli(env, flow, "--from", "send", "--inputs-from", failed_run, code=EXIT_INVALID)
+    result = cli(env, flow, "--from", "send", "--inputs-from", failed_run, code=EXIT_INVALID, encoding="utf-8")
 
     told = result.stdout + result.stderr
     assert re.search(r"^  send: " + re.escape(what("café/None")) + r" at \d\d:\d\d$", told, re.M), told
