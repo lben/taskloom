@@ -275,7 +275,7 @@ def _plan(config, move: bool, src_fs, src_where: str, dst_fs, dst_where: str, do
 def _check(config, same_place: str | None, dst_fs, pairs: list, before: dict, own: set):
     """Refuses a copy or move that would lose files, before anything is copied. `same_place`: where both Source and
     Destination are, None when apart; `before`: {file: its step} of the earlier tries; `own`: the targets its tries
-    wrote in an earlier run (ctx.earlier), which it does again."""
+    wrote: its earlier tries (ctx.done), and those of an earlier run it does again (ctx.earlier)."""
     if same_place:
         same = [t for f, t in pairs if _same_file(same_place, dst_fs, f, t)]
         if same:  # writing a file onto itself would empty it (and a move would then delete it)
@@ -314,7 +314,7 @@ def _copy(ctx, config, move: bool) -> list[str]:
         pairs = [pair for _, _, files in plan for pair in files]
         before = {s["source"]: s["step"] for s in ctx.done}
         _check(config, src_where if src_where == dst_where else None, dst_fs, pairs, before,
-               {s["target"] for s in ctx.earlier})
+               {s["target"] for s in [*ctx.done, *ctx.earlier]})
         for folder in folders:
             dst_fs.makedirs(folder)
         for match, is_folder, files in plan:
