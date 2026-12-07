@@ -13,6 +13,7 @@ import pytest
 POSIX = pytest.mark.skipif(sys.platform == "win32", reason="POSIX file permissions and links")
 # Root may write to read-only files and folders, so permission failures cannot happen for it.
 PERMISSIONS = pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0, reason="POSIX permissions, not as root")
+BACKSLASH_NAMES = pytest.mark.skipif(sys.platform == "win32", reason="a name on Windows cannot hold a backslash")
 
 
 def run(env, text):
@@ -580,6 +581,33 @@ def test_a_pattern_that_finds_several_files_sent_to_a_file_path_loses_nothing(en
         assert {"first", "second"} <= arrived, "reported success, but one file was written over the other"
 
 
+# A folder's files whose names hold a backslash, as Linux, macOS and every server allow: one at its top, one deeper.
+BACKSLASHED = {"a\\b.txt": "ab", "sub/c\\d.txt": "cd"}
+
+
+@BACKSLASH_NAMES
+@pytest.mark.parametrize("block", ["files.copy", "files.move"])
+def test_a_folder_holding_names_with_a_backslash_arrives_with_those_names(env, block):
+    """A folder goes with everything in it (the guide). On Linux and macOS a backslash is a character of a name, never
+    a folder separator: a\\b.txt arrives as that one file, not as b.txt in a new folder a."""
+    make(env.root, {f"app/{rel}": text for rel, text in BACKSLASHED.items()})
+    result, _ = run(env, f"""
+        blocks:
+          step:
+            type: {block}
+            config: {{source: app, destination: "backup/"}}
+    """)
+
+    assert result.returncode == 0, result.stderr
+    assert tree(env.root / "backup" / "app") == BACKSLASHED
+    assert not (env.root / "backup" / "app" / "a").exists()
+    assert not (env.root / "backup" / "app" / "sub" / "c").exists()
+    if block == "files.move":
+        assert not (env.root / "app").exists()
+    else:
+        assert tree(env.root / "app") == BACKSLASHED
+
+
 # --- Delete Files ----------------------------------------------------------------------------------------
 
 
@@ -788,6 +816,27 @@ def test_folders_with_subfolders_spaces_and_unicode_to_and_from_a_server(env, se
     assert not (server.home_path / "deploy").exists()
     uploaded = output(env, run_id, "upload", "files")  # one entry per file sent, each ending in its path
     assert sorted(u.rsplit("Site Files/", 1)[-1] for u in uploaded) == sorted(site), uploaded
+
+
+@BACKSLASH_NAMES
+@pytest.mark.parametrize("upload", [True, False], ids=["to_a_server", "from_a_server"])
+def test_a_folder_holding_names_with_a_backslash_goes_to_and_from_a_server_with_those_names(env, server, upload):
+    """A server's names are POSIX names, in which a backslash is a character: a folder copied to or from a server
+    arrives with everything in it (the guide), a\\b.txt as that one file, not as b.txt in a new folder a."""
+    here, there = (env.root, server.home_path) if upload else (server.home_path, env.root)
+    make(here, {f"app/{rel}": text for rel, text in BACKSLASHED.items()})
+    config = ('{source: app, destination_server: appserver, destination: "~/backup/"}' if upload
+              else '{source_server: appserver, source: "~/app", destination: "backup/"}')
+    result, _ = run(env, f"""
+        blocks:
+          copy:
+            type: files.copy
+            config: {config}
+    """)
+
+    assert result.returncode == 0, result.stderr
+    assert tree(there / "backup" / "app") == BACKSLASHED
+    assert not (there / "backup" / "app" / "a").exists()
 
 
 @POSIX
