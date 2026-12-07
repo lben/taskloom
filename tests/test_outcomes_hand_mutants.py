@@ -12,19 +12,30 @@ do it again:", a line for each block ("  send: <what> at 09:02"; "  item 3, send
 a line, named as the Merger names its lines, or by its number when the flow has fewer lines now), then the flags.
 """
 
+import datetime as dt
+import errno
 import os
 import re
+import sys
+import time
 
 import pytest
 import test_outcomes_hand
+from PySide6.QtCore import Qt
+from PySide6.QtTest import QTest
 from test_group_modes import EACH_LINE, LOOP, MANUAL, MERGER, SPLITTER, each_line_flow, failed_entries, home_of, plan, \
     python, rounds, run, runs_of, starts, write_flow
 from test_outcomes_engine import ITEMS_IN, finished, items_of, loop, outside, run_outside, sent_between, what, \
     with_outside
-from test_outcomes_hand import CHECK, EXIT_INVALID, EXIT_OK, cli, copy_flow, dropped_run, listed, refusal, \
-    send_block, sent
+from test_outcomes_hand import CHANGED, CHECK, EXIT_FAILED, EXIT_INVALID, EXIT_OK, SOURCES, Unreadable, a_pipe_at_3, \
+    cli, copied, copy_block, copy_flow, crashed_while_copying_3, dropped_run, listed, refusal, send_block, sent, start
 
+from taskloom.config import Home
 from taskloom.history import History
+from tests.test_carry_on import CANCEL, CARRY_ON, right_click_loop
+from tests.test_delete_user_block import editor_with
+from tests.test_outcomes_editor import answering_in_turn
+from tests.test_paths_editor_editing import taskloom as editor_taskloom
 
 mailer = test_outcomes_hand.mailer  # (a fixture of these tests: the mail server, the connection `mailer`)
 
@@ -412,14 +423,18 @@ def test_with_no_repeat_the_send_left_needs_you_in_the_log_its_event_and_the_run
 @pytest.mark.invariant("RL-15")
 def test_on_a_computer_whose_encoding_is_not_utf_8_running_again_by_hand_still_asks_about_the_email(env, mailer):
     """RL-15: the computer's own encoding is not UTF-8 (plain ASCII here). The mail server took the email "Café" and
-    closed without an answer; `taskloom run --from send` is refused, naming "Café" as it is; nothing is sent."""
+    closed without an answer; `taskloom run --from send` is refused, naming "Café" as it is; nothing is sent. (Its
+    output is set to UTF-8, and read as UTF-8 here: the test's own Python may not be in UTF-8 mode.)"""
     env.env = {**env.env, "LC_ALL": "C", "LANG": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0",
                "PYTHONIOENCODING": "utf-8"}
     flow = write_flow(env.root, {"manual": MANUAL, "send": send_block(subject="Café")}, ["manual.start -> send.after"])
-    failed_run, begun, ended = dropped_run(env, mailer, flow, ["drop"])
+    mailer.plan = ["drop"]
+    begun = dt.datetime.now()
+    cli(env, flow, code=EXIT_FAILED, encoding="utf-8")
+    failed_run, ended = env.last_run()[0], dt.datetime.now()
     connections = mailer.connections
 
-    result = cli(env, flow, "--from", "send", "--inputs-from", failed_run)
+    result = cli(env, flow, "--from", "send", "--inputs-from", failed_run, encoding="utf-8")
 
     lines = refusal(result, failed_run)
     assert len(lines) == 1, lines
@@ -491,3 +506,170 @@ def test_copy_files_copies_a_file_whose_name_is_not_utf_8_and_keeps_it_as_a_step
 
     assert result.returncode == EXIT_OK, result.stdout[-3000:] + result.stderr[-3000:]
     assert sorted(os.listdir(env.root / "out")) == sorted(["1.csv", "2.csv", name])
+
+
+# --- kept steps: a line a crash cut short, a file another program has open -------------------------------------------
+
+def crashed_while_reading(env, flow, pipe, *args) -> int:
+    """`taskloom run <flow> <args>`, its process killed while its copy reads `pipe` (a named pipe the test holds open
+    with nothing written, as tests/test_outcomes_hand.py's crashed_while_copying_3): that run."""
+    proc, log = start(env, flow, *args)
+    end, give_up = None, time.monotonic() + 90
+    try:
+        while end is None and proc.poll() is None and time.monotonic() < give_up:
+            try:  # opens only once copy has the pipe open to read it
+                end = os.open(pipe, os.O_WRONLY | os.O_NONBLOCK)
+            except OSError as e:
+                if e.errno != errno.ENXIO:  # (ENXIO: no reader yet)
+                    raise
+                time.sleep(0.02)
+    finally:
+        proc.kill()
+        proc.wait(30)
+        if end is not None:
+            os.close(end)
+    assert end is not None, f"copy never read {pipe.name}:\n" + log.read_text(encoding="utf-8")[-3000:]
+    return env.last_run()[0]
+
+
+@pytest.mark.invariant("RL-14")
+@pytest.mark.skipif(sys.platform == "win32", reason="holds the copy with a named pipe (POSIX only)")
+def test_carrying_on_twice_after_a_crash_cut_the_last_kept_step_short_copies_only_the_rest(env):
+    """P17 (RL-14), twice: Copy Files (Overwrite on) copies in/1.csv to in/5.csv; the computer goes off as it keeps
+    the step of 2.csv, so that line is cut short (here: the run process is killed while copy reads 3.csv, and its
+    kept steps lose their last 10 bytes). Carrying on by hand copies 2.csv again (its step was lost) and 3.csv, and is
+    killed while it reads 4.csv; the sources of 1.csv to 3.csv change since. Carrying on from that run copies 4 and 5
+    only: out/1.csv to out/3.csv keep what was copied first."""
+    pipe = a_pipe_at_3(env.root)
+    flow = copy_flow(env.root, overwrite=True)
+    first = crashed_while_copying_3(env, flow, pipe)
+    steps = Home(env.home).runs_dir / str(first) / "copy" / "steps.jsonl"
+    kept = steps.read_bytes()
+    assert kept.count(b"\n") == 2 and kept.endswith(b"\n"), kept  # (1.csv's line, 2.csv's line)
+    steps.write_bytes(kept[:-10])
+    pipe.unlink()
+    (env.root / "in" / "3.csv").write_text("three", encoding="utf-8")
+    (env.root / "in" / "4.csv").unlink()
+    os.mkfifo(env.root / "in" / "4.csv")
+    second = crashed_while_reading(env, flow, env.root / "in" / "4.csv", "--from", "copy", "--inputs-from", first)
+    assert copied(env.root) == {"1.csv": "one", "2.csv": "two", "3.csv": "three"}
+    (env.root / "in" / "4.csv").unlink()
+    (env.root / "in" / "4.csv").write_text("four", encoding="utf-8")
+    for name in ("1.csv", "2.csv", "3.csv"):
+        (env.root / "in" / name).write_text(CHANGED, encoding="utf-8")
+
+    result = cli(env, flow, "--from", "copy", "--inputs-from", second)
+
+    assert copied(env.root) == SOURCES, result.stdout[-3000:] + result.stderr[-3000:]
+    assert result.returncode == EXIT_OK, result.stdout[-3000:] + result.stderr[-3000:]
+
+
+def waiting_copy_flow(folder):
+    """manual -> wait (a Python Code block that waits, at most 60 s, for the file `go` in `folder`) -> copy (Copy
+    Files, Overwrite on, in/*.csv to out/)."""
+    go = (folder / "go").as_posix()
+    wait = python(f"import pathlib, time\ngo = pathlib.Path({go!r})\nend = time.monotonic() + 60\n"
+                  "while not go.exists() and time.monotonic() < end:\n    time.sleep(0.05)\noutput = go.exists()",
+                  inputs=(), x=-300)
+    return write_flow(folder, {"manual": MANUAL, "wait": wait, "copy": copy_block(folder, overwrite=True)},
+                      ["manual.start -> wait.after", "wait.output -> copy.after"])
+
+
+@pytest.mark.invariant("RL-14")
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows keeps a file another program has open from removal")
+def test_on_windows_a_run_whose_earlier_steps_another_program_has_open_works_and_leaves_that_file_empty(env):
+    """P16 (RL-14), on Windows: Copy Files failed part way (in/3.csv could not be read; 1.csv and 2.csv copied).
+    `taskloom run --from wait` runs copy anew, keeping what it did then as earlier steps in its folder in the new run;
+    another program has that file open as copy works, so Windows cannot remove it: the run works, out/ holds the five
+    files, and the file is left empty (no step in it for anything to read)."""
+    (env.root / "in").mkdir()
+    for name, text in SOURCES.items():
+        (env.root / "in" / name).write_text(text, encoding="utf-8")
+    (env.root / "go").write_text("", encoding="utf-8")
+    flow = waiting_copy_flow(env.root)
+    locked = Unreadable(env.root / "in" / "3.csv")
+    try:
+        cli(env, flow, code=EXIT_FAILED)
+    finally:
+        locked.release()
+    first = env.last_run()[0]
+    (env.root / "go").unlink()
+    runs = Home(env.home).runs_dir
+    proc, log = start(env, flow, "--from", "wait", "--inputs-from", first)
+    try:
+        give_up, earlier = time.monotonic() + 60, None
+        while earlier is None and proc.poll() is None and time.monotonic() < give_up:
+            earlier = next((p for p in runs.glob("*/copy/earlier.jsonl") if p.parts[-3] != str(first)), None)
+            time.sleep(0.02)
+        assert earlier is not None, "no earlier steps were kept:\n" + log.read_text(encoding="utf-8")[-3000:]
+        with earlier.open("rb") as held:
+            (env.root / "go").write_text("", encoding="utf-8")
+            code = proc.wait(90)
+            left = held.read()
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(30)
+
+    assert code == EXIT_OK, log.read_text(encoding="utf-8")[-3000:]
+    assert copied(env.root) == SOURCES
+    assert left == b"", left
+
+
+# --- the editor's question before trying again (RL-15) ---------------------------------------------------------------
+
+POSTER_BLOCK = '''
+from taskloom import Block, ports
+from taskloom.engine import Failed
+
+
+class Poster(Block):
+    type_id = "test.poster"
+    title = "Poster"
+    description = "A block of the user's own that posts what it gets somewhere; here no answer comes."
+    inputs = {"input": ports.Any(required=False)}
+    outputs = {"output": ports.Any()}
+
+    @classmethod
+    def changes_outside(cls, config) -> bool:
+        return True
+
+    def run(self, ctx, input=None):
+        ctx.began_sending(f"the order {input} may already have been posted")
+        raise Failed("no answer came")
+'''
+
+
+POST_LINES = ["each.item -> post.input", "post.output -> each.result"]
+
+
+@pytest.mark.invariant("RL-15")
+def test_carrying_a_loop_on_asks_nothing_about_a_block_inside_it_whose_lines_were_deleted_since(win, qtbot, tmp_path):
+    """RL-15, in the editor: the flow manual -> make (["a"]) -> each (a Loop), inside it post (the user's own block
+    Poster: it may post its item, and no answer comes) is open in the editor; a run started outside it (`taskloom
+    run`, as the scheduler's) leaves item 1 needing you: its post may already have happened. Since, post's lines were
+    deleted (Delete): left in the Loop connected to nothing, it is off, and carrying the Loop on does not run it.
+    Right-click the Loop > Run from this block on > Carry on asks only that: nothing about doing post again, which
+    this run would not do; the run goes on, post not in it."""
+    mine = editor_with(qtbot, win, {"poster.py": POSTER_BLOCK})
+    tab = mine.open_flow(write_flow(tmp_path, {
+        "manual": MANUAL, "make": python("output = ['a']", inputs=(), x=-600),
+        "each": {"type": LOOP, "config": {"at_the_same_time": 1}, "ui": {"x": -300, "y": 0}},
+        "post": {"type": "test.poster", "inside": "each", "ui": {"x": -240, "y": 100}},
+    }, ["manual.start -> make.after", "make.output -> each.items", *POST_LINES]))
+    first = editor_taskloom(mine, "run", tab.doc.path)
+    assert first.returncode == EXIT_FAILED, first.stdout[-3000:] + first.stderr[-3000:]
+    qtbot.waitUntil(lambda: tab.result_run("each") is not None, timeout=10_000)
+    tab.scene.clearSelection()
+    for line in tab.scene.edge_items:
+        line.setSelected(line.text in POST_LINES)
+    tab.view.setFocus()
+    QTest.keyClick(tab.view, Qt.Key_Delete)
+    assert "post" in tab.doc.blocks and not set(POST_LINES) & set(tab.doc.data["edges"]), tab.doc.data["edges"]
+
+    with answering_in_turn(CARRY_ON, CANCEL) as asked:
+        step = right_click_loop(mine, qtbot, tab)
+
+    assert len(asked) == 1 and asked[0]["text"].startswith("each did not finish all its items in run #1"), asked
+    assert step.status not in ("refused", None), step
+    assert not [line for line in step.log if "[post]" in line], step.log

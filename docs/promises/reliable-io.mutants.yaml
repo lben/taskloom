@@ -35,6 +35,7 @@ scope:
         - tests/test_reliable_io_limits_mutants.py -k million_seconds
         - tests/test_group_random.py -k t2_
         - tests/test_outcomes_engine.py -k "p10_ or p11_ or p12_ or p14_ or s4_ or s6_"
+        - tests/test_outcomes_reliable_io_mutants.py -k second_try
     # The errors that are not tried again, and what a block that failed is told (RL-5, RL-6).
     - mutate:
         - taskloom/failkind.py
@@ -58,6 +59,7 @@ scope:
         - tests/test_reliable_io_errors_mutants.py -k "cannot_be_filled or empty_source or missing_connection_or_secret or its_own_cause or remote_process"
         - tests/test_outcomes_engine.py -k "p3_ or p6_ or p9_ or s1_ or s7_"
         - tests/test_outcomes_blocks.py -k "o1_ or o3_ or o7_ or o8_"
+        - tests/test_outcomes_reliable_io_mutants.py -k no_outcome
     # Run Query: which of its errors are tried again, and its Timeout (RL-5, RL-11, RL-12).
     - mutate:
         - taskloom/blocks/database.py _refused
@@ -142,6 +144,8 @@ scope:
         - tests/test_reliable_io_errors_mutants.py -k "(api or post or session or answer_took or certificate_not_trusted or dont_verify or server_that or ftp) and not seconds"
         - tests/test_reliable_io_errors_mutants.py -k "api_connection and seconds"
         - tests/test_outcomes_blocks.py -k "o4_ or o5_ or o6_ or s8_ or s9_ or s10_"
+        - tests/test_outcomes_servers_mutants.py -k "post_refused or 408_or_600 or never_takes or took_past_its_timeout"
+        - tests/test_outcomes_blocks_mutants.py -k post_over_https
         - tests/test_outcomes_engine.py -k "s1_ or s2_ or s3_ or s7_"
     # What the Log says of a group's tries, waits and ends (RL-6).
     - mutate:
@@ -160,6 +164,7 @@ scope:
         - tests/test_reliable_io_driver_mutants.py
         - tests/test_reliable_io_progress_order.py
         - tests/test_outcomes_engine.py -k "p10_ or p11_ or p12_ or p14_ or s4_"
+        - tests/test_outcomes_reliable_io_mutants.py -k "second_try or give_up_time"
     # The one driver of a group's rounds: places, waits, a block's own Retry inside an item, Stop (RL-1 to RL-4,
     # RL-8 to RL-10).
     - mutate:
@@ -193,6 +198,7 @@ scope:
         - tests/test_reliable_io_wave2_group_mutants.py -k "own_retry or give_up or waits_0_seconds"
         - tests/test_outcomes_engine.py -k "p4_ or p5_ or p10_ or p11_ or p12_ or p14_ or s4_ or s6_"
         - tests/test_outcomes_gaps.py -k p10_p11_p12
+        - tests/test_outcomes_reliable_io_mutants.py -k "second_try or inner_loop or no_repeat_on_a_loop"
     # A Loop's items (RL-1 to RL-4). Of test_loop_container, all but its guide test, which reads README.md: the
     # mutation folder holds docs/ but no README.md.
     - mutate:
@@ -208,6 +214,7 @@ scope:
         - tests/test_reliable_io_loop_mutants.py
         - tests/test_outcomes_engine.py -k "p10_ or p11_ or p12_ or p14_"
         - tests/test_outcomes_hand.py -k item_2
+        - tests/test_outcomes_reliable_io_mutants.py -k no_repeat_on_a_loop
     # A Splitter's lines, and what a Merger joining them passes on (RL-1 to RL-4).
     - mutate:
         - taskloom/engine.py _Runner.run
@@ -229,6 +236,7 @@ scope:
         - tests/test_lines.py
         - tests/test_reliable_io_driver_mutants.py
         - tests/test_group_resume.py -k line_tried_again
+        - tests/test_outcomes_reliable_io_mutants.py -k joining_lines
     # A Merger's each-line runs (RL-1 to RL-4, RL-18).
     - mutate:
         - taskloom/engine.py _Runner._run_per_line
@@ -242,6 +250,7 @@ scope:
         - tests/test_group_resume.py -k "j7 or each_line_merger"
         - tests/test_reliable_io_merger_mutants.py
         - tests/test_reliable_io_wave2_runner_mutants.py -k without_a_y
+        - tests/test_outcomes_reliable_io_mutants.py -k no_repeat_on_a_merger
     # Carrying on from a Loop: which items did not finish, and where each stopped (RL-17).
     - mutate:
         - taskloom/engine.py unfinished_items
@@ -262,6 +271,7 @@ scope:
         - tests/test_reliable_io_wave2_runner_mutants.py -k carry_on_question
         - tests/test_outcomes_hand.py
         - tests/test_outcomes_editor.py -k "crash_in_a_loop or carrying_on_a_loop or stop_while_an_item_posts"
+        - tests/test_outcomes_reliable_io_mutants.py -k "carrying or only_the_block_before or part_done_again"
     # Carrying on from a Loop in the editor: the question, and a run a crash ended (RL-17).
     - mutate:
         - taskloom/editor/window.py MainWindow.rerun_block
@@ -410,15 +420,15 @@ kinds:
       against 0; 2 is after 0 too), then by the order they ended in this run. That place in the order is different for
       every line, so the third part of the key is never compared: "XXXX" there instead of "" changes no order.
     mutants:
-      - taskloom.engine.xǁ_Runnerǁ_lines_arriving__mutmut_37
-      - taskloom.engine.xǁ_Runnerǁ_lines_arriving__mutmut_40
+      - taskloom.engine.xǁ_Runnerǁ_lines_arriving__mutmut_48
+      - taskloom.engine.xǁ_Runnerǁ_lines_arriving__mutmut_51
   - kind: The same text for every line in line order's sort key
     why: >-
       With Runs again in set to line order, the middle part of the sort key of the lines that did not end in this run is
       the same text for each of them ("" or "XXXX"), so it never decides their order: their place on the canvas does, as
       before.
     mutants:
-      - taskloom.engine.xǁ_Runnerǁ_lines_arriving__mutmut_50
+      - taskloom.engine.xǁ_Runnerǁ_lines_arriving__mutmut_61
   - kind: Looking for the runs kept from an earlier run when the Merger was given no inputs
     why: >-
       Not run from the Merger (or only it), no line has an output yet when it starts, and a run is kept from the run
@@ -467,7 +477,7 @@ kinds:
       _table_files gives each table's file by where it is (output.parts[0], result...); these callers look only at the
       files (whether each is still there), never at the labels, so another label finds the same files.
     mutants:
-      - taskloom.engine.xǁ_Runnerǁ_saved_try__mutmut_41
+      - taskloom.engine.xǁ_Runnerǁ_saved_try__mutmut_58
       - taskloom.engine.xǁ_Runnerǁ_earlier_items__mutmut_34
   - kind: A saved try's bookkeeping kept among its blocks' outputs
     why: >-
@@ -483,7 +493,7 @@ kinds:
       The copies of the tables of one saved file are numbered 0, 1, 2...; a limit of 1,000,001 instead of 1,000,000
       differs only for a block that gave over a million tables in one output, far beyond any run (each is a file).
     mutants:
-      - taskloom.engine.x__carry_over__mutmut_20
+      - taskloom.engine.x__carry_over__mutmut_66
   - kind: The name of the folder the carried tables are linked into
     why: >-
       A carried-over table is hard-linked (or copied) to <run>/<block>/kept/<file>/<n>.parquet, and the path is written
@@ -491,8 +501,8 @@ kinds:
       "XXkeptXX" or "KEPT" is no block's folder nor clashes with one (a block's own folder holds attempt-N, items and
       lines).
     mutants:
-      - taskloom.engine.x__carry_over__mutmut_30
-      - taskloom.engine.x__carry_over__mutmut_31
+      - taskloom.engine.x__carry_over__mutmut_76
+      - taskloom.engine.x__carry_over__mutmut_77
   - kind: The path written for a table already gone when carried over
     why: >-
       A table whose file was cleaned up before the carry-over is marked with its old path so that using it is refused;
@@ -500,7 +510,7 @@ kinds:
       (_earlier_items, _saved_try look only at whether the file is there), and a refusal names the run whose files were
       cleaned up, never the path.
     mutants:
-      - taskloom.engine.x__carry_over__mutmut_24
+      - taskloom.engine.x__carry_over__mutmut_70
   - kind: Making Carry on the carry-on question's default button
     why: >-
       Without setDefaultButton, Qt picks the same one itself: as the question shows, its button box makes its first
@@ -508,7 +518,7 @@ kinds:
       Carry on is drawn as the default, has the focus, and Enter answers it, in the Windows and the Mac button layout
       alike (seen offscreen in both, and the editor test that presses Enter passes against this mutant).
     mutants:
-      - taskloom.editor.window.xǁMainWindowǁ_which_items__mutmut_55
+      - taskloom.editor.window.xǁMainWindowǁ_which_items__mutmut_70
   - kind: the driver's change counter only has to change
     why: >-
       A group's version tells its waiting driver that a try ended, paused or resumed: the driver only compares it with
@@ -516,8 +526,8 @@ kinds:
       end, a pause or a resume, still changes it at every one of those, so the driver wakes and goes on exactly as
       before.
     mutants:
-      - taskloom.engine.xǁ_Groupǁ__init____mutmut_23
-      - taskloom.engine.xǁ_Groupǁended__mutmut_71
+      - taskloom.engine.xǁ_Groupǁ__init____mutmut_26
+      - taskloom.engine.xǁ_Groupǁended__mutmut_83
       - taskloom.engine.xǁ_Groupǁpause__mutmut_4
       - taskloom.engine.xǁ_Groupǁresume__mutmut_4
   - kind: None for False in flags only tested for truth
@@ -527,9 +537,9 @@ kinds:
       not started" by the stuck-run safety net) are only ever tested with if, not or and; None is false there just as
       False is, so every branch goes the same way and nothing the run does or says changes.
     mutants:
-      - taskloom.engine.xǁ_Groupǁ__init____mutmut_24
+      - taskloom.engine.xǁ_Groupǁ__init____mutmut_27
       - taskloom.engine.xǁ_Groupǁdrive__mutmut_38
-      - taskloom.rounds.xǁRoundsǁ__init____mutmut_15
+      - taskloom.rounds.xǁRoundsǁ__init____mutmut_16
       - taskloom.engine.xǁ_Runnerǁ_start_lines__mutmut_102
   - kind: the idle driver's timeout is only a fallback
     why: >-
@@ -556,44 +566,38 @@ kinds:
       and the item's record says failed for every other status, so spelling it otherwise ("XXfailedXX", "FAILED")
       changes nothing, nor does the line's failed status spelled so.
     mutants:
-      - taskloom.engine.xǁ_Runnerǁ_try__mutmut_2
-      - taskloom.engine.xǁ_Runnerǁ_try__mutmut_3
-      - taskloom.engine.xǁ_Runnerǁ_try_line__mutmut_2
-      - taskloom.engine.xǁ_Runnerǁ_try_line__mutmut_3
       - taskloom.engine.xǁ_Runnerǁ_try_line__mutmut_20
       - taskloom.engine.xǁ_Runnerǁ_try_line__mutmut_21
   - kind: only after a bug of Taskloom's
     why: >-
-      These differ only when a try's own code raised (not a block: a bug of Taskloom's, caught so that nothing waits for
-      it forever): the record kept with no result, the crash noted as None. The run then fails with that crash in either
-      case; no flow can make it happen.
+      _Group.ended has two callers, _try and _try_line, and both pass the wait _failed_why gives; its default (0.0 or
+      1.0) is taken only when that call never came, because the try's own code raised (a bug of Taskloom's). The run
+      then fails with that crash in either case; no flow can make it happen.
     mutants:
-      - taskloom.engine.xǁ_Groupǁended__mutmut_29
+      - taskloom.engine.xǁ_Groupǁended__mutmut_37
       - taskloom.engine.xǁ_Runnerǁ_try__mutmut_49
+      - taskloom.engine.xǁ_Groupǁended__mutmut_1
   - kind: only in a run that cannot go on
     why: >-
-      A try fails with no failure of its own to name only when its blocks wait for what can never come (the stuck-run
-      safety net) or after a bug of Taskloom's: an item's or a line's try fails otherwise only with a block's failure
-      not handled, whose words its Log line gives. Likewise a line's try (its first or a try again) has no block's
-      cannot-go-on mark to forget unless the safety net set it, and whether a line has started is read only by the
-      safety net, to say what its blocks wait for (their turn, or the blocks before them) and so whether any waits. The
-      layouts that get stuck so are the ones Validate refuses, and a run of a flow Validate refuses never starts (tests
-      reach one only by leaving that check out), so no flow a user can run shows these words, this forgetting or this
-      telling.
+      The longest wait of no failures (max's default) is taken only when a try failed with no failure of its own that is
+      not handled: only when its blocks wait for what can never come (the stuck-run safety net) or after a bug of
+      Taskloom's. A try that worked or was stopped never reads the wait. The layouts that get stuck so are the ones
+      Validate refuses, and a run of a flow Validate refuses never starts.
     mutants:
-      - taskloom.engine.xǁ_Groupǁended__mutmut_22
-      - taskloom.engine.xǁ_Groupǁended__mutmut_23
-      - taskloom.engine.xǁ_Groupǁended__mutmut_24
-      - taskloom.engine.xǁ_Groupǁended__mutmut_25
-      - taskloom.engine.xǁ_Groupǁended__mutmut_26
-      - taskloom.engine.xǁ_Groupǁended__mutmut_27
+      - taskloom.engine.xǁ_Groupǁended__mutmut_30
+      - taskloom.engine.xǁ_Groupǁended__mutmut_31
+      - taskloom.engine.xǁ_Groupǁended__mutmut_32
+      - taskloom.engine.xǁ_Groupǁended__mutmut_33
+      - taskloom.engine.xǁ_Groupǁended__mutmut_34
+      - taskloom.engine.xǁ_Groupǁended__mutmut_35
       - taskloom.engine.xǁ_Runnerǁ_try_line__mutmut_9
       - taskloom.engine.xǁ_Runnerǁ_try_line__mutmut_13
-      - taskloom.engine.xǁ_Runnerǁ_reopen__mutmut_21
       - taskloom.engine.xǁ_Runnerǁ_start_lines__mutmut_103
       - taskloom.engine.xǁ_Runnerǁ_try_line__mutmut_5
       - taskloom.engine.xǁ_Runnerǁ_try_line__mutmut_6
-      - taskloom.engine.xǁ_Groupǁended__mutmut_28
+      - taskloom.engine.xǁ_Groupǁended__mutmut_36
+      - taskloom.engine.xǁ_Runnerǁ_failed_why__mutmut_28
+      - taskloom.engine.xǁ_Runnerǁ_failed_why__mutmut_36
   - kind: the same plan worked out another way
     why: >-
       line_runs is given the runner's Splitters' lines, so it never reads the flow (None for it changes nothing);
@@ -607,16 +611,16 @@ kinds:
       - taskloom.engine.xǁ_Runnerǁ_plan__mutmut_20
   - kind: values of the model never read
     why: >-
-      An item's failure time is read only once it is in the queue for a try again, and fail sets it then, so its first
-      value (0.0, None or 1.0) is never read. next_try_at is asked only for an item that failed in "try it again after
-      the others", where and/or give the same. After Stop no item enters or leaves a try without both sets changing
-      together (start begins none, pause after Stop drops it from both), so the live set being the running set itself
-      rather than a copy of it changes nothing.
+      An item's asked wait is read only by _due, _late and _give_up_late, for an item in the queue for a try again, and
+      by next_try_at for an item FAILED in "try it again after the others"; the one line that queues an item or so marks
+      it (fail) sets its asked wait first, so the first value add gives it (0.0, None or 1.0) is never read.
     mutants:
       - taskloom.rounds.xǁRoundsǁadd__mutmut_6
       - taskloom.rounds.xǁRoundsǁadd__mutmut_7
       - taskloom.rounds.xǁRoundsǁnext_try_at__mutmut_1
       - taskloom.rounds.xǁRoundsǁstop__mutmut_6
+      - taskloom.rounds.xǁRoundsǁadd__mutmut_8
+      - taskloom.rounds.xǁRoundsǁadd__mutmut_9
   - kind: a failure with no error text
     why: >-
       In a group's try every failure listed (not handled, in the item or the line) is of a block that failed in that
@@ -625,13 +629,6 @@ kinds:
     mutants:
       - taskloom.engine.xǁ_Runnerǁ_failed_why__mutmut_10
       - taskloom.engine.xǁ_Runnerǁ_failed_why__mutmut_12
-  - kind: inputs a failing Merger's report does not read
-    why: >-
-      The failure report reads the block's inputs only for a block run on its own (Run only, Run from) or for a typed
-      input; a Merger joining lines that failed in this run is neither (run on its own, its lines do not run here), so
-      giving it None instead of its inputs changes nothing.
-    mutants:
-      - taskloom.engine.xǁ_Runnerǁ_run_gone__mutmut_43
   - kind: a try's thread's name and daemon flag
     why: >-
       A group's driver waits for every try's thread to end before the block ends, so whether the thread is a daemon
@@ -655,13 +652,13 @@ kinds:
       - taskloom.engine.xǁ_Runnerǁ_item_runner__mutmut_35
   - kind: A reason that is never read
     why: >-
-      A mark's reason is read only for an error that can never work (NEVER), and every such mark gives its own reason:
-      Run Query marks NEVER only when it has a reason, and an error tried again (UNSENT, LATER) has its reason ignored.
-      The Log's "not tried again: <reason>" and every run are the same.
+      kind_of's answer for an error no one marked is LATER, and a LATER error's reason is ignored (a mark's reason is
+      read only for NEVER), so "" or "XXXX" there gives the same Log and the same run.
     mutants:
-      - taskloom.failkind.x_mark__mutmut_1
       - taskloom.blocks.database.xǁRunQueryǁrun__mutmut_55
-      - taskloom.failkind.x_kind_of__mutmut_34
+      - taskloom.failkind.x_kind_of__mutmut_8
+      - taskloom.blocks.servers.x__for_good__mutmut_43
+      - taskloom.blocks.servers.x__for_good__mutmut_44
   - kind: A stand-in text that is read only by its first characters
     why: >-
       A database error without an SQLState is read as "" or "XXXX": neither starts with 28 (a refused login) nor 42 (a
@@ -670,14 +667,6 @@ kinds:
       database.
     mutants:
       - taskloom.blocks.database.x__refused__mutmut_12
-      - taskloom.blocks.database.xǁRunQueryǁchanges_outside__mutmut_15
-  - kind: A default that is never used
-    why: >-
-      Every Python error has a __context__ and a __cause__ (None when it has none), and None is skipped before they are
-      read: the default of getattr is never taken, and the errors looked at are the same.
-    mutants:
-      - taskloom.failkind.x_kind_of__mutmut_24
-      - taskloom.failkind.x_kind_of__mutmut_31
   - kind: The name of a block's worker thread
     why: >-
       The name is shown nowhere: the thread catches every error itself and hands it to the engine, so Python never
@@ -707,7 +696,6 @@ kinds:
       paramiko's allow_agent), and None is false as False is.
     mutants:
       - taskloom.blocks.servers.xǁ_Redirectsǁ__init____mutmut_2
-      - taskloom.mail.x_send__mutmut_34
       - taskloom.ssh.x_connect__mutmut_30
   - kind: A header's name written in another case
     why: >-
@@ -717,31 +705,30 @@ kinds:
     mutants:
       - taskloom.blocks.servers.x__send__mutmut_9
       - taskloom.blocks.servers.x__send__mutmut_10
-      - taskloom.blocks.servers.x__send__mutmut_32
-      - taskloom.blocks.servers.x__send__mutmut_33
+      - taskloom.blocks.servers.x__send__mutmut_41
+      - taskloom.blocks.servers.x__send__mutmut_42
   - kind: A codec's name written in capitals
     why: >-
       Python finds a codec by its name in either case: "UTF-8" is "utf-8" and "ASCII" is "ascii", so the same bytes are
       read and sent.
     mutants:
-      - taskloom.blocks.servers.xǁApiRequestǁrun__mutmut_108
-      - taskloom.blocks.servers.x__send__mutmut_29
-      - taskloom.blocks.servers.x__send__mutmut_41
+      - taskloom.blocks.servers.x__send__mutmut_38
+      - taskloom.blocks.servers.x__send__mutmut_50
+      - taskloom.blocks.servers.xǁApiRequestǁrun__mutmut_124
   - kind: How long an answer took, a hair off
     why: >-
       The Log's "in N ms" multiplied by 1001 rather than 1000 is at most 1 ms more on an answer under a second, less
       than the time of one answer varies from one try to the next; and "< 1" or "<= 1" differ only for an answer that
       took exactly 1.000000 s.
     mutants:
-      - taskloom.blocks.servers.xǁApiRequestǁrun__mutmut_72
-      - taskloom.blocks.servers.xǁApiRequestǁrun__mutmut_73
+      - taskloom.blocks.servers.xǁApiRequestǁrun__mutmut_84
+      - taskloom.blocks.servers.xǁApiRequestǁrun__mutmut_85
   - kind: A time limit one second longer
     why: >-
       Send Email gives up on a mail server that does not answer after 61 s rather than 60 s, SSH on a server that does
       not take the connection after 21 s rather than 20 s: no message, Log line or page of the guide names the number,
       and a second more on a wait that long cannot be told from the network's own delays.
     mutants:
-      - taskloom.mail.x_send__mutmut_1
       - taskloom.ssh.x_connect__mutmut_1
   - kind: The name of a thread of Run Query's login or cancel
     why: >-
@@ -827,15 +814,7 @@ kinds:
       no test can make happen on purpose. A pause and a resume that come back to back (a block's own Retry that waits 0
       seconds) do meet that way, and their test catches them counted down (the run never ends).
     mutants:
-      - taskloom.engine.xǁ_Groupǁended__mutmut_70
-  - kind: A line's try again keeps why one of its blocks is never tried again
-    why: >-
-      That reason is read only for the blocks whose failure in the try just ended is not handled (_failed_why). A block
-      the try again runs and that fails again has its reason set anew as it fails (_run_block: SETTINGS for settings
-      that cannot be filled, _not_again's answer, None included, for its last attempt), before it is read; one that
-      works or does not run is not read. A reason kept from the try before is never read.
-    mutants:
-      - taskloom.engine.xǁ_Runnerǁ_reopen__mutmut_18
+      - taskloom.engine.xǁ_Groupǁended__mutmut_82
   - kind: Rounds.pause after Stop
     why: >-
       A block's own Retry wait pauses its item after Stop only when Stop comes in the instant between the block's failed
@@ -865,3 +844,28 @@ kinds:
     mutants:
       - taskloom.rounds.x_in_words__mutmut_27
       - taskloom.rounds.x_in_words__mutmut_28
+  - kind: inputs a failing Merger's report does not read
+    why: >-
+      The failure report reads the block's inputs only for a block run on its own (Run only, Run from) or for a typed
+      input; a Merger joining lines that failed in this run is neither (run on its own, its lines do not run here), so
+      giving it None instead of its inputs changes nothing.
+    mutants:
+      - taskloom.engine.xǁ_Runnerǁ_run_gone__mutmut_44
+  - kind: A default that is never used
+    why: >-
+      _first walks only errors and None: every Python error has a __context__ and a __cause__ (None when it has none,
+      and Python lets them be nothing else), and None is skipped before they are read; the default of getattr is never
+      taken, and the errors looked at are the same.
+    mutants:
+      - taskloom.failkind.x__first__mutmut_22
+      - taskloom.failkind.x__first__mutmut_29
+  - kind: A failure to log in marked can never work with no reason
+    why: >-
+      Run Query's login that fails for a reason other than a refused login is marked "can never work" with the reason ""
+      in place of "may pass later". The reason is read where the engine asks whether to try again: "" is read as no
+      reason, as before (another try, the same Log lines, no "not tried again"), and a group's try again reads it the
+      same way. The only other look at "can never work" is in the Log line of a try that may have happened, and a failed
+      login comes before the query is sent (database.py, the try's began_sending comes after it), so that try did
+      nothing.
+    mutants:
+      - taskloom.blocks.database.xǁRunQueryǁrun__mutmut_53

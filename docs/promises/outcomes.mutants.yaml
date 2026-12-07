@@ -77,6 +77,7 @@ scope:
         - tests/test_timeout_grace.py -k is_retried
         - tests/test_reliable_io_errors_mutants.py -k "missing_connection_or_secret or setting_it_cannot_have or secret_was_deleted or may_still_be_running_says_so"
         - tests/test_outcomes_gaps.py -k "p10_p11_p12 or safe_to_repeat_is_not or plain_digits"
+        - tests/test_outcomes_engine_mutants.py
     # How a block inside a Loop, or after a Merger set to each line, ended over its items: one that needs you is
     # counted with ! (RL-15).
     - mutate:
@@ -88,6 +89,7 @@ scope:
         - tests/test_outcomes_editor.py -k item_left_unanswered
         - tests/test_outcomes_engine.py -k "p10_ or p11_ or p12_ or p14_"
         - tests/test_outcomes_gaps.py -k p10_p11_p12
+        - tests/test_outcomes_engine_mutants.py -k "tells_its_ends_over_the_items or tells_it_cancelled_over_the_items"
     # Send Email: nothing done until the mail server is asked to take the message, may have happened from then until
     # it took it, and what may have been sent (RL-13, RL-16).
     - mutate:
@@ -100,6 +102,7 @@ scope:
         - tests/test_error_kinds.py -k "n1_ and (message or send_email)"
         - tests/test_outcomes_engine.py -k q1_
         - tests/test_outcomes_hand.py -k p1_
+        - tests/test_outcomes_blocks_mutants.py -k part_done_names_up_to_three
     # API Request: may have happened once the request began to go, its 60 s without an answer, and the wait the
     # server asks for (RL-13, RL-16).
     - mutate:
@@ -110,6 +113,7 @@ scope:
         - tests/test_outcomes_blocks.py -k "o4_ or o5_ or o6_ or s8_ or s9_ or s10_"
         - tests/test_outcomes_engine.py -k "s1_ or s2_ or s3_ or s4_ or s6_ or s7_"
         - tests/test_api_request.py
+        - tests/test_outcomes_blocks_mutants.py -k "retry_after or post_over_https"
     # The SSH blocks: may have happened once the server opened a channel for the command, and what may have run
     # (RL-13).
     - mutate:
@@ -122,6 +126,7 @@ scope:
         - tests/test_outcomes_blocks.py -k "o8_ or o9_ or o10_ or p15_"
         - tests/test_paths_servers.py -k "ssh_command and not editor"
         - tests/test_error_kinds.py -k "d3_ or (n1_ and ssh)"
+        - tests/test_outcomes_blocks_mutants.py -k what_may_have_run_shows
     # Run Query: only a query other than a SELECT may have happened (RL-13).
     - mutate:
         - taskloom/blocks/database.py _first_word
@@ -129,6 +134,7 @@ scope:
         - tests/test_outcomes_blocks.py -k o7_
         - tests/test_outcomes_editor.py -k safe_to_repeat_box_shows_only
         - tests/test_error_kinds.py -k "n1_ and run_query"
+        - tests/test_outcomes_blocks_mutants.py -k "run_query_is_known or parameter_left_empty"
     # Copy, Move and Delete Files: each file done is noted at once, a file is put in place whole or not at all, and
     # part done carries on with the rest (RL-13, RL-14).
     - mutate:
@@ -151,6 +157,7 @@ scope:
         - tests/test_paths_files.py
         - tests/test_error_kinds.py -k d4_
         - tests/test_reliable_io_errors_mutants.py -k empty_source
+        - tests/test_outcomes_blocks_mutants.py -k "not retry_after and not https and not what_may_have_run_shows and not query"
     # Trying again by hand: what may already have happened in the run whose inputs are used, kept on disk, asked
     # about (--repeat, --no-repeat), and left needing you (RL-14, RL-15).
     - mutate:
@@ -175,6 +182,9 @@ scope:
         - tests/test_outcomes_hand.py
         - tests/test_outcomes_editor.py -k "crash or stop_while or carrying_on or run_all_again or running_a_block or cancel_in or did_nothing"
         - tests/test_carry_on.py
+        - tests/test_outcomes_editor_mutants.py -k "handled_inside or ssh_command"
+        - tests/test_outcomes_hand_mutants.py
+        - tests/test_outcomes_engine_mutants.py -k "no_repeat or on_any_encoding or part_done_copy or starts_afresh"
     # The editor: needs you in purple with what and when, the question before trying it again, and Safe to repeat in
     # Properties (RL-14 to RL-16).
     - mutate:
@@ -196,6 +206,7 @@ scope:
         - taskloom/editor/window.py MainWindow._on_finished
       tests:
         - tests/test_outcomes_editor.py
+        - tests/test_outcomes_editor_mutants.py
     # The fix folded into the release: Run now, or taskloom check --fix, on a flow without start blocks whose first
     # blocks are inside a Session connects the Manual Start it adds to those blocks, never to the Session's box.
     - mutate:
@@ -315,4 +326,116 @@ not_tested:
     The end of a run in the editor, about twenty-five lines, in which the release changed one: the error of the
     blocks a run process that died was running is DIED, the same words as before. The crash tests of
     tests/test_outcomes_editor.py, which end the run process, run it.
-kinds: []
+kinds:
+  - kind: Run only this block also passing the block as where the run goes on from
+    why: >-
+      Without "from this block on", the question already asks about the block alone (only is the block's id, which a
+      valid flow never leaves empty), and may_repeat never reads where to go on from when it is given one block: the
+      blocks taking part are that block (run_part returns at "if only"), and the block whose kept items count is "only
+      or run_from", the same block either way. So the same entries are found, and the question is the same.
+    mutants:
+      - taskloom.editor.window.xǁMainWindowǁ_repeat_question__mutmut_19
+  - kind: A needs-you line with neither what nor error, given a placeholder
+    why: >-
+      The fallback after "needs_you or error" is used only when a result that needs you has neither. Every such result
+      has an error, never empty: a block whose try may have happened fails with its error told (in words, or after the
+      kind of error), one left by --no-repeat with "needs you: ... (not run again)", a Loop or Merger whose item needs
+      you with "needs you: ...", one a crash ended with the crash's words; the editor adds the what and when. A Loop's
+      block reaches it only when its last item needs you, and it shows that item's error. So the placeholder never
+      shows.
+    mutants:
+      - taskloom.editor.canvas.x__needs_you_shown__mutmut_10
+  - kind: Retry-After looked up in another case
+    why: >-
+      The only caller (servers.py:1250, through _for_good) passes the answer's headers as _send returned them, an
+      http.client.HTTPMessage (response.headers, or the HTTPError's headers), whose get() finds a header in any case:
+      "retry-after" and "RETRY-AFTER" find the same header "Retry-After" does.
+    mutants:
+      - taskloom.blocks.servers.x__retry_after__mutmut_6
+      - taskloom.blocks.servers.x__retry_after__mutmut_7
+  - kind: Another text in place of a Retry-After that is missing
+    why: >-
+      With no Retry-After (or an empty one) the value is "" or, in the mutant, "XXXX": neither is digits, and the date
+      parser raises ValueError on both (Python 3.11 and later, as the project requires), so both give None.
+    mutants:
+      - taskloom.blocks.servers.x__retry_after__mutmut_8
+  - kind: A wait of 0 s or less kept in place of none
+    why: >-
+      A server's wait is read only as failkind.wait_of(error) or 0.0 (engine.py:2113), then weighed as max(own Retry's
+      delay, ask), ask > 3600 (engine.py:2114-2122), and in a group's rounds as max(set wait, ask) and ask > set wait
+      (rounds.py:117, 122), with the most of the failed blocks' asks (engine.py:1387). The delay and the set wait are
+      never below 0 (a duration has no minus sign; jitter is 0 to 1), so an ask of 0 or less weighs exactly as none: the
+      same waits, the same Log lines, the same give-ups.
+    mutants:
+      - taskloom.blocks.servers.x__retry_after__mutmut_22
+      - taskloom.blocks.servers.x__retry_after__mutmut_23
+  - kind: The mail command's options passed by name dropped
+    why: >-
+      Only smtplib.SMTP.sendmail calls mail() (through send_message, mail.py:118), and it passes both arguments by
+      position (self.mail(from_addr, esmtp_opts)), so there is never a keyword argument to drop.
+    mutants:
+      - taskloom.mail.xǁ_Watchedǁmail__mutmut_4
+  - kind: A codec's name written in capitals
+    why: >-
+      Python finds a codec by its name in either case: "UTF-8" is the codec "utf-8", so a kept step is written as the
+      same bytes and a kept outcome is read as the same text.
+    mutants:
+      - taskloom.engine.x__add_step__mutmut_25
+      - taskloom.engine.x__kept_outcome__mutmut_5
+  - kind: None in place of False for ensure_ascii
+    why: >-
+      json.dumps reads ensure_ascii only as true or false (json/__init__.py takes its fast path only when it is true,
+      and JSONEncoder picks its string encoder by "if self.ensure_ascii"): None writes a kept step as the same text as
+      False, for every step.
+    mutants:
+      - taskloom.engine.x__add_step__mutmut_18
+  - kind: One part or two parts of a folder are both inside a group
+    why: >-
+      outcomes reads only the folders _outcome_folders gives, whose parts are 1, 4, 7, ... long ((block,), or (group,
+      "items" or "lines", number, ...) ending at the block): for every one of them more than one part and more than two
+      parts say the same, so the same outcomes get the same group and item.
+    mutants:
+      - taskloom.engine.x_outcomes__mutmut_7
+  - kind: The records of a group's items read when none is left
+    why: >-
+      _leave_items reads the group's kept item records only for the items --no-repeat leaves (mine), and uses them only
+      in the loop over those items. Read also when none is left, they are used by nothing. The file read is one this
+      run's own process wrote, or unpickled and wrote again as it carried the folder over (_carry_over), so reading it
+      again cannot fail: the run does and tells the same.
+    mutants:
+      - taskloom.engine.xǁ_Runnerǁ_leave_items__mutmut_17
+  - kind: A try's stop not seen yet, as None in place of False
+    why: >-
+      ctx._saw_stop is only set to True (ctx.cancelled, when the try was told to stop) and read as "not ctx._saw_stop"
+      (_attempt); None and False both read as false there, so a block that ends within the grace after its Timeout gives
+      its result either way.
+    mutants:
+      - taskloom.engine.xǁContextǁ__init____mutmut_28
+  - kind: Nothing for the Log yet, as an empty text in place of None
+    why: >-
+      In _told_outcome, said is read only by "if said:" (and, when true, as the Log's words); it stays as set at first
+      only when the try was neither part done nor may have happened, and "" and None are both false there, so the Log
+      says nothing either way.
+    mutants:
+      - taskloom.engine.xǁ_Runnerǁ_told_outcome__mutmut_16
+  - kind: The codec the kept outcome is written in
+    why: >-
+      The kept outcome (outcome.json) is json.dumps' text, which escapes every character outside ASCII (é), so it is
+      ASCII only; every codec Python writes it in by default (UTF-8, cp1252, ASCII) gives the same bytes, and "UTF-8" is
+      the codec "utf-8". It is read back (_kept_outcome) as the same outcome, with the same words.
+    mutants:
+      - taskloom.engine.xǁ_Runnerǁ_keep_outcome__mutmut_15
+      - taskloom.engine.xǁ_Runnerǁ_keep_outcome__mutmut_17
+      - taskloom.engine.xǁ_Runnerǁ_keep_outcome__mutmut_24
+  - kind: Kept steps another program has open, which only Windows keeps from removal
+    why: >-
+      On Linux, where mutation testing runs, a file is removed even while another program has it open (unlink does not
+      look at open files), so _forget (engine.py:2470) empties kept steps instead only when the right to change the
+      run's own block folder is taken away from outside Taskloom while the run goes on (its permissions or attributes
+      changed by hand); on Windows the test
+      test_on_windows_a_run_whose_earlier_steps_another_program_has_open_works_and_leaves_that_file_empty checks it (the
+      test holds the earlier steps open as Copy Files works: the run works, out/ holds the five files, the file is left
+      empty).
+    mutants:
+      - taskloom.engine.x__forget__mutmut_3
+      - taskloom.engine.x__forget__mutmut_4

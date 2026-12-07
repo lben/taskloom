@@ -10,6 +10,10 @@ found:
     found_by: mutation testing of _plan (a test writer on its survivors)
     fixed_in: 1c06408
     guarded_by: tests/test_paths_files.py::test_a_folder_holding_names_with_a_backslash_arrives_with_those_names
+  - what: 'taskloom run --from a Loop renamed since the run whose inputs it uses crashed with a KeyError instead of saying there is no block of that name.'
+    found_by: mutation testing of may_repeat (a test writer on its survivors)
+    fixed_in: 1b85e10
+    guarded_by: tests/test_outcomes_hand_mutants.py::test_taskloom_run_from_a_loop_renamed_since_the_run_is_refused_saying_there_is_no_block_of_that_name
 lighter:
   - "TLC checks a group's items with outcomes in a small model only: the blocks safe to repeat are none or all, part done is a try that did nothing, a Timeout is not modelled on a handled block, and a run by hand is not modelled; larger flows are checked by tests with random loops."
   - "Each block's outcome is tried against stand-ins only: the SMTP stub, the test HTTP server (its Retry-After too), the SSH stand-in, H2 and the SFTP stand-in; other mail, web, SSH and database servers are not tried."

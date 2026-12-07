@@ -112,6 +112,7 @@ pytest_add_cli_args_test_selection = [
     "tests/test_triggers.py::test_scheduler_runs_the_schedule_block_branch",
     "tests/test_scheduler_stops_and_sleeps.py::test_when_the_service_stops_with_runs_going_it_counts_only_the_runs_that_have_begun",
     "tests/test_scheduler_question_dropped.py::test_an_answer_to_a_question_whose_missed_runs_were_dropped_is_applied_to_nothing",
+    "tests/test_outcomes_servers_mutants.py::test_a_scheduled_run_whose_block_needs_you_is_told_failed_with_that_blocks_error",
     # (credentials on a server: a server's scheduler, locked and unlocked, in this process; not the cards line a real
     # `taskloom run --scheduled` reads, whose test starts real processes)
     "tests/test_server_scheduler.py::test_a_locked_server_holds_the_runs_that_need_a_secret_and_starts_the_others_on_time",
