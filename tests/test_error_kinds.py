@@ -595,7 +595,7 @@ def test_n1_a_message_the_mail_server_refused_at_its_end_is_sent_again(env):
     with mail(env, refuse_data="451 4.3.0 try again later") as box:
         r = run(env, write_flow(env, in_loop(box.block, retry=RETRY3)))
         assert box.seen() == 9, shown(r)
-    assert not any("not tried again" in line for line in r.log), shown(r)
+    assert not says_not_again(r, SENT), shown(r)
 
 
 @pytest.mark.invariant("RL-5")
