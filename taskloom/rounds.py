@@ -28,6 +28,7 @@ class Clock:
 STOP, GO_ON, TRY_AGAIN = "stop", "go on with the others", "try it again after the others"
 WAITING, RUNNING, PAUSED, READY = "waiting", "running", "paused", "ready"
 DONE, FAILED, NEVER, STOPPED, GIVEN_UP, NOT_RUN = "done", "failed", "never", "stopped", "given up", "not run"
+NEEDS_YOU = "needs you"  # (stage 7b) final: a try that may have done its work, not to be repeated by itself
 
 
 class Rounds:
@@ -36,10 +37,13 @@ class Rounds:
 
     Round 1 gives every item its first try, in item order, at most `at_once` at once (None: no limit). In "try it
     again after the others", once the group is closed and round 1 is over, each next round gives the items that failed
-    in the round before another try, in item order (no overtaking), none before its wait after its own failure is
-    over. The give-up time is counted from the end of round 1: from then on no try again starts, and the items still
-    failing are given up. An item whose block's own Retry waits (PAUSED) gives up its place; once that wait is over
-    (READY) it goes on with the same try in the next free place, before any new try begins."""
+    in the round before another try, in item order (no overtaking), none before its own wait after its own failure is
+    over: the set wait, or the wait its server asked for when that is longer. The give-up time is counted from the end
+    of round 1: from then on no try again starts, and the items still failing are given up; an item whose server's
+    wait would end after the give-up time is given up at once (as round 1 ends, or as it fails after round 1). An item
+    whose block's own Retry waits (PAUSED) gives up its place; once that wait is over (READY) it goes on with the same
+    try in the next free place, before any new try begins. An item that needs you (NEEDS_YOU) is never tried again,
+    given up or stopped."""
 
     def __init__(self, mode: str, at_once: int | None, tries: int, wait: float, give_up: float):
         self._mode, self._most, self._wait, self._give_up = mode, tries, wait, give_up
@@ -48,6 +52,7 @@ class Rounds:
         self._tries: list[int] = []
         self._reason: list[str | None] = []
         self._failed_at: list[float] = []
+        self._ask: list[float] = []  # the wait each item's server asked for at its last failure (0: none)
         self._next = 0  # the items from here on wait for their first try
         self._live: set[int] = set()  # the items in a try: RUNNING, PAUSED or READY
         self._running: set[int] = set()
@@ -61,6 +66,7 @@ class Rounds:
         self._tries.append(0)
         self._reason.append(None)
         self._failed_at.append(0.0)
+        self._ask.append(0.0)
         if self._halted:
             self._next = len(self._state)
         return len(self._state) - 1
@@ -95,21 +101,42 @@ class Rounds:
 
     def _next_try(self, now: float) -> int | None:
         """The item whose new try may begin now: the next first try, in item order; else the head of the next round,
-        once round 1 is over, its wait is over and no item of the round before it is still in its try."""
+        once round 1 is over, its own wait is over and no item of the round before it is still in its try."""
         if self._next < len(self._state):
             return self._next
         if not self._again or self._round_one_end is None:
             return None
         tries, k = self._again[0]
-        if now < self._failed_at[k] + self._wait or any(self._tries[j] != tries + 1 for j in self._live):
+        if now < self._due(k) or any(self._tries[j] != tries + 1 for j in self._live):
             return None
         return k
 
+    def _due(self, k: int) -> float:
+        """When failed item k may be tried again at the earliest: its failure plus the set wait, or plus the wait its
+        server asked for when that is longer."""
+        return self._failed_at[k] + max(self._wait, self._ask[k])
+
+    def _late(self, k: int) -> bool:
+        """Round 1 is over and failed item k's server asked for a wait, longer than the set one, that ends after the
+        give-up time."""
+        return (self._round_one_end is not None and self._ask[k] > self._wait
+                and self._due(k) > self._round_one_end + self._give_up)
+
+    def _give_up_late(self, k: int):
+        self._state[k] = GIVEN_UP
+        self._reason[k] = f"the server asked to wait {in_words(self._ask[k])}, which falls after the give-up time"
+
     def _settle(self, now: float):
-        """Round 1 ends once the group is closed and every item's first try has ended; once the give-up time (counted
-        from then) has come, the items still failing are given up."""
+        """Round 1 ends once the group is closed and every item's first try has ended: the items still failing whose
+        server's wait ends after the give-up time (counted from then) are given up at once. Once the give-up time has
+        come, the items still failing are given up."""
         if self._round_one_end is None and self._closed and self._next == len(self._state) and not self._live:
             self._round_one_end = now
+            for _, k in self._again:
+                if self._late(k):
+                    self._give_up_late(k)
+            self._again = [(t, k) for t, k in self._again if self._state[k] == FAILED]
+            heapq.heapify(self._again)
         if self._round_one_end is not None and now >= self._round_one_end + self._give_up:
             for _, k in self._again:
                 self._state[k] = GIVEN_UP
@@ -131,10 +158,11 @@ class Rounds:
         self._state[k] = DONE
         self._settle(now)
 
-    def fail(self, k: int, now: float, reason: str | None) -> None:
+    def fail(self, k: int, now: float, reason: str | None = None, wait: float = 0.0) -> None:
         """Item k's try failed. With a reason (an error that can never work) it is not tried again, nor after its last
         try; in "stop" and "go on with the others" it is not tried again either, and in "stop" no item begins after
-        it. After Stop it is stopped, as nothing waits for a later round then."""
+        it. After Stop it is stopped, as nothing waits for a later round then. `wait`: the seconds its server asked to
+        wait (0: none); after round 1, an item whose wait so ends after the give-up time is given up at once."""
         self._leave(k)
         if reason is None and self._mode == TRY_AGAIN and self._tries[k] >= self._most:
             reason = f"it had its {self._most} {'try' if self._most == 1 else 'tries'}"
@@ -145,8 +173,20 @@ class Rounds:
         elif self._stopping:
             self._state[k] = STOPPED
         else:
-            self._state[k], self._failed_at[k] = FAILED, now
-            heapq.heappush(self._again, (self._tries[k], k))
+            self._state[k], self._failed_at[k], self._ask[k] = FAILED, now, wait
+            if self._late(k):
+                self._give_up_late(k)
+            else:
+                heapq.heappush(self._again, (self._tries[k], k))
+        if self._mode == STOP:
+            self._halt()
+        self._settle(now)
+
+    def needs(self, k: int, now: float) -> None:
+        """Item k's try may have done its work and is not to be repeated by itself: it needs you, for good. It frees
+        its place; in "stop" no item begins after it."""
+        self._leave(k)
+        self._state[k] = NEEDS_YOU
         if self._mode == STOP:
             self._halt()
         self._settle(now)
@@ -188,7 +228,7 @@ class Rounds:
         if not self._again or self._round_one_end is None:
             return None
         _, k = self._again[0]
-        return min(self._failed_at[k] + self._wait, self._round_one_end + self._give_up)
+        return min(self._due(k), self._round_one_end + self._give_up)
 
     def over(self) -> bool:
         """The group is closed and every item has ended."""
@@ -201,13 +241,14 @@ class Rounds:
         return self._tries[k]
 
     def reason(self, k: int) -> str | None:
-        """Why item k is not tried again (NEVER), as given to fail or "it had its 3 tries"."""
+        """Why item k is not tried again (NEVER), as given to fail or "it had its 3 tries"; or why it was given up before
+        the give-up time (its server's wait falls after it). None for an item given up at the give-up time."""
         return self._reason[k]
 
     def next_try_at(self, k: int) -> float | None:
         """When item k, failed, may be tried again at the earliest; None if it is not waiting for that."""
         if self._state[k] == FAILED and self._mode == TRY_AGAIN:
-            return self._failed_at[k] + self._wait
+            return self._due(k)
         return None
 
     def running(self) -> list[int]:

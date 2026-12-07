@@ -915,11 +915,14 @@ is any of the three, and a *try* is one attempt at an item.
   gets its first try. Once round 1 is fully done, round 2: every item that failed gets another
   try, in its original order, still at most N at once. Then round 3 for the items that failed
   again, and so on, up to **Tries** per item. Before its next try, a failed item waits
-  **Wait**, counted from its own failure; if the other items took longer than that, it starts
-  at once. Every item always gets its first try: **Give up after** limits only the tries
-  again, counted from the end of round 1. Once it is reached, no new try starts (a try under
-  way runs to its end), and the items still failing are reported as in *go on with the
-  others*.
+  **Wait**, counted from its own failure, or longer if the server asked it to wait longer
+  (Retry-After); if the other items took longer than that, it starts at once. A later item
+  never overtakes an earlier one that still waits. Every item always gets its first try:
+  **Give up after** limits only the tries again, counted from the end of round 1. Once it is
+  reached, no new try starts (a try under way runs to its end), and the items still failing
+  are reported as in *go on with the others*. An item whose server asked for a wait that
+  would end after that time is not tried again: `not tried again: the server asked to wait
+  2 hours, which falls after the give-up time`.
 - **Tries** (3 unless changed: a whole number, 1 or more, the first try included), **Wait**
   (1 minute unless changed; 0: as soon as the others have had their try) and **Give up after**
   (1 hour unless changed: a time over 0) always have a value, so it always ends: Properties
