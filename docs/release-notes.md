@@ -37,7 +37,10 @@ carried out: it needs you. Run now (and `taskloom check --fix`) on a flow withou
 whose first blocks are inside a Session connects the Manual Start it adds to those blocks, no
 longer to the Session's box, which made the run refused. Copy and Move Files of a folder on
 Linux, macOS or a server keep a backslash in a file's name (`a\b.txt`), no longer putting the
-file in a new folder `a`. The guide's "Retry" under Flows tells it all.
+file in a new folder `a`. A Merger set to each line as it finishes lists its failed runs on its
+error output in line order, no longer in the order they finished, and Run from this block on, on
+a Loop whose items hold a password, asks whether to carry on, as on any other Loop. The guide's
+"Retry" under Flows tells it all.
 
 ## 0.44.0
 

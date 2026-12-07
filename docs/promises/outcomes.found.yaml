@@ -14,7 +14,28 @@ found:
     found_by: mutation testing of may_repeat (a test writer on its survivors)
     fixed_in: 1b85e10
     guarded_by: tests/test_outcomes_hand_mutants.py::test_taskloom_run_from_a_loop_renamed_since_the_run_is_refused_saying_there_is_no_block_of_that_name
+  - what: 'Copy Files failed on a file whose name is not UTF-8 (a name in bytes on Linux): the steps it notes, its kept outcome and the run history could not hold the name.'
+    found_by: mutation testing of _add_step (a test writer on its survivors)
+    fixed_in: b9bd787
+    guarded_by: tests/test_outcomes_hand_mutants.py::test_copy_files_copies_a_file_whose_name_is_not_utf_8_and_keeps_it_as_a_step
+  - what: 'Carrying a Loop on ran again a block that had worked and changed something outside when the setting that says so held a placeholder (Copies {{n}}): it was judged by the setting as written, not as filled (RL-14).'
+    found_by: mutation testing of _changes_outside (a test writer on its survivors)
+    fixed_in: 83dcc30
+    guarded_by: tests/test_outcomes_engine_mutants.py::test_carrying_a_loop_on_does_not_run_again_a_block_that_changed_something_outside_as_its_filled_settings_say
+  - what: 'Copy Files carried on after its Source changed, with Overwrite off, refused a file its own earlier try in the run it carries on put there ("already exists") instead of replacing it (RL-14).'
+    found_by: mutation testing of _copy (a test writer on its survivors)
+    fixed_in: 91ee3e0
+    guarded_by: tests/test_outcomes_reliable_io_mutants.py::test_copy_files_carried_on_after_its_source_changed_replaces_a_file_its_own_try_put_there_with_overwrite_off
+  - what: 'Carrying on twice after a crash cut a kept step short lost the next step: the cut line was carried over and the next try''s first step was written onto it, so that file was done again (RL-14).'
+    found_by: mutation testing of _read_steps (a test writer on its survivors)
+    fixed_in: 83dcc30
+    guarded_by: tests/test_outcomes_hand_mutants.py::test_carrying_on_twice_after_a_crash_cut_the_last_kept_step_short_copies_only_the_rest
+  - what: 'Carrying a Loop on asked "Run it again?" about a block inside it that no longer takes part in the run (its lines deleted since): only its Loop was looked at (RL-15).'
+    found_by: mutation testing of may_repeat (a test writer on its survivors)
+    fixed_in: 83dcc30
+    guarded_by: tests/test_outcomes_hand_mutants.py::test_carrying_a_loop_on_asks_nothing_about_a_block_inside_it_whose_lines_were_deleted_since
 lighter:
+  - "A kept step written short (a full disk, a quota) is not tried: _add_step writes through Python's buffered writer, which writes the whole line or raises (it wrote unbuffered and ignored a short write until 83dcc30; found by mutation testing of _add_step, checked by reading)."
   - "TLC checks a group's items with outcomes in a small model only: the blocks safe to repeat are none or all, part done is a try that did nothing, a Timeout is not modelled on a handled block, and a run by hand is not modelled; larger flows are checked by tests with random loops."
   - "Each block's outcome is tried against stand-ins only: the SMTP stub, the test HTTP server (its Retry-After too), the SSH stand-in, H2 and the SFTP stand-in; other mail, web, SSH and database servers are not tried."
   - "Part done after a crash is tried by ending the run process while Copy Files waits on a named pipe (on Linux and macOS) or on the SFTP stand-in (on Windows); a power loss, which may lose the last steps written without fsync, is not tried."

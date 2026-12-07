@@ -78,6 +78,14 @@ found:
     found_by: the reviewer
     fixed_in: c58e453
     guarded_by: tests/test_run_query_cancel.py::test_stop_while_logging_in_leaves_neither_a_query_nor_a_session_at_the_database_when_the_login_ends_late
+  - what: 'A Merger set to each line as it finishes, going on with the others, listed its failed runs on its error output, and said them in its error, in the order the lines finished, not in line order (RL-18); there in 0.44.0 already.'
+    found_by: mutation testing of _Group.failed (a test writer on its survivors)
+    fixed_in: 83dcc30
+    guarded_by: tests/test_outcomes_reliable_io_mutants.py::test_a_mergers_runs_that_failed_are_listed_in_line_order_when_the_lines_finished_the_other_way
+  - what: 'A Loop one of whose items held a password (a list item, not a table) kept no record of its items, so Run from this block on asked nothing and ran every item again, and the hover named __items__ as not kept (RL-17); there in 0.44.0 already.'
+    found_by: mutation testing of _run_loop and _lines_arriving (a test writer on its survivors)
+    fixed_in: 83dcc30
+    guarded_by: tests/test_outcomes_reliable_io_mutants.py::test_a_loop_whose_item_holds_a_password_is_asked_about_as_any_other
 lighter:
   - "TLC checks the rounds of a group in a small model only (3 items, 2 at once, 3 tries, 2 blocks, Stop and an old query draining); larger groups are checked by tests with random events and scripts."
   - "No new try while the old query may still run (RL-11) is checked in every state only in the model; in Taskloom it is tried with a test database (H2) whose query is stopped and timed out."
