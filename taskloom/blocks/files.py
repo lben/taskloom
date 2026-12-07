@@ -24,6 +24,7 @@ CHUNK = 1 << 20
 
 
 class LocalFiles:
+    sep = os.sep  # (what walk's relative paths are joined with; on Linux and macOS a name may hold a backslash)
     sep_join = staticmethod(os.path.join)
     split = staticmethod(os.path.split)
     replace = staticmethod(os.replace)  # (a file already at the target is replaced)
@@ -82,6 +83,7 @@ class LocalFiles:
 
 
 class ServerFiles:
+    sep = posixpath.sep  # (a server's names are POSIX names, which may hold a backslash)
     sep_join = staticmethod(posixpath.join)
     split = staticmethod(posixpath.split)
 
@@ -261,7 +263,7 @@ def _plan(config, move: bool, src_fs, src_where: str, dst_fs, dst_where: str, do
         folders.append(target)
         pairs = []
         for found, rel, is_folder in src_fs.walk(match):
-            to = dst_fs.sep_join(target, *rel.replace("\\", "/").split("/"))
+            to = dst_fs.sep_join(target, *rel.split(src_fs.sep))
             if is_folder:
                 folders.append(to)
             else:
