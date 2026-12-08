@@ -171,19 +171,23 @@ def secret_forms() -> list[str]:
 
 def redact(value):
     """Replace every secret seen in this process, wherever it appears (also inside text that code built
-    from it, like f"user:{password}", and written escaped, as in a list's repr), before anything is logged,
-    stored or printed."""
+    from it, like f"user:{password}", and written escaped, as in a list's repr; inside lists, tuples, sets,
+    frozensets and a dict's keys and values), before anything is logged, stored or printed."""
     if isinstance(value, str):
         for secret in secret_forms():
             if secret in value:
                 value = value.replace(secret, "***")
         return value
     if isinstance(value, dict):
-        return {k: redact(v) for k, v in value.items()}
+        return {redact(k): redact(v) for k, v in value.items()}
     if isinstance(value, list):
         return [redact(v) for v in value]
     if isinstance(value, tuple):
         return tuple(redact(v) for v in value)
+    if isinstance(value, set):
+        return {redact(v) for v in value}
+    if isinstance(value, frozenset):
+        return frozenset(redact(v) for v in value)
     return value
 
 
