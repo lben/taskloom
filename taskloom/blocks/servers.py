@@ -558,15 +558,19 @@ def _place(url: str) -> tuple:
 
 class _Redirects(urllib.request.HTTPRedirectHandler):
     """Follows a redirect, but to another place (scheme, host or port) without the headers that carry credentials
-    (_Call.credentials), as curl and Postman do (urllib's own sends every header on, wherever the redirect leads)."""
+    (_Call.credentials), as curl and Postman do (urllib's own sends every header on, wherever the redirect leads).
+    followed: whether it has followed one (urllib follows the first it is given: its limits count from there on)."""
 
     def __init__(self, credentials: set):
         self.credentials = credentials
+        self.followed = False
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         new = super().redirect_request(req, fp, code, msg, headers, newurl)
-        if new is not None and _place(new.full_url) != _place(req.full_url):
-            new.headers = {k: v for k, v in new.headers.items() if k.lower() not in self.credentials}
+        if new is not None:
+            self.followed = True
+            if _place(new.full_url) != _place(req.full_url):
+                new.headers = {k: v for k, v in new.headers.items() if k.lower() not in self.credentials}
         return new
 
 
@@ -613,9 +617,10 @@ class _Https(_Watched, urllib.request.HTTPSHandler):
 def _send(call: _Call, data: bytes | None, content_type: str | None, follow: bool, cookies, timeout: float,
           sending=None) -> tuple:
     """Send the request (through the proxy HTTPS_PROXY etc. or the system's settings name): (its status, reason,
-    headers (an email.message.Message), body (bytes) and the URL it came from (after redirects)). timeout: seconds it
-    waits without an answer (to connect, or for the next part of the answer: a download that keeps coming is never
-    cut). sending: called (if given) once connected, just before the request goes."""
+    headers (an email.message.Message), body (bytes), the URL it came from (after redirects) and whether a redirect
+    was followed (the answer is then that of the request it led to: a POST's 301, 302 or 303 leads to a GET)).
+    timeout: seconds it waits without an answer (to connect, or for the next part of the answer: a download that keeps
+    coming is never cut). sending: called (if given) once connected, just before the request goes."""
     headers = dict(call.headers.values())
     if content_type and "content-type" not in call.headers:
         headers["Content-Type"] = content_type
@@ -640,7 +645,8 @@ def _send(call: _Call, data: bytes | None, content_type: str | None, follow: boo
         except urllib.error.HTTPError as e:
             response = e  # an answer all the same: e.g. a 404, or a redirect not followed
         with response:
-            return response.status, response.reason, response.headers, response.read(), response.geturl()
+            return (response.status, response.reason, response.headers, response.read(), response.geturl(),
+                    follow and redirects.followed)
     except urllib.error.URLError as e:  # (before the request went: nothing was sent, but after a redirect)
         if isinstance(e.reason, ssl.SSLCertVerificationError):
             raise Failed(
@@ -655,14 +661,16 @@ def _send(call: _Call, data: bytes | None, content_type: str | None, follow: boo
         raise Failed(f"{where} did not answer as a web server does ({type(e).__name__}: {e})") from None
 
 
-def _for_good(error: Failed, status: int, changes: bool, headers) -> Failed:
+def _for_good(error: Failed, status: int, changes: bool, headers, redirected: bool) -> Failed:
     """`error`, for an answer `status` that does not count as success, of a request that `changes` something (POST,
     PUT, PATCH, DELETE) or not: one that can never work for 400-499 but 408 (timed out) and 429 (too many requests),
     which another try of the same request gets again. A request that changes something did nothing when refused so
-    (400-499) or with 503 (unavailable); any other 500-599 may have done it. The server's ask to wait (Retry-After) is
-    kept with 429 and 503, and with any 500-599 of a request that changes nothing."""
+    (400-499) or with 503 (unavailable); any other 500-599 may have done it, as may any answer after a redirect it
+    followed (`redirected`: the server answered it with the redirect, and the answer is the GET's it led to). The
+    server's ask to wait (Retry-After) is kept with 429 and 503, and with any 500-599 of a request that changes
+    nothing."""
     never = 400 <= status <= 499 and status not in (408, 429)
-    nothing = changes and (400 <= status <= 499 or status == 503)
+    nothing = changes and not redirected and (400 <= status <= 499 or status == 503)
     asks = status in (429, 503) or (500 <= status <= 599 and not changes)
     return failkind.mark(error, failkind.NEVER if never else failkind.LATER,
                          f"the server answered {status}, which another try cannot change" if never else "",
@@ -1234,8 +1242,9 @@ class ApiRequest(Block):
         sending = (lambda: ctx.began_sending(f"the {call.method} to {shown} may already have been carried out")
                    ) if changes else None
         started = time.monotonic()
-        status, reason, message, raw, came_from = _send(call, data, content_type, c["follow_redirects"], ctx.cookies,
-                                                        ctx.timeout or NO_ANSWER_SECONDS, sending)
+        status, reason, message, raw, came_from, redirected = _send(call, data, content_type, c["follow_redirects"],
+                                                                    ctx.cookies, ctx.timeout or NO_ANSWER_SECONDS,
+                                                                    sending)
         took = time.monotonic() - started
         ctx.log(f"{status} {reason}: {len(raw)} bytes in " + (f"{took * 1000:.0f} ms" if took < 1 else f"{took:.1f} s")
                 + (f", from {came_from} (redirected)" if came_from != call.url else ""))
@@ -1244,7 +1253,7 @@ class ApiRequest(Block):
             raise _for_good(Failed(f"{call.method} {shown} answered {status} {reason}, which does not count as success "
                                    f"({c['success']})", status=status, headers=headers,
                                    body=raw.decode(message.get_content_charset() or "utf-8", "replace")),
-                            status, changes, message)
+                            status, changes, message, redirected)
         return {"response": _response(c, raw, message), "status": status, "headers": headers}
 
 
