@@ -39,8 +39,8 @@ longer to the Session's box, which made the run refused. Copy and Move Files of 
 Linux, macOS or a server keep a backslash in a file's name (`a\b.txt`), no longer putting the
 file in a new folder `a`. A Merger set to each line as it finishes lists its failed runs on its
 error output in line order, no longer in the order they finished, and Run from this block on, on
-a Loop whose items hold a password (also inside a pair), asks whether to carry on, as on any other
-Loop. Run from this block on, from a block that gives to a block inside a Loop, runs the Loop again
+a Loop whose items hold a password (also inside a pair or a set, or as a dict's key), asks whether
+to carry on, as on any other Loop. Run from this block on, from a block that gives to a block inside a Loop, runs the Loop again
 and what comes after it, no longer leaving the block inside with its old outputs. The guide's
 "Retry" under Flows tells it all.
 

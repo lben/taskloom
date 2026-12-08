@@ -209,6 +209,7 @@ scope:
       tests:
         - tests/test_outcomes_editor.py
         - tests/test_outcomes_editor_mutants.py
+        - tests/test_outcomes_gate6_t_mutants.py -k verbs_of_their_own
     # The fix folded into the release: Run now, or taskloom check --fix, on a flow without start blocks whose first
     # blocks are inside a Session connects the Manual Start it adds to those blocks, never to the Session's box.
     - mutate:
@@ -232,6 +233,8 @@ scope:
         - tests/test_run_scope.py
         - tests/test_credentials_sinks.py
         - tests/test_credentials_sinks_more.py
+        - tests/test_outcomes_gate6_s_mutants.py
+        - tests/test_outcomes_gate6_t_mutants.py -k "in_a_set or in_a_frozenset or as_a_key"
 not_tested:
   taskloom/engine.py _Runner.__init__: >-
     The run's state, to which the release added four lines (the waits servers asked for, what each block needs you
