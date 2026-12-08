@@ -57,7 +57,6 @@ scope:
         - taskloom/engine.py _Runner._keep_outcome
         - taskloom/engine.py _Runner._handled
         - taskloom/engine.py _Runner._worked
-        - taskloom/engine.py _Runner._changes_outside
         - taskloom/engine.py _Runner._next_attempt
         - taskloom/engine.py _Runner._ending
         - taskloom/flow.py _true_or_false
