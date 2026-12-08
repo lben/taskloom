@@ -909,7 +909,8 @@ class _Runner:
         self.needs: dict[str, str] = {}  # of those, the ones that need you: what for ("<what> at 09:02:13")
         self.steps: dict[str, list] = {}  # the steps each block's failed tries did (Context.done), for its next try
         # The blocks never run again in a try again of their item or line (_again): those that worked and change
-        # something outside, and those whose try may have happened, their error output handled.
+        # something outside, those that need you, and those whose try may have happened (or a group one of whose items
+        # needs you), their error output handled (_ending).
         self.kept_out: set[str] = set()
         self.jars: dict = {}  # the cookie jar of each Session at its level (see _session_cookies)
 
@@ -1405,8 +1406,8 @@ class _Runner:
         """Of `blocks` (in the flow's order), those a try again of the item (or the line) runs: the ones that failed,
         were skipped because of a failure, were stopped or never ran, and those after them (RL-4). Those that worked
         keep their results; one an If sent nothing to stays skipped. A block kept out (one that worked and changes
-        something outside, one whose try may have happened, its error output handled) never runs again, even after a
-        block that does: it keeps what it gave (RL-14)."""
+        something outside, one that needs you, one whose try may have happened or a group one of whose items needs
+        you, its error output handled) never runs again, even after a block that does: it keeps what it gave (RL-14)."""
         again: set[str] = set()
         for b in blocks:
             if b not in self.kept_out and (b in self.errors or b in self.blocked or b not in self.settled
@@ -2210,11 +2211,12 @@ class _Runner:
     def _ending(self, spec, outcome: dict | None, needs: str | None) -> str:
         """How block `spec`, failed for good, ends (RL-15): "needs you" when its error output goes to no block and its
         last try may have happened (`outcome`), it not being marked safe to repeat, or one of its items needs you
-        (`needs`); the Log then says what for, once. Else "failed" (STATUS stays "failed" either way). One whose try may
-        have happened, its error output handled, is never run again in its item (kept_out)."""
+        (`needs`); the Log then says what for, once. Else "failed" (STATUS stays "failed" either way). One that needs
+        you, and one whose try may have happened or one of whose items needs you, its error output handled, is never
+        run again in its item or line (kept_out; RL-14): a group keeps its items as they ended, needing you."""
         may_have = outcome is not None and outcome["outcome"] == failkind.MAY_HAVE
         if self._handled(spec.id):
-            if may_have:
+            if may_have or needs is not None:
                 self.kept_out.add(spec.id)
             return "failed"
         if may_have and not spec.safe_to_repeat:
@@ -2223,6 +2225,7 @@ class _Runner:
         if needs is None:
             return "failed"
         self.needs[spec.id] = redact(needs)
+        self.kept_out.add(spec.id)
         return rounds.NEEDS_YOU
 
     def _attempt(self, block, ctx, inputs, timeout, attempt_cancel):
@@ -2523,13 +2526,13 @@ def _outcome_folders(run_dir: Path) -> list[tuple]:
 
 def outcomes(run_dir: Path) -> list[dict]:
     """Every outcome a run kept in its folder `run_dir` ("part done", "may have happened": _keep_outcome, also of a
-    block running as the run ended), in order: each with its "block"; inside a group, the outermost "group" and its
-    "item" there (from 1), else None."""
+    block running as the run ended), in order: each with its "block" and its "folder"; inside a group, the outermost
+    "group" and its "item" there (from 1), else None."""
     found = []
     for parts in _outcome_folders(run_dir):
-        if (outcome := _kept_outcome(run_dir.joinpath(*parts))) is not None:
+        if (outcome := _kept_outcome(folder := run_dir.joinpath(*parts))) is not None:
             inside = len(parts) > 1
-            found.append({**outcome, "block": parts[-1], "group": parts[0] if inside else None,
+            found.append({**outcome, "block": parts[-1], "folder": folder, "group": parts[0] if inside else None,
                           "item": int(parts[2]) if inside else None})
     return found
 
@@ -2540,8 +2543,8 @@ def may_repeat(flow: Flow, registry, run_dir: Path, *, only: str | None = None, 
     again (RL-15), each with its block's verb (Block.again_verb): `only` runs that block, `run_from` it and the blocks
     after it (run_part), every item of the groups among them; but carrying a Loop (or a Merger set to each line as it
     finishes) on from it or only it, the items that succeeded there keep their results, and the others go on from
-    where they stopped, never running again a block whose error output is handled; `all_items`: every item runs. Not
-    those of a block marked safe to repeat."""
+    where they stopped, never running again a block whose error output is handled and which failed there (not one
+    Stop or a crash ended: _saved_try); `all_items`: every item runs. Not those of a block marked safe to repeat."""
     part, start = run_part(flow, registry, None, only, run_from), only or run_from
     try:
         records = (_saved(run_dir, start).get(ITEM_RESULTS) or []) if start in flow.blocks and not all_items else []
@@ -2555,7 +2558,8 @@ def may_repeat(flow: Flow, registry, run_dir: Path, *, only: str | None = None, 
             continue
         if group == start and not all_items and (
                 item <= len(records) and records[item - 1] is not None and records[item - 1][1] == "success"
-                or any(e.src == block and e.src_port == ERROR_PORT and e.dst in part for e in flow.edges)):
+                or any(e.src == block and e.src_port == ERROR_PORT and e.dst in part for e in flow.edges)
+                and _saved(entry["folder"].parent, block).get(STATUS) == "failed"):
             continue
         found.append({**entry, "verb": getattr(registry.get(flow.blocks[block].type), "again_verb", "Run")})
     return found
