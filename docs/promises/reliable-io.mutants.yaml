@@ -711,6 +711,7 @@ kinds:
       paramiko's allow_agent), and None is false as False is.
     mutants:
       - taskloom.ssh.x_connect__mutmut_30
+      - taskloom.blocks.servers.xǁ_Redirectsǁ__init____mutmut_2
   - kind: A header's name written in another case
     why: >-
       urllib's Request writes every header name it is given as "Content-type" and "Authorization" (first letter capital,
