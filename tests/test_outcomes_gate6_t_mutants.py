@@ -1,7 +1,7 @@
 """Stage 7b, gate 6: the question before running again what may already have happened, when the blocks it names have
-verbs of their own, and a Loop's item holding a password where the run cannot write it as *** (inside a set; docs/
-promises/outcomes.yaml RL-15, docs/promises/reliable-io.yaml RL-17), checked where outcomes' mutation run found the
-tests silent or silent on some hash seeds only.
+verbs of their own, and a Loop's item holding a password in a set, a frozenset, as a dict's key, or as bytes (which
+the run cannot write as ***; docs/promises/outcomes.yaml RL-15, docs/promises/reliable-io.yaml RL-17), checked where
+outcomes' mutation runs found the tests silent or silent on some hash seeds only.
 
 The question: through the real editor window (the `win` fixture: offscreen, a temporary Taskloom folder; each run a real
 runner process), started with two blocks of the blocks folder whose work may already have happened when they fail:
@@ -118,18 +118,17 @@ def test_two_blocks_with_verbs_of_their_own_that_need_you_are_asked_about_with_r
     assert step.run is None, step
 
 
-# --- a Loop's item holding a password where the run cannot write it as *** -------------------------------------------
+# --- a Loop's item holding a password in a set, a frozenset, as a dict's key, or as bytes ----------------------------
 
 IN_A_SET = "{'app', secret('app.pw')}"
 IN_A_FROZENSET = "frozenset({'app', secret('app.pw')})"
 AS_A_KEY = "{secret('app.pw'): 'ana'}"
+AS_BYTES = "secret('app.pw').encode()"  # (the run cannot write a password in bytes as ***)
 
 
 def unwritable_logins_flow(folder, password_to: str, login: str = IN_A_SET):
     """As tests/test_outcomes_gate6_q_mutants.py's pair_logins_flow, but the login to `password_to` is `login` (Python
-    code): the stored password app.pw where the run cannot write it as *** (in a set or a frozenset, or as a dict's
-    key); the other
-    None."""
+    code holding the stored password app.pw); the other None."""
     home_of(folder).set_secret("app.pw", PASSWORD)
     login = {"a": "None", "b": "None", password_to: login}
     return write_flow(folder, {
@@ -143,13 +142,12 @@ def unwritable_logins_flow(folder, password_to: str, login: str = IN_A_SET):
 
 
 @pytest.mark.invariant("RL-17")
-def test_a_loop_whose_failed_item_holds_a_password_in_a_set_is_asked_about_as_any_other(tmp_path):
-    """RL-17: a Loop over a list of logins, going on with the others; item b's login is a set holding a stored
-    password, which the run cannot write as ***, and its send did nothing and failed; item a's worked. Run from this
-    block on, on the Loop, asks whether to carry on (1 of 2 done, 1 failed), and hovering the Loop names no
-    `__items__` as not kept: the password of the item that failed is no reason to lose what the Loop kept of its
-    items."""
-    flow = unwritable_logins_flow(tmp_path, password_to="b")
+def test_a_loop_whose_failed_item_holds_a_password_as_bytes_is_asked_about_as_any_other(tmp_path):
+    """RL-17: a Loop over a list of logins, going on with the others; item b's login is a stored password as bytes,
+    which the run cannot write as ***, and its send did nothing and failed; item a's worked. Run from this block on,
+    on the Loop, asks whether to carry on (1 of 2 done, 1 failed), and hovering the Loop names no `__items__` as not
+    kept: the password of the item that failed is no reason to lose what the Loop kept of its items."""
+    flow = unwritable_logins_flow(tmp_path, password_to="b", login=AS_BYTES)
     plan(tmp_path, {"send/b": ["nothing"]})
 
     first = run_outside(tmp_path, flow)
@@ -161,7 +159,7 @@ def test_a_loop_whose_failed_item_holds_a_password_in_a_set_is_asked_about_as_an
 
 @pytest.mark.invariant("RL-17")
 def test_a_loop_whose_item_that_worked_holds_a_password_in_a_set_is_asked_about_as_any_other(tmp_path):
-    """RL-17: as above, but the set holding the stored password is item a's login, and item a worked. Run from this
+    """RL-17: as above, but item a's login is a set holding the stored password, and item a worked. Run from this
     block on, on the Loop, asks whether to carry on (1 of 2 done, 1 failed), and hovering the Loop names no
     `__items__` as not kept, as when the password is inside a pair (tests/test_outcomes_gate6_q_mutants.py,
     test_a_loop_whose_item_that_worked_holds_a_password_in_a_pair_is_asked_about_as_any_other)."""
