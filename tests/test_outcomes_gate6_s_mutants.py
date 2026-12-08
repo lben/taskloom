@@ -6,7 +6,8 @@ Running from a block on runs it and every block after it (the guide: "that block
 whatever the order of the connections in the flow file; on a flow with a connection to a block it no longer holds, it
 is refused naming that connection (the guide: a run is refused "for a problem with the flow's connections"). Carrying
 a Loop on runs each item that did not finish from the block where it stopped (RL-17). A Loop going on with the others
-lists its failed items on its error output (RL-2): an item's pair holding a password as it was, the password as ***.
+lists its failed items on its error output (RL-2): an item's pair (or set, frozenset) holding a password as it was,
+the password as ***.
 
 Through the engine's run (engine.run_flow, as tests/test_group_modes.py calls it, on its fake clock), with the test
 blocks of tests/test_group_modes.py (test.step, its plan per key "<block>/<what it got>": "fail" or "ok") and of
@@ -77,6 +78,22 @@ def test_carrying_a_loop_on_runs_a_failed_item_from_the_block_where_it_stopped_n
     assert again.status == "success" and again.output("each", "results") == ["i1", "i2", "i3"]
 
 
+PAIR = "('app', secret('app.pw'))"  # pair_logins_flow's login holding the stored password
+
+
+def reported_failed_items(folder, login: str) -> list[dict]:
+    """pair_logins_flow with item b's login written as `login` (holding the stored password app.pw), its send doing
+    nothing and failing, and report connected to the Loop's error output: the failed items report got."""
+    flow = pair_logins_flow(folder, password_to="b")
+    written = yaml.safe_load(flow.read_text(encoding="utf-8"))
+    written["blocks"]["make"]["config"]["code"] = written["blocks"]["make"]["config"]["code"].replace(PAIR, login)
+    written["blocks"]["report"] = python("output = input", x=600, y=300)
+    written["edges"].append("each.error -> report.input")
+    flow.write_text(yaml.safe_dump(written, sort_keys=False), encoding="utf-8")
+    plan(folder, {"send/b": ["nothing"]})
+    return failed_list(run_outside(folder, flow).output("report", "output"))
+
+
 @pytest.mark.invariant("RL-2")
 def test_a_loop_lists_a_failed_item_holding_a_password_in_a_pair_on_its_error_output_with_only_the_password_hidden(
         tmp_path):
@@ -84,14 +101,18 @@ def test_a_loop_lists_a_failed_item_holding_a_password_in_a_pair_on_its_error_ou
     part and report the bad part"): a Loop over logins (to a and to b), going on with the others; item b's login is
     the pair ("app", the stored password app.pw), and its send did nothing and failed. report, connected to the Loop's
     error output, gets item b as it was, but its password as ***: {"to": "b", "login": ("app", "***")}."""
-    flow = pair_logins_flow(tmp_path, password_to="b")
-    written = yaml.safe_load(flow.read_text(encoding="utf-8"))
-    written["blocks"]["report"] = python("output = input", x=600, y=300)
-    written["edges"].append("each.error -> report.input")
-    flow.write_text(yaml.safe_dump(written, sort_keys=False), encoding="utf-8")
-    plan(tmp_path, {"send/b": ["nothing"]})
+    listed = reported_failed_items(tmp_path, PAIR)
 
-    ran = run_outside(tmp_path, flow)
-
-    listed = failed_list(ran.output("report", "output"))
     assert [(e["index"], e["item"]) for e in listed] == [(2, {"to": "b", "login": ("app", "***")})], listed
+
+
+@pytest.mark.invariant("RL-2")
+@pytest.mark.parametrize("kind", [set, frozenset])
+def test_a_loop_lists_a_failed_item_holding_a_password_in_a_set_on_its_error_output_with_only_the_password_hidden(
+        tmp_path, kind):
+    """RL-2, as above, with item b's login the set (or frozenset) of "app" and the stored password app.pw: report gets
+    item b with its login still a set (or frozenset) holding "app", and the password as ***."""
+    listed = reported_failed_items(tmp_path, f"{kind.__name__}(['app', secret('app.pw')])")
+
+    assert [(e["index"], e["item"]) for e in listed] == [(2, {"to": "b", "login": kind({"app", "***"})})], listed
+    assert type(listed[0]["item"]["login"]) is kind, listed
