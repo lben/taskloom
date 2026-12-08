@@ -57,7 +57,9 @@ ROWS = {
     "retry.jitter": ("Jitter", "The share of each wait taken off at random, from 0 to 1, so blocks that failed "
                                "together do not all try again at once (empty: 0).", ("0", "0.2", "0.5")),
     "timeout": ("Timeout", f"How long an attempt may take before it is stopped and counts as failed: {DURATION} "
-                           "(empty: no limit).", ("20m", "90s", "2h")),
+                           "(empty: no limit; API Request: 60 s without an answer).", ("20m", "90s", "2h")),
+    "safe_to_repeat": ("Safe to repeat", "Tick only if doing it twice does no harm: a try that may already have "
+                                         "happened is then tried again like one that did nothing.", TICKED),
     "when.runs": ("Runs", "Repeating: at times that come round again. One time: once, at a date and time.",
                   OneOf(("Repeating", "One time"))),
     "when.how_often": ("How often", "How a repeating schedule comes round: every few minutes or hours from when the "
@@ -100,8 +102,8 @@ ROWS = {
                   ("Arial", "Georgia", "Courier New")),
 }
 # The groups of the Properties panel page, by the first part of a row's id.
-GROUPS = {"Every block": ("name", "retry", "timeout"), "Schedule: When": ("when",), "Keep runs": ("keep",),
-          "Input values": ("inputs",), "Code boxes": ("wrap",), "Text on the canvas": ("text",)}
+GROUPS = {"Every block": ("name", "retry", "timeout", "safe_to_repeat"), "Schedule: When": ("when",),
+          "Keep runs": ("keep",), "Input values": ("inputs",), "Code boxes": ("wrap",), "Text on the canvas": ("text",)}
 # Schedule's settings that the When box sets (they are no rows): the rows that set them.
 WHEN_SET_BY = {"cron": ("when.how_often", "when.cron"), "every": ("when.every",), "at": ("when.at",)}
 
@@ -244,7 +246,8 @@ def _by_title(blocks: list) -> list:
 def _properties_page() -> str:
     intros = {
         "Every block": "Every block has a Name, and a <b>Retry and timeout</b> box: whether a block that fails is "
-                       "tried again, and how long an attempt may take.",
+                       "tried again, and how long an attempt may take; on a block that may change something outside "
+                       "(send, write), also whether it is safe to repeat.",
         "Schedule: When": 'The When box of a <a href="blocks-start.html#trigger.schedule">Schedule</a> block: when it '
                           "starts the flow. It writes the block's cron, every or at setting.",
         "Keep runs": 'The Keep runs box of <a href="blocks-start.html#trigger.manual">Manual Start</a> and '

@@ -222,3 +222,34 @@ def test_a_flow_without_a_start_block_gets_a_manual_start_before_its_first_block
     assert set(data["edges"]) >= {"start.start -> load.after", "start.start -> other.after"}
     assert env.taskloom("run", flow).returncode == 0  # it runs as before: every block
     assert (env.root / "use.txt").read_text() == "1" and (env.root / "other.txt").exists()
+
+
+def test_the_manual_start_goes_to_the_first_blocks_inside_a_session_never_to_the_session_box(env):
+    """A Session is a box that does not run (its blocks are where it is): a bug connected the Manual Start to it too,
+    and the fixed flow was refused with "edge start.start -> sess.after: unknown block"."""
+    flow = env.write("flow.yaml", """
+        blocks:
+          sess:
+            type: servers.api_session
+            config: {}
+          load:
+            type: logic.python
+            inside: sess
+            config: {inputs: [], code: "output = 1"}
+          use:
+            type: logic.python
+            inside: sess
+            config: {inputs: [input], outputs: [], code: "open('use.txt', 'w').write(str(input))"}
+        edges:
+          - load.output -> use.input
+    """)
+
+    checked = env.taskloom("check", flow)
+    assert "can fix: add a Manual Start connected to its first blocks (load):" in checked.stdout, checked.stdout
+
+    assert env.taskloom("check", flow, "--fix").returncode == 0
+    data = yaml.safe_load(flow.read_text())
+    assert [e for e in data["edges"] if e.startswith("start.")] == ["start.start -> load.after"]
+    ran = env.taskloom("run", flow)
+    assert ran.returncode == 0, ran.stdout[-2000:] + ran.stderr[-2000:]
+    assert (env.root / "use.txt").read_text() == "1"

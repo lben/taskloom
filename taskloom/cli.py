@@ -343,7 +343,7 @@ def cmd_run(args, home: Home) -> int:
                           answers=answers, as_of=as_of, trigger=args.trigger, only=args.only, inputs_from=args.inputs_from,
                           given=dict(i.split("=", 1) for i in args.input) if args.only or args.run_from else None,
                           run_from=args.run_from, before_start=wait_for_start if start_at else None,
-                          scheduled=args.scheduled, claim=claim, all_items=args.all_items)
+                          scheduled=args.scheduled, claim=claim, all_items=args.all_items, repeat=args.repeat)
     except FlowError:  # refused: e.g. a block file that did not load is why its block type is unknown
         for message in registry.warnings:
             print(f"warning: {message}", file=sys.stderr)
@@ -693,6 +693,10 @@ def main(argv=None) -> int:
     p.add_argument("--all-items", action="store_true",
                    help="with --from or --only on a Loop: run every item again (otherwise it carries on: only the "
                         "items that did not finish in --inputs-from run, each from the block where it stopped)")
+    p.add_argument("--repeat", action=argparse.BooleanOptionalAction, default=None,
+                   help="with --from or --only: what may already have happened in --inputs-from (e.g. an email that "
+                        "may have been sent) is done again (--repeat), or left as it is, needing you, while the rest "
+                        "runs (--no-repeat); without either, such a run is refused, naming it")
     p.add_argument("--input", metavar="NAME=VALUE", action="append", default=[],
                    help="with --only or --from: give this input a value (a Python expression, e.g. 42, 'text', [1, 2], "
                         "table('data.csv'); empty for no value) instead of the one it got in --inputs-from")

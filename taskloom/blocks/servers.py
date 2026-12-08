@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import base64
 import codecs
+import datetime as dt
+import email.utils
 import http.client
 import json
 import re
@@ -39,8 +41,15 @@ def _client(ctx, name):
         session.close()
 
 
-def _run(ctx, session, command) -> tuple[int, str, str]:
-    return session.run(command, ctx.check_cancelled)
+def _run(ctx, session, command, what: str | None = None) -> tuple[int, str, str]:
+    """Run the command; `what` (given for one that may change something): what may have happened once it went
+    (ctx.began_sending, called once the server opened a channel for it)."""
+    return session.run(command, ctx.check_cancelled, sending=(lambda: ctx.began_sending(what)) if what else None)
+
+
+def _short(command: str) -> str:
+    """A command as the words of what may have happened name it: its first 60 characters."""
+    return command if len(command) <= 60 else command[:60] + "…"
 
 
 class SSHCommand(Block):
@@ -62,8 +71,10 @@ class SSHCommand(Block):
         return True  # (the command may change anything on the server)
 
     def run(self, ctx, after=None):
-        with _client(ctx, self.config.connection) as client:
-            code, out, err = _run(ctx, client, self.config.command)
+        c = self.config
+        with _client(ctx, c.connection) as client:
+            code, out, err = _run(ctx, client, c.command,
+                                  f'the command "{_short(c.command)}" on {c.connection} may already have run')
         if out.strip():
             ctx.log(out.rstrip())
         if err.strip():
@@ -118,7 +129,8 @@ class StartProcess(Block):
                   f"if kill -0 \"$(cat {ssh.remote_path(c.pid_file)})\" 2>/dev/null; then echo TASKLOOM_RUNNING; "
                   f"else echo \"TASKLOOM_EXITED $(cat {exit_file} 2>/dev/null)\"; tail -n 20 {ssh.remote_path(c.log_file)}; fi")
         with _client(ctx, c.connection) as session:
-            code, out, err = _run(ctx, session, script)
+            code, out, err = _run(ctx, session, script,
+                                  f'the process "{_short(command)}" on {c.connection} may already have been started')
         lines = out.strip().splitlines()
         if code != 0 or len(lines) < 2 or not lines[0].strip().isdigit():
             raise RuntimeError(f"could not start the process: {(err or out).strip()[-1000:]}")
@@ -174,7 +186,8 @@ class StopProcess(Block):
             # Everything the command started, found before signalling: the shell running it can end
             # first while the app is still shutting down (or ignores the request).
             members = _run(ctx, client, ssh.processes(pid))[1].split()
-            _run(ctx, client, f"kill -TERM {' '.join(members)} 2>/dev/null; true")
+            _run(ctx, client, f"kill -TERM {' '.join(members)} 2>/dev/null; true",
+                 f"the stop of process {pid} on {c.connection} may already have been sent")
             deadline = time.monotonic() + c.grace
             running = members
             while running and time.monotonic() < deadline:
@@ -298,6 +311,9 @@ CONTENT_TYPES = {JSON_BODY: "application/json", TEXT_BODY: "text/plain; charset=
                  XML_BODY: "application/xml; charset=utf-8", FORM_BODY: "application/x-www-form-urlencoded",
                  FILE_BODY: "application/octet-stream"}
 AUTOMATIC, AS_TEXT, AS_TABLE, AS_FILE = "automatic", "text", "table", "file"
+# How long an API Request without a Timeout waits without an answer (to connect, or for the next part of the answer);
+# a set Timeout replaces it. Read when the request is made.
+NO_ANSWER_SECONDS = 60
 # What an API connection (kind: api in connections.yaml) gives the blocks that use it, besides its base_url, under the
 # block's own names (its stored secret as secret:CARD.key); with a connection chosen, the block has none of these of
 # its own.
@@ -529,8 +545,6 @@ def _payload(call: _Call) -> tuple[bytes | None, str | None]:
 
 
 class _NoRedirects(urllib.request.HTTPRedirectHandler):
-    followed = False
-
     def redirect_request(self, *args, **kw):
         return None  # (urllib then gives the redirect as the answer)
 
@@ -544,17 +558,19 @@ def _place(url: str) -> tuple:
 
 class _Redirects(urllib.request.HTTPRedirectHandler):
     """Follows a redirect, but to another place (scheme, host or port) without the headers that carry credentials
-    (_Call.credentials), as curl and Postman do (urllib's own sends every header on, wherever the redirect leads)."""
+    (_Call.credentials), as curl and Postman do (urllib's own sends every header on, wherever the redirect leads).
+    followed: whether it has followed one (urllib follows the first it is given: its limits count from there on)."""
 
     def __init__(self, credentials: set):
         self.credentials = credentials
-        self.followed = False  # (then the first request was sent and answered)
+        self.followed = False
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         new = super().redirect_request(req, fp, code, msg, headers, newurl)
-        self.followed = self.followed or new is not None
-        if new is not None and _place(new.full_url) != _place(req.full_url):
-            new.headers = {k: v for k, v in new.headers.items() if k.lower() not in self.credentials}
+        if new is not None:
+            self.followed = True
+            if _place(new.full_url) != _place(req.full_url):
+                new.headers = {k: v for k, v in new.headers.items() if k.lower() not in self.credentials}
         return new
 
 
@@ -571,16 +587,46 @@ def _tls(call: _Call) -> ssl.SSLContext:
     return context
 
 
-def _send(call: _Call, data: bytes | None, content_type: str | None, follow: bool, cookies,
-          timeout: float | None = None) -> tuple:
+class _Watched:
+    """A handler whose connections call `sending()` once connected (to the server, or through a proxy's tunnel), just
+    before the request goes: on each connection, so also on a redirect's."""
+
+    def __init__(self, sending, **kwargs):
+        super().__init__(**kwargs)
+        self.sending = sending
+
+    def do_open(self, http_class, req, **kwargs):
+        sending = self.sending
+
+        class Connection(http_class):
+            def connect(self):
+                super().connect()
+                sending()
+
+        return super().do_open(Connection, req, **kwargs)
+
+
+class _Http(_Watched, urllib.request.HTTPHandler):
+    pass
+
+
+class _Https(_Watched, urllib.request.HTTPSHandler):
+    pass
+
+
+def _send(call: _Call, data: bytes | None, content_type: str | None, follow: bool, cookies, timeout: float,
+          sending=None) -> tuple:
     """Send the request (through the proxy HTTPS_PROXY etc. or the system's settings name): (its status, reason,
-    headers (an email.message.Message), body (bytes) and the URL it came from (after redirects)). timeout: seconds to
-    wait for each answer (None: as long as it takes; a block's own Timeout stops it)."""
+    headers (an email.message.Message), body (bytes), the URL it came from (after redirects) and whether a redirect
+    was followed (the answer is then that of the request it led to: a POST's 301, 302 or 303 leads to a GET)).
+    timeout: seconds it waits without an answer (to connect, or for the next part of the answer: a download that keeps
+    coming is never cut). sending: called (if given) once connected, just before the request goes."""
     headers = dict(call.headers.values())
     if content_type and "content-type" not in call.headers:
         headers["Content-Type"] = content_type
     redirects = _Redirects(call.credentials) if follow else _NoRedirects()
-    handlers = [urllib.request.HTTPSHandler(context=_tls(call)), redirects]
+    handlers = ([_Https(sending, context=_tls(call)), _Http(sending)] if sending
+                else [urllib.request.HTTPSHandler(context=_tls(call))]) + [redirects]
     if cookies is not None:  # (inside a Session: its cookies)
         handlers.append(urllib.request.HTTPCookieProcessor(cookies))
     if call.auth and call.auth[0] == BASIC:  # (with the request itself, as Postman sends it)
@@ -599,25 +645,53 @@ def _send(call: _Call, data: bytes | None, content_type: str | None, follow: boo
         except urllib.error.HTTPError as e:
             response = e  # an answer all the same: e.g. a 404, or a redirect not followed
         with response:
-            return response.status, response.reason, response.headers, response.read(), response.geturl()
+            return (response.status, response.reason, response.headers, response.read(), response.geturl(),
+                    follow and redirects.followed)
     except urllib.error.URLError as e:  # (before the request went: nothing was sent, but after a redirect)
-        kind = failkind.LATER if redirects.followed else failkind.UNSENT
         if isinstance(e.reason, ssl.SSLCertVerificationError):
-            raise failkind.mark(Failed(
+            raise Failed(
                 f"{where}: its certificate is not trusted ({e.reason.verify_message}): set CA certificate file to the "
-                "certificate of the authority that signed it, or tick Don't verify certificates"), kind) from None
-        raise failkind.mark(Failed(f"could not reach {where}: {getattr(e.reason, 'strerror', None) or e.reason}"),
-                            kind) from None
+                "certificate of the authority that signed it, or tick Don't verify certificates") from None
+        if isinstance(e.reason, TimeoutError):  # (connecting, or sending the request, took longer)
+            raise Failed(f"no answer from {where} within {timeout:g} s") from None
+        raise Failed(f"could not reach {where}: {getattr(e.reason, 'strerror', None) or e.reason}") from None
+    except TimeoutError:  # (waiting for the answer, or for its next part)
+        raise Failed(f"no answer from {where} within {timeout:g} s") from None
     except (http.client.HTTPException, OSError) as e:
         raise Failed(f"{where} did not answer as a web server does ({type(e).__name__}: {e})") from None
 
 
-def _for_good(error: Failed, status: int) -> Failed:
-    """`error`, for an answer `status` that does not count as success: one that can never work for 400-499 but 408
-    (timed out) and 429 (too many requests), which another try of the same request gets again."""
-    if 400 <= status <= 499 and status not in (408, 429):
-        failkind.mark(error, failkind.NEVER, f"the server answered {status}, which another try cannot change")
-    return error
+def _for_good(error: Failed, status: int, changes: bool, headers, redirected: bool) -> Failed:
+    """`error`, for an answer `status` that does not count as success, of a request that `changes` something (POST,
+    PUT, PATCH, DELETE) or not: one that can never work for 400-499 but 408 (timed out) and 429 (too many requests),
+    which another try of the same request gets again. A request that changes something did nothing when refused so
+    (400-499) or with 503 (unavailable); any other 500-599 may have done it, as may any answer after a redirect it
+    followed (`redirected`: the server answered it with the redirect, and the answer is the GET's it led to). The
+    server's ask to wait (Retry-After) is kept with 429 and 503, and with any 500-599 of a request that changes
+    nothing."""
+    never = 400 <= status <= 499 and status not in (408, 429)
+    nothing = changes and not redirected and (400 <= status <= 499 or status == 503)
+    asks = status in (429, 503) or (500 <= status <= 599 and not changes)
+    return failkind.mark(error, failkind.NEVER if never else failkind.LATER,
+                         f"the server answered {status}, which another try cannot change" if never else "",
+                         outcome=failkind.NOTHING_DONE if nothing else None,
+                         wait=_retry_after(headers) if asks else None)
+
+
+def _retry_after(headers) -> float | None:
+    """The seconds an answer's Retry-After asks to wait: whole seconds, or an HTTP date taken against the real time
+    now (UTC). None for none, 0, a date already past, or one that cannot be read."""
+    value = str(headers.get("Retry-After") or "").strip()
+    if value.isascii() and value.isdigit():
+        seconds = float(value)
+    else:
+        try:
+            when = email.utils.parsedate_to_datetime(value)
+        except (TypeError, ValueError, IndexError, OverflowError):
+            return None
+        when = when if when.tzinfo else when.replace(tzinfo=dt.timezone.utc)
+        seconds = (when - dt.datetime.now(dt.timezone.utc)).total_seconds()
+    return seconds if seconds > 0 else None
 
 
 def _headers(message) -> dict:
@@ -1038,6 +1112,7 @@ class ApiRequest(Block):
     inputs_help = ("body (optional): what it sends instead of its Body setting: a dict or list is sent as JSON, a table "
                    "as JSON records (an object per row), text as it is.")
     category = "Servers"
+    again_verb = "Send"
     inputs = {"body": ports.Any(required=False)}
     outputs = {"response": ports.Any(), "status": ports.Any(), "headers": ports.Any()}
     has_done = True
@@ -1163,8 +1238,13 @@ class ApiRequest(Block):
             ctx.warn("the server's certificate is not verified (Don't verify certificates is ticked): anyone between "
                      "this computer and the server could read or change what is sent and what comes back")
         data, content_type = _payload(call)
+        changes = self.changes_outside(c)
+        sending = (lambda: ctx.began_sending(f"the {call.method} to {shown} may already have been carried out")
+                   ) if changes else None
         started = time.monotonic()
-        status, reason, message, raw, came_from = _send(call, data, content_type, c["follow_redirects"], ctx.cookies)
+        status, reason, message, raw, came_from, redirected = _send(call, data, content_type, c["follow_redirects"],
+                                                                    ctx.cookies, ctx.timeout or NO_ANSWER_SECONDS,
+                                                                    sending)
         took = time.monotonic() - started
         ctx.log(f"{status} {reason}: {len(raw)} bytes in " + (f"{took * 1000:.0f} ms" if took < 1 else f"{took:.1f} s")
                 + (f", from {came_from} (redirected)" if came_from != call.url else ""))
@@ -1172,7 +1252,8 @@ class ApiRequest(Block):
         if not any(first <= status <= last for first, last in success_statuses(c["success"])):
             raise _for_good(Failed(f"{call.method} {shown} answered {status} {reason}, which does not count as success "
                                    f"({c['success']})", status=status, headers=headers,
-                                   body=raw.decode(message.get_content_charset() or "utf-8", "replace")), status)
+                                   body=raw.decode(message.get_content_charset() or "utf-8", "replace")),
+                            status, changes, message, redirected)
         return {"response": _response(c, raw, message), "status": status, "headers": headers}
 
 

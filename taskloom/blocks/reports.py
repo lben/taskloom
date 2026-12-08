@@ -11,7 +11,7 @@ import polars as pl
 
 from .. import mail
 from .. import params as P
-from ..block import Block, fields, ports
+from ..block import Block, fields, listed, ports
 from ..report import CHART_KINDS, SERIES, Html, html_table, image_tag, render_chart
 from ..table import Table
 from .data import EXCEL_MAX_ROWS
@@ -316,6 +316,7 @@ class SendEmail(Block):
     title = "Send Email"
     description = 'Sends an email with a body (text, tables, charts) and attachments, made to look right in Outlook.'
     category = "Email"
+    again_verb = "Send"
     inputs = {"body": ports.Any(required=False, many=True), "attachments": ports.Any(required=False, many=True),
               "subject": ports.Any(required=False)}
     outputs = {"sent": ports.Any()}
@@ -361,7 +362,9 @@ class SendEmail(Block):
         if c.save_copy:
             Path(c.save_copy).parent.mkdir(parents=True, exist_ok=True)
             Path(c.save_copy).write_bytes(bytes(msg))
-        refused = mail.send(conn, msg)
+        names = mail._addresses(msg["To"]) + mail._addresses(msg["Cc"])
+        what = f'the email "{subject}" to {listed(names)} may already have been sent'
+        refused = mail.send(conn, msg, sending=lambda: ctx.began_sending(what))
         ctx.log(f"sent '{subject}' to {msg['To']} with {len(files)} attachment(s)")
         for address, (code, reply) in refused.items():
             ctx.warn(f"the mail server refused {address}, so it did not get the email: {code} {reply.decode(errors='replace')}")

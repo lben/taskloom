@@ -610,12 +610,61 @@ edges:
   says why (`attempt 1/5 failed: …; not tried again: a wrong password or a locked account`): a
   query the database refuses as wrong, a wrong password or a locked account, an HTTP answer
   from 400 to 499 other than 408 and 429, a missing setting. A block that may change
-  something outside is tried again only when it failed before it sent anything (e.g. it could
-  not connect);
-  otherwise `not tried again: it may already have happened`. Those blocks are Send Email, SSH
-  Command, Start and Stop Remote Process, an API Request that sends POST, PUT, PATCH or DELETE,
+  something outside tells how far a failed try got, in its `error` output's `outcome`:
+  `nothing done` (it failed before anything went out, e.g. it could not connect, or the
+  server refused it), `part done` (the files it did, also in the Log: `part done: 1.csv and
+  2.csv moved`) or `may have happened` (with what and when, e.g. `the email "Sales" to
+  ana@example.com may already have been sent`). A try that did nothing is tried again, one
+  that did part of its work is tried again for the rest only, one that may have happened is
+  not (`not tried again: it may already have happened`). Such a block, its `error` output
+  going to no block, ends **needs you**: check whether it happened before you run it again.
+  The Log says what and when, once (`needs you: the email "Sales" to ana@example.com may
+  already have been sent at 09:02:13`), Run history shows the block as needs you, and the run
+  fails. On the canvas the block shows needs you in purple, with what and when (`needs you:
+  the email "Sales" to ana@example.com may already have been sent at 09:02`; rest the mouse on
+  it for the whole text); a Loop with an item that needs you shows so too, and under the block
+  inside it that item is counted with `!` (`! 1 ✓ 2`). Opened from Run history, or with Load
+  run state, the run shows the same, also for a block that was sending when Taskloom crashed.
+  With its `error` output connected, the block ends failed and the Log says `may have
+  happened: … at 09:02:13`. When doing its work twice does no harm, tick **Safe to repeat** in
+  its Retry and timeout box (`safe_to_repeat: true` in the flow file; unticked, the key is
+  left out): a try that may have happened is then
+  tried again like one that did nothing, and the Log says `may have happened: … at 09:02:13;
+  it is marked safe to repeat, so it may be tried again` (an error that can never work is
+  still not tried again). Those blocks are Send Email, SSH Command, Start and Stop Remote
+  Process, Move, Copy and Delete Files, an API Request that sends POST, PUT, PATCH or DELETE,
   and a Run Query whose SQL does not start with `select`, `with`, `values`, `show`,
-  `describe` or `explain` (or a `with` that inserts, updates, deletes or merges).
+  `describe` or `explain` (or a `with` that inserts, updates, deletes or merges). Properties
+  shows the Safe to repeat box on these blocks only (on an API Request, as soon as you choose
+  one of those methods), but not on the Files blocks: they keep track of each file, so their
+  tries never may have happened.
+- **Running again by hand** after such a try (`taskloom run flow.yaml --only send
+  --inputs-from 12`, `--from`, carrying a Loop on, `--all-items`): when the new run would do
+  again what may already have happened in run 12, it is refused before anything runs, naming
+  each one: `run #12 has what may already have happened, and this run would do it again:`,
+  then `  item 3, send: the email "Sales" to ana@example.com may already have been sent at
+  09:02` (outside a Loop `  send: …`, on a Splitter's line `  line north, send: …`), then
+  `check whether it happened first, then add --repeat to do it again, or --no-repeat to leave
+  it and run the rest`. With `--repeat` it is done again. With `--no-repeat` it is not: the
+  block (or the Loop's item) shows needs you, the Log says `needs you: the email "Sales" to
+  ana@example.com may already have been sent at 09:02:13 (not run again)`, the blocks after
+  it do not run, and the rest of the run does (the Loop's other items too, even with
+  *stop*). In the editor (Run only this block, Run from this block on, and on a Loop Carry on
+  or Run all again) one question asks first, before anything runs, naming each one with what
+  and when, e.g. `Item 3 (send): the email "Sales" to ana@example.com may already have been
+  sent at 09:02 (run #12).`, then `Send it again?` (`Run it again?` for a block that does not
+  send). **Yes** does it again (`--repeat`), **No** leaves it as needs you and runs the rest
+  (`--no-repeat`), **Cancel** (the default) runs nothing. A block marked `safe_to_repeat:
+  true` is never asked about, and carrying a Loop on
+  never runs again a block that worked or whose `error` output took care of it. A block that
+  did part of its work does only the rest when you run from it or carry its Loop on (after
+  `part done: 1.csv and 2.csv copied`, it copies 3.csv on), also after Taskloom crashed
+  while it was at work; run from a block before it, it does all its work again, as what it
+  gets may have changed (with Overwrite off it replaces the files it put there itself, never
+  one that was there before). Any other of these blocks that was still at work when Taskloom
+  crashed or the PC lost power counts as may have happened from the start of that try (`send
+  may already have done its work`, or the block's own words once it began to send). A
+  scheduled run and a whole run of the flow never ask.
 - **Run Query's Timeout** is the time limit for the query itself (none unless set). Stop or
   the Timeout cancels the query at the database, and a cancelled query writes no result. Past
   its Timeout the block fails: `the query ran past its Timeout of 5 minutes and was
@@ -881,9 +930,13 @@ edges:
   runs only the items that did not finish, each from the block where it stopped: its blocks
   that worked there keep their results, and so do the items that finished. **Run all again**
   runs every item from the start. **Cancel** runs nothing. Then what follows the Loop runs.
+  Items that need you are counted after the failed ones (`1 failed, 2 need you`), and before
+  either runs them again it asks about them (see Running again by hand under Flows).
   When every item finished, every item runs again, unasked. From a terminal, `--from` on a
   Loop carries on, and `--all-items` runs every item again (on any other block it is refused:
-  `--all-items is for --from or --only on a Loop`). **Run only this block** on the Loop carries
+  `--all-items is for --from or --only on a Loop`); an item that needs you is not run again
+  until you add `--repeat` or `--no-repeat` (see Running again by hand under Flows).
+  **Run only this block** on the Loop carries
   on, without asking and without what follows. After a crash, open the run first with Run
   history → **Load run state** (a crashed run shows as failed there), then run from the Loop.
   A block inside whose results were not kept (e.g. they held a password) runs again, and the
@@ -911,11 +964,14 @@ is any of the three, and a *try* is one attempt at an item.
   gets its first try. Once round 1 is fully done, round 2: every item that failed gets another
   try, in its original order, still at most N at once. Then round 3 for the items that failed
   again, and so on, up to **Tries** per item. Before its next try, a failed item waits
-  **Wait**, counted from its own failure; if the other items took longer than that, it starts
-  at once. Every item always gets its first try: **Give up after** limits only the tries
-  again, counted from the end of round 1. Once it is reached, no new try starts (a try under
-  way runs to its end), and the items still failing are reported as in *go on with the
-  others*.
+  **Wait**, counted from its own failure, or longer if the server asked it to wait longer
+  (Retry-After); if the other items took longer than that, it starts at once. A later item
+  never overtakes an earlier one that still waits. Every item always gets its first try:
+  **Give up after** limits only the tries again, counted from the end of round 1. Once it is
+  reached, no new try starts (a try under way runs to its end), and the items still failing
+  are reported as in *go on with the others*. An item whose server asked for a wait that
+  would end after that time is not tried again: `not tried again: the server asked to wait
+  2 hours, which falls after the give-up time`.
 - **Tries** (3 unless changed: a whole number, 1 or more, the first try included), **Wait**
   (1 minute unless changed; 0: as soon as the others have had their try) and **Give up after**
   (1 hour unless changed: a time over 0) always have a value, so it always ends: Properties
@@ -939,12 +995,16 @@ is any of the three, and a *try* is one attempt at an item.
 
 - **A try again starts at the block that failed.** The blocks of that item that had already
   worked are not run again; their results are reused. A block an If sent nothing to stays
-  skipped.
+  skipped. A block that may change something outside (see Retry under Flows) is never run
+  again in that item once it worked, or once its try may have happened with its `error`
+  output connected, even when a block before it runs again: it keeps what it gave.
 - **Not tried again**: an error that can never work (see Retry under Flows: a query the
   database refuses as wrong, a wrong password or a locked account, an HTTP answer from 400 to
-  499 other than 408 and 429, a missing setting) is not tried again after the others either,
-  nor is one from a block that may already have changed something outside (`it may already
-  have happened`). An error in your own Python
+  499 other than 408 and 429, a missing setting) is not tried again after the others either.
+  An item whose block may already have done its work, that block's `error` output going to
+  no block, **needs you**: it is never tried again, nor reported as given up or stopped, and
+  with *stop* no new item starts after it. A block marked `safe_to_repeat: true` is tried
+  again. An error in your own Python
   code (Python Code blocks, Local and Global reusable blocks) is not tried again after the
   others unless that block's own Retry is on. The Log says `not tried again: <reason>`.
 - **A block's own Retry** still works and comes first: its attempts are part of one try. An
@@ -959,11 +1019,16 @@ is any of the three, and a *try* is one attempt at an item.
   2 of 3 worked`, `[item 4/5] try 3 of 3 failed: load failed: …; not tried again: it had its 3
   tries`. With *stop* or *go on with the others*: `[item 2/5] failed: load failed: …; no new
   item starts` (or `the others go on`). Once the give-up time comes: `gave up at 15:00:00
-  (Give up after 1 hour): no new try starts; items 2 and 4 still failing`.
+  (Give up after 1 hour): no new try starts; items 2 and 4 still failing`. An item that needs
+  you says so in place of why it failed: `[item 3/5] needs you: the email "Sales" to
+  ana@example.com may already have been sent at 09:02:13; the others go on`, `[item 3/5] try
+  1 of 3 needs you: …; not tried again`.
 - **What goes out**: with *go on with the others* and *try it again after the others*, the
   error output carries `failed`, one entry per failed item: `item` (for lines and runs,
-  `line`: the line's name), `index` (from 1), `error` and `tries`. With *stop*, the block
-  passes nothing on but its error.
+  `line`: the line's name), `index` (from 1), `error` and `tries`, and for an item that needs
+  you `needs_you` (what and when). With *stop*, the block passes nothing on but its error. The
+  block's error says it too (`item 3 (send failed: …; needs you: … at 09:02:13)`), and with
+  its `error` output going to no block it ends needs you.
 - **Stop** ends any wait or round within 2 seconds. Unfinished items are shown as stopped, not
   as failed, and the Log says which, e.g. `stopped: items 2 and 3 stopped; 4 and 5 not run`.
   To run a Loop's unfinished items later, see **Running again** above.
@@ -1589,8 +1654,15 @@ on**, **Path on**), with the path in its own field:
 - **Destination**: a folder, ending with `/` (`~/incoming/`): what is copied goes into it, a
   folder with its name; or, for one file, its new name. Missing folders are made.
 - **Overwrite** (on unless you untick it) replaces a file already there; off, nothing is
-  copied if any file is already there, and the block fails. Move Files copies, then deletes
-  the source.
+  copied if any file is already there (one its own earlier try put there does not count),
+  and the block fails.
+
+They go file by file. Each file is copied to a hidden `.<name>.taskloom-part` beside its
+target and put in place once complete, so a copy that fails leaves no half file there.
+Move Files deletes each source right after its copy (a folder once its files are moved). A
+block that fails part way says which files it did (`part done: 1.csv and 2.csv moved`), and
+its next try does only the rest. Each file is noted in the run's folder as soon as it is done,
+so after a crash, carrying on by hand also does only the rest.
 
 ```yaml
 fetch:
@@ -1661,8 +1733,17 @@ tabs, a line above each group in Properties:
   authority to trust (e.g. your company's), and **Don't verify certificates** checks none, which
   the Log warns about on every run. Requests go through the proxy `HTTPS_PROXY` or `HTTP_PROXY`
   names (but to the hosts `NO_PROXY` lists), or else through the system's proxy settings.
-- **Retry and timeout** as for every block, e.g. a Timeout of `30s` for a server that does not
-  answer.
+- **Retry and timeout** as for every block. Without a Timeout (its box reads `60 s without an
+  answer`) it gives up on a server that
+  sends nothing for 60 s (`no answer from api.example.com:443 within 60 s`), never on one that
+  keeps sending, e.g. a long download. A Timeout, e.g. `30s`, replaces the 60 s and is also
+  the limit for the whole request. When the server answers 429 or 503 (to GET, HEAD and
+  OPTIONS, any status from 500 to 599) with a Retry-After, Retry waits what it asks if that
+  is longer than its delay; an item of a Loop gives its place to the next meanwhile, and Stop
+  ends the wait. Retry waits at most an hour: `not tried again: the server asked to wait 2
+  hours, more than the 1 hour a block's own Retry waits` (a Loop that tries it again after the
+  others may still do so later). A POST, PUT, PATCH or DELETE answered with another status
+  from 500 to 599 may have been carried out: it needs you (see Retry under Flows).
 
 `{{name}}` placeholders work in the URL, Params, Headers and Content. Its outputs are `response`
 (as Response as says), `status` (a number), `headers` (a dict; a `Set-Cookie` header shows as

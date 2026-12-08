@@ -1052,7 +1052,10 @@ def test_a_server_that_never_answers_fails_at_the_timeout(env):
         result, run_id, status = run(env, {"call": request(f"http://127.0.0.1:{port}/slow", timeout="1s")})
 
     assert status == {"call": "failed"}, result.stderr[-3000:]
-    assert "timed out" in error_of(env, run_id, "call").lower()
+    # Row S9 of stage 7b (RL-16): the set Timeout is also the time it waits for an answer, so which of the two ends
+    # it first is a race: either says so.
+    said = error_of(env, run_id, "call")
+    assert "timed out" in said.lower() or f"no answer from 127.0.0.1:{port} within 1 s" in said, said
     assert took(env, run_id, "call") < 8
 
 

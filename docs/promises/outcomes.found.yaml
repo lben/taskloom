@@ -1,0 +1,57 @@
+# The bugs proving the outcomes of a failed try found, each fixed and guarded by a test since (the proof PDF counts
+# and lists them before the details; tests/test_promises_found.py checks each test exists), and where it is checked
+# more lightly.
+found:
+  - what: 'Copy, Move and Delete Files kept nothing on disk while they ran, so after a crash carrying on did every file again, and Copy Files with Overwrite off failed on the copies its own crashed try had made (RL-14).'
+    found_by: the implementer of trying again by hand (its own report of what it left open)
+    fixed_in: 033cedc
+    guarded_by: tests/test_outcomes_hand.py::test_p17_after_a_crash_while_copy_files_was_part_way_carrying_on_by_hand_copies_only_the_rest
+  - what: 'Copy and Move Files split every found file''s path at a backslash too, so on Linux, macOS and servers a folder holding a\b.txt arrived with b.txt in a new folder a (the guide: Source can be "a folder with everything in it"); there in 0.44.0 already.'
+    found_by: mutation testing of _plan (a test writer on its survivors)
+    fixed_in: 1c06408
+    guarded_by: tests/test_paths_files.py::test_a_folder_holding_names_with_a_backslash_arrives_with_those_names
+  - what: 'taskloom run --from a Loop renamed since the run whose inputs it uses crashed with a KeyError instead of saying there is no block of that name.'
+    found_by: mutation testing of may_repeat (a test writer on its survivors)
+    fixed_in: 1b85e10
+    guarded_by: tests/test_outcomes_hand_mutants.py::test_taskloom_run_from_a_loop_renamed_since_the_run_is_refused_saying_there_is_no_block_of_that_name
+  - what: 'Copy Files failed on a file whose name is not UTF-8 (a name in bytes on Linux): the steps it notes, its kept outcome and the run history could not hold the name.'
+    found_by: mutation testing of _add_step (a test writer on its survivors)
+    fixed_in: b9bd787
+    guarded_by: tests/test_outcomes_hand_mutants.py::test_copy_files_copies_a_file_whose_name_is_not_utf_8_and_keeps_it_as_a_step
+  - what: 'Carrying a Loop on ran again a block that had worked and changed something outside when the setting that says so held a placeholder (Copies {{n}}): it was judged by the setting as written, not as filled (RL-14).'
+    found_by: mutation testing of _changes_outside (a test writer on its survivors)
+    fixed_in: 83dcc30
+    guarded_by: tests/test_outcomes_engine_mutants.py::test_carrying_a_loop_on_does_not_run_again_a_block_that_changed_something_outside_as_its_filled_settings_say
+  - what: 'Copy Files carried on after its Source changed, with Overwrite off, refused a file its own earlier try in the run it carries on put there ("already exists") instead of replacing it (RL-14).'
+    found_by: mutation testing of _copy (a test writer on its survivors)
+    fixed_in: 91ee3e0
+    guarded_by: tests/test_outcomes_reliable_io_mutants.py::test_copy_files_carried_on_after_its_source_changed_replaces_a_file_its_own_try_put_there_with_overwrite_off
+  - what: 'Carrying on twice after a crash cut a kept step short lost the next step: the cut line was carried over and the next try''s first step was written onto it, so that file was done again (RL-14).'
+    found_by: mutation testing of _read_steps (a test writer on its survivors)
+    fixed_in: 83dcc30
+    guarded_by: tests/test_outcomes_hand_mutants.py::test_carrying_on_twice_after_a_crash_cut_the_last_kept_step_short_copies_only_the_rest
+  - what: 'Carrying a Loop on asked "Run it again?" about a block inside it that no longer takes part in the run (its lines deleted since): only its Loop was looked at (RL-15).'
+    found_by: mutation testing of may_repeat (a test writer on its survivors)
+    fixed_in: 83dcc30
+    guarded_by: tests/test_outcomes_hand_mutants.py::test_carrying_a_loop_on_asks_nothing_about_a_block_inside_it_whose_lines_were_deleted_since
+  - what: 'Run from this block on, from a block outside a Loop that gives to a block inside it, ran that block and not the Loop, so the block inside kept its old outputs and nothing after it ran with the new one (RR-8); there in 0.44.0 already.'
+    found_by: mutation testing of may_repeat (a test writer on its survivors)
+    fixed_in: 444e8f7
+    guarded_by: tests/test_outcomes_gate6_p_mutants.py::test_running_from_a_block_outside_a_loop_that_gives_to_a_block_inside_it_runs_the_loop_again
+  - what: 'A group inside a Loop item, its error output handled, whose block may have happened was run again whole when the item was tried again after the others: that block was sent again, and its item no longer needed you (RL-14, RL-15).'
+    found_by: the fresh reviewer (gate 7)
+    fixed_in: 8128f14
+    guarded_by: tests/test_outcomes_review_engine.py::test_f1_a_handled_group_item_that_may_have_happened_is_not_sent_again_when_its_outer_item_is_tried_again
+  - what: 'API Request: a POST answered with a redirect (301, 302, 303) whose GET then got an error was counted as nothing done (the error was the GET''s), so its own Retry and a Loop''s next round sent the POST again and trying it again by hand did not ask (RL-14, RL-15).'
+    found_by: the fresh reviewer (gate 7)
+    fixed_in: 55fde64
+    guarded_by: tests/test_outcomes_review_redirects.py::test_a_post_redirected_to_a_get_answered_503_is_not_sent_again_by_its_own_retry
+  - what: 'Carrying a Loop on after Stop or a crash ran again, without asking, a block that may have happened whose error output goes into the part carried on: it was left out of the question as if the run had failed there and kept it (RL-15).'
+    found_by: the fresh reviewer (gate 7)
+    fixed_in: 8128f14
+    guarded_by: tests/test_outcomes_review_engine.py::test_f3_taskloom_run_from_the_loop_after_its_handled_block_began_sending_is_refused_naming_it_and_the_flags
+lighter:
+  - "A kept step written short (a full disk, a quota) is not tried: _add_step writes through Python's buffered writer, which writes the whole line or raises (it wrote unbuffered and ignored a short write until 83dcc30; found by mutation testing of _add_step, checked by reading)."
+  - "TLC checks a group's items with outcomes in a small model only: the blocks safe to repeat are none or all, part done is a try that did nothing, a Timeout is not modelled on a handled block, and a run by hand is not modelled; larger flows are checked by tests with random loops."
+  - "Each block's outcome is tried against stand-ins only: the SMTP stub, the test HTTP server (its Retry-After too), the SSH stand-in, H2 and the SFTP stand-in; other mail, web, SSH and database servers are not tried."
+  - "Part done after a crash is tried by ending the run process while Copy Files waits on a named pipe (on Linux and macOS) or on the SFTP stand-in (on Windows); a power loss, which may lose the last steps written without fsync, is not tried."

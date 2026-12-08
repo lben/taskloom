@@ -62,7 +62,8 @@ BLOCK_ICONS = {
 USER_ICON = ("puzzle",)  # any block of the User Created group
 TEXT_ICON = ("text-size",)  # Text, in the blocks tree
 STATUS_COLORS = {"success": "#1f8a4c", "running": "#b7791f", "failed": "#c0392b",
-                 "skipped": "#9aa6b2", "cancelled": "#9aa6b2", "retrying": "#b7791f"}
+                 "skipped": "#9aa6b2", "cancelled": "#9aa6b2", "retrying": "#b7791f",
+                 "needs you": "#8e44ad"}  # (a try that may already have happened: a purple of its own, RL-15)
 OFF = ("off", "off · not connected to a start block",  # (status, text under the block, its tooltip)
        "No start block leads to this block, so no run of the flow runs it. Connect it after a start block, or "
        "after a block that comes after one, to switch it on.")
@@ -321,7 +322,7 @@ class NodeItem(QGraphicsItem):
         rect = QRectF(0, 0, NODE_W, self.height)
         muted = pal.placeholderText().color()
         border = muted if self.old else QColor(STATUS_COLORS.get(self.status, pal.mid().color().name()))
-        pen = QPen(border, 2 if self.status in ("running", "success", "failed") else 1.2)
+        pen = QPen(border, 2 if self.status in ("running", "success", "failed", "needs you") else 1.2)
         if self.status in ("skipped", "cancelled"):
             pen.setStyle(Qt.DashLine)
         painter.setOpacity(0.6 if self.status in ("skipped", "cancelled") else 1.0)
@@ -482,7 +483,7 @@ class LoopItem(NodeItem):
         painter.drawRoundedRect(r.translated(SHADOW, SHADOW), 9, 9)
         muted = pal.placeholderText().color()
         pen = QPen(muted if self.old else QColor(STATUS_COLORS.get(self.status, pal.mid().color().name())),
-                   2 if self.status in ("running", "success", "failed") else 1.2)
+                   2 if self.status in ("running", "success", "failed", "needs you") else 1.2)
         if self.status in ("skipped", "cancelled"):
             pen.setStyle(Qt.DashLine)
         painter.setPen(pen)
@@ -685,6 +686,16 @@ def value_html(text: str) -> str:
     """A value as shown when hovering: escaped, to go inside <pre>. A long one (e.g. a wide table's rows): its first
     4,000 characters, then how many it has."""
     return html.escape(_label(text, 4000, len(text)), quote=False)
+
+
+def _needs_you_shown(info: dict) -> tuple[str, str]:
+    """Under a block that needs you (RL-15), and hovering it: what may already have happened and when
+    (info["needs_you"]: "<what> at 09:02"; not known: its error)."""
+    needs = info.get("needs_you") or info.get("error") or ""
+    tip = html.escape(f"needs you: {needs}")
+    if info.get("error") and info["error"] != needs:
+        tip += f"<pre>{value_html(info['error'])}</pre>"
+    return "needs you: " + _short(needs, 48), tip
 
 
 def _short(text: str, n: int = 60) -> str:
@@ -1093,7 +1104,7 @@ class FlowScene(QGraphicsScene):
         values = dict(info.get("previews") or {})
         if status == "success":
             values["done"] = "finished successfully"
-        elif status == "failed" and info.get("error"):
+        elif status in ("failed", "needs you") and info.get("error"):
             values["error"] = info["error"]
         self.set_values(block_id, values)
         attempts = info.get("attempts") or 0
@@ -1108,6 +1119,8 @@ class FlowScene(QGraphicsScene):
         elif status == "failed":
             text = "✕ " + _short(info.get("error") or "failed", 48)
             tip = f"<pre>{value_html(info.get('error') or 'failed')}</pre>"
+        elif status == "needs you":
+            text, tip = _needs_you_shown(info)
         elif status == "skipped" and info.get("summary"):
             text, tip = f"skipped · {info['summary']}", html.escape(f"skipped: {info['summary']}")
         else:

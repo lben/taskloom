@@ -65,33 +65,65 @@ def security_of(conn: dict) -> str:
     return value
 
 
-def send(conn: dict, msg: EmailMessage, timeout: float = 60) -> dict:
-    """Send the message; returns {address: (code, reply)} of the recipients the server refused. Its errors before the
-    message goes are marked (failkind): a missing setting or a refused login can never work; any other came before
-    anything was sent."""
+class _Watched:
+    """An SMTP connection that sees the message go: `sending` (if set) is called just before MAIL FROM, the first
+    command of the message (`began`), and `ended` is set once its body went to its end (the line with a lone ".")."""
+    sending = None
+    began = ended = False
+
+    def mail(self, *args, **kwargs):
+        if self.sending:
+            self.sending()
+        self.began = True
+        return super().mail(*args, **kwargs)
+
+    def send(self, s):
+        super().send(s)
+        if self.began and isinstance(s, bytes) and s.endswith(b"\r\n.\r\n"):
+            self.ended = True
+
+
+class _Smtp(_Watched, smtplib.SMTP):
+    pass
+
+
+class _SmtpSsl(_Watched, smtplib.SMTP_SSL):
+    pass
+
+
+def send(conn: dict, msg: EmailMessage, timeout: float = 60, sending=None) -> dict:
+    """Send the message; returns {address: (code, reply)} of the recipients the server refused. `sending` (if given)
+    is called just before the message starts going (MAIL FROM, after the login). Its errors are marked (failkind): a
+    missing setting or a refused login can never work; any other before the message started came before anything
+    was sent; the server refusing it (the sender, every recipient, DATA, or its answer at the end of the message), or
+    the connection failing before the message went to its end, did nothing. Only with no answer after its end may it
+    have been sent. Once the server accepted it, a failed goodbye (QUIT, closing) is no failure."""
     for key in ("host", "sender"):
         if not conn.get(key):
             raise failkind.mark(ValueError(f"SMTP connection needs '{key}'"), failkind.NEVER, failkind.MISSING)
     security = security_of(conn)
     port = int(conn.get("port") or {"ssl": 465, "starttls": 587}.get(security, 25))
-    sending = False
+    server = refused = None
     try:
         if security == "ssl":
-            server = smtplib.SMTP_SSL(conn["host"], port, timeout=timeout, context=ssl.create_default_context())
+            server = _SmtpSsl(conn["host"], port, timeout=timeout, context=ssl.create_default_context())
         else:
-            server = smtplib.SMTP(conn["host"], port, timeout=timeout)
+            server = _Smtp(conn["host"], port, timeout=timeout)
+        server.sending = sending
         with server:
             if security == "starttls":
                 server.starttls(context=ssl.create_default_context())
             if conn.get("username"):
                 server.login(conn["username"], conn.get("password") or "")
-            sending = True
-            return server.send_message(msg)  # raises when it refuses every recipient
+            refused = server.send_message(msg)  # raises when it refuses every recipient
+        return refused
     except smtplib.SMTPAuthenticationError as e:
         raise failkind.mark(e, failkind.NEVER, "a wrong password or a locked account")
     except Exception as e:
-        if not sending:
-            failkind.mark(e, failkind.UNSENT)
+        if refused is not None:  # accepted: only the goodbye failed
+            return refused
+        if server and server.began and (not server.ended or isinstance(e, smtplib.SMTPResponseException)):
+            failkind.mark(e, failkind.LATER, outcome=failkind.NOTHING_DONE)
         raise
 
 

@@ -6,7 +6,7 @@
   revisit_if: a block needs its Timeout counted on the fake clock in tests.
 - chosen: 'A block that does not end when Stop is pressed gets 1.5 s (STOP_GRACE_SECONDS), so the run ends within RL-8''s 2 s; on a Timeout it gets 2 s, or its own stop_seconds.'
   revisit_if: blocks that end on Stop need longer than 1.5 s on a slow PC.
-- chosen: 'An error is NEVER (with why), LATER or UNSENT (failkind.py), and one rule, engine._not_again, says whether it is tried again, by the block''s own Retry and by a group alike; a block that may change something outside (changes_outside) is tried again only when it sent nothing.'
+- chosen: 'An error is NEVER (with why) or LATER (failkind.py), and one rule, engine._not_again, says whether it is tried again, by the block''s own Retry and by a group alike; a block that may change something outside (changes_outside) is tried again only when it sent nothing.'
   revisit_if: a block can tell that what it sent was not done, so it could be tried again safely.
 - chosen: The flow's own Python code (Python Code, Local and Global reusable blocks) is tried again after the others only when its block's own Retry is on.
   revisit_if: users ask for their own code to be tried again without a Retry of its own.

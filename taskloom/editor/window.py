@@ -28,14 +28,14 @@ from PySide6.QtWidgets import (QApplication, QDialog, QDockWidget, QFileDialog, 
                                QStyleOptionToolButton, QStylePainter, QTabBar, QTabWidget, QTextBrowser, QToolButton,
                                QVBoxLayout, QWidget)
 
-from .. import __version__, credentials, update, upgrade
+from .. import __version__, credentials, failkind, update, upgrade
 from .. import params as P
 from ..block import AFTER
 from ..blocks.logic import reusable_name, write_reusable_block
 from ..blocks.servers import api_connection, curl_command, hidden
 from ..config import Home
-from ..engine import (KEPT_OUTPUTS, Failed, _filled, block_inputs, finished_text, input_ports, not_kept, run_part,
-                      unfinished_items)
+from ..engine import (KEPT_OUTPUTS, Failed, _filled, _where, block_inputs, finished_text, input_ports, may_repeat,
+                      not_kept, outcomes, run_part, unfinished_items)
 from ..flow import (API_REQUEST, LOOP, RESULT, SESSION, BlockSpec, FlowError, block_config, flow_file_data,
                    flow_from_data, keep_source_names, load_flow, per_line_of, read_flow_file, real_path, run_clock,
                    renamed_credentials, schedules_of, validate, version_id)
@@ -67,6 +67,8 @@ FLOW_FILTER = "Taskloom flows (*.yaml *.yml)"
 # has ended.
 MAX_LOG_ENTRIES = 20000  # the Log keeps earlier runs' messages, up to this many
 MAX_LOG_CHARACTERS = 50_000_000  # and, of all its messages, up to this many characters
+DIED = "the run process stopped unexpectedly"  # the error of the blocks it was running (as History's CRASHED says it)
+NEEDS_YOU = "needs you"  # a block's status: a try that may already have happened is not run again by itself (RL-15)
 
 
 def _latest(entries: list[dict]) -> list[dict]:
@@ -1552,10 +1554,11 @@ class MainWindow(QMainWindow):
         if flow is None:
             return
         items = self._which_items(flow, block_id, run_id) if on else []
-        if items is None:
+        again = None if items is None else self._repeat_question(tab, flow, block_id, on, run_id, items)
+        if again is None:
             return
-        self.start_run(tab, {}, ["--from" if on else "--only", block_id, "--inputs-from", str(run_id), *items],
-                       rerun=True)
+        self.start_run(tab, {}, ["--from" if on else "--only", block_id, "--inputs-from", str(run_id), *items,
+                                 *again], rerun=True)
 
     def _which_items(self, flow, block_id: str, run_id: int) -> list[str] | None:
         """Running from a Loop on (RL-17): when some of its items did not finish in run `run_id`, it asks whether to
@@ -1566,9 +1569,11 @@ class MainWindow(QMainWindow):
         left = unfinished_items(self.home.runs_dir / str(run_id), block_id)
         if left is None:
             return ["--all-items"]
+        n = left["needs_you"]
+        needs = f", {n} {'needs' if n == 1 else 'need'} you" if n else ""
         box = QMessageBox(QMessageBox.Question, f"Run from {block_id} on",
                           f"{block_id} did not finish all its items in run #{run_id}: {left['done']} of "
-                          f"{left['total']} done, {left['failed']} failed, {left['stopped']} stopped, "
+                          f"{left['total']} done, {left['failed']} failed{needs}, {left['stopped']} stopped, "
                           f"{left['not_run']} not run.", parent=self)
         box.setInformativeText("Carry on runs only the items that did not finish, each from the block where it "
                                "stopped. Run all again runs every item from the start.")
@@ -1578,6 +1583,34 @@ class MainWindow(QMainWindow):
         box.setDefaultButton(carry)
         box.exec()
         return {carry: [], again: ["--all-items"]}.get(box.clickedButton())
+
+    def _repeat_question(self, tab: FlowTab, flow, block_id: str, on: bool, run_id: int,
+                         items: list[str]) -> list[str] | None:
+        """Before a run by hand from run `run_id` (`on`: from `block_id` on, else only it; `items`: _which_items')
+        that would do again what may already have happened there (RL-15): one question naming each, with what and
+        when. Yes: --repeat, No: --no-repeat (they are left needing you, the rest runs), Cancel: None (nothing runs).
+        Nothing to do again: [], unasked."""
+        found = may_repeat(flow, tab.doc.registry, self.home.runs_dir / str(run_id), only=None if on else block_id,
+                           run_from=block_id if on else None, all_items="--all-items" in items)
+        if not found:
+            return []
+        lines = []
+        for entry in found:
+            place, _, block = _where(flow, entry).rpartition(", ")  # ("item 3", "send"), or ("", "send")
+            lines.append(f"{place[:1].upper()}{place[1:]} ({block})" if place else block)
+            lines[-1] += f": {entry['what']} at {dt.datetime.fromisoformat(entry['at']):%H:%M} (run #{run_id})."
+        verbs = {entry["verb"] for entry in found}
+        verb = verbs.pop() if len(verbs) == 1 else "Run"
+        it = "it" if len(found) == 1 else "them"
+        box = QMessageBox(QMessageBox.Question, "May already have happened", lines[0] if len(found) == 1 else
+                          "\n".join([f"These may already have happened in run #{run_id}:", *lines]), parent=self)
+        box.setInformativeText(f'{verb} {it} again? Yes does {it} again; No leaves {it} as "needs you" and runs the '
+                               "rest; Cancel runs nothing.")
+        box.setStandardButtons(QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel)
+        box.setDefaultButton(QMessageBox.Cancel)
+        box.exec()
+        return {box.button(QMessageBox.Yes): ["--repeat"],
+                box.button(QMessageBox.No): ["--no-repeat"]}.get(box.clickedButton())
 
     def run_block_with_inputs(self, tab: FlowTab, block_id: str, on: bool = False):
         """Run one block (`on`: and the blocks after it) with input values you type for it (filled in with what
@@ -1610,7 +1643,10 @@ class MainWindow(QMainWindow):
         # Start from that run (the rest of the flow's results carry over), unless that run has
         # nothing for a block without inputs: running it as it was then would be refused.
         if run_id is not None and (names or not missing):
-            args += ["--inputs-from", str(run_id)]
+            again = self._repeat_question(tab, flow, block_id, on, run_id, [])
+            if again is None:
+                return
+            args += ["--inputs-from", str(run_id), *again]
         for name, text in dialog.given().items():
             args += ["--input", f"{name}={text}"]
         self.start_run(tab, {}, args, rerun=True)
@@ -1699,12 +1735,26 @@ class MainWindow(QMainWindow):
     def _apply_block_result(self, tab: FlowTab, block: str, info: dict):
         """Show a block's result in run info["run_id"] (an event of it, or its row in the history), made at
         info["finished"]."""
+        info = self._needs_you(block, info)
         tab.block_info[block] = {"status": info.get("status"), "tables": info.get("tables") or {},
                                  "previews": info.get("previews") or {}, "error": info.get("error"),
                                  "run_id": info.get("run_id")}
         tab.scene.show_result(block, info)
         if tab is self.current and block in tab.scene.selected_block_ids():
             self.preview.show_outputs(block, tab.block_info[block], block in tab.scene.old)
+
+    def _needs_you(self, block: str, info: dict) -> dict:
+        """A block's result `info` as it shows (RL-15): one that needs you, or one a crash ended while it (or an item
+        of it) may already have done its work (kept on disk), "needs you", with what and when (needs_you: "<what> at
+        09:02") as the first such outcome of it in its run says."""
+        if info.get("status") != NEEDS_YOU and info.get("error") not in (CRASHED, DIED) or not info.get("run_id"):
+            return info
+        found = next((o for o in outcomes(self.home.runs_dir / str(info["run_id"]))
+                      if o["outcome"] == failkind.MAY_HAVE and (o["group"] or o["block"]) == block), None)
+        if found is None:
+            return info
+        return {**info, "status": NEEDS_YOU,
+                "needs_you": f"{found['what']} at {dt.datetime.fromisoformat(found['at']):%H:%M}"}
 
     def _mark_old(self, tab: FlowTab):
         """Mark as old each result on the canvas made before a block before it ran again: a block before it, at any
@@ -1761,7 +1811,7 @@ class MainWindow(QMainWindow):
             for block, info in tab.block_info.items():
                 if info.get("status") == "running":  # the process died mid-block
                     self._apply_block_result(tab, block, {"status": "failed", "run_id": info["run_id"],
-                                                          "error": "the run process stopped unexpectedly"})
+                                                          "error": DIED})
             self._mark_old(tab)
         kept = _latest(tab.entries)  # the limit of characters holds again as soon as the run that passed it has ended
         if len(kept) < len(tab.entries):

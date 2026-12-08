@@ -108,6 +108,10 @@ class Gate:
         self.sock.close()
         with self.lock:
             for s in self.held:
+                try:  # (on Linux, close alone leaves a line open while a _pump waits in recv on it)
+                    s.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
                 try:
                     s.close()
                 except OSError:
@@ -582,10 +586,16 @@ def test_n1_an_api_request_that_changes_something_is_not_sent_again_after_a_500(
 
 
 @pytest.mark.invariant("RL-5")
-def test_n1_a_message_the_mail_server_refused_once_it_had_it_is_not_sent_again(env):
+@pytest.mark.invariant("RL-13")
+@pytest.mark.invariant("RL-16")
+def test_n1_a_message_the_mail_server_refused_at_its_end_is_sent_again(env):
+    # Row O1 of stage 7b (RL-16: "Send Email is tried again only while the mail server has not yet accepted the
+    # message"): refused at the end of the message, it was not accepted, "nothing done", so it is sent again: by its
+    # own Retry (3 attempts) in each of the Loop's 3 tries. (7a counted it as may have happened: sent once.)
     with mail(env, refuse_data="451 4.3.0 try again later") as box:
         r = run(env, write_flow(env, in_loop(box.block, retry=RETRY3)))
-        assert_not_again(r, box.seen(), SENT)
+        assert box.seen() == 9, shown(r)
+    assert not says_not_again(r, SENT), shown(r)
 
 
 @pytest.mark.invariant("RL-5")

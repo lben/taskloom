@@ -1,5 +1,49 @@
 # Release notes
 
+## 0.45.0
+
+How far a failed try got. A block that may change something outside now says how far its failed
+try got, in its `error` output's `outcome`: *nothing done*, *part done* (the files it did) or
+*may have happened* (what and when, e.g. the email "Sales" to ana@example.com may already have
+been sent at 09:02). A try that did nothing is tried again, one that did part of its work is
+tried again for the rest only, and one that may have happened is never tried again by itself,
+neither by its own Retry nor after the others. With its `error` output going to no block, such a
+block ends **needs you**: purple on the canvas with what and when, said once in the Log, needs
+you in Run history, and the run fails (the scheduler counts it as failed). A Loop
+counts an item that needs you with `!`, and a Loop, Splitter or Merger that goes on with the
+others lists it on its error output. When doing the work twice does no harm, tick **Safe to
+repeat** in the block's Retry and timeout box: Send Email, SSH Command, Start and Stop Remote
+Process, a Run Query that writes, and an API Request once POST, PUT, PATCH or DELETE is chosen.
+So an SSH Command or Start Remote Process that fails after its command or start script went, and
+a Run Query that writes and fails after its statement was sent, now end needs you instead of
+failed, unless their `error` output is connected.
+
+Running again by hand: Run only this block, Run from this block on, and Carry on or Run all
+again on a Loop ask one question first when they would do again what may already have happened,
+naming each with what and when. **Yes** does it again, **No** leaves it needing you and runs the
+rest, **Cancel** (the default) runs nothing. `taskloom run` refuses such a run before anything
+runs, saying what and when: add `--repeat` or `--no-repeat`. A scheduled run never asks. Copy,
+Move and Delete Files note each file as soon as it is done, so carrying on after a crash does only
+the rest; run anew from a block before it, Copy Files does all its files again and, with
+Overwrite off, replaces only the files its own earlier try put there.
+
+API Request: without a Timeout it now gives up on a server that sends nothing for 60 s (`no
+answer from api.example.com:443 within 60 s`), never on one that keeps sending. When a server
+answers 429 or 503 (to GET, HEAD and OPTIONS, any status from 500 to 599) with a Retry-After, the
+block's own Retry waits what it asks, up to an hour, and a Loop that tries it again after the
+others waits it too, never past its Give up after; the Log says long waits in seconds (`waiting
+3600 s`). A POST, PUT, PATCH or DELETE answered with another status from 500 to 599 may have been
+carried out: it needs you. Run now (and `taskloom check --fix`) on a flow without start blocks
+whose first blocks are inside a Session connects the Manual Start it adds to those blocks, no
+longer to the Session's box, which made the run refused. Copy and Move Files of a folder on
+Linux, macOS or a server keep a backslash in a file's name (`a\b.txt`), no longer putting the
+file in a new folder `a`. A Merger set to each line as it finishes lists its failed runs on its
+error output in line order, no longer in the order they finished, and Run from this block on, on
+a Loop whose items hold a password (also inside a pair or a set, or as a dict's key), asks whether
+to carry on, as on any other Loop. Run from this block on, from a block that gives to a block inside a Loop, runs the Loop again
+and what comes after it, no longer leaving the block inside with its old outputs. The guide's
+"Retry" under Flows tells it all.
+
 ## 0.44.0
 
 If one fails. A Loop, a Splitter and a Merger set to each line as it finishes now have an

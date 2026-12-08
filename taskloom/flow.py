@@ -35,8 +35,9 @@ OVERLAP_POLICIES = ("skip", "queue", "allow")
 # inside: the Loop (logic.loop) a block is inside, which runs it once per item, or the Session (servers.api_session);
 # ui: where the canvas draws it (a Loop's or a Session's box: also its width and height, once you resized it);
 # inputs: its typed values, by the input each is for: {input: {type: one of params.TYPES, value: ...}}, each standing in
-# for a line into that input (engine._typed).
-BLOCK_KEYS = {"type", "version", "config", "retry", "timeout", "ui", "inside", "inputs"}
+# for a line into that input (engine._typed); safe_to_repeat: true when doing its work twice does no harm, so a try that
+# may already have done it is tried again like one that did nothing (left out when false).
+BLOCK_KEYS = {"type", "version", "config", "retry", "timeout", "ui", "inside", "inputs", "safe_to_repeat"}
 ERROR_PORT = "error"
 _EDGE = re.compile(r"^\s*(\w+)\.(\w+)\s*->\s*(\w+)\.(\w+)\s*$")
 # Said after a problem only blocks that do not take part have: in a run, and in the flow as a whole (they take part in
@@ -134,6 +135,7 @@ class BlockSpec:
     inside: str | None = None  # the Loop it is inside
     session: str | None = None  # the Session it is inside (also through a Loop inside it), see flow_from_data
     inputs: dict = field(default_factory=dict)  # its typed values: {input: {"type": ..., "value": ...}}
+    safe_to_repeat: bool = False  # a try that may already have done its work is tried again all the same
 
 
 @dataclass
@@ -292,6 +294,7 @@ def flow_from_data(data, path: Path) -> Flow:
                 retry=Retry.parse(spec.get("retry")),
                 timeout=parse_duration(spec["timeout"]) if spec.get("timeout") is not None else None,
                 ui=dict(_mapping(spec.get("ui"), f"{where}.ui", errors)), inside=inside, inputs=dict(typed),
+                safe_to_repeat=_true_or_false(spec.get("safe_to_repeat", False)),
             )
         except (ValueError, TypeError) as e:
             errors.append(f"{where}: {e}")
@@ -337,6 +340,13 @@ def flow_from_data(data, path: Path) -> Flow:
         triggers=triggers, overlap=overlap, notify=notify, blocks=blocks, edges=edges, sessions=sessions,
         local_blocks=local_blocks,
     )
+
+
+def _true_or_false(value) -> bool:
+    """A block's safe_to_repeat: true or false, nothing else."""
+    if not isinstance(value, bool):
+        raise ValueError("safe_to_repeat must be true or false")
+    return value
 
 
 def _mapping(value, where: str, errors: list) -> dict:

@@ -83,6 +83,9 @@ class History:
         self._lock = threading.Lock()
 
     def _exec(self, sql, args=()):
+        # SQLite takes UTF-8 text only: a file name that is not (Linux's bytes, Windows' half pairs) is kept escaped,
+        # as the terminal shows it (caf\udce9.csv).
+        args = [a.encode("utf-8", "backslashreplace").decode("utf-8") if isinstance(a, str) else a for a in args]
         with self._lock:
             return self._db.execute(sql, args)
 
