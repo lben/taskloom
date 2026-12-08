@@ -146,6 +146,7 @@ scope:
         - tests/test_outcomes_servers_mutants.py -k "post_refused or 408_or_600 or never_takes or took_past_its_timeout"
         - tests/test_outcomes_blocks_mutants.py -k post_over_https
         - tests/test_outcomes_engine.py -k "s1_ or s2_ or s3_ or s7_"
+        - tests/test_outcomes_review_redirects.py
     # What the Log says of a group's tries, waits and ends (RL-6).
     - mutate:
         - taskloom/engine.py _Group._try_said
@@ -670,8 +671,8 @@ kinds:
     mutants:
       - taskloom.blocks.database.xǁRunQueryǁrun__mutmut_55
       - taskloom.failkind.x_kind_of__mutmut_8
-      - taskloom.blocks.servers.x__for_good__mutmut_43
-      - taskloom.blocks.servers.x__for_good__mutmut_44
+      - taskloom.blocks.servers.x__for_good__mutmut_45
+      - taskloom.blocks.servers.x__for_good__mutmut_46
       - taskloom.failkind.x_mark__mutmut_1
   - kind: A stand-in text that is read only by its first characters
     why: >-
@@ -727,7 +728,7 @@ kinds:
     mutants:
       - taskloom.blocks.servers.x__send__mutmut_38
       - taskloom.blocks.servers.x__send__mutmut_50
-      - taskloom.blocks.servers.xǁApiRequestǁrun__mutmut_124
+      - taskloom.blocks.servers.xǁApiRequestǁrun__mutmut_126
   - kind: How long an answer took, a hair off
     why: >-
       The Log's "in N ms" multiplied by 1001 rather than 1000 is at most 1 ms more on an answer under a second, less

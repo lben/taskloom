@@ -77,6 +77,7 @@ scope:
         - tests/test_outcomes_gaps.py -k "p10_p11_p12 or safe_to_repeat_is_not or plain_digits"
         - tests/test_outcomes_engine_mutants.py
         - tests/test_paths_servers.py -k ssh_command_gives_what_it_printed
+        - tests/test_outcomes_review_engine.py -k f1
     # How a block inside a Loop, or after a Merger set to each line, ended over its items: one that needs you is
     # counted with ! (RL-15).
     - mutate:
@@ -186,6 +187,7 @@ scope:
         - tests/test_outcomes_hand_mutants.py
         - tests/test_outcomes_engine_mutants.py -k "no_repeat or on_any_encoding or part_done_copy or starts_afresh"
         - tests/test_outcomes_gate6_p_mutants.py -k "moved_out_of_its_loop or outside_a_loop"
+        - tests/test_outcomes_review_engine.py -k f3
     # The editor: needs you in purple with what and when, the question before trying it again, and Safe to repeat in
     # Properties (RL-14 to RL-16).
     - mutate:
@@ -466,11 +468,11 @@ kinds:
       editor: _ready_to_run, window.py:1553, before _repeat_question), and every kind the registry knows is a Block
       (registry.py:42), which has again_verb (block.py:329): the default "Run" is never read.
     mutants:
-      - taskloom.engine.x_may_repeat__mutmut_78
-      - taskloom.engine.x_may_repeat__mutmut_81
-      - taskloom.engine.x_may_repeat__mutmut_85
-      - taskloom.engine.x_may_repeat__mutmut_86
-      - taskloom.engine.x_may_repeat__mutmut_87
+      - taskloom.engine.x_may_repeat__mutmut_89
+      - taskloom.engine.x_may_repeat__mutmut_92
+      - taskloom.engine.x_may_repeat__mutmut_96
+      - taskloom.engine.x_may_repeat__mutmut_97
+      - taskloom.engine.x_may_repeat__mutmut_98
   - kind: The start's kept items read when they are not used
     why: >-
       may_repeat uses the start's kept items (records) only for an entry with group == start and not all_items. Such an
