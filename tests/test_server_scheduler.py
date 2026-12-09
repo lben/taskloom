@@ -653,12 +653,13 @@ def test_a_newer_scheduler_taking_over_is_locked_inherits_the_held_times_and_run
 @pytest.mark.invariant("SV-8")
 def test_cards_replaced_while_runs_start_give_each_run_the_whole_old_or_the_whole_new_set(box):
     """B1: while the cards are replaced and the key given again over and over (as sends do), each run's cards line
-    is one whole set, never a mix."""
+    is one whole set, never a mix. Each minute is checked just after a send ended (so runs get both sets); a time due
+    while a replace locked it is held, and runs at the check after the last send, which ends on its unlock."""
     cardfile.write(box.home, CARDS, KEY)
     flows(box, needs=every_minute({"use": NEEDS}))
     scheduler = box.service()
     unlock(scheduler)
-    done = threading.Event()
+    done, sent = threading.Event(), threading.Event()
 
     def sends():
         n = 0
@@ -666,16 +667,20 @@ def test_cards_replaced_while_runs_start_give_each_run_the_whole_old_or_the_whol
             cardfile.write(box.home, (CARDS, CARDS2)[n % 2], KEY)
             scheduler.unlock(KEY)
             n += 1
+            sent.set()
 
     sending = threading.Thread(target=sends)
     sending.start()
     try:
         drain(scheduler, at("06:30:30"), box.runs)
         for m in range(31, 41):
+            sent.clear()
+            assert sent.wait(30), "no send ended in 30 s"
             drain(scheduler, at(f"06:{m}:00"), box.runs)
     finally:
         done.set()
         sending.join(30)
+    drain(scheduler, at("06:40:30"), box.runs)
 
     lines = [first_line(r) for r in box.runs.of("needs")]
     assert len(lines) == 10 and all(line in ({"cards": CARDS}, {"cards": CARDS2}) for line in lines), lines
