@@ -1441,12 +1441,13 @@ the selection. Its **Scope** says what you are styling (`Column: Success %`,
 selection. The bar has Fill, Text colour, Bold, Line (underline or strikethrough) and Align
 left, centre and right; on a number or date column also the number format and Excel's quick
 buttons: $, %, 1,000 (thousands separator), .0→.00 (one more decimal) and .00→.0 (one
-fewer). **More…** opens every other setting for the same selection. Right-click the sample
-for **Add a rule for this column…**, **Hide this column**, **Clear the look of** the column
-(its header text and Show stay), or to select the header row, the body, the stripes or the
-whole table. The bar, More… and the menu change the same settings as the form (its Table
-settings, Columns, Rules and Rows); each change is one step of Undo (Ctrl+Z), and the email
-carries no mark of what was selected.
+fewer). Pointing at Fill or Text colour names its colour, or says `as the table` when the
+selection sets none. **More…** opens every other setting for the same selection. Right-click
+the sample for **Add a rule for this column…**, **Hide this column**, **Clear the look of**
+the column (its header text and Show stay), or to select the header row, the body, the
+stripes or the whole table. The bar, More… and the menu change the same settings as the form
+(its Table settings, Columns, Rules and Rows); each change is one step of Undo (Ctrl+Z), and
+the email carries no mark of what was selected.
 
 **What you can set**, for the whole table, the header row, the body or a column (a colour is
 written `#rrggbb`):
@@ -1528,12 +1529,15 @@ click on a rule opens it. A rule has one or more columns and styles their cells,
 row when the condition is met in any of them (also in a hidden column); it changes the fill,
 text colour, bold, italic or line. **When it is:** Above, Below, Between, Equal to, Is empty,
 Is not empty, Is one of, or Write the condition yourself; Above's and Below's value, and
-each end of Between, has an "included" tick. **Reads:** says the rule as a sentence, with
+each end of Between, has an "included" tick; Is one of takes its values separated by commas
+(its empty box shows `a, b, c`). **Reads:** says the rule as a sentence, with
 its values in the column's format, e.g. `Success % from 80.00 up to and including 95.00`.
 Under it, **Check Table line:** shows the line of SQL it runs, as a Check Table condition is
 written: `"success_pct" >= 80 AND "success_pct" <= 95`. **Edit SQL** switches the rule to
 Write the condition yourself, with that line ready to edit, for what the list does not have
-(dates, two columns at once: `"status" = 'FAILED' AND "retries" > 2`).
+(dates, two columns at once: `"status" = 'FAILED' AND "retries" > 2`). A condition is one
+expression: Validate refuses one that DuckDB reads as more than one statement, saying
+`a condition is one expression, with no ; ending it`.
 
 The line runs through Check Table's own code (DuckDB), so it gives the same answer as Check
 Table for the same data. It tests each number as the cell shows it, rounded or cut: 79.9999
