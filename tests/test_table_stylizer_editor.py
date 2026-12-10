@@ -814,7 +814,8 @@ KINDS = [  # (the rule, the sentence it reads as, its Check Table line)
      "Success % from 80.00 up to and including 95.00", '"success_pct" >= 80 AND "success_pct" <= 95'),
     ({"kind": "between", "a": 80, "b": 95}, "Success % above 80.00 and up to but not including 95.00",
      '"success_pct" > 80 AND "success_pct" < 95'),
-    ({"kind": "is_empty"}, "Success % is empty", '"success_pct" IS NULL OR CAST("success_pct" AS VARCHAR) = \'\''),
+    ({"kind": "is_empty"}, "Success % is empty",  # (only spaces are empty too, as Check Table's empty text)
+     '"success_pct" IS NULL OR trim(CAST("success_pct" AS VARCHAR)) = \'\''),
     ({"kind": "is_not_empty"}, "Success % is not empty", None),
     ({"columns": ["team"], "kind": "equal_to", "a": "Billing"}, "team is Billing", '"team" = \'Billing\''),
     ({"columns": ["team"], "kind": "is_one_of", "values": ["Ingest", "Billing"]}, None,

@@ -13,6 +13,9 @@ results the Stylizer gets, so the Stylizer knows its columns before any run: che
 - the value changed in the form and the flow saved, Validate finds no problems and the file holds the new value.
 A rule naming a column the table lacks is not Validate's to find (it cannot know the table): the run fails naming the
 rule and the column, the form shows before and after that run, and the rule removed in the form, the flow runs.
+A rule whose value is an empty text or only spaces (TS-3: an empty cell matches only "is empty"), as written in the
+file or typed in the open rule's value box, shows Validate's error in Properties' error line: the rule, and to use
+"is empty".
 
 Controls are found and set as in tests/test_table_stylizer_editor.py (its names and helpers); besides those, the
 Table settings' border style is the list offering solid, dashed, dotted and double, and More… for a column has the
@@ -23,6 +26,7 @@ the latter where one was found: number marks and a custom number format on a col
 shows its value in that column's format)."""
 
 import os
+import re
 
 import pytest
 import yaml
@@ -150,6 +154,16 @@ def header_text(win):
     set_header_text(win, "rows", "Rows checked")
 
 
+def value_passed(win):
+    open_rule(win, 0)
+    enter(number_boxes(rule_box(win))[0], "passed")
+
+
+def values_passed_warned(win):
+    open_rule(win, 0)
+    enter(number_boxes(rule_box(win))[0], "passed, warned")
+
+
 # (the settings as written by hand; what Validate's line names: the setting and where, then the value; the change
 # made in the form; what the saved settings then hold)
 INVALID = [
@@ -188,6 +202,15 @@ INVALID = [
                  ("Rules: rule 1 (between)", "a (95) is above b (80)"), from_70,
                  {"rules": [{"columns": ["rows"], "kind": "between", "a": 70, "b": 80, "fill": AMBER}]},
                  marks=pytest.mark.invariant("TS-3"), id="a between with a above b"),
+    pytest.param({"rules": [{"columns": ["outcome"], "kind": "equal_to", "a": "", "fill": RED}]},
+                 ("Rules: rule 1 (equal_to)", "empty"), value_passed,
+                 {"rules": [{"columns": ["outcome"], "kind": "equal_to", "a": "passed", "fill": RED}]},
+                 marks=pytest.mark.invariant("TS-3"), id="an equal to an empty text"),
+    pytest.param({"rules": [{"columns": ["outcome"], "kind": "is_one_of", "values": ["passed", "   "], "fill": RED}]},
+                 ("Rules: rule 1 (is_one_of)", "empty"), values_passed_warned,
+                 {"rules": [{"columns": ["outcome"], "kind": "is_one_of", "values": ["passed", "warned"],
+                             "fill": RED}]},
+                 marks=pytest.mark.invariant("TS-3"), id="an is one of holding only spaces"),
     pytest.param({"columns": ["rows"]}, ("Columns", "['rows'] is not a map"), header_text,
                  {"columns": {"rows": {"header": "Rows checked"}}},
                  marks=pytest.mark.invariant("TS-14"), id="a list where a map goes: columns"),
@@ -261,4 +284,35 @@ def test_a_rule_naming_a_column_the_table_lacks_shows_in_the_form_the_run_names_
     assert not saved_settings(path).get("rules"), saved_settings(path)
     run_now(win, qtbot, tab)
     assert (tab.block_info.get("stylize") or {}).get("status") == "success", tab.block_info.get("stylize")
+    clean(win)
+
+
+# (the rule as the file holds it; what is typed in its value box, then Enter)
+TYPED_EMPTY = [
+    pytest.param({"columns": ["outcome"], "kind": "equal_to", "a": "passed", "fill": RED}, "",
+                 id="equal to, its value cleared"),
+    pytest.param({"columns": ["outcome"], "kind": "is_one_of", "values": ["passed", "warned"], "fill": RED},
+                 "passed, , warned", id="is one of, an empty value between two commas"),
+]
+
+
+@pytest.mark.invariant("TS-3")
+@pytest.mark.parametrize("rule, typed", TYPED_EMPTY)
+def test_an_empty_value_typed_in_the_rule_form_shows_the_error_to_use_is_empty(win, qtbot, tmp_path, rule, typed):
+    """TS-3 (an empty cell matches only "is empty"): the open rule's value box of an equal to cleared, or an empty
+    value typed between two commas in an is one of's: nothing raises, and Properties' error line names rule 1 and
+    says to use "is empty", as Validate says of such a rule in the file."""
+    path = flow(tmp_path / "flow.yaml", DATA, {"rules": [rule]}, after_checks=True)
+    tab = opened(win, path, select=None)
+    shows_the_form(win, qtbot, tab)
+
+    with qtbot.captureExceptions() as raised:
+        open_rule(win, 0)
+        enter(number_boxes(rule_box(win))[0], typed)
+    assert not raised, f"Properties raised as the value was typed:\n{format_captured_exceptions(raised)}"
+    error = win.properties.error
+    assert not error.isHidden() and re.search(r"\brule 1\b.*\b(use|pick|choose)\b.*\bis[ _]empty\b", error.text(),
+                                              re.I | re.S), (
+        f"Properties' error line does not name rule 1 and say to use is empty: {error.text()!r} (the rule now: "
+        f"{config_of(tab).get('rules')})")
     clean(win)

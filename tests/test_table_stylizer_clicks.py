@@ -66,6 +66,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import (QAbstractButton, QAbstractSlider, QAbstractSpinBox, QApplication,  # noqa: E402
                                QCheckBox, QComboBox, QFormLayout, QLabel, QLineEdit, QMenu, QSpinBox, QWidget)
 
+from tests.table_stylizer_output import read  # noqa: E402
 from tests.test_paths_editor_editing import clean, menu, select_only, settle  # noqa: E402
 from tests.test_table_stylizer_editor import (AMBER, BLACK, GREEN, MORE, NOT_HERE, PERCENT, QUICK, RED,  # noqa: E402
                                               body, button, cell_texts, choose, click, column_row, columns_view,
@@ -638,6 +639,31 @@ def test_every_look_setting_is_set_from_the_bar_or_more_for_each_scope(win, qtbo
     r, c, fill = SHOWS[scope]
     wait_for(lambda: fill_of(data_table(win), r, c) == fill, QUICK,
              lambda: f"the sample's cell ({r}, {c}) is filled {fill_of(data_table(win), r, c)}, not {fill}")
+    clean(win)
+
+
+@pytest.mark.invariant("TS-11")
+@pytest.mark.invariant("TS-2")
+def test_more_sets_a_letter_spacing_with_one_decimal_and_the_email_shows_it(win, qtbot, tmp_path, monkeypatch):
+    """TS-2 (letter spacing 0 to 20 px, one decimal allowed) from TS-11's More…: a click on a team cell, then More…'s
+    Letter spacing 0.5. The flow holds team's letter_spacing 0.5, More… shows 0.5 again, and, saved, the run's Html
+    gives team's body cells letter-spacing 0.5px and region's none of it."""
+    monkeypatch.setenv("TASKLOOM_HOME", str(tmp_path / "home"))  # (the `win` fixture's Taskloom folder)
+    tab = ran(win, qtbot, tmp_path, table_code(THREE))
+    click_sample(win, on_text("team", 1))
+    selects(win, ["team"], "a click on team")
+
+    more_enter(win, "Letter spacing:", 0.5)
+    assert config_of(tab) == {"columns": {"team": {"letter_spacing": 0.5}}}, (
+        f"More…'s Letter spacing 0.5 is not written as letter_spacing 0.5: {config_of(tab)}")
+    shown = in_more(win, "Letter spacing:", QAbstractSpinBox).value()
+    assert shown == 0.5, f"More…'s Letter spacing shows {shown}, not 0.5"
+
+    menu(win, "Save").trigger()
+    settle()
+    table = read(engine_html(win, tmp_path / "flow.yaml"))
+    assert [c.style.get("letter-spacing") for c in table.column("team")] == ["0.5px"] * 3, table.column("team")
+    assert all(c.style.get("letter-spacing") in (None, "0px") for c in table.column("region")), table.column("region")
     clean(win)
 
 

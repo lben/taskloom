@@ -12,10 +12,14 @@ What the tests take as given (the contract, notes/stages/stage-08-schema.md, sec
   in its order; a header cell's text is the column's data name unless its header text is set.
 - The line a picked condition writes, which Check Table checks the same way (section 5): above "c" > a (>= with
   a_in), below "c" < a (<= with a_in), between "c" > a AND "c" < b (>= and <= with the ticks), equal_to "c" = a,
-  is_empty "c" IS NULL OR CAST("c" AS VARCHAR) = '', is_not_empty its opposite, is_one_of "c" IN (v1, v2), sql as
-  written. Check Table says which rows break a condition (it is not true there) and shows up to 5 of them.
+  is_empty "c" IS NULL OR trim(CAST("c" AS VARCHAR)) = '', is_not_empty its opposite, is_one_of "c" IN (v1, v2), sql
+  as written. Check Table says which rows break a condition (it is not true there) and shows up to 5 of them.
 - A run failed by a rule, and Validate refusing one, name the rule by its number in the list and its kind (e.g.
-  "rule 2 (between)", the kind as written or with spaces), and the column when the run fails on one."""
+  "rule 2 (between)", the kind as written or with spaces), and the column when the run fails on one.
+- An empty cell is what Check Table counts as missing with "Count empty text as missing" ticked: a missing value, an
+  empty text, or a text of only spaces (trim(c) = ''). So is empty matches a text of only spaces too, and a rule
+  whose value is such a text (equal to, or an item of is one of), which would match empty cells, is refused by
+  Validate, saying to use "is empty"."""
 
 import re
 from html.parser import HTMLParser
@@ -26,7 +30,7 @@ import yaml
 
 from taskloom.config import Home
 from taskloom.engine import run_flow
-from taskloom.flow import load_flow
+from taskloom.flow import FlowError, load_flow
 from taskloom.history import History
 from taskloom.registry import discover
 
@@ -400,12 +404,13 @@ KINDS = {  # id: (the column, the rule's condition, the line it writes, as the c
                                '"amount" >= 7.25 AND "amount" <= 55.5'),
     "equal to a number": ("amount", {"kind": "equal_to", "a": 40}, '"amount" = 40'),
     "equal to a text": ("region", {"kind": "equal_to", "a": "north"}, "\"region\" = 'north'"),
-    "is empty, numbers": ("amount", {"kind": "is_empty"}, '"amount" IS NULL OR CAST("amount" AS VARCHAR) = \'\''),
-    "is empty, texts": ("region", {"kind": "is_empty"}, '"region" IS NULL OR CAST("region" AS VARCHAR) = \'\''),
+    "is empty, numbers": ("amount", {"kind": "is_empty"},
+                          '"amount" IS NULL OR trim(CAST("amount" AS VARCHAR)) = \'\''),
+    "is empty, texts": ("region", {"kind": "is_empty"}, '"region" IS NULL OR trim(CAST("region" AS VARCHAR)) = \'\''),
     "is not empty, numbers": ("amount", {"kind": "is_not_empty"},
-                              'NOT ("amount" IS NULL OR CAST("amount" AS VARCHAR) = \'\')'),
+                              'NOT ("amount" IS NULL OR trim(CAST("amount" AS VARCHAR)) = \'\')'),
     "is not empty, texts": ("region", {"kind": "is_not_empty"},
-                            'NOT ("region" IS NULL OR CAST("region" AS VARCHAR) = \'\')'),
+                            'NOT ("region" IS NULL OR trim(CAST("region" AS VARCHAR)) = \'\')'),
     "is one of, numbers": ("amount", {"kind": "is_one_of", "values": [40, 0, 3]}, '"amount" IN (40, 0, 3)'),
     "is one of, texts": ("region", {"kind": "is_one_of", "values": ["east", "o'hara"]},
                          "\"region\" IN ('east', 'o''hara')"),
@@ -457,6 +462,13 @@ def test_a_rule_styles_the_rows_check_table_finds_with_its_line_on_the_same_data
 
 # --- Validate: rules that cannot run --------------------------------------------------------------------------------------
 
+USE_IS_EMPTY = r"\b(use|pick|choose)\b.*\bis[ _]empty\b"  # (what Validate says of a value that is an empty text)
+EMPTY_VALUES = {  # id: a rule whose value is an empty text or a text of only spaces (it would match empty cells)
+    "equal to an empty text": {"columns": ["region"], "kind": "equal_to", "a": ""},
+    "equal to only spaces": {"columns": ["region"], "kind": "equal_to", "a": "   "},
+    "is one of with an empty text": {"columns": ["region"], "kind": "is_one_of", "values": ["north", ""]},
+    "is one of with only spaces": {"columns": ["region"], "kind": "is_one_of", "values": ["north", "   "]},
+}
 BAD_RULES = {  # id: (rule 2, what its message must have besides its number and kind)
     "no columns": ({"columns": [], "kind": "above", "a": 5}, r"column"),
     "above without a number": ({"columns": ["amount"], "kind": "above"}, r"\ba\b|number|value"),
@@ -467,6 +479,7 @@ BAD_RULES = {  # id: (rule 2, what its message must have besides its number and 
     "a blank condition": ({"columns": ["amount"], "kind": "sql", "sql": "   "}, r"sql|condition|blank|empty"),
     "a condition of comments only": ({"columns": ["amount"], "kind": "sql",
                                       "sql": "-- nothing here\n/* nor here */"}, r"sql|condition|comment|empty"),
+    **{case: (rule, USE_IS_EMPTY) for case, rule in EMPTY_VALUES.items()},
 }
 
 
@@ -474,8 +487,9 @@ BAD_RULES = {  # id: (rule 2, what its message must have besides its number and 
 @pytest.mark.parametrize("case", list(BAD_RULES))
 def test_validate_refuses_a_rule_that_cannot_run_naming_it(env, case):
     """Contract section 3 (TS-3's rules): Validate refuses a rule with no columns, without the value its kind needs,
-    a between whose a is above its b, and a condition written by hand that is blank or only comments: its message
-    names the block, Rules, rule 2 with its kind, and why."""
+    a between whose a is above its b, a condition written by hand that is blank or only comments, and (TS-3: an empty
+    cell matches only "is empty") an equal to or an is one of whose value is an empty text or only spaces: its
+    message names the block, Rules, rule 2 with its kind, and why (for an empty value: to use "is empty")."""
     rule, why = BAD_RULES[case]
     rules = [{"columns": ["amount"], "kind": "is_empty", "fill": MARK}, {**rule, "fill": OTHER}]
     lines = refusals(env, {"data": data(amount=[1.0], region=["north"]), "stylize": stylizer(rules=rules)},
@@ -483,4 +497,58 @@ def test_validate_refuses_a_rule_that_cannot_run_naming_it(env, case):
     kind = rule["kind"].replace("_", "[ _]")
     named = [line for line in lines if "stylize" in line and re.search(rf"\brule 2\b.*\b{kind}\b", line, re.I)]
     assert named and any(re.search(why, line.split("rule 2", 1)[1], re.I) for line in named), lines
+
+
+# --- TS-3: an empty cell matches only "is empty" ----------------------------------------------------------------------
+
+@pytest.mark.invariant("TS-3")
+@pytest.mark.parametrize("case", list(EMPTY_VALUES))
+def test_a_run_of_a_rule_whose_value_is_an_empty_text_is_refused_and_styles_no_empty_cell(env, home, case):
+    """TS-3 (an empty cell matches only "is empty"): a flow whose rule 1 is an equal to or an is one of with an empty
+    text or a text of only spaces, on region (north, an empty text, a missing value, only spaces, south). The
+    engine's run refuses the flow before it starts, as Validate does, naming rule 1 with its kind and saying to use
+    "is empty"; so the rule styles no empty cell."""
+    rule = {**EMPTY_VALUES[case], "fill": MARK}
+    blocks = {"data": data(region=["north", "", None, "   ", "south"]), "stylize": stylizer(rules=[rule])}
+    try:
+        result = run(env, home, blocks, ["data.table -> stylize.table"])
+    except FlowError as e:
+        said = e.errors
+    else:
+        done = (f"the rule filled rows {marked(Grid(str(result.outputs[('stylize', 'html')])).cells('region'))} "
+                "(from 1)" if result.status == "success" else errors_of(home, result.run_id))
+        pytest.fail(f"the run was not refused ({result.status}): {done}")
+    kind = rule["kind"].replace("_", "[ _]")
+    named = [line for line in said if line.startswith("stylize: ")
+             and re.search(rf"\brule 1\b.*\b{kind}\b", line, re.I)]
+    assert any(re.search(USE_IS_EMPTY, line.split("rule 1", 1)[1], re.I) for line in named), said
+
+
+@pytest.mark.invariant("TS-3")
+def test_a_cell_of_only_spaces_is_empty_as_check_table_counts_it_and_matches_only_is_empty(env, home):
+    """TS-3 (the same answer as Check Table, empty cells included; an empty cell matches only "is empty"): Check
+    Table's "No missing values" with "Count empty text as missing" ticked counts a missing value, an empty text and a
+    text of only spaces as missing, alike (spaces around a word are not). On region (north, an empty text, a missing
+    value, only spaces, south, " east "), is empty fills the rows Check Table counts as missing; on a copy of it, is
+    not empty fills the others."""
+    places = ["north", "", None, "   ", "south", " east "]
+    missing = {"type": "checks.check_table",
+               "config": {"missing": True, "missing_columns": ["region"], "empty_text": True, "missing_fails": "warn"}}
+    blocks = {"data": data(region=places, again=places),
+              "stylize": stylizer(rules=[{"columns": ["region"], "kind": "is_empty", "fill": MARK},
+                                         {"columns": ["again"], "kind": "is_not_empty", "fill": OTHER}]),
+              "check": missing}
+    result = run(env, home, blocks, ["data.table -> stylize.table", "data.table -> check.table"])
+    assert result.status == "success", errors_of(home, result.run_id)
+    [found] = result.outputs[("check", "results")].scan().collect().to_dicts()
+    empty = [int(n) for n in re.findall(r"\brow (\d+)", str(found["details"]))]
+    assert found["rows"] == 3 and empty == [2, 3, 4], f"Check Table's missing values: {found}"
+
+    grid = Grid(str(result.outputs[("stylize", "html")]))
+    assert marked(grid.cells("region")) == empty, (
+        f"is empty fills rows {marked(grid.cells('region'))}, not those Check Table counts as missing, {empty}; the "
+        f"cells: {texts(grid.cells('region'))}")
+    assert marked(grid.cells("again"), OTHER) == [1, 5, 6], (
+        f"is not empty fills rows {marked(grid.cells('again'), OTHER)}, not 1, 5 and 6; the cells: "
+        f"{texts(grid.cells('again'))}")
 
