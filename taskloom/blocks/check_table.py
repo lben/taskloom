@@ -135,6 +135,16 @@ def _duckdb_message(error: Exception) -> str:
     return " ".join(str(error).split("\n\nLINE")[0].split())
 
 
+def condition(rule: str, met: bool) -> str:
+    """A WHERE clause true for the rows that meet `rule` (an SQL condition), or else for those that break it (false,
+    or unknown: a missing value). Check Table's conditions and the Table Stylizer's rules."""
+    return f"({rule}\n) IS {'TRUE' if met else 'NOT TRUE'}"
+
+
+def not_checkable(rule: str, error: Exception) -> str:
+    return f"{rule!r} is not a condition DuckDB can check on this table: {_duckdb_message(error)}"
+
+
 class CheckTable(Block):
     type_id = "checks.check_table"
     title = "Check Table"
@@ -540,11 +550,11 @@ class CheckTable(Block):
     def _conditions(self):
         wrong, right, broken, invalid = [], [], [], False
         for rule in self.config.rules:
-            where = f"({rule}\n) IS NOT TRUE"  # (false, or unknown: a missing value)
+            where = condition(rule, False)
             try:
                 n = self._count([where])
             except duckdb.Error as e:
-                wrong.append(f"{rule!r} is not a condition DuckDB can check on this table: {_duckdb_message(e)}")
+                wrong.append(not_checkable(rule, e))
                 invalid = True
                 continue
             if n:

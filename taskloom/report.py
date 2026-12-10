@@ -10,6 +10,8 @@ from __future__ import annotations
 import datetime as dt
 import decimal
 import html
+import re
+import string
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -94,6 +96,233 @@ TABLE_CSS = (
 BASE_CSS = (f"p{{margin:0 0 10px}}p,h2,li,td,th{{font-family:{FONT}}}"
             f"h2{{font-size:18px;font-weight:bold;color:{INK};margin:0 0 10px}}"
             "ul,ol{margin:0 0 10px 24px;padding:0}li{margin:0 0 4px}li:last-child{margin-bottom:10px}")
+
+
+# --- the Table Stylizer's table: every cell styled inline, from a fixed list of properties --------------------------
+
+# Taskloom's own table look, the bottom layer of a Table Stylizer's: every setting a flow file makes, at any scope, is
+# over it (so a padding set for the whole table pads the header too). The stripes are their own layer, over the body.
+TABLE_LOOK = {
+    "table": {"font": "Arial", "size": 13, "letter_spacing": 0, "color": INK, "fill": "none", "bold": False,
+              "italic": False, "line": "none", "case": "as_typed", "align": "left", "valign": "middle",
+              "padding_top": 5, "padding_bottom": 5, "padding_left": 10, "padding_right": 10, "borders": "grid",
+              "border": {"width": 1, "style": "solid", "color": LINE}, "width": "fit", "position": "left"},
+    "header": {"fill": HEADER_BG, "color": "#ffffff", "bold": True, "padding_top": 6, "padding_bottom": 6},
+    "body": {},
+    "stripes": {"fill": STRIPE},
+}
+# Fonts that come with Windows and Mac, each written with fallbacks ending in a generic family; a typed name is
+# written first, before Arial's.
+FONTS = {"Arial": FONT, "Verdana": "Verdana, Geneva, sans-serif", "Tahoma": "Tahoma, Geneva, sans-serif",
+         "Trebuchet MS": "'Trebuchet MS', Helvetica, sans-serif", "Georgia": "Georgia, 'Times New Roman', serif",
+         "Times New Roman": "'Times New Roman', Times, serif", "Courier New": "'Courier New', Courier, monospace"}
+SIDES = ("top", "right", "bottom", "left")
+LINES = {"none": "none", "underline": "underline", "strikethrough": "line-through"}
+NBSP = "\xa0"
+MARKS = {"1,234.56": str.maketrans({}), "1.234,56": str.maketrans(",.", ".,"),
+         "1 234,56": str.maketrans(",.", NBSP + ",")}
+RED_NEGATIVE = "#c00000"
+_MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+           "November", "December")
+_DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+
+def _hour(t) -> int:
+    return getattr(t, "hour", 0)
+
+
+# The codes of a custom date format: English names from these tables, not the system's (strftime's differ).
+DATE_CODES = {
+    "Y": lambda t: f"{t.year:04d}", "y": lambda t: f"{t.year % 100:02d}", "m": lambda t: f"{t.month:02d}",
+    "d": lambda t: f"{t.day:02d}", "H": lambda t: f"{_hour(t):02d}", "I": lambda t: f"{(_hour(t) - 1) % 12 + 1:02d}",
+    "M": lambda t: f"{getattr(t, 'minute', 0):02d}", "S": lambda t: f"{getattr(t, 'second', 0):02d}",
+    "p": lambda t: "AM" if _hour(t) < 12 else "PM", "B": lambda t: _MONTHS[t.month - 1],
+    "b": lambda t: _MONTHS[t.month - 1][:3], "A": lambda t: _DAYS[t.weekday()], "a": lambda t: _DAYS[t.weekday()][:3],
+    "j": lambda t: f"{t.timetuple().tm_yday:03d}", "%": lambda t: "%"}
+
+
+def _one_field(text: str, write) -> str:
+    """A custom format's text with its one {:spec} field written by write(spec) (Validate allows one, no name)."""
+    return "".join(literal + (write(spec) if name is not None else "")
+                   for literal, name, spec, _ in string.Formatter().parse(text))
+
+
+def _fixed(d: decimal.Decimal, number: dict, decimals: int) -> str:
+    """A number with its decimals, thousands separators and marks, rounded as the context rounds."""
+    text = format(d, f"{',' if number.get('thousands', True) else ''}.{decimals}f")
+    return text.translate(MARKS[number.get("marks", "1,234.56")])
+
+
+def _custom_number(d: decimal.Decimal, spec: str) -> str:
+    if spec.endswith("d"):  # (Decimal has no d: a whole number, rounded first)
+        return format(int(d.quantize(decimal.Decimal(1))), spec)
+    return re.sub(r"([eE][+-])(\d)\b", r"\g<1>0\2", format(d, spec))  # (an exponent of 2 digits at least, as Python's)
+
+
+def _currency(d: decimal.Decimal, number: dict) -> str:
+    text = _fixed(abs(d), number, number.get("decimals", 2))
+    symbol = number.get("symbol", "$")
+    text = symbol + text if number.get("symbol_at", "before") == "before" else text + NBSP + symbol
+    if d < 0:
+        text = f"({text})" if number.get("negatives") == "brackets" else "-" + text
+    return text
+
+
+def _number_text(value, number: dict) -> str:
+    d = value if isinstance(value, decimal.Decimal) else decimal.Decimal(repr(value))
+    if not d.is_finite():
+        return str(value)
+    form = number.get("format")
+    # Rounded half away from zero on the number as written (as Excel), or cut.
+    rounding = decimal.ROUND_DOWN if number.get("rounding") == "cut" else decimal.ROUND_HALF_UP
+    with decimal.localcontext(rounding=rounding):
+        if form == "custom":
+            return _one_field(number.get("custom", "{:,.2f}"), lambda spec: _custom_number(d, spec))
+        if form == "currency":
+            return _currency(d, number)
+        return _fixed(d, number, 0 if isinstance(value, int) and form is None else number.get("decimals", 2))
+
+
+def cell_text(value, column: dict) -> str:
+    """The text a Table Stylizer's cell shows of a value, by its column's number format (unset: whole numbers with
+    thousands separators, other numbers with 2 decimals, dates 2026-12-08, times with HH:MM, yes and no)."""
+    number = column.get("number", {})
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, (int, float, decimal.Decimal)):
+        return _number_text(value, number)
+    if isinstance(value, dt.date):
+        if number.get("format") == "date" and number.get("date") == "custom":
+            return _one_field(number.get("date_custom", "{:%d %b %Y, %H:%M}"),
+                              lambda spec: re.sub("%(.)", lambda m: DATE_CODES[m.group(1)](value), spec))
+        return value.strftime("%Y-%m-%d %H:%M") if isinstance(value, dt.datetime) else value.isoformat()
+    return str(value)
+
+
+def _negative(value) -> bool:
+    return isinstance(value, (int, float, decimal.Decimal)) and not isinstance(value, bool) and value == value \
+        and value < 0
+
+
+def _content(text: str, look: dict) -> str:
+    """A cell's text in its case, kept on one line or wrapped at its line breaks, escaped."""
+    case = look.get("case")
+    if case in ("upper", "lower"):
+        text = getattr(text, case)()
+    elif case == "capitalize":
+        text = re.sub(r"\S+", lambda m: m.group().capitalize(), text)
+    if look.get("wrap") == "one_line":
+        text = NBSP.join(text.splitlines()).replace(" ", NBSP)
+    return html.escape(text).replace("\r\n", "\n").replace("\n", "<br>").replace(NBSP, "&nbsp;")
+
+
+def _border_css(border) -> str:
+    return "none" if border == "none" else f"{border['width']}px {border['style']} {border['color'].lower()}"
+
+
+def _style(layers: list[dict], drawn: tuple) -> str:
+    """A cell's style attribute: its layers merged, the weakest first; `drawn`: the sides the borders pattern draws,
+    which a layer's border sets (a layer's border_<side> sets that side, drawn or not)."""
+    look, sides = {}, dict.fromkeys(SIDES, "none")
+    for layer in layers:
+        look.update(layer)
+        if "border" in layer:
+            sides.update(dict.fromkeys(drawn, _border_css(layer["border"])))
+        sides.update({side: _border_css(layer[f"border_{side}"]) for side in SIDES if f"border_{side}" in layer})
+    css = {"background-color": look["fill"].lower()} if look["fill"] != "none" else {}
+    css.update({"color": look["color"].lower(), "font-family": FONTS.get(look["font"]) or f"'{look['font']}', {FONT}",
+                "font-size": f"{look['size']}px", "font-weight": "bold" if look["bold"] else "normal",
+                "font-style": "italic" if look["italic"] else "normal", "text-decoration": LINES[look["line"]],
+                "letter-spacing": f"{look['letter_spacing']:g}px"})
+    if "line_height" in look:
+        css.update({"line-height": f"{look['line_height']}px", "mso-line-height-rule": "exactly"})
+    css.update({"text-align": look["align"], "vertical-align": look["valign"]})
+    css.update({f"padding-{side}": f"{look[f'padding_{side}']}px" for side in SIDES})
+    css.update({f"border-{side}": sides[side] for side in SIDES})
+    return ";".join(f"{k}:{v}" for k, v in css.items())
+
+
+def _drawn(pattern: str, top: bool, bottom: bool, left: bool, right: bool) -> tuple:
+    """The sides of a cell the borders pattern draws, by the table's edges the cell is on."""
+    if pattern == "grid":
+        return SIDES
+    if pattern == "rows":
+        return ("top", "bottom")
+    if pattern == "outside":
+        return tuple(side for side, edge in zip(SIDES, (top, right, bottom, left)) if edge)
+    return ()
+
+
+def styled_table(frame: pl.DataFrame, settings: dict, marks: dict, total_rows: int) -> str:
+    """A Table Stylizer's table of every column of `frame`, in its order, as `settings` (the block's: table, header,
+    body, stripes, columns, empty_text) style it over Taskloom's own look, each cell's style written inline; `marks`
+    ({(row, column): what a rule changes}) over the rest. The note says how many rows there are when `total_rows` is
+    more than the rows shown."""
+    table = {**TABLE_LOOK["table"], **settings.get("table", {})}
+    stripes = {**TABLE_LOOK["stripes"], **settings.get("stripes", {})}
+    names, rows = frame.columns, max(frame.height, 1)
+    columns = [settings.get("columns", {}).get(name, {}) for name in names]
+
+    def under(part: str, c: int | None) -> list[dict]:
+        """Taskloom's own look (numbers right), then the whole table's settings and the header's or the body's."""
+        typed = [{"align": "right"}] if c is not None and frame.schema[names[c]].is_numeric() else []
+        return [TABLE_LOOK["table"], *typed, TABLE_LOOK[part], settings.get("table", {}), settings.get(part, {})]
+
+    def drawn(r: int, c: int, last: int) -> tuple:
+        return _drawn(table["borders"], r == 0, r == rows, c == 0, c == last)
+
+    head = [_styled_cell("th", column.get("header", name), [*under("header", c), _header_part(column)],
+                  drawn(0, c, len(names) - 1), column) for c, (name, column) in enumerate(zip(names, columns))]
+    if frame.height:
+        layers = {(c, striped): [*under("body", c), *([stripes] if striped and stripes["fill"] != "none" else []),
+                                 columns[c]] for c in range(len(names)) for striped in (False, True)}
+        body = _body_rows(frame, columns, layers, marks, lambda r, c: drawn(r, c, len(names) - 1))
+    else:  # one cell across the columns
+        empty = _styled_cell("td", settings.get("empty_text", "no rows"), under("body", None), drawn(1, 0, 0), {})
+        body = [f'<tr>{empty.replace("<td ", f'<td colspan="{len(names)}" ', 1)}</tr>']
+    attrs = (' width="100%"' if table["width"] == "full" else "") + (
+        ' align="center"' if table["position"] == "center" else "")
+    note = ""
+    if total_rows > frame.height:
+        note = (f'<p style="font-family:{FONT};font-size:12px;color:{MUTED};margin:6px 0 0;">'
+                f"Showing {frame.height:,} of {total_rows:,} rows.</p>")
+    return (f'<table cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse"{attrs}>'
+            f'<tr>{"".join(head)}</tr>{"".join(body)}</table>{note}')
+
+
+def _header_part(column: dict) -> dict:
+    """What a column's settings give its header cell: all but fill, text colour and bold, the header row's."""
+    return {k: v for k, v in column.items() if k not in ("fill", "color", "bold")}
+
+
+def _body_rows(frame: pl.DataFrame, columns: list[dict], layers: dict, marks: dict, drawn) -> list[str]:
+    """The body's rows; a cell's style is worked out once for the cells that share their layers and sides."""
+    styles, rows = {}, []
+    for r, row in enumerate(frame.iter_rows(), 1):
+        cells = []
+        for c, value in enumerate(row):
+            column, sides, under = columns[c], drawn(r, c), layers[c, r % 2 == 0]
+            extra = [{"color": RED_NEGATIVE}] if column.get("number", {}).get("negatives_red") and _negative(value) \
+                else []
+            if (r - 1, frame.columns[c]) in marks:
+                extra.append(marks[r - 1, frame.columns[c]])
+            key = (c, r % 2 == 0, sides)
+            if not extra and key not in styles:
+                styles[key] = _style(under, sides)
+            style = _style(under + extra, sides) if extra else styles[key]
+            cells.append(_styled_cell("td", cell_text(value, column), under + extra, sides, column, style))
+        rows.append(f"<tr>{''.join(cells)}</tr>")
+    return rows
+
+
+def _styled_cell(tag: str, text: str, layers: list[dict], drawn: tuple, column: dict, style: str = "") -> str:
+    look = {}
+    for layer in layers:
+        look.update(layer)
+    width = f' width="{column["width"]}"' if "width" in column else ""
+    return f'<{tag} style="{style or _style(layers, drawn)}"{width}>{_content(text, look)}</{tag}>'
 
 
 def email_document(body: str) -> str:

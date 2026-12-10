@@ -1,12 +1,25 @@
 """Table Stylizer (reports.table_stylizer): a table as HTML for an email, styled by its settings and rules.
 
-So far only its settings: a flow file holding them loads and saves, and the block gives the table as plain report
-tables are written, with none of them applied."""
+Each setting is checked here, key by key, against a fixed list of values, so none becomes HTML or CSS of its own;
+report.styled_table writes the table over Taskloom's own look (report.TABLE_LOOK), every cell's style inline. Rules
+run as SQL conditions through Check Table's code, on the rows shown."""
 
 from __future__ import annotations
 
-from ..block import Block, fields, ports
-from .reports import to_html
+import math
+import re
+import string
+from contextlib import closing
+from pathlib import Path
+
+import duckdb
+import polars as pl
+
+from ..block import Block, fields, ports, setting_label
+from ..engine import Failed
+from ..report import DATE_CODES, FONTS, LINES, MARKS, SIDES, Html, styled_table
+from .check_table import ROW, _q, condition, not_checkable
+from .data import _sql_literal
 
 # The settings below take no {{placeholders}}, so Validate sees every value.
 _FIRST_ROWS = fields.Int(required=False, minimum=1, label="Only the first N rows", help=(
@@ -15,6 +28,252 @@ _FIRST_ROWS = fields.Int(required=False, minimum=1, label="Only the first N rows
 _EMPTY_TEXT = fields.Text(default="no rows", label="If the table is empty, show", help=(
     "The text shown in place of the rows when the table has none."), examples=["no rows", "Nothing to report today"])
 _FIRST_ROWS.template = _EMPTY_TEXT.template = False
+
+
+# --- what Validate allows: each check gives why a value is refused, or None -----------------------------------------
+
+def _whole(low: int, high: int):
+    def check(v):
+        if type(v) is not int or not low <= v <= high:  # (a bool is not a number)
+            return f"{v!r} is not a whole number from {low} to {high}"
+    return check
+
+
+def _one_of(*options: str):
+    def check(v):
+        if not isinstance(v, str) or v not in options:
+            return f"{v!r} is not one of {', '.join(options)}"
+    return check
+
+
+def _bool(v):
+    if type(v) is not bool:
+        return f"{v!r} is not true or false"
+
+
+def _text(v):
+    if not isinstance(v, str):
+        return f"{v!r} is not a text"
+
+
+def _is_number(v) -> bool:
+    return type(v) in (int, float) and math.isfinite(v)
+
+
+def _colour(v):
+    if not (isinstance(v, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", v)):
+        return f"{v!r} is not a colour: write #rrggbb"
+
+
+def _fill(v):
+    if v != "none" and _colour(v):
+        return f"{v!r} is not a colour: write #rrggbb or none"
+
+
+def _spacing(v):
+    if not (_is_number(v) and 0 <= v <= 20 and round(v, 1) == v):
+        return f"{v!r} is not a number from 0 to 20 with at most one decimal"
+
+
+_TYPED_FONT = re.compile(r"[A-Za-z0-9][A-Za-z0-9 -]{0,39}")
+
+
+def _font(v):
+    if isinstance(v, str) and (v in FONTS or _TYPED_FONT.fullmatch(v) and not re.match(r"system-ui$|ui-", v, re.I)):
+        return None
+    return (f"{v!r} is not a font from the list ({', '.join(FONTS)}) nor a name of up to 40 letters, digits, spaces "
+            "and hyphens (not system-ui nor ui-...)")
+
+
+def _map_problems(value, keys: dict) -> list[str]:
+    """What is wrong in a map of settings, key by key, as `keys` ({key: its check}) allows them."""
+    if not isinstance(value, dict):
+        return [f"{value!r} is not a map of settings"]
+    found = []
+    for key, v in value.items():
+        if key not in keys:
+            found.append(f"unknown setting {key!r}")
+        elif (why := keys[key](v)) is not None:
+            found.append(f"{key}: {why}")
+    return found
+
+
+_BORDER = {"width": _whole(0, 8), "style": _one_of("solid", "dashed", "dotted", "double"), "color": _colour}
+
+
+def _border(v):
+    found = _map_problems(v, _BORDER) or [f"{key}: missing (a border has a width, a style and a colour)"
+                                          for key in _BORDER if key not in v]
+    return "; ".join(found) or None
+
+
+def _side(v):
+    return None if v == "none" else _border(v)
+
+
+def _names(v, least: int = 0):
+    if not (isinstance(v, list) and all(isinstance(n, str) for n in v) and len(v) >= least):
+        return f"{v!r} is not a list of column names" + (", at least one" if least else "")
+    twice = sorted({n for n in v if v.count(n) > 1})
+    if twice:
+        return f"{', '.join(twice)} named more than once"
+
+
+_SPEC = re.compile(r"(?:.?[<>=^])?[-+ ]?z?#?0?(?P<width>\d*)[,_]?(?:\.(?P<precision>\d+))?(?P<type>.?)")
+
+
+def _number_spec(text: str, spec: str):
+    found = _SPEC.fullmatch(spec)
+    if not found:
+        return f"{text!r}: {spec!r} is not a number format"
+    if found["type"] not in ("", *"fFeEgG%d"):
+        return f"{text!r}: the type {found['type']!r} is not offered: write f, F, e, E, g, G, % or d, or none"
+    if int(found["precision"] or 0) > 10 or int(found["width"] or 0) > 40 or found["type"] == "d" and found[
+            "precision"]:
+        return f"{text!r}: at most 10 decimals (d none) and a width of at most 40"
+
+
+def _date_spec(text: str, spec: str):
+    for code in re.findall("%(.?)", spec, re.S):
+        if code not in DATE_CODES:
+            return (f"{text!r}: %{code} is not one of the codes allowed, %{' %'.join(DATE_CODES)}, the ones that give "
+                    "the same text on Windows, Linux and macOS")
+
+
+def _custom_check(spec_problem):
+    """A custom format's check: one {:...} field with text around it (no name or index, no ! conversion, no field
+    inside it), its spec as spec_problem says."""
+    def check(text):
+        if not isinstance(text, str):
+            return f"{text!r} is not a text"
+        try:
+            found = [(name, spec, conversion) for _, name, spec, conversion in string.Formatter().parse(text)
+                     if name is not None]
+        except ValueError as e:
+            return f"{text!r}: {e} (a brace of the text is written twice: {{{{ or }}}})"
+        if len(found) != 1:
+            return f"{text!r} has {len(found)} fields: write one, e.g. {{:,.2f}}"
+        [(name, spec, conversion)] = found
+        if name or conversion or "{" in spec:
+            return f"{text!r}: write the field as {{:...}}, with no name or index, no !conversion and no field in it"
+        return spec_problem(text, spec)
+    return check
+
+
+DATES = ("2026-12-08", "08/12/2026", "12/08/2026", "8 Dec 2026", "Dec 8, 2026", "custom")
+_NUMBER = {"format": _one_of("general", "number", "currency", "percent", "date", "text", "custom"),
+           "decimals": _whole(0, 10), "rounding": _one_of("round", "cut"), "thousands": _bool,
+           "marks": _one_of(*MARKS), "symbol": lambda v: _text(v) or (
+               None if 1 <= len(v) <= 8 else f"{v!r} is not 1 to 8 characters"),
+           "symbol_at": _one_of("before", "after"), "negatives": _one_of("minus", "brackets"), "negatives_red": _bool,
+           "percent": _one_of("fraction", "hundred"), "date": _one_of(*DATES), "time": _bool,
+           "custom": _custom_check(_number_spec), "date_custom": _custom_check(_date_spec)}
+_LOOK = {"font": _font, "size": _whole(6, 72), "letter_spacing": _spacing, "color": _colour, "fill": _fill,
+         "bold": _bool, "italic": _bool, "line": _one_of(*LINES),
+         "case": _one_of("as_typed", "upper", "lower", "capitalize"), "line_height": _whole(8, 100),
+         "align": _one_of("left", "center", "right"), "valign": _one_of("top", "middle", "bottom"),
+         **{f"padding_{side}": _whole(0, 50) for side in SIDES}, "border": _border,
+         **{f"border_{side}": _side for side in SIDES}}
+_LEVELS = {"table": {**_LOOK, "borders": _one_of("grid", "rows", "outside", "none"), "width": _one_of("fit", "full"),
+                     "position": _one_of("left", "center")},
+           "header": _LOOK, "body": _LOOK, "stripes": {"fill": _fill}}
+_COLUMN = {**{k: v for k, v in _LOOK.items() if k not in ("padding_top", "padding_bottom")}, "header": _text,
+           "show": _bool, "width": _whole(1, 2000), "wrap": _one_of("wrap", "one_line"),
+           "number": lambda v: "; ".join(_map_problems(v, _NUMBER)) or None}
+
+
+# --- rules ----------------------------------------------------------------------------------------------------------
+
+def _sql_value(v) -> str:
+    return repr(v) if _is_number(v) else _sql_literal(v)
+
+
+# A rule's SQL line on one column (its name quoted), from what the rule picks; the kind's value it needs.
+_LINES = {
+    "above": (lambda c, rule: f"{c} {'>=' if rule.get('a_in') else '>'} {_sql_value(rule['a'])}", "a"),
+    "equal_to": (lambda c, rule: f"{c} = {_sql_value(rule['a'])}", "a"),
+    "is_one_of": (lambda c, rule: f"{c} IN ({', '.join(_sql_value(v) for v in rule['values'])})", "values"),
+}
+_CHANGES = ("fill", "color", "bold", "italic", "line")  # what a rule changes on a cell
+_RULE = {"columns": lambda v: _names(v, least=1), "row": _bool, "kind": _one_of(*_LINES),
+         "a": lambda v: None if _is_number(v) or isinstance(v, str) else f"{v!r} is not a number or a text",
+         "a_in": _bool,
+         "values": lambda v: None if isinstance(v, list) and v and all(_is_number(x) or isinstance(x, str) for x in v)
+         else f"{v!r} is not a list of numbers or texts, at least one",
+         **{key: _LOOK[key] for key in _CHANGES}}
+
+
+def _rule_problems(rule) -> list[str]:
+    found = _map_problems(rule, _RULE)
+    if found:
+        return found
+    found = [f"{key}: missing" for key in ("columns", "kind") if key not in rule]
+    need = _LINES[rule["kind"]][1] if "kind" in rule else None
+    if need and need not in rule:
+        found.append(f"{need}: missing")
+    elif rule.get("kind") == "above" and not _is_number(rule["a"]):
+        found.append(f"a: {rule['a']!r} is not a number")
+    return found
+
+
+def _where(n: int, rule: dict) -> str:
+    return f"Rules: rule {n} ({rule.get('kind')})"
+
+
+def rule_results(shown: pl.DataFrame, rules: list[dict], workdir: Path) -> list[dict]:
+    """For each rule, {column: the rows (from 0) whose value there meets it}, as DuckDB works it out on the rows'
+    values (`shown`, written to a Parquet file in `workdir`), with Check Table's conditions."""
+    if ROW in shown.columns:
+        raise Failed(f"the table has a column named {ROW}, the name DuckDB gives a row's number in the table's file, "
+                     "by which the rules number the rows: rename it first (e.g. in a DuckDB SQL block)")
+    workdir.mkdir(parents=True, exist_ok=True)
+    shown.write_parquet(workdir / "shown.parquet")
+    source = f"read_parquet({_sql_literal(str(workdir / 'shown.parquet'))})"
+    results = []
+    with closing(duckdb.connect()) as con:
+        for n, rule in enumerate(rules, 1):
+            met = {}
+            for column in rule["columns"]:
+                line = _LINES[rule["kind"]][0](_q(column), rule)
+                try:
+                    found = con.execute(f"SELECT {ROW} FROM {source} WHERE {condition(line, True)}").fetchall()
+                except duckdb.Error as e:
+                    raise Failed(f"{_where(n, rule)} on {_q(column)}: {not_checkable(line, e)}") from None
+                met[column] = {row for (row,) in found}
+            results.append(met)
+    return results
+
+
+def _marks(frame: pl.DataFrame, rules: list[dict], workdir: Path) -> dict:
+    """{(row, column): what the rules met there change}, the lower rule winning; a whole-row rule's on every cell."""
+    marks = {}
+    for rule, met in zip(rules, rule_results(frame, rules, workdir)):
+        look = {key: rule[key] for key in _CHANGES if key in rule}
+        for column, rows in met.items():
+            for row in rows:
+                for name in frame.columns if rule.get("row") else [column]:
+                    marks.setdefault((row, name), {}).update(look)
+    return marks
+
+
+def _in_table(where: str, wanted, names: list[str]):
+    missing = [name for name in wanted if name not in names]
+    if missing:
+        raise Failed(f"{where}: {', '.join(missing)} {'is' if len(missing) == 1 else 'are'} not in this table (its "
+                     f"columns: {', '.join(names)})")
+
+
+def _shown(settings: dict, names: list[str]) -> list[str]:
+    """The columns shown, in their order: the order's first, then the others in the table's; none hidden."""
+    _in_table("Columns", settings["columns"], names)
+    _in_table("Order", settings["order"], names)
+    for n, rule in enumerate(settings["rules"], 1):
+        _in_table(_where(n, rule), rule["columns"], names)
+    ordered = settings["order"] + [name for name in names if name not in settings["order"]]
+    shown = [name for name in ordered if settings["columns"].get(name, {}).get("show", True)]
+    if not shown:
+        raise Failed("Columns: every column is hidden: show at least one")
+    return shown
 
 
 class TableStylizer(Block):
@@ -50,5 +309,31 @@ class TableStylizer(Block):
         "empty_text": _EMPTY_TEXT,
     }
 
+    @classmethod
+    def problems(cls, config, sources, params):
+        def label(key):
+            return setting_label(key, cls.config[key])
+
+        found = [f"{label(level)}: {why}" for level, keys in _LEVELS.items() for why in _map_problems(config[level], keys)]
+        columns = config["columns"]
+        if not isinstance(columns, dict):
+            found.append(f"{label('columns')}: {columns!r} is not a map of the columns' names to their settings")
+        else:
+            found += [f"{label('columns')}: {name}: {why}" for name, column in columns.items()
+                      for why in _map_problems(column, _COLUMN)]
+        if why := _names(config["order"]):
+            found.append(f"{label('order')}: {why}")
+        if not isinstance(config["rules"], list):
+            found.append(f"{label('rules')}: {config['rules']!r} is not a list of rules")
+        else:
+            found += [f"{_where(n, rule if isinstance(rule, dict) else {})}: {why}"
+                      for n, rule in enumerate(config["rules"], 1) for why in _rule_problems(rule)]
+        return found
+
     def run(self, ctx, table):
-        return {"html": to_html(table)}  # (none of its settings applied yet)
+        settings = vars(self.config)
+        shown = _shown(settings, list(table.schema))
+        first = settings["first_rows"]
+        frame = (table.scan().head(first) if first else table.scan()).collect()
+        marks = _marks(frame, settings["rules"], ctx.new_path("rules")) if settings["rules"] and frame.height else {}
+        return {"html": Html(styled_table(frame.select(shown), settings, marks, table.num_rows))}
