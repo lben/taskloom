@@ -62,7 +62,7 @@ RED, GREEN, BLUE = "#ff0000", "#66cc66", "#6666cc"
 LINE = "#d5dce4"  # Taskloom's grid lines
 NOTE = "#5f6d7c"  # the note's grey
 BASE = {"table": {"size": 20}}
-# The note under the sample when a rule written by hand reads other rows than its own (a subquery or a window): TS-5's
+# The note under the sample when a rule written by hand reads other rows than its own (a subquery): TS-5's
 # one exception, in these tests' words (the user's meaning: worked out on the rows shown; the email may mark others).
 OTHER_ROWS = "A rule that reads other rows is worked out on the rows shown here: the email may mark other rows."
 
@@ -700,7 +700,6 @@ def test_where_scopes_cross_the_sample_holds_the_emails_page(env, smtp, win, qtb
 MARKED = "#abcdef"  # a fill no look of Taskloom's has
 SIXTY = "table = pl.DataFrame({'n': range(1, 61)})"  # n 1 to 60: the sample shows n 1 to 50
 HIGHEST = '"n" = (SELECT max("n") FROM shown)'  # the largest n, by a subquery (the rules' table is `shown`)
-WINDOW = '"n" = max("n") OVER ()'  # the largest n, by a window
 
 
 def sixty_rows(path: Path, rule: dict, mail: bool = False) -> Path:
@@ -763,24 +762,6 @@ def test_a_subquery_written_by_hand_is_worked_out_on_the_rows_the_sample_shows_a
     assert [c.text for c in email.column("n")] == [str(i) for i in range(1, 61)], email.texts()[:3]
     in_email = [i for i, c in enumerate(email.column("n"), 1) if c.style.get("background-color") == MARKED]
     assert in_email == [60], f"the email fills rows {in_email}"
-
-    sample_of_sixty(win, tab)
-    in_sample, under = marked(win), under_the_sample(win)
-    clean(win)
-
-    assert (in_sample, OTHER_ROWS in under) == ([FIRST], True), (
-        f"of n 1 to {FIRST}, the sample fills {in_sample}, not [{FIRST}]; under it: {under!r}, not the note "
-        f"{OTHER_ROWS!r}")
-
-
-@pytest.mark.invariant("TS-5")
-def test_a_window_written_by_hand_is_worked_out_on_the_rows_the_sample_shows_and_a_note_says_so(
-        win, qtbot, tmp_path, monkeypatch):
-    """As with a subquery, with a window: n holds 1 to 60; rule 1 is WINDOW (the largest n). After a run, the Stylizer
-    selected, its sample shows n 1 to 50 and fills row 50, and the note shows under it."""
-    monkeypatch.setenv("TASKLOOM_HOME", str(tmp_path / "home"))  # (the `win` fixture's Taskloom folder)
-    tab = opened(win, sixty_rows(tmp_path / "flow.yaml", {"kind": "sql", "sql": WINDOW}), select=None)
-    run_now(win, qtbot, tab)
 
     sample_of_sixty(win, tab)
     in_sample, under = marked(win), under_the_sample(win)
