@@ -60,7 +60,8 @@ from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QAbstractSpin
                                QListView, QRadioButton, QSpinBox, QTextEdit, QToolTip, QWidget)
 
 from tests.test_load_state import load_state  # noqa: E402
-from tests.test_paths_editor_editing import labelled, menu, press, select_only, settle, when_dialog_shows  # noqa: E402
+from tests.test_paths_editor_editing import (clean, labelled, menu, press, select_only, settle,  # noqa: E402
+                                             when_dialog_shows)
 
 STYLIZER = "reports.table_stylizer"
 GREEN, AMBER, RED, BLACK = "#c6efce", "#ffeb9c", "#ffc7ce", "#000000"
@@ -596,6 +597,7 @@ def test_after_a_run_the_sample_shows_the_first_50_rows_and_each_setting_at_once
     set_header_text(win, "team", "Team name")
     wait_for_grid(win, lambda g: g and g[0] == ["n", "Team name"], "the header text does not show")
     assert config_of(tab) == {"header": {"fill": AMBER}, "columns": {"team": {"header": "Team name"}}}, config_of(tab)
+    clean(win)
 
 
 @pytest.mark.invariant("TS-4")
@@ -634,6 +636,7 @@ def test_while_a_run_is_going_the_sample_keeps_the_last_table_then_shows_the_new
     qtbot.waitUntil(lambda: len(tab.runs) > count and not tab.running and tab.runs[-1].status is not None,
                     timeout=180_000)
     wait_for_grid(win, lambda g: [r[0] for r in g] == ["run", "2", "2", "2"], "run 2's table does not show")
+    clean(win)
 
 
 def spoil_all_but_the_first_row_group(path: Path):
@@ -874,6 +877,7 @@ def test_edit_sql_switches_to_write_the_condition_yourself_with_the_line_ready_t
     assert config_of(tab)["rules"][0]["sql"] == '"success_pct" >= 90 AND "success_pct" <= 95'
     wait_for(lambda: rule_fills(win, "Success %") == [None, AMBER, AMBER, None, None, None, None], QUICK,
              lambda: f"the fills after the edit: {fills(win, 'Success %')}")
+    clean(win)
 
 
 @pytest.mark.invariant("TS-3")
@@ -896,6 +900,7 @@ def test_dragging_a_rule_changes_which_one_wins(win, qtbot, tmp_path):
     assert "above 50" in rule_items(win)[0] and "above 90" in rule_items(win)[1], rule_items(win)
     wait_for(lambda: rule_fills(win, "Success %") == [GREEN] * 3 + [AMBER] * 3 + [None], QUICK,
              lambda: f"after the drag: {fills(win, 'Success %')}")
+    clean(win)
 
 
 # --- TS-10: a column the table lacks ----------------------------------------------------------------------------------
@@ -948,6 +953,7 @@ def test_table_settings_show_taskloom_look_and_each_change_is_in_the_settings_an
     assert [fill_of(table, 1, c) for c in range(2)] != [GREEN] * 2
     look = look_of(win, 1, 0)
     assert look["size"] == 15 and look["padding"] == [15, 15, 15, 15] and look["border"][0] == (1, BLACK), look
+    clean(win)
 
 
 @pytest.mark.invariant("TS-13")
@@ -973,6 +979,7 @@ def test_more_sets_a_columns_number_format_and_the_sample_shows_it(win, qtbot, t
         config_of(tab)
     wait_for_grid(win, lambda g: g[1:] == [["Ingest", PERCENT.format("95.5"), "1234.50"],
                                            ["Billing", PERCENT.format("50.0"), "-150.40"]], "the formats do not show")
+    clean(win)
 
 
 @pytest.mark.invariant("TS-14")
@@ -1013,6 +1020,7 @@ def test_the_columns_list_sets_header_texts_order_and_show_and_keeps_one_column_
     win.message_boxes.clear()  # (refused, maybe saying so)
     assert ticked(win, "success_pct") and config_of(tab) == before, config_of(tab)
     assert grid(win)[0] == ["Success %"], grid(win)[0]
+    clean(win)
 
 
 # --- TS-8: the sample does not depend on the editor's theme -----------------------------------------------------------
@@ -1130,3 +1138,4 @@ def test_each_change_in_the_form_is_one_step_of_undo_and_redo(win, qtbot, tmp_pa
         redo.trigger()
         settle()
         assert tab.doc.data == expected, "a Redo did not go forward exactly one change"
+    clean(win)

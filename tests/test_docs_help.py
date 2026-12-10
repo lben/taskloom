@@ -426,13 +426,14 @@ def rest_mouse_on(win, widget):
     QApplication.sendEvent(under, QHelpEvent(QEvent.ToolTip, pos, under.mapToGlobal(pos)))
 
 
-def hover(qtbot, win, widget, label: str, where: str) -> QLabel:
-    """Rest the mouse on `widget`: the one card it shows, for `label`."""
+def hover(qtbot, win, widget, label: str | tuple, where: str) -> QLabel:
+    """Rest the mouse on `widget`: the one card it shows, for `label` (a tuple: for one of these labels)."""
     rest_mouse_on(win, widget)
+    labels = (label,) if isinstance(label, str) else label
 
     def shown():
         cards = visible_cards(win)
-        return len(cards) == 1 and (card_lines(cards[0]) or [""])[0] == label
+        return len(cards) == 1 and (card_lines(cards[0]) or [""])[0] in labels
 
     try:
         qtbot.waitUntil(shown, timeout=3_000)
@@ -594,6 +595,129 @@ def check_rows(qtbot, win, rows: list[Row], pages: Pages, drop=()) -> list[str]:
             card = hover(qtbot, win, target, row.label, row.where)
             problems += card_problems(row, card, target, pages, drop)
     return list(dict.fromkeys(problems))
+
+
+# --- a block's own form (fields.Field.own_panel: settings set there, not on a row each) -----------------------------
+
+def has_own_panel(cls) -> bool:
+    return any(f.own_panel for f in cls.config.values())
+
+
+def own_panel(win, cls) -> QWidget | None:
+    """The form Properties shows for the block's own_panel settings (e.g. the Table Stylizer's): the widget of
+    Properties made for the block's type (None: it shows none)."""
+    found = [w for w in win.properties.widget().findChildren(QWidget) if getattr(w, "type_id", None) == cls.type_id]
+    assert len(found) <= 1, f"{cls.title}: Properties shows {len(found)} forms of its own"
+    return found[0] if found else None
+
+
+def own_panel_rows(win, cls) -> list[Row]:
+    """Every labelled row the block's own form shows now (a form row with a label), from its live widgets: the label
+    and the row's inputs (none for a row of buttons or of a line of text)."""
+    panel = own_panel(win, cls)
+    assert panel is not None, f"{cls.title}: its settings are set in a form of its own, but Properties shows none"
+
+    def inputs_of(item) -> list:
+        if item is None:
+            return []
+        if item.widget() is not None:
+            return inputs_in(item.widget()) if item.widget().isVisible() else []
+        layout = item.layout()
+        return [w for i in range(layout.count()) for w in inputs_of(layout.itemAt(i))] if layout else []
+
+    rows = []
+    for form in panel.findChildren(QFormLayout):
+        top = form.parentWidget()
+        box = f"{top.title()} › " if isinstance(top, QGroupBox) else ""
+        for r in range(form.rowCount()):
+            item = form.itemAt(r, QFormLayout.LabelRole)
+            label = item.widget() if item else None
+            if isinstance(label, QLabel) and label.text().strip() and label.isVisible():
+                rows.append(Row(f"{cls.title} › {box}{label.text()}", label.text(), label,
+                                inputs_of(form.itemAt(r, QFormLayout.FieldRole)), top, None))
+    return rows
+
+
+def own_card_problems(row: Row, card: QLabel, target, pages: Pages) -> list[str]:
+    """What is wrong with the card a row of a block's own form shows: its label (with or without its colon) in bold,
+    what the row is for, and Learn more, which leads to an anchor of a page (examples are not asked for: the row is
+    not one setting); as every card, no native tooltip with it, no text cut off, and toolTip() what it is for."""
+    where, out = row.where, []
+    if native_tips():
+        out.append(f"{where}: a native tooltip shows too: {[t.text() for t in native_tips()]}")
+    for part in card_parts(card):
+        needs, has = text_width(part)
+        if needs > has + 1:  # 1 px for rounding
+            out.append(f"{where}: the card's text needs {needs:.0f} px but has {has} px: it is cut off at the card's "
+                       "right edge")
+    lines = card_lines(card)
+    if len(lines) < 3 or lines[-1] != LEARN_MORE:
+        return out + [f"{where}: the card is not its label, what it is for and {LEARN_MORE!r}: {lines}"]
+    label, what = lines[0], lines[1]
+    if label not in (row.label, row.label.removesuffix(":").strip()):
+        out.append(f"{where}: the card's label is {label!r}")
+    if not label_is_bold(card):
+        out.append(f"{where}: the label is not in bold")
+    if not what or what.startswith("No help yet"):
+        out.append(f"{where}: no help (says {what!r})")
+    tip = row.label_widget.toolTip() if target is row.label_widget else effective_tooltip(target, row.top)
+    if norm(shown_tip(tip)) != norm(what):
+        out.append(f"{where}: its toolTip() is {tip!r} and reads {shown_tip(tip)!r}, the card says {what!r}")
+    href = learn_more_href(card)
+    if href is None:
+        return out + [f"{where}: no Learn more link"]
+    name, anchor = page_and_anchor(href)
+    page = pages.page(name)
+    if page is None:
+        out.append(f"{where}: Learn more leads to {href!r}, which is no page")
+    elif anchor not in page.ids():
+        out.append(f"{where}: Learn more leads to {href!r}: {name} has no {anchor!r}")
+    return out
+
+
+def check_own_rows(qtbot, win, rows: list[Row], pages: Pages) -> list[str]:
+    """Hover each row's label and each of its inputs: the card each shows itself, and what is wrong with it."""
+    problems = []
+    for row in rows:
+        labels = tuple(dict.fromkeys((row.label, row.label.removesuffix(":").strip())))
+        for target in [row.label_widget, *row.inputs]:
+            for left in visible_cards(win):
+                left.hide()  # (the card the row's label showed stays while the mouse is on the row: not this one's)
+            card = hover(qtbot, win, target, labels, row.where)
+            problems += own_card_problems(row, card, target, pages)
+    return list(dict.fromkeys(problems))
+
+
+def as_held(f, example: str):
+    """An example of an own_panel setting as the flow file holds it: a text as written, any other value read as YAML
+    (e.g. "{size: 15, borders: grid}")."""
+    return example if isinstance(f, fields.Text) else yaml.safe_load(example)
+
+
+def load_into_own_panel(tab, block: str, cls, examples: dict):
+    """Give the block these examples of its own_panel settings ({key: example}) in one step, as a flow file holding
+    them does: Properties builds its own form again from them."""
+    tab.doc.set_block_values(block, {key: as_held(cls.config[key], e) for key, e in examples.items()})
+    settle()
+
+
+def own_panel_states(win, tab, block: str, cls):
+    """The block's own form as it is; then, the Table Stylizer's, with each part a click opens: its settings holding
+    their first built-in examples (a column and a rule on it), More for that column, and the open rule's editor in
+    each kind its "When it is:" list offers. Yields what is open, once it shows."""
+    yield "as it is"
+    if cls.type_id != "reports.table_stylizer":
+        return
+    from tests import test_table_stylizer_editor as stylizer_form  # (here: it imports, in the end, this module)
+    load_into_own_panel(tab, block, cls, {k: examples_of_field(f)[0] for k, f in cls.config.items() if f.own_panel})
+    column = next(iter(tab.doc.settings(block)["columns"]))
+    stylizer_form.more_for(win, column, column)
+    stylizer_form.open_rule(win, 0)
+    kinds = stylizer_form.one(stylizer_form.row(stylizer_form.rule_box(win), "When it is:"), QComboBox)
+    for kind in [kinds.itemText(i) for i in range(kinds.count())]:
+        stylizer_form.choose(stylizer_form.one(stylizer_form.row(stylizer_form.rule_box(win), "When it is:"),
+                                               QComboBox), kind)
+        yield f"More for {column} open; rule 1 open, {kind}"
 
 
 # --- the Documentation column ------------------------------------------------------------------------------
@@ -857,7 +981,11 @@ def test_every_row_of_every_built_in_block_shows_a_card_with_what_it_is_for_exam
     Properties tab builds (found in the live panel: form rows, container inputs, code boxes and their Wrap lines)
     shows one card when its label or any input is hovered, and no native tooltip: bold label, its help, exactly one of
     Examples (1 to 3) / One of (the box's own items) / the Connection or Server line, and Learn more, which leads to an
-    anchor of a page of docs.pages(registry); toolTip() still returns what the card says it is for."""
+    anchor of a page of docs.pages(registry); toolTip() still returns what the card says it is for.
+    A block whose settings are set in a form of its own (fields.Field.own_panel: the Table Stylizer's) has no row per
+    such setting: every labelled row of that form, as it is and with each part a click opens, shows one card when its
+    label or any input is hovered: its label in bold, what it is for and Learn more, which leads to an anchor of a page
+    (no examples asked for), with no native tooltip, and toolTip() what the card says it is for."""
     try:
         pages = Pages(win.registry)
         tab = win.new_flow()
@@ -870,15 +998,26 @@ def test_every_row_of_every_built_in_block_shows_a_card_with_what_it_is_for_exam
             for key in [None, *(k for k, f in cls.config.items() if f.only_if)]:
                 if key is not None:
                     show_setting(tab, block, cls, key)
-                rows = property_rows(win, cls.title, cls)
+                panel = own_panel(win, cls) if has_own_panel(cls) else None
+                rows = [r for r in property_rows(win, cls.title, cls)  # (not its own form's: checked below)
+                        if panel is None or not any(panel.isAncestorOf(w) for w in [r.top, *r.inputs])]
                 assert rows and rows[0].label == "Name", f"{cls.title}: {[r.label for r in rows]}"
                 shown = {r.field[1] for r in rows if r.field}
                 config = tab.doc.blocks[block].get("config") or {}
-                expected = {k for k in cls.config if applies(cls, k, config)
+                expected = {k for k in cls.config if applies(cls, k, config) and not cls.config[k].own_panel
                             and not (cls.type_id == "trigger.schedule" and k in WHEN_FIELDS)}
                 assert shown == expected, f"{cls.title}: rows found for {sorted(shown)}, settings {sorted(expected)}"
                 problems += check_rows(qtbot, win, rows, pages)
                 hovered += len(rows)
+            if has_own_panel(cls):  # its own form's labelled rows, each once (as it is, then with its parts open)
+                checked = set()
+                for _ in own_panel_states(win, tab, block, cls):
+                    rows = [r for r in own_panel_rows(win, cls)
+                            if (r.where, tuple(type(w).__name__ for w in r.inputs)) not in checked]
+                    checked.update((r.where, tuple(type(w).__name__ for w in r.inputs)) for r in rows)
+                    problems += check_own_rows(qtbot, win, rows, pages)
+                    hovered += len(rows)
+                assert checked, f"{cls.title}: its own form shows no labelled row"
         dismiss(qtbot, win)
         assert problems == [], "\n".join(problems)
         assert hovered > 100, hovered
@@ -1587,7 +1726,9 @@ def test_every_built_in_example_is_accepted_by_its_properties_input_and_by_valid
     """Spec T6, rules 1 and 2: each explicit example of a built-in setting, typed into its real Properties input and
     committed (with the context a user would build first: the parameters a templated example uses, a connection of
     the right kind chosen, an output connected into an input whose sources are named, the names first), shows no error
-    line, and validate reports nothing naming that setting."""
+    line, and validate reports nothing naming that setting. A setting set in its block's own form
+    (fields.Field.own_panel) has no input of its own: each of its examples, held by the flow (as YAML; a text as
+    written), loads into that form with no error line, and validate reports nothing naming that setting."""
     try:
         win.home.root.mkdir(parents=True, exist_ok=True)
         (win.home.root / "connections.yaml").write_text(CONNECTIONS, encoding="utf-8")
@@ -1614,10 +1755,28 @@ def test_every_built_in_example_is_accepted_by_its_properties_input_and_by_valid
                 if isinstance(f, fields.Connection) and not isinstance(f, fields.Server):
                     choose(row_named(win, setting_label(key, f), "", cls).inputs[0], data=CONNECTION_OF_KIND[f.kind])
             connect_into(tab, block, cls)
-            keys = sorted(wanted, key=lambda k: not isinstance(cls.config[k], (fields.Names, fields.SourceNames)))
+            own = [k for k in wanted if cls.config[k].own_panel]  # (set in the block's own form: no row to type in)
+            keys = sorted((k for k in wanted if k not in own),
+                          key=lambda k: not isinstance(cls.config[k], (fields.Names, fields.SourceNames)))
             for key in keys:  # the names first; every setting filled, so the settings are read (and checked) whole
                 show_setting(tab, block, cls, key)
                 type_in_row(setting_row(win, cls, key), wanted[key][0])
+            if own:
+                load_into_own_panel(tab, block, cls, {k: wanted[k][0] for k in own})
+            for key in own:
+                label = setting_label(key, cls.config[key])
+                for example in wanted[key]:
+                    load_into_own_panel(tab, block, cls, {key: example})
+                    tried += 1
+                    if own_panel(win, cls) is None:
+                        problems.append(f"{cls.title} › {label}: {example!r}: Properties shows no form of its own")
+                    if error_shown(win):
+                        problems.append(f"{cls.title} › {label}: {example!r} is refused in its own form: "
+                                        f"{error_shown(win)}")
+                    said = [m for m in problems_in_flow(win, tab, tmp_path)
+                            if f"{block}: {label}:" in m or f"{block}: {label} is required" in m]
+                    problems += [f"{cls.title} › {label}: {example!r}: validate says {m}" for m in said]
+                load_into_own_panel(tab, block, cls, {key: wanted[key][0]})
             for key in keys:
                 label = setting_label(key, cls.config[key])
                 show_setting(tab, block, cls, key)
