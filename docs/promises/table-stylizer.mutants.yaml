@@ -1,0 +1,285 @@
+# Mutation testing of the Table Stylizer (read by packaging/mutants.py --explained). scope: what the bugs are planted
+# in, the functions the change touched (the block, its Validate and its run, blocks/stylizer.py; its styled table and
+# number and date formats, report.py; the conditions it shares with Check Table, check_table.py; its form, sample and
+# clicks in Properties, editor/stylizer.py, panels.py and window.py), in groups: each group's bugs run the tests that
+# can see them (each line of tests: is one pytest run, a file with -k words or without). The functions that are new or
+# mostly rewritten are tested whole, the form's too: each of its boxes is wired to a setting. A function in which the
+# change touched a line or two, among much that was there before, is under not_tested: its bugs are planted and
+# counted, not run, and its reason names the tests that fail when the changed lines are taken out by hand, or says
+# that none does. The change's other lines are not functions of their own, so nothing is planted in them: the block's
+# tables of what Validate allows and of the rules' SQL lines (_BORDER, _NUMBER, _LOOK, _LEVELS, _COLUMN, _LINES,
+# _RULE, _CHANGES, _EMPTY, DATES, _TYPED_FONT: their lambdas are not functions mutmut plants in) and its config;
+# report.py's TABLE_LOOK, FONTS, SIDES, LINES, NBSP, MARKS, RED_NEGATIVE, _MONTHS, _DAYS, DATE_CODES, DATE_FORMATS,
+# NUMBER_SPEC and PERCENT; check_table.RESULTS and Check Table's outputs; the form's constants (SAMPLE_ROWS,
+# EMAIL_WIDTH, NO_RUN, NOT_RIGHT, NOT_HERE, INPUTS, SWATCHES, KINDS, FORMATS, BORDERS, CASES, LINE_NAMES, SCOPES,
+# OUTLINE); fields.Field.own_panel; canvas.BLOCK_ICONS, registry.BUILTIN_MODULES and the imports. ports.Table's
+# __init__ (an output's columns known before the block runs) is a method of a class inside a class, where mutmut
+# plants nothing: test_before_the_first_run_a_block_that_knows_its_columns_gives_the_samples_header_row reads it.
+# Four functions are left out: Qt calls them with a signal's value they do not take, which mutmut's wrapper of a
+# function it plants in would pass on, so they would fail with no bug planted. StylizerEditor._add_rule (Add rule…'s
+# clicked) runs in test_the_users_example_set_up_through_the_form_gives_the_examples_settings_and_email and
+# test_each_change_in_the_form_is_one_step_of_undo_and_redo; StylizerEditor._remove_rule (Remove's clicked) in
+# test_a_rule_naming_a_column_the_table_lacks_shows_in_the_form_the_run_names_it_and_removed_there_the_flow_runs;
+# RuleEditor._edit_sql (Edit SQL's clicked) in test_edit_sql_switches_to_write_the_condition_yourself_with_the_line_ready_to_edit;
+# Sample._go_back (the sample's scroll bars' rangeChanged) in
+# test_a_click_after_scrolling_the_sample_sideways_selects_the_column_under_it.
+# The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants it explains) or
+# one by one (mutant name: why it changes nothing a user could notice). Only those no user could notice are explained:
+# the others stay without a reason until a test catches them.
+# parts: the CI jobs its mutants run in at once, each job every Nth mutant (packaging/mutants.py --part K/N), the parts
+# scored as one run in one job. It has not run whole yet: 20 is set from its size, about 5,850 mutants run (6,420
+# planted, 570 of them in the functions under not_tested), 4,370 of them in the form, whose tests go through the
+# editor, at about 48 s of a worker's time each, as in reliable-io's first full run: about 58 minutes a part on 4
+# workers, and 20 for the setup and the runs with no mutant; to be set again from the first full run's minutes.
+parts: 20
+scope:
+  mutate:
+    # Validate: each setting checked against its fixed list, each rule against its kind (TS-7, TS-9, TS-13, TS-14).
+    - mutate:
+        - taskloom/blocks/stylizer.py _whole
+        - taskloom/blocks/stylizer.py _one_of
+        - taskloom/blocks/stylizer.py _bool
+        - taskloom/blocks/stylizer.py _text
+        - taskloom/blocks/stylizer.py _is_number
+        - taskloom/blocks/stylizer.py _colour
+        - taskloom/blocks/stylizer.py _fill
+        - taskloom/blocks/stylizer.py _spacing
+        - taskloom/blocks/stylizer.py _font
+        - taskloom/blocks/stylizer.py _map_problems
+        - taskloom/blocks/stylizer.py _border
+        - taskloom/blocks/stylizer.py _side
+        - taskloom/blocks/stylizer.py _names
+        - taskloom/blocks/stylizer.py _number_spec
+        - taskloom/blocks/stylizer.py _date_spec
+        - taskloom/blocks/stylizer.py _custom_check
+        - taskloom/blocks/stylizer.py _rule_problems
+        - taskloom/blocks/stylizer.py _where
+        - taskloom/blocks/stylizer.py TableStylizer.problems
+      tests:
+        - tests/test_table_stylizer_safety.py -k "validate or fixed_list or refused_value"
+        - tests/test_table_stylizer_numbers.py -k validate_refuses
+        - tests/test_table_stylizer_rules.py -k validate_refuses
+        - tests/test_table_stylizer_look.py -k "font_from_the_list or every_setting_at_once"
+        - tests/test_table_stylizer_invalid.py
+    # The rules: the cells each one meets, worked out by DuckDB with Check Table's conditions (TS-3, TS-9, TS-13).
+    - mutate:
+        - taskloom/blocks/stylizer.py _sql_value
+        - taskloom/blocks/stylizer.py _beyond
+        - taskloom/blocks/stylizer.py rule_results
+        - taskloom/blocks/stylizer.py shown_values
+        - taskloom/blocks/stylizer.py _marks
+        - taskloom/blocks/check_table.py condition
+        - taskloom/blocks/check_table.py not_checkable
+      tests:
+        - tests/test_table_stylizer_rules.py -k "not validate_refuses"
+        - tests/test_table_stylizer_numbers.py -k rule_on_a_formatted_column
+        - tests/test_table_stylizer_look.py -k "rule or hidden_column"
+        - tests/test_check_table.py -k "conditions_every_row or not_valid_sql"
+    # The run and the styled table: the columns shown, each cell's style inline over Taskloom's look (TS-1, TS-2,
+    # TS-5 to TS-8, TS-10, TS-14).
+    - mutate:
+        - taskloom/blocks/stylizer.py _in_table
+        - taskloom/blocks/stylizer.py _shown
+        - taskloom/blocks/stylizer.py TableStylizer.run
+        - taskloom/report.py _content
+        - taskloom/report.py _border_css
+        - taskloom/report.py _style
+        - taskloom/report.py _drawn
+        - taskloom/report.py styled_table
+        - taskloom/report.py _header_part
+        - taskloom/report.py _body_rows
+        - taskloom/report.py _styled_cell
+      tests:
+        - tests/test_table_stylizer_look.py -k "not dark_or_the_light"
+        - tests/test_table_stylizer_safety.py -k "markup or script or as_typed"
+        - tests/test_table_stylizer_rules.py -k "maintainers_example or whole_row_rule"
+    # Number and date formats: a cell's text, and the number it shows, which the rules test (TS-13).
+    - mutate:
+        - taskloom/report.py _hour
+        - taskloom/report.py _dated
+        - taskloom/report.py _field
+        - taskloom/report.py _one_field
+        - taskloom/report.py _figure
+        - taskloom/report.py _fixed
+        - taskloom/report.py _custom_number
+        - taskloom/report.py _currency
+        - taskloom/report.py _number
+        - taskloom/report.py cell_text
+        - taskloom/report.py shown_number
+        - taskloom/report.py _negative
+      tests:
+        - tests/test_table_stylizer_numbers.py -k "not validate_refuses"
+        - tests/test_table_stylizer_safety.py -k currency_symbols
+        - tests/test_table_stylizer_look.py -k "empty_cells or every_setting_at_once"
+        - tests/test_table_stylizer_rules.py -k each_cell_of_the_example
+    # The form in Properties: Table settings, the header row and the Rows group, each change one step of Undo, and the
+    # settings as Validate reads them; each row's card (TS-2, TS-4, TS-8, TS-10, TS-14).
+    - mutate:
+        - taskloom/editor/stylizer.py _swatch
+        - taskloom/editor/stylizer.py colour_button
+        - taskloom/editor/stylizer.py _combo
+        - taskloom/editor/stylizer.py _spin
+        - taskloom/editor/stylizer.py _tick
+        - taskloom/editor/stylizer.py _line
+        - taskloom/editor/stylizer.py _muted
+        - taskloom/editor/stylizer.py _pruned
+        - taskloom/editor/stylizer.py _place
+        - taskloom/editor/stylizer.py form_settings
+        - taskloom/editor/stylizer.py StylizerEditor.__init__
+        - taskloom/editor/stylizer.py StylizerEditor.change
+        - taskloom/editor/stylizer.py StylizerEditor.rebuild
+        - taskloom/editor/stylizer.py StylizerEditor.put
+        - taskloom/editor/stylizer.py StylizerEditor.cards
+        - taskloom/editor/stylizer.py StylizerEditor._look
+        - taskloom/editor/stylizer.py StylizerEditor._table_box
+        - taskloom/editor/stylizer.py StylizerEditor._header_rows
+        - taskloom/editor/stylizer.py StylizerEditor._set_border
+        - taskloom/editor/stylizer.py StylizerEditor._set_padding
+        - taskloom/editor/stylizer.py StylizerEditor._rows_box
+        - taskloom/editor/stylizer.py StylizerEditor._set_rows
+      tests:
+        - tests/test_table_stylizer_editor.py -k "table_settings or users_example or each_change_in_the_form"
+        - tests/test_table_stylizer_invalid.py
+        - tests/test_docs_help.py -k "every_row_of_every_built_in_block or every_built_in_example"
+    # The Columns list: header texts, order, show, More… for a column (TS-2, TS-10, TS-13).
+    - mutate:
+        - taskloom/editor/stylizer.py StylizerEditor._listed
+        - taskloom/editor/stylizer.py StylizerEditor._column_row
+        - taskloom/editor/stylizer.py StylizerEditor._columns_box
+        - taskloom/editor/stylizer.py StylizerEditor._column_changed
+        - taskloom/editor/stylizer.py StylizerEditor._move
+        - taskloom/editor/stylizer.py StylizerEditor._open_more
+      tests:
+        - tests/test_table_stylizer_editor.py -k "columns_list or not_in_this_table or more_sets"
+        - tests/test_table_stylizer_clicks.py -k "same_changes_by_clicks or rerun or renamed"
+    # The Rules list and the open rule's editor: its sentence, its Check Table line, its kind and values, dragging
+    # (TS-3, TS-9).
+    - mutate:
+        - taskloom/editor/stylizer.py value_text
+        - taskloom/editor/stylizer.py sentence
+        - taskloom/editor/stylizer.py effect
+        - taskloom/editor/stylizer.py check_table_lines
+        - taskloom/editor/stylizer.py _typed
+        - taskloom/editor/stylizer.py StylizerEditor._rules_box
+        - taskloom/editor/stylizer.py StylizerEditor._open_rule
+        - taskloom/editor/stylizer.py StylizerEditor._reorder
+        - taskloom/editor/stylizer.py StylizerEditor._add_rule_on
+        - taskloom/editor/stylizer.py RuleEditor.__init__
+        - taskloom/editor/stylizer.py RuleEditor.put
+        - taskloom/editor/stylizer.py RuleEditor._kind
+        - taskloom/editor/stylizer.py RuleEditor._values
+        - taskloom/editor/stylizer.py RuleEditor._end
+        - taskloom/editor/stylizer.py RuleEditor._typed_value
+        - taskloom/editor/stylizer.py RuleEditor._changes
+      tests:
+        - tests/test_table_stylizer_editor.py -k "sentence or edit_sql or dragging or not_in_this_table or users_example or each_change_in_the_form"
+        - tests/test_table_stylizer_invalid.py -k rule_naming
+        - tests/test_table_stylizer_clicks.py -k adds_a_rule
+        - tests/test_docs_help.py -k every_row_of_every_built_in_block
+    # The sample: the email's page of the first rows of the last run, or its header row before one (TS-4, TS-5,
+    # TS-8, TS-14).
+    - mutate:
+        - taskloom/editor/stylizer.py _for_table
+        - taskloom/editor/stylizer.py _refused
+        - taskloom/editor/stylizer.py sample_page
+        - taskloom/editor/stylizer.py header_page
+        - taskloom/editor/stylizer.py Sample.__init__
+        - taskloom/editor/stylizer.py Sample.showEvent
+        - taskloom/editor/stylizer.py Sample.show_page
+        - taskloom/editor/stylizer.py StylizerEditor._source
+        - taskloom/editor/stylizer.py StylizerEditor.show_sample
+        - taskloom/editor/panels.py PropertiesPanel.show_results
+      tests:
+        - tests/test_table_stylizer_editor.py -k "before_the_first_run or after_a_run or loaded_run or while_a_run or million or ctrl_plus or light_and_the_dark"
+        - tests/test_table_stylizer_clicks.py -k "scrolling or while_a_run or rerun or renamed"
+        - tests/test_table_stylizer_invalid.py
+        - tests/test_table_stylizer_sample.py
+    # Clicks on the sample: the columns selected, the style bar, More… and the right-click menu (TS-11, with TS-2,
+    # TS-3, TS-13, TS-14 as clicks reach them).
+    - mutate:
+        - taskloom/editor/stylizer.py _align_icon
+        - taskloom/editor/stylizer.py Sample.column_at
+        - taskloom/editor/stylizer.py Sample.mousePressEvent
+        - taskloom/editor/stylizer.py Sample.mouseDoubleClickEvent
+        - taskloom/editor/stylizer.py Sample.contextMenuEvent
+        - taskloom/editor/stylizer.py Sample.paintEvent
+        - taskloom/editor/stylizer.py Sample._outlined
+        - taskloom/editor/stylizer.py StylizerEditor._shown_names
+        - taskloom/editor/stylizer.py StylizerEditor._header
+        - taskloom/editor/stylizer.py StylizerEditor._picked
+        - taskloom/editor/stylizer.py StylizerEditor._pick
+        - taskloom/editor/stylizer.py StylizerEditor._menu
+        - taskloom/editor/stylizer.py StylizerEditor._clear
+        - taskloom/editor/stylizer.py StylizerEditor._values
+        - taskloom/editor/stylizer.py StylizerEditor._now
+        - taskloom/editor/stylizer.py StylizerEditor._number
+        - taskloom/editor/stylizer.py StylizerEditor._style
+        - taskloom/editor/stylizer.py StylizerEditor._quick
+        - taskloom/editor/stylizer.py StylizerEditor._style_bar
+        - taskloom/editor/stylizer.py StylizerEditor._colour
+        - taskloom/editor/stylizer.py StylizerEditor._number_bar
+        - taskloom/editor/stylizer.py StylizerEditor._more_box
+        - taskloom/editor/stylizer.py StylizerEditor._text_rows
+        - taskloom/editor/stylizer.py StylizerEditor._cell_rows
+        - taskloom/editor/stylizer.py StylizerEditor._border_rows
+        - taskloom/editor/stylizer.py StylizerEditor._number_rows
+        - taskloom/editor/stylizer.py StylizerEditor._symbol
+        - taskloom/editor/stylizer.py StylizerEditor._custom
+      tests:
+        - tests/test_table_stylizer_clicks.py
+        - tests/test_table_stylizer_editor.py -k more_sets
+    - mutate:
+        - taskloom/blocks/check_table.py CheckTable.run
+        - taskloom/blocks/check_table.py CheckTable._conditions
+        - taskloom/editor/panels.py RowHelp.__init__
+        - taskloom/editor/panels.py PropertiesPanel.__init__
+        - taskloom/editor/panels.py PropertiesPanel.show_block
+        - taskloom/editor/panels.py PropertiesPanel.refresh
+        - taskloom/editor/window.py MainWindow._on_block_selected
+        - taskloom/editor/window.py MainWindow._apply_block_result
+      tests:
+        - tests/test_table_stylizer_editor.py
+not_tested:
+  taskloom/blocks/check_table.py CheckTable.run: >-
+    Check Table's run, about thirty lines, in which this change touched one: the results table's columns and types
+    are RESULTS (a constant, which its outputs name too), the same as before: without it,
+    test_a_table_that_passes_its_checks_goes_on_unchanged_and_results_has_a_row_per_ticked_check and 14 other tests
+    of tests/test_check_table.py fail.
+  taskloom/blocks/check_table.py CheckTable._conditions: >-
+    The conditions every row must meet, in which this change replaced two lines by calls to condition and
+    not_checkable (tested whole), which give the same WHERE clause and message as before: without the first,
+    test_conditions_every_row_must_meet_each_checked_separately_a_missing_value_breaks_one and
+    test_a_condition_that_is_not_valid_sql_fails_the_block_naming_it_even_when_set_to_warn fail; without the second,
+    the latter.
+  taskloom/editor/panels.py RowHelp.__init__: >-
+    A row's card, in which this change touched one line: a row with no examples (each row of the Table Stylizer's
+    form) leaves out the examples' line, which was empty. No test fails without it: the card tests read a card's
+    lines without the empty ones.
+  taskloom/editor/panels.py PropertiesPanel.__init__: >-
+    Properties as it is made, to which this change added three lines (the runs' results shown, the Table Stylizer's
+    form shown and what is open in it): without them, every test of tests/test_table_stylizer_editor.py and of
+    tests/test_table_stylizer_invalid.py fails.
+  taskloom/editor/panels.py PropertiesPanel.show_block: >-
+    A block shown in Properties, in which this change touched two lines. It is given the runs' results of the tab
+    shown and keeps them: no test fails without the line that keeps them, as show_results (tested whole) keeps them
+    too as each result arrives, a loaded run's as well (only after a change of tab could the sample show the other
+    tab's table, which no test does); without the results given, see MainWindow._on_block_selected. It is not built
+    again while one of the Table Stylizer's boxes is changed in place: without that,
+    test_more_sets_every_number_format_setting_of_a_clicked_column fails.
+  taskloom/editor/panels.py PropertiesPanel.refresh: >-
+    The whole of Properties built again, about a hundred and fifteen lines, in which this change touched three
+    places. It adds the Table Stylizer's form: without it,
+    test_table_settings_show_taskloom_look_and_each_change_is_in_the_settings_and_the_sample fails. It leaves out the
+    rows of the settings set in that form: without that,
+    test_every_row_of_every_built_in_block_shows_a_card_with_what_it_is_for_examples_and_learn_more fails. It lets the
+    form it took away go: without that, test_the_same_changes_by_clicks_and_in_the_form_give_the_same_flow_file fails.
+  taskloom/editor/window.py MainWindow._on_block_selected: >-
+    A block selected on the canvas, in which this change touched one line (Properties is given the tab's runs'
+    results): without it, test_after_a_run_the_sample_shows_the_first_50_rows_and_each_setting_at_once and 37 other
+    tests of tests/test_table_stylizer_editor.py and tests/test_table_stylizer_clicks.py fail.
+  taskloom/editor/window.py MainWindow._apply_block_result: >-
+    A block's result shown as it arrives, to which this change added two lines (Properties is told, so the Table
+    Stylizer's sample shows the new table): without them,
+    test_while_a_run_is_going_the_sample_keeps_the_last_table_then_shows_the_new_one and
+    test_a_click_while_a_run_is_going_selects_and_styles_the_column fail.
+kinds: []
