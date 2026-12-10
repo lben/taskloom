@@ -141,10 +141,35 @@ DATE_CODES = {
     "j": lambda t: f"{t.timetuple().tm_yday:03d}", "%": lambda t: "%"}
 
 
-def _one_field(text: str, write) -> str:
-    """A custom format's text with its one {:spec} field written by write(spec) (Validate allows one, no name)."""
-    return "".join(literal + (write(spec) if name is not None else "")
-                   for literal, name, spec, _ in string.Formatter().parse(text))
+def _dated(codes: str, t) -> str:
+    """A date or a time written by the codes of DATE_CODES (Validate allows no other)."""
+    return re.sub("%(.)", lambda m: DATE_CODES[m.group(1)](t), codes)
+
+
+# The date formats offered, named by how each writes 8 December 2026 (a day with no leading zero has no code).
+DATE_FORMATS = {
+    "2026-12-08": lambda t: _dated("%Y-%m-%d", t), "08/12/2026": lambda t: _dated("%d/%m/%Y", t),
+    "12/08/2026": lambda t: _dated("%m/%d/%Y", t), "8 Dec 2026": lambda t: f"{t.day} {_dated('%b %Y', t)}",
+    "Dec 8, 2026": lambda t: f"{_dated('%b', t)} {t.day}, {_dated('%Y', t)}"}
+# A custom number format's field spec, as Python's format() reads it (Validate allows the types f F e E g G % d).
+NUMBER_SPEC = re.compile(r"(?:.?[<>=^])?[-+ ]?z?#?0?(?P<width>\d*)[,_]?(?:\.(?P<precision>\d+))?(?P<type>.?)")
+PERCENT = NBSP + "%"  # after a percent's number (TS-13 writes 95.5 %)
+
+
+def _field(text: str) -> str:
+    """The spec of a custom format's one {:spec} field (Validate allows one, with no name)."""
+    return next(spec for _, name, spec, _ in string.Formatter().parse(text) if name is not None)
+
+
+def _one_field(text: str, written: str) -> str:
+    """A custom format's text with its one field written."""
+    return "".join(literal + (written if name is not None else "")
+                   for literal, name, _, _ in string.Formatter().parse(text))
+
+
+def _figure(d: decimal.Decimal, places: int) -> decimal.Decimal:
+    """d at `places` decimals, rounded or cut as the context rounds."""
+    return decimal.Decimal(format(d, f".{places}f"))
 
 
 def _fixed(d: decimal.Decimal, number: dict, decimals: int) -> str:
@@ -153,10 +178,17 @@ def _fixed(d: decimal.Decimal, number: dict, decimals: int) -> str:
     return text.translate(MARKS[number.get("marks", "1,234.56")])
 
 
-def _custom_number(d: decimal.Decimal, spec: str) -> str:
-    if spec.endswith("d"):  # (Decimal has no d: a whole number, rounded first)
-        return format(int(d.quantize(decimal.Decimal(1))), spec)
-    return re.sub(r"([eE][+-])(\d)\b", r"\g<1>0\2", format(d, spec))  # (an exponent of 2 digits at least, as Python's)
+def _custom_number(d: decimal.Decimal, spec: str) -> tuple[str, decimal.Decimal]:
+    """A custom field's text of a number, and the number it shows: its figure alone (no width, sign or separators),
+    read back."""
+    found = NUMBER_SPEC.fullmatch(spec)
+    if found["type"] == "d":  # (Decimal has no d: a whole number, rounded first)
+        whole = _figure(d, 0)
+        return format(int(whole), spec), whole
+    text = re.sub(r"([eE][+-])(\d)\b", r"\g<1>0\2", format(d, spec))  # (an exponent of 2 digits at least, as Python's)
+    figure = decimal.Decimal(format(d, (f".{found['precision']}" if found["precision"] else "") + found["type"])
+                             .rstrip("%"))
+    return text, figure / 100 if found["type"] == "%" else figure
 
 
 def _currency(d: decimal.Decimal, number: dict) -> str:
@@ -168,37 +200,53 @@ def _currency(d: decimal.Decimal, number: dict) -> str:
     return text
 
 
-def _number_text(value, number: dict) -> str:
+def _number(value, number: dict) -> tuple[str, decimal.Decimal]:
+    """A number's text by its column's number format, and the number that text shows, in the data's units (95.5 %
+    shows 0.955): rounded half away from zero on the number as written (as Excel), or cut."""
     d = value if isinstance(value, decimal.Decimal) else decimal.Decimal(repr(value))
-    if not d.is_finite():
-        return str(value)
     form = number.get("format")
-    # Rounded half away from zero on the number as written (as Excel), or cut.
+    if form in ("general", "text") or not d.is_finite():
+        return str(value), d
     rounding = decimal.ROUND_DOWN if number.get("rounding") == "cut" else decimal.ROUND_HALF_UP
     with decimal.localcontext(rounding=rounding):
         if form == "custom":
-            return _one_field(number.get("custom", "{:,.2f}"), lambda spec: _custom_number(d, spec))
-        if form == "currency":
-            return _currency(d, number)
-        return _fixed(d, number, 0 if isinstance(value, int) and form is None else number.get("decimals", 2))
+            custom = number.get("custom", "{:,.2f}")
+            text, shown = _custom_number(d, _field(custom))
+            return _one_field(custom, text), shown
+        places = 0 if isinstance(value, int) and form is None else number.get("decimals", 2)
+        if form == "percent":
+            fraction = number.get("percent", "fraction") == "fraction"
+            hundred = _figure(d * 100 if fraction else d, places)
+            return _fixed(hundred, number, places) + PERCENT, hundred / 100 if fraction else hundred
+        shown = _figure(d, places)
+        return (_currency(shown, number) if form == "currency" else _fixed(shown, number, places)), shown
 
 
 def cell_text(value, column: dict) -> str:
-    """The text a Table Stylizer's cell shows of a value, by its column's number format (unset: whole numbers with
-    thousands separators, other numbers with 2 decimals, dates 2026-12-08, times with HH:MM, yes and no)."""
+    """The text a Table Stylizer's cell shows of a value, by its column's number or date format (unset: whole numbers
+    with thousands separators, other numbers with 2 decimals, dates 2026-12-08, times with HH:MM, yes and no)."""
     number = column.get("number", {})
     if value is None:
         return ""
     if isinstance(value, bool):
         return "yes" if value else "no"
     if isinstance(value, (int, float, decimal.Decimal)):
-        return _number_text(value, number)
+        return _number(value, number)[0]
     if isinstance(value, dt.date):
-        if number.get("format") == "date" and number.get("date") == "custom":
-            return _one_field(number.get("date_custom", "{:%d %b %Y, %H:%M}"),
-                              lambda spec: re.sub("%(.)", lambda m: DATE_CODES[m.group(1)](value), spec))
-        return value.strftime("%Y-%m-%d %H:%M") if isinstance(value, dt.datetime) else value.isoformat()
+        if number.get("format") != "date":
+            return value.strftime("%Y-%m-%d %H:%M") if isinstance(value, dt.datetime) else value.isoformat()
+        if number.get("date") == "custom":
+            custom = number.get("date_custom", "{:%d %b %Y, %H:%M}")
+            return _one_field(custom, _dated(_field(custom), value))
+        timed = number.get("time") and isinstance(value, dt.datetime)
+        return DATE_FORMATS[number.get("date", "2026-12-08")](value) + (_dated(" %H:%M", value) if timed else "")
     return str(value)
+
+
+def shown_number(value, column: dict) -> decimal.Decimal:
+    """The number a Table Stylizer's cell shows of a number (int, float or Decimal), as its column's format rounds or
+    cuts it, in the data's units (95.5 % shows 0.955): the number the rules test (TS-3, TS-13)."""
+    return _number(value, column.get("number", {}))[1]
 
 
 def _negative(value) -> bool:

@@ -2,7 +2,7 @@
 
 Each setting is checked here, key by key, against a fixed list of values, so none becomes HTML or CSS of its own;
 report.styled_table writes the table over Taskloom's own look (report.TABLE_LOOK), every cell's style inline. Rules
-run as SQL conditions through Check Table's code, on the rows shown."""
+run as SQL conditions through Check Table's code, on the rows shown, with their values as the cells show them."""
 
 from __future__ import annotations
 
@@ -17,7 +17,9 @@ import polars as pl
 
 from ..block import Block, fields, ports, setting_label
 from ..engine import Failed
-from ..report import DATE_CODES, FONTS, LINES, MARKS, SIDES, Html, styled_table
+from ..params import without_comments
+from ..report import (DATE_CODES, DATE_FORMATS, FONTS, LINES, MARKS, NUMBER_SPEC, SIDES, Html, shown_number,
+                      styled_table)
 from .check_table import ROW, _q, condition, not_checkable
 from .data import _sql_literal
 
@@ -119,11 +121,8 @@ def _names(v, least: int = 0):
         return f"{', '.join(twice)} named more than once"
 
 
-_SPEC = re.compile(r"(?:.?[<>=^])?[-+ ]?z?#?0?(?P<width>\d*)[,_]?(?:\.(?P<precision>\d+))?(?P<type>.?)")
-
-
 def _number_spec(text: str, spec: str):
-    found = _SPEC.fullmatch(spec)
+    found = NUMBER_SPEC.fullmatch(spec)
     if not found:
         return f"{text!r}: {spec!r} is not a number format"
     if found["type"] not in ("", *"fFeEgG%d"):
@@ -160,7 +159,7 @@ def _custom_check(spec_problem):
     return check
 
 
-DATES = ("2026-12-08", "08/12/2026", "12/08/2026", "8 Dec 2026", "Dec 8, 2026", "custom")
+DATES = (*DATE_FORMATS, "custom")
 _NUMBER = {"format": _one_of("general", "number", "currency", "percent", "date", "text", "custom"),
            "decimals": _whole(0, 10), "rounding": _one_of("round", "cut"), "thousands": _bool,
            "marks": _one_of(*MARKS), "symbol": lambda v: _text(v) or (
@@ -188,19 +187,30 @@ def _sql_value(v) -> str:
     return repr(v) if _is_number(v) else _sql_literal(v)
 
 
-# A rule's SQL line on one column (its name quoted), from what the rule picks; the kind's value it needs.
+def _beyond(sign: str, key: str):
+    """The line comparing a column with the rule's number `key` (a or b): sign, or sign= when that end is included."""
+    return lambda c, rule: f"{c} {sign}{'=' if rule.get(f'{key}_in') else ''} {_sql_value(rule[key])}"
+
+
+_EMPTY = "{0} IS NULL OR CAST({0} AS VARCHAR) = ''"
+# A rule's SQL line on one column (its name quoted), from what the rule picks; the values the kind needs.
 _LINES = {
-    "above": (lambda c, rule: f"{c} {'>=' if rule.get('a_in') else '>'} {_sql_value(rule['a'])}", "a"),
-    "equal_to": (lambda c, rule: f"{c} = {_sql_value(rule['a'])}", "a"),
-    "is_one_of": (lambda c, rule: f"{c} IN ({', '.join(_sql_value(v) for v in rule['values'])})", "values"),
+    "above": (_beyond(">", "a"), ("a",)),
+    "below": (_beyond("<", "a"), ("a",)),
+    "between": (lambda c, rule: f"{_beyond('>', 'a')(c, rule)} AND {_beyond('<', 'b')(c, rule)}", ("a", "b")),
+    "equal_to": (lambda c, rule: f"{c} = {_sql_value(rule['a'])}", ("a",)),
+    "is_empty": (lambda c, rule: _EMPTY.format(c), ()),
+    "is_not_empty": (lambda c, rule: f"NOT ({_EMPTY.format(c)})", ()),
+    "is_one_of": (lambda c, rule: f"{c} IN ({', '.join(_sql_value(v) for v in rule['values'])})", ("values",)),
+    "sql": (lambda c, rule: rule["sql"], ("sql",)),
 }
 _CHANGES = ("fill", "color", "bold", "italic", "line")  # what a rule changes on a cell
 _RULE = {"columns": lambda v: _names(v, least=1), "row": _bool, "kind": _one_of(*_LINES),
          "a": lambda v: None if _is_number(v) or isinstance(v, str) else f"{v!r} is not a number or a text",
-         "a_in": _bool,
+         "a_in": _bool, "b": lambda v: None if _is_number(v) else f"{v!r} is not a number", "b_in": _bool,
          "values": lambda v: None if isinstance(v, list) and v and all(_is_number(x) or isinstance(x, str) for x in v)
          else f"{v!r} is not a list of numbers or texts, at least one",
-         **{key: _LOOK[key] for key in _CHANGES}}
+         "sql": _text, **{key: _LOOK[key] for key in _CHANGES}}
 
 
 def _rule_problems(rule) -> list[str]:
@@ -208,11 +218,17 @@ def _rule_problems(rule) -> list[str]:
     if found:
         return found
     found = [f"{key}: missing" for key in ("columns", "kind") if key not in rule]
-    need = _LINES[rule["kind"]][1] if "kind" in rule else None
-    if need and need not in rule:
-        found.append(f"{need}: missing")
-    elif rule.get("kind") == "above" and not _is_number(rule["a"]):
-        found.append(f"a: {rule['a']!r} is not a number")
+    needs = _LINES[rule["kind"]][1] if "kind" in rule else ()
+    found += [f"{key}: missing" for key in needs if key not in rule]
+    if found:
+        return found
+    kind = rule["kind"]
+    if kind in ("above", "below", "between"):
+        found = [f"{key}: {rule[key]!r} is not a number" for key in needs if not _is_number(rule[key])]
+        if kind == "between" and not found and rule["a"] > rule["b"]:
+            found.append(f"a ({rule['a']!r}) is above b ({rule['b']!r})")
+    elif kind == "sql" and not without_comments(rule["sql"]).strip():
+        found.append("sql: the condition is blank or only comments: write one, e.g. \"amount\" > 10")
     return found
 
 
@@ -244,10 +260,25 @@ def rule_results(shown: pl.DataFrame, rules: list[dict], workdir: Path) -> list[
     return results
 
 
-def _marks(frame: pl.DataFrame, rules: list[dict], workdir: Path) -> dict:
+def shown_values(frame: pl.DataFrame, columns: dict) -> pl.DataFrame:
+    """The rows as their cells show them, the table the rules test: a number column holds the numbers its cells show,
+    rounded or cut by its format (report.shown_number); other columns hold their own values. A column whose numbers
+    all show as they are is left as it is, so a rule there gives Check Table's answer to the last digit (a whole
+    number past 2**53 too)."""
+    shown = []
+    for name, dtype in frame.schema.items():
+        if dtype.is_numeric():
+            stored = frame[name].to_list()
+            numbers = [v if v is None else shown_number(v, columns.get(name, {})) for v in stored]
+            if numbers != stored:
+                shown.append(pl.Series(name, [v if v is None else float(v) for v in numbers], dtype=pl.Float64))
+    return frame.with_columns(shown)
+
+
+def _marks(frame: pl.DataFrame, settings: dict, workdir: Path) -> dict:
     """{(row, column): what the rules met there change}, the lower rule winning; a whole-row rule's on every cell."""
-    marks = {}
-    for rule, met in zip(rules, rule_results(frame, rules, workdir)):
+    marks, rules = {}, settings["rules"]
+    for rule, met in zip(rules, rule_results(shown_values(frame, settings["columns"]), rules, workdir)):
         look = {key: rule[key] for key in _CHANGES if key in rule}
         for column, rows in met.items():
             for row in rows:
@@ -335,5 +366,5 @@ class TableStylizer(Block):
         shown = _shown(settings, list(table.schema))
         first = settings["first_rows"]
         frame = (table.scan().head(first) if first else table.scan()).collect()
-        marks = _marks(frame, settings["rules"], ctx.new_path("rules")) if settings["rules"] and frame.height else {}
+        marks = _marks(frame, settings, ctx.new_path("rules")) if settings["rules"] and frame.height else {}
         return {"html": Html(styled_table(frame.select(shown), settings, marks, table.num_rows))}
