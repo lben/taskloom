@@ -14,10 +14,10 @@ from pathlib import Path
 import polars as pl
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPalette, QPen, QPixmap, QTextOption, QTextTable
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QColorDialog, QComboBox, QFormLayout, QFrame,
-                               QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-                               QMenu, QPushButton, QRadioButton, QSpinBox, QTableWidget, QTableWidgetItem,
-                               QTextBrowser, QTextEdit, QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QCheckBox, QColorDialog, QComboBox, QFormLayout,
+                               QFrame, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
+                               QListWidgetItem, QMenu, QPushButton, QRadioButton, QSpinBox, QTableWidget,
+                               QTableWidgetItem, QTextBrowser, QTextEdit, QToolButton, QVBoxLayout, QWidget)
 
 from ..blocks import stylizer as block
 from ..blocks.check_table import _q
@@ -26,11 +26,14 @@ from ..flow import BlockSpec, block_config
 from ..report import (FONTS, HEADER_BG, INK, LINE, SIDES, STRIPE, TABLE_LOOK, cell_text, email_document, shown_number,
                       styled_table)
 from ..table import Table
+from . import docs
 
 SAMPLE_ROWS = 50  # the first rows the sample shows (a run's table may have millions)
 EMAIL_WIDTH = 900  # px: the sample lays the email out as wide as a reading pane, and scrolls sideways
 NO_RUN = "Run the flow once to see your data here"
+NOT_RIGHT = "The sample shows once the settings above are right"
 NOT_HERE = "not in this table"
+INPUTS = (QLineEdit, QComboBox, QAbstractSpinBox, QCheckBox, QRadioButton)  # what a row's card shows on, its label too
 SWATCHES = [("Green", "#c6efce"), ("Amber", "#ffeb9c"), ("Red", "#ffc7ce"), ("Black", "#000000"),
             ("White", "#ffffff"), ("Ink", INK), ("Grey line", LINE), ("Stripe grey", STRIPE),
             ("Header blue", HEADER_BG), ("Dark green", "#006100"), ("Dark amber", "#9c5700"), ("Dark red", "#9c0006")]
@@ -157,10 +160,12 @@ def _typed(text: str):
 
 def value_text(value, column: dict) -> str:
     """A rule's value as its column shows it (95 on a Number column of 2 decimals reads 95.00), or as typed when the
-    format would hide some of its digits (79.995 never reads 80.00)."""
+    format would hide some of its digits (79.995 never reads 80.00) or Validate refuses the column's settings."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return "…" if value is None else str(value)
-    return cell_text(value, column) if shown_number(value, column) == decimal.Decimal(repr(value)) else repr(value)
+    shown = not block._map_problems(column, block._COLUMN) and shown_number(value, column) == decimal.Decimal(
+        repr(value))
+    return cell_text(value, column) if shown else repr(value)
 
 
 def sentence(rule: dict, columns: dict) -> str:
@@ -307,19 +312,46 @@ def _for_table(settings: dict, names: list[str]) -> dict:
     return shown
 
 
+def form_settings(config: dict) -> dict:
+    """The block's settings as its form shows them: each as Validate reads it, or as written where Validate refuses
+    it (Properties' error line names it); a map or a list written as something else shows as unset."""
+    cls, settings = block.TableStylizer, {}
+    for key, f in cls.config.items():
+        written = {key: config[key]} if key in config else {}
+        try:
+            value = block_config(cls, BlockSpec(id="", type=cls.type_id, config=written))[key]
+        except ValueError:
+            value = config[key]
+        if isinstance(f.default, (dict, list)) and not isinstance(value, type(f.default)):
+            value = f.default
+        settings[key] = copy.deepcopy(value)
+    return settings
+
+
+def _refused(settings: dict) -> bool:
+    """Whether Validate refuses the settings, their rules aside (the sample leaves out a rule it refuses)."""
+    cls = block.TableStylizer
+    try:
+        config = block_config(cls, BlockSpec(id="", type=cls.type_id, config={**settings, "rules": []}))
+    except ValueError:
+        return True
+    return bool(cls.problems(config, {}, set()))
+
+
 def sample_page(path: str, settings: dict) -> tuple[str, list[str], str, int]:
     """(the email's page of the table's first rows, as the block's settings style them; the table's columns; a line
     to show under it; the rows it shows). Reads only those rows."""
     table = Table(Path(path))
+    names = list(table.schema)
+    settings = _for_table(settings, names)
+    if _refused(settings):
+        return "", names, NOT_RIGHT, 0
     first = settings["first_rows"]
     cut = bool(first) and first <= SAMPLE_ROWS  # (then the email shows these rows and its note too)
     frame = table.scan().head(first if cut else SAMPLE_ROWS).collect()
-    total, names, said = table.num_rows, frame.columns, ""
+    total, said = table.num_rows, ""
     if frame.height < (min(first, total) if first else total):
         said = f"Showing the first {frame.height} rows"
-    settings = _for_table(settings, names)
-    if block.TableStylizer.problems({**settings, "rules": []}, {}, set()):
-        return "", names, "The sample shows once the settings above are right", 0
     try:
         shown = block._shown(settings, names)
     except Failed as e:
@@ -354,8 +386,7 @@ class StylizerEditor(QWidget):
     def __init__(self, panel):
         super().__init__()
         self.panel = panel
-        spec = BlockSpec(id=panel.block_id, type=self.type_id, config=copy.deepcopy(panel.doc.settings(panel.block_id)))
-        self.settings = copy.deepcopy(block_config(block.TableStylizer, spec))
+        self.settings = form_settings(panel.doc.settings(panel.block_id))
         state = panel.stylizer_state
         if state.get("for") != (panel.doc, panel.block_id):
             state.clear()
@@ -406,6 +437,22 @@ class StylizerEditor(QWidget):
         """Set settings[key][path...] to value (None: unset it, so Taskloom's own look shows)."""
         self.change(key, lambda setting: _place(setting, path, value))
 
+    def cards(self, form: QFormLayout, key: str, by_label: dict | None = None):
+        """Each labelled row of `form` shows a card, as Properties' other rows do, when the mouse rests on its label or
+        an input: the row's label, what the setting it changes is for (`by_label`: that setting by the row's label;
+        else `key`), and Learn more."""
+        cls = block.TableStylizer
+        for r in range(form.rowCount()):
+            field = form.itemAt(r, QFormLayout.FieldRole)
+            widget = field and field.widget()
+            label = widget and form.labelForField(widget)  # (as Properties' rows: its card stays with it)
+            if not label or not label.text():
+                continue  # (a heading across the form, or a row going on from the one above)
+            setting = (by_label or {}).get(label.text(), key)
+            inputs = [widget] if isinstance(widget, INPUTS) else [w for w in widget.children() if isinstance(w, INPUTS)]
+            self.panel._help(label, inputs, label.text().removesuffix(":"), cls.config[setting].help, "",
+                             docs.field_href(cls, setting))
+
     # --- the sample ---------------------------------------------------------------------------------------------------
 
     def _source(self) -> tuple[str | None, list[str] | None]:
@@ -438,6 +485,8 @@ class StylizerEditor(QWidget):
                 page, names, said, self.sample.rows = sample_page(path, self.settings)
             except Exception as e:  # (a run's files cleaned up as Keep runs says, or a table that cannot be read)
                 page, names, said = "", None, f"Cannot show the sample: {e}"
+        elif known and _refused(self.settings):
+            said = NOT_RIGHT
         elif known:
             page = header_page(known, self.settings)
         self.sample.setVisible(bool(page))
@@ -488,6 +537,7 @@ class StylizerEditor(QWidget):
                    lambda v: self.put("table", ("width",), v)),
             _combo({"left": "Left", "center": "Centre"}, self._look("table", "position"),
                    lambda v: self.put("table", ("position",), v))))
+        self.cards(form, "table", {"Header row:": "header", "Rows:": "stripes"})
         return box
 
     def _header_rows(self, form: QFormLayout):
@@ -603,6 +653,7 @@ class StylizerEditor(QWidget):
         self._text_rows(form)
         self._cell_rows(form, scope)
         self._border_rows(form, scope)
+        self.cards(form, scope)
         layout.addWidget(rows)
         return frame
 
@@ -926,8 +977,9 @@ class StylizerEditor(QWidget):
     def _rows_box(self) -> QGroupBox:
         box = QGroupBox("Rows")
         form = QFormLayout(box)
-        first = self.settings["first_rows"]
-        count = _spin(first or 500, 1, 10_000_000, lambda n: self._set_rows("first_rows", n), "")
+        first = self.settings["first_rows"]  # (as written, when Validate refuses it: -3 shows 1)
+        count = _spin(first if isinstance(first, int) else 500, 1, 10_000_000,
+                      lambda n: self._set_rows("first_rows", n), "")
         count.setEnabled(first is not None)
         choice = _combo({False: "All rows", True: "Only the first"}, first is not None,
                         lambda cut: self._set_rows("first_rows", count.value() if cut else None))
@@ -935,6 +987,7 @@ class StylizerEditor(QWidget):
         empty = QLineEdit(self.settings["empty_text"])
         empty.editingFinished.connect(lambda: self._set_rows("empty_text", empty.text() or None))
         form.addRow("If the table is empty, show:", _line(empty, "shown under the header"))
+        self.cards(form, "first_rows", {"If the table is empty, show:": "empty_text"})
         return box
 
     def _set_rows(self, key: str, value):
@@ -969,6 +1022,7 @@ class RuleEditor(QGroupBox):
             shown.setFont(QFont("Courier New"))
             form.addRow(shown)
         self._changes(form)
+        editor.cards(form, "rules")
 
     def put(self, key: str, value):
         self.editor.change("rules", lambda rules: rules[self.i].pop(key, None) if value is None

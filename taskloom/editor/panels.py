@@ -733,7 +733,7 @@ class RowHelp(QObject):
     def __init__(self, card: HelpCard, widgets: list, label: str, what: str, values: str, href: str):
         super().__init__(widgets[0])  # it goes with the row
         self.card, self.widgets = card, widgets
-        self.text = (f"<b>{html.escape(label)}</b><br>{html.escape(what)}<br>{values}<br>"
+        self.text = (f"<b>{html.escape(label)}</b><br>{html.escape(what)}<br>{f'{values}<br>' if values else ''}"
                      f'<a href="{html.escape(href)}">Learn more ›</a>')
         for widget in widgets:
             widget.setToolTip(_as_written(what))
