@@ -57,6 +57,7 @@ BLOCK_ICONS = {
     "servers.stop_process": ("satellite", "badge-player-stop"), "servers.health_check": ("stethoscope",),
     "servers.remote_extract": ("satellite", "badge-download"), SESSION: ("cookie",), API_REQUEST: ("api",),
     "reports.chart": ("chart-pie",), "reports.html_template": ("file-code",), "reports.excel": ("file-spreadsheet",),
+    "reports.table_stylizer": ("palette",),
     "email.send": ("mail-forward",),
 }
 USER_ICON = ("puzzle",)  # any block of the User Created group

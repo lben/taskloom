@@ -27,7 +27,7 @@ KEEP = ["logic.if", "logic.python", "logic.loop",  # (a Loop's done fires once e
 LOSE = ["data.duckdb_sql", "data.polars", "data.read_file", "data.write_file", "db.run_query", "files.copy",
         "files.move", "files.delete", "logic.wait", "logic.ask_user", "logic.inspect",
         "logic.splitter", "logic.merger",
-        "reports.chart", "reports.html_template", "reports.excel", "email.send",
+        "reports.chart", "reports.html_template", "reports.excel", "reports.table_stylizer", "email.send",
         "servers.ssh_command", "servers.start_process", "servers.stop_process", "servers.health_check",
         "servers.remote_extract",
         "checks.check_table",  # (Check Table: its table and results always arrive when it succeeds)
