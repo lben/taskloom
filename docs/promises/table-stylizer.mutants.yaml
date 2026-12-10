@@ -68,6 +68,7 @@ scope:
         - tests/test_table_stylizer_invalid.py
         - tests/test_placeholders.py -k "whole_number_number_and_list or well_formed_placeholder_in_a_number"
         - tests/test_table_stylizer_mut_g.py -k validate
+        - tests/test_table_stylizer_mut_i.py -k validate
     # The rules: the cells each one meets, worked out by DuckDB with Check Table's conditions, and its builders of
     # the missing, one of and range lines, which Check Table's own checks use too (TS-3, TS-9, TS-13).
     - mutate:
@@ -108,6 +109,7 @@ scope:
         - tests/test_table_stylizer_safety.py -k "markup or script or as_typed"
         - tests/test_table_stylizer_rules.py -k "maintainers_example or whole_row_rule"
         - tests/test_table_stylizer_mut_g.py -k "html_writes or lines_between or outside_only or stripes or lacks or file_row_number"
+        - tests/test_table_stylizer_numbers.py -k "red_when_ticked or nor_red"
     # Number and date formats: a cell's text, and the number it shows, which the rules test (TS-13).
     - mutate:
         - taskloom/report.py _hour
@@ -128,6 +130,7 @@ scope:
         - tests/test_table_stylizer_look.py -k "empty_cells or every_setting_at_once"
         - tests/test_table_stylizer_rules.py -k each_cell_of_the_example
         - tests/test_table_stylizer_mut_g.py -k "no_format or each_format"
+        - tests/test_table_stylizer_mut_i.py -k custom_format
     # The form in Properties: Table settings, the header row and the Rows group, each change one step of Undo, and the
     # settings as Validate reads them; each row's card (TS-2, TS-4, TS-8, TS-10, TS-14).
     - mutate:
@@ -165,6 +168,9 @@ scope:
         - tests/test_table_stylizer_mut_d.py
         - tests/test_table_stylizer_mut_e.py
         - tests/test_table_stylizer_mut_f.py
+        - tests/test_table_stylizer_mut_h.py -k "table_settings or bar_shows or leaves_properties or hides_its_card"
+        - tests/test_table_stylizer_mut_i.py -k the_form
+        - tests/test_table_stylizer_mut_j.py
     # The Columns list: header texts, order, show, More… for a column (TS-2, TS-10, TS-13).
     - mutate:
         - taskloom/editor/stylizer.py StylizerEditor._listed
@@ -178,6 +184,7 @@ scope:
         - tests/test_table_stylizer_clicks.py -k "same_changes_by_clicks or rerun or renamed"
         - tests/test_table_stylizer_mut_a.py -k more_from_the_columns_list
         - tests/test_table_stylizer_mut_e.py
+        - tests/test_table_stylizer_mut_h.py -k columns_list
     # The Rules list and the open rule's editor: its sentence, its Check Table line, its kind and values, dragging
     # (TS-3, TS-9).
     - mutate:
@@ -207,6 +214,10 @@ scope:
         - tests/test_table_stylizer_mut_c.py
         - tests/test_table_stylizer_mut_e.py
         - tests/test_table_stylizer_mut_f.py
+        - tests/test_table_stylizer_mut_d.py -k rules_hint
+        - tests/test_table_stylizer_mut_i.py -k rule_editor
+        - tests/test_table_stylizer_invalid.py -k empty_value_typed
+        - tests/test_table_stylizer_clicks.py -k ampersand
     # The sample: the email's page of the first rows of the last run, or its header row before one (TS-4, TS-5,
     # TS-8, TS-14).
     - mutate:
@@ -228,6 +239,7 @@ scope:
         - tests/test_table_stylizer_sample.py
         - tests/test_table_stylizer_mut_e.py
         - tests/test_table_stylizer_mut_f.py
+        - tests/test_table_stylizer_mut_i.py -k subquery
     # Clicks on the sample: the columns selected, the style bar, More… and the right-click menu (TS-11, with TS-2,
     # TS-3, TS-13, TS-14 as clicks reach them).
     - mutate:
@@ -266,6 +278,8 @@ scope:
         - tests/test_table_stylizer_mut_c.py
         - tests/test_table_stylizer_mut_d.py
         - tests/test_table_stylizer_mut_e.py
+        - tests/test_table_stylizer_mut_h.py -k "more_shows or validate_refuses"
+        - tests/test_table_stylizer_mut_i.py -k middle_click
     - mutate:
         - taskloom/blocks/check_table.py CheckTable.run
         - taskloom/blocks/check_table.py CheckTable._conditions
@@ -557,6 +571,8 @@ kinds:
     mutants:
       - taskloom.editor.stylizer.xǁSampleǁ__init____mutmut_25
       - taskloom.editor.stylizer.xǁStylizerEditorǁshow_sample__mutmut_9
+      - taskloom.editor.stylizer.x_sample_page__mutmut_14
+      - taskloom.editor.stylizer.x_sample_page__mutmut_44
   - kind: Set again before it is used
     why: >-
       The editor sets the sample's click and menu handlers right after making it, before it is shown.
@@ -726,3 +742,141 @@ kinds:
     mutants:
       - taskloom.blocks.stylizer.xǁTableStylizerǁrun__mutmut_26
       - taskloom.blocks.stylizer.xǁTableStylizerǁrun__mutmut_27
+  - kind: The Format cell's text for a format no list has, None in place of ""
+    why: >-
+      The Columns list's Format cell falls back to its default only for a format that is none of Taskloom's (one written
+      by hand that Validate refuses, such as [1]); Qt shows a cell's text None as the empty text "", so the cell is
+      empty either way. A format Taskloom has, or none, still shows its name.
+    mutants:
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_column_row__mutmut_46
+  - kind: The default in decimals' type check, read only when no decimals are set
+    why: >-
+      The bar's .0→.00 and .00→.0 check whether the decimals set are a whole number; with none set, the check reads its
+      own default (2, now None, nothing or 3), and either way the decimals then used are 2: as a whole number 2 or 3
+      it takes the set value's own default 2, otherwise the else's 2. With decimals set, the default is not read.
+    mutants:
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_number_bar__mutmut_34
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_number_bar__mutmut_36
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_number_bar__mutmut_39
+  - kind: A tick's default given as None or left out
+    why: >-
+      More…'s "in red" (negatives) and "with the time" ticks are ticked only for True (a tick is made checked when its
+      value is True); with nothing set the default False, None or nothing all leave it unticked, and a click writes
+      the same.
+    mutants:
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_number_rows__mutmut_204
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_number_rows__mutmut_206
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_number_rows__mutmut_264
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_number_rows__mutmut_266
+  - kind: A Number column counted as one with no format by the quick buttons
+    why: >-
+      A quick button ($, %, 1,000, a decimal more or less) gives a column of no such format the format Number with its
+      change; a column already Number, counted among those, gets format Number written over its own Number, in the
+      same place of its settings: the flow, sample and Undo step are the same.
+    mutants:
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_quick__mutmut_21
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_quick__mutmut_22
+  - kind: Letter spacing's lowest value left to Qt's own
+    why: >-
+      Without minimum=0, More…'s Letter spacing box takes Qt's own lowest value for such a box, which is also 0: the
+      same range, 0 to 20 px.
+    mutants:
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_text_rows__mutmut_117
+  - kind: Properties scrolled back a millisecond later, or after every waiting event
+    why: >-
+      After the form is built again, Properties is scrolled back where it was by a timer of 0 ms, once the waiting
+      layout events are done; a timer of 1 ms, or all waiting events done first (the layouts among them; the others
+      are done a moment later anyway, and the old form is already out of sight), scrolls it to the same place within
+      the same few milliseconds, before the user can see the step.
+    mutants:
+      - taskloom.editor.stylizer.xǁStylizerEditorǁrebuild__mutmut_10
+      - taskloom.editor.stylizer.xǁStylizerEditorǁrebuild__mutmut_14
+  - kind: Validate's probe of a custom number format with another number
+    why: >-
+      Validate formats one number with the format only to hear what Python's format() refuses (z with d, say), and
+      throws the text away; Python refuses a format spec whatever number it is given, so -1.5, +1.5 and -2.5 meet the
+      same refusals with the same words.
+    mutants:
+      - taskloom.blocks.stylizer.x__number_spec__mutmut_41
+      - taskloom.blocks.stylizer.x__number_spec__mutmut_42
+  - kind: Whether a missing end of a range is included
+    why: >-
+      A rule's range with one end only (above, below) writes the Check Table line of its other end alone: in_range
+      keeps an end's part of the line, where its "included" shows as >= or <=, only when that end is there, so the
+      missing end's flag, False or True, is dropped with its part.
+    mutants:
+      - taskloom.blocks.stylizer.x__range__mutmut_4
+  - kind: DuckDB's settings and function names in small or capital letters
+    why: >-
+      DuckDB reads SQL keywords, setting names, their values and function names in any case: written so, the rules'
+      connection still has external access off and its configuration locked (turning access on again is refused and
+      read_csv of a file is refused, as before), and json_serialize_sql gives the same parse of a condition, so the same
+      conditions count as reading other rows.
+    mutants:
+      - taskloom.blocks.stylizer.x_rule_results__mutmut_22
+      - taskloom.blocks.stylizer.x_rule_results__mutmut_23
+      - taskloom.blocks.stylizer.x__subquery__mutmut_8
+      - taskloom.blocks.stylizer.x__subquery__mutmut_9
+  - kind: What the parse reader gives back after noting each part
+    why: >-
+      The check for a subquery reads only the list of parts' classes the hook notes as json.loads meets each object,
+      innermost first; the hook is called for every object whatever it gives back, so the list is the same and what
+      json.loads returns is thrown away.
+    mutants:
+      - taskloom.blocks.stylizer.x__subquery__mutmut_18
+  - kind: An unset "included" read as None instead of False
+    why: >-
+      The "included" box is ticked only when the rule's value is True (on is True), so an unset value, None or False,
+      leaves it unticked either way, and nothing is written until it is clicked.
+    mutants:
+      - taskloom.editor.stylizer.xǁRuleEditorǁ_end__mutmut_27
+      - taskloom.editor.stylizer.xǁRuleEditorǁ_end__mutmut_29
+  - kind: A custom number type X, which Validate refuses before it is used
+    why: >-
+      The change only treats a format of type X as one with Python's 6 decimals; Validate refuses any type other than f
+      F e E g G % d or none before it formats a number with it, the run stops at Validate's refusal, the sample shows
+      no table until the settings are right and the rule's sentence shows a refused column's value as written, so no
+      number is ever formatted with type X.
+    mutants:
+      - taskloom.report.x__custom_number__mutmut_11
+  - kind: Stripping letters X off a number's text that never ends with them
+    why: >-
+      Only an f, F or % text of the number shown is stripped, and it ends with a digit, a % or Infinity/NaN's last
+      letter, never with an X, so stripping "X" and "%" leaves the same figure as stripping "%".
+    mutants:
+      - taskloom.report.x__custom_number__mutmut_51
+  - kind: A shallow copy of a setting as the form reads it
+    why: >-
+      The form's settings then share their inner lists and maps with the config read from the file, but nothing changes
+      those in place: every change of the form deep-copies its setting first and writes a new value back (change(),
+      and put() and the rule editor's put() through it).
+    mutants:
+      - taskloom.editor.stylizer.x_form_settings__mutmut_28
+  - kind: The sample's own white under the page
+    why: >-
+      Every page the sample shows is the email's, whose body paints white over the whole box (report.py email_document:
+      background #ffffff), and with no page the sample is hidden; planted, either mutant still showed the sample's
+      corner white in the Dark theme.
+    mutants:
+      - taskloom.editor.stylizer.xǁSampleǁ__init____mutmut_15
+      - taskloom.editor.stylizer.xǁSampleǁ__init____mutmut_16
+  - kind: Arguments the block interface requires that Validate's code does not read
+    why: >-
+      TableStylizer.problems takes a block's sources and flow parameters, as every block's problems does, but reads
+      only the settings (blocks/stylizer.py:391-411): none of the Stylizer's settings takes a {{placeholder}} or names
+      an input, so sources of {} or None and parameters of set() or None give the same problems, word for word.
+      block_config reads a spec's settings and version, never its id or type (flow.py:388-412), so an id of "", None
+      or "XXXX" and a type of reports.table_stylizer or None give the same settings and refuse the same values with
+      the same words. The sample leaves out the same rules, says the same when Validate refuses a setting, and the form
+      shows the same values.
+    mutants:
+      - taskloom.editor.stylizer.x__for_table__mutmut_21
+      - taskloom.editor.stylizer.x__for_table__mutmut_22
+      - taskloom.editor.stylizer.x__refused__mutmut_7
+      - taskloom.editor.stylizer.x__refused__mutmut_8
+      - taskloom.editor.stylizer.x__refused__mutmut_13
+      - taskloom.editor.stylizer.x__refused__mutmut_19
+      - taskloom.editor.stylizer.x__refused__mutmut_20
+      - taskloom.editor.stylizer.x_form_settings__mutmut_11
+      - taskloom.editor.stylizer.x_form_settings__mutmut_12
+      - taskloom.editor.stylizer.x_form_settings__mutmut_17
