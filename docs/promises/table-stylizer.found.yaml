@@ -2,9 +2,9 @@
 # proof PDF counts and lists them before the details; tests/test_promises_found.py checks each test exists), and where
 # it is checked more lightly.
 found:
-  - what: "A flow file holding a setting Validate refuses, written by hand (e.g. first_rows of -3, a colour that is not #rrggbb, a list where columns takes a map), made Properties raise as the Stylizer was selected, and it showed no form; now the form shows each setting as Validate reads it, or as written where Validate refuses it, and the error line names it."
-    found_by: the test writer
-    fixed_in: b4209c2
+  - what: "A flow file holding a setting Validate refuses, written by hand (e.g. first_rows of -3, a colour that is not #rrggbb, a list where columns takes a map, or a value of a type its setting does not take: a text for a number or for true or false, a list for a choice or a colour, a text for a map), made Properties raise as the Stylizer was selected, as More… opened or as a rule opened, and it showed no form; now the form shows each setting as Validate reads it, or as written where Validate refuses it (a value of another type as unset), and the error line names it. The first fix left the wrong types raising, which the reviewer found; tests/test_table_stylizer_invalid.py::test_a_value_of_the_wrong_type_shows_in_the_form_unchanged_and_the_error_line_names_it guards them."
+    found_by: the test writer (the wrong types, the reviewer)
+    fixed_in: b4209c2 (the wrong types, 8b6fa2f)
     guarded_by: tests/test_table_stylizer_invalid.py::test_a_setting_validate_refuses_shows_in_the_form_unchanged_and_changed_there_the_flow_is_valid
   - what: The rows of the Stylizer's own form (Table settings, More, the open rule, Rows) showed no help card when the mouse rested on them, unlike every other row of Properties; now each shows its label, what its setting is for, and Learn more.
     found_by: the test writer
@@ -18,6 +18,38 @@ found:
     found_by: the evidence writer
     fixed_in: 45a827c
     guarded_by: tests/test_table_stylizer_clicks.py::test_more_sets_a_letter_spacing_with_one_decimal_and_the_email_shows_it
+  - what: "A name in the order that the table lacks was left out of the Columns list, and moving a column with ▲ or ▼ dropped it from the order, though a setting for a column the table lacks is kept (TS-10, TS-14); now the list shows it as not in this table and moving keeps it."
+    found_by: the reviewer
+    fixed_in: 8b6fa2f
+    guarded_by: tests/test_table_stylizer_editor.py::test_moving_a_column_keeps_in_the_order_a_name_the_table_lacks
+  - what: "Validate accepted Only the first N rows \"{{n}}\", though the setting takes no placeholder and nothing fills one in, so the run met a text where a number goes; now a number setting that takes none refuses a placeholder, the Splitter's At most at once too (whose own check this replaces)."
+    found_by: the reviewer
+    fixed_in: 8b6fa2f
+    guarded_by: tests/test_table_stylizer_safety.py::test_validate_refuses_a_placeholder_in_only_the_first_n_rows_which_takes_none
+  - what: "Validate accepted a column's settings under a name that is not a text (e.g. 1 written unquoted); now it refuses it, naming Columns and the name."
+    found_by: the reviewer
+    fixed_in: 8b6fa2f
+    guarded_by: tests/test_table_stylizer_safety.py::test_validate_refuses_a_value_off_its_list_naming_the_setting
+  - what: "Validate accepted a custom number format Python refuses, such as {:zd} (z with d), so the run failed on Python's error; now Validate formats a sample number with it and refuses it with Python's reason."
+    found_by: the reviewer
+    fixed_in: 8b6fa2f
+    guarded_by: tests/test_table_stylizer_numbers.py::test_validate_refuses_a_custom_number_format_saying_why
+  - what: "A custom number format of f, e, g or % with no precision wrote every digit the number has ({:f} kg on 2.5 gave 2.5 kg), not Python's 6 (2.500000 kg); now it has Python's 6, still rounded half up on the number as written."
+    found_by: the reviewer
+    fixed_in: 8b6fa2f
+    guarded_by: tests/test_table_stylizer_numbers.py::test_a_custom_number_format_without_a_precision_is_written_as_in_python
+  - what: "A currency's negatives in red followed the raw value, so -0.004 at 2 decimals, shown as $0.00, was red; now red follows the number shown."
+    found_by: the reviewer
+    fixed_in: 8b6fa2f
+    guarded_by: tests/test_table_stylizer_numbers.py::test_a_currency_negative_that_shows_as_zero_is_neither_in_brackets_nor_red
+  - what: "Properties' error line read its text as markup, so a column named <b>x</b> showed x in bold (TS-6); now it shows its text as written."
+    found_by: the reviewer
+    fixed_in: 8b6fa2f
+    guarded_by: tests/test_table_stylizer_invalid.py::test_the_error_line_shows_a_column_name_like_markup_as_written
+  - what: "A letter spacing of -0.0 was written -0px, off the fixed list of values the email takes; now it is written 0px."
+    found_by: the reviewer
+    fixed_in: 8b6fa2f
+    guarded_by: tests/test_table_stylizer_look.py::test_each_look_setting_alone_styles_the_cells_of_its_scope_and_leaves_the_rest_as_taskloom_has_them
 lighter:
   - "Nobody opens real Outlook before the release: what the email shows there rests on caniemail's published tables for classic Outlook and Outlook.com, and dashed, dotted and double borders have no entry there."
   - "The sample is read as pixels, offscreen, as Qt draws it on the test's system; what it cannot show (mso-line-height-rule, the tr, th and td tags, cellpadding) is checked in the HTML only."
