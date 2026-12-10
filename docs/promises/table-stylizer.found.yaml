@@ -102,6 +102,18 @@ found:
     found_by: the third reviewer
     fixed_in: 1736b94
     guarded_by: tests/test_table_stylizer_numbers.py::test_a_custom_number_format_with_pythons_hash_gives_pythons_own_text_on_whole_numbers_and_floats
+  - what: "The Columns list's Align said auto for a column with no alignment set, where the form shows Taskloom's own value and the sample and the style bar put text left and numbers right (TS-2); now the list shows left for a text column and right for a number column, as they do."
+    found_by: mutation testing
+    fixed_in: 16dfba9
+    guarded_by: tests/test_table_stylizer_mut_h.py::test_the_columns_list_shows_taskloom_s_own_alignment_for_a_column_with_none_set
+  - what: "Validate accepted Only the first N rows of any whole number from 1 (e.g. 20000000), though the Rows row's count box stops at 10,000,000, so the form could not show the value written (TS-7); now Validate refuses a value above 10,000,000 as it refuses -3, naming the setting and the value (the first_rows 20000000 case)."
+    found_by: mutation testing
+    fixed_in: 16dfba9
+    guarded_by: tests/test_table_stylizer_invalid.py::test_a_setting_validate_refuses_shows_in_the_form_unchanged_and_changed_there_the_flow_is_valid
+  - what: "Pointing at a colour button that shows no colour said \"as set below\", which the approved mockup does not say and nothing below explains (TS-2, TS-3); now it says the mockup's words: the Header row's and Rows' Fill no fill, the Header row's Text as the table, an open rule's Fill no fill and Text as it is, the style bar's Fill none and Text colour as the table (tests/test_table_stylizer_mut_k.py::test_a_new_rules_fill_and_text_say_no_fill_and_as_it_is guards the rule's)."
+    found_by: mutation testing
+    fixed_in: 16dfba9
+    guarded_by: tests/test_table_stylizer_mut_k.py::test_the_header_rows_and_rows_colour_buttons_with_no_colour_say_no_fill_and_as_the_table
 lighter:
   - "Nobody opens real Outlook before the release: what the email shows there rests on caniemail's published tables for classic Outlook and Outlook.com, and dashed, dotted and double borders have no entry there."
   - "The sample is read as pixels, offscreen, as Qt draws it on the test's system; what it cannot show (mso-line-height-rule, the tr, th and td tags, cellpadding) is checked in the HTML only."
