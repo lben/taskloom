@@ -454,6 +454,51 @@ def test_a_value_of_the_wrong_type_shows_in_the_form_unchanged_and_the_error_lin
     clean(win)
 
 
+def rows_shown(win) -> dict:
+    """What the Rows group's "Rows:" row shows: its list's choice, and its count box's number and whether it is on."""
+    shown = row(group(win, "Rows"), "Rows:")
+    count = one(shown, QSpinBox)
+    return {"list": one(shown, QComboBox).currentText(), "count": count.text(), "count on": count.isEnabled()}
+
+
+# (first_rows as written by hand; the value as Validate's line names it)
+FIRST_ROWS_WRONG = [
+    pytest.param("ten", "'ten'", id="first_rows a text"),
+    pytest.param(2.5, "2.5", id="first_rows a decimal"),
+    pytest.param(True, "True", id="first_rows true"),
+    pytest.param([1], "[1]", id="first_rows a list"),
+]
+
+
+@pytest.mark.invariant("TS-7")
+@pytest.mark.parametrize("value, what", FIRST_ROWS_WRONG)
+def test_only_the_first_n_rows_of_the_wrong_type_shows_in_the_form_as_unset(win, qtbot, tmp_path, value, what):
+    """TS-7: first_rows written by hand as a text, a decimal, true or a list (a type it does not take): the Rows row
+    shows what it shows for a flow without first_rows (opened first, in the same editor), not "Only the first" as if
+    set; the file, the flow's settings and its changed mark stay as written; Properties' error line and Validate name
+    Only the first N rows and the value."""
+    unset = opened(win, flow(tmp_path / "unset.yaml", DATA, {}, after_checks=True), select=None)
+    shows_the_form(win, qtbot, unset)
+    as_unset = rows_shown(win)
+
+    config = {"first_rows": value}
+    path = flow(tmp_path / "flow.yaml", DATA, config, after_checks=True)
+    written = path.read_bytes()
+    tab = opened(win, path, select=None)
+    assert win.tabs.currentWidget() is tab, "the flow opened is not the one shown"
+    shows_the_form(win, qtbot, tab)
+
+    assert rows_shown(win) == as_unset, f"first_rows {value!r} shows {rows_shown(win)}, not as unset: {as_unset}"
+    left_as_written(tab, path, written, config)
+    error = win.properties.error
+    assert not error.isHidden() and "Only the first N rows" in error.text() and what in error.text(), (
+        f"Properties' error line does not name Only the first N rows and {what}: {error.text()!r}")
+    problems = validate(win)
+    assert any(line.startswith("stylize: Only the first N rows") and what in line for line in problems.splitlines()), (
+        f"Validate does not name Only the first N rows and {what}: {problems!r}")
+    clean(win)
+
+
 @pytest.mark.invariant("TS-6")
 def test_the_error_line_shows_a_column_name_like_markup_as_written(win, qtbot, tmp_path):
     """TS-6 (every text shows as text): a column named <b>x</b> whose fill Validate refuses: Properties' error line
