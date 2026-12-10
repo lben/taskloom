@@ -344,15 +344,15 @@ def _texts(value) -> bool:
 
 def _maps_in(key: str, value):
     """A setting less the maps and lists in it written as something else: a look's border, a column (named by a
-    text), its number format, a rule, a rule's columns, the order."""
+    text), its number format, a rule, a rule's value Validate refuses (is one of's values 5, columns "x"), the order."""
     if key in block._LEVELS:
         return {k: v for k, v in value.items() if k != "border" or isinstance(v, dict)}
     if key == "columns":
         return {name: {k: v for k, v in column.items() if k != "number" or isinstance(v, dict)}
                 if isinstance(column, dict) else {} for name, column in value.items() if isinstance(name, str)}
     if key == "rules":
-        return [{k: v for k, v in rule.items() if k != "columns" or _texts(v)} if isinstance(rule, dict) else {}
-                for rule in value]
+        return [{k: v for k, v in rule.items() if k not in block._RULE or block._RULE[k](v) is None}
+                if isinstance(rule, dict) else {} for rule in value]
     return value if key != "order" or _texts(value) else []
 
 
@@ -516,7 +516,10 @@ class StylizerEditor(QWidget):
         elif known and _refused(self.settings):
             said = NOT_RIGHT
         elif known:
-            page = header_page(known, self.settings)
+            try:
+                page = header_page(known, self.settings)
+            except Failed as e:  # (every column hidden: the run fails saying so)
+                said = str(e)
         self.sample.setVisible(bool(page))
         self.sample.show_page(page)
         self.said.setText(said)
@@ -664,7 +667,7 @@ class StylizerEditor(QWidget):
         column = self.state.get("column")
         if column in self._listed():
             self.state.update(anchor=column, more=True)
-            self._pick([column], "columns")
+            self._pick([column])
 
     # --- More… for what is selected: every look setting, and a column's number format (TS-2, TS-11, TS-13) ----------
 
@@ -850,7 +853,7 @@ class StylizerEditor(QWidget):
         """The sample's right-click menu on a column (picture 6)."""
         shown = self._shown_names()
         name = shown[at]
-        head = self._header(name)
+        head = self._header(name).replace("&", "&&")  # (Qt reads one & in an item's text as a shortcut mark)
         menu = QMenu(self.sample)
         menu.addAction("Add a rule for this column…").triggered.connect(lambda: self._add_rule_on(name))
         menu.addAction(f"Style this column ({head})").triggered.connect(lambda: self._pick([name]))
@@ -894,10 +897,13 @@ class StylizerEditor(QWidget):
                     lambda setting: [_place(setting, p, v) for p, v in paths.items()], rebuild)
 
     def _quick(self, number: dict):
-        """Excel's quick buttons ($, %, 1,000, a decimal more or less): a column of no such format becomes Number."""
-        if "format" not in number and self._number().get("format") not in ("number", "currency", "percent"):
-            number = {"format": "number", **number}
-        self._style({("number", k): v for k, v in number.items()})
+        """Excel's quick buttons ($, %, 1,000, a decimal more or less), in each selected column: one of no such format
+        becomes Number."""
+        cols, columns = self.state["cols"], self.settings["columns"]
+        plain = [n for n in cols if columns.get(n, {}).get("number", {}).get("format") not in (
+            "number", "currency", "percent")]
+        self.change("columns", lambda setting: [_place(setting, (n, "number", k), v) for n in cols for k, v in (
+            {"format": "number", **number} if n in plain else number).items()])
 
     def _style_bar(self) -> QFrame:
         """The bar under the sample for what its clicks selected (pictures 2 to 4)."""
@@ -1104,13 +1110,14 @@ class RuleEditor(QGroupBox):
         bold.toggled.connect(lambda on: self.put("bold", on or None))
         italic = QToolButton(text="I", checkable=True, checked=bool(rule.get("italic")), toolTip="Italic")
         italic.toggled.connect(lambda on: self.put("italic", on or None))
-        form.addRow("Then:", _line(colour_button("Fill", rule.get("fill"), lambda c: self.put("fill", c), "Fill"),
-                                   colour_button("Text", rule.get("color"), lambda c: self.put("color", c), "Text"),
+        form.addRow("Then:", _line(colour_button("Fill", rule.get("fill"), lambda c: self.put("fill", c)),
+                                   colour_button("Text", rule.get("color"), lambda c: self.put("color", c)),
                                    bold, italic))
         form.addRow("Line:", _combo(LINE_NAMES, rule.get("line", "none"),
                                     lambda v: self.put("line", None if v == "none" else v)))
-        names = " or ".join(rule.get("columns") or [])
-        cells = QRadioButton(f"the cells of {names}", checked=not rule.get("row"))
+        names = " or ".join(header(n, self.editor.settings["columns"]) for n in rule.get("columns") or [])
+        cells = QRadioButton(f"the cells of {names.replace('&', '&&')}",  # (Qt reads one & as a shortcut mark)
+                             checked=not rule.get("row"))
         whole = QRadioButton("the whole row", checked=bool(rule.get("row")))
         whole.toggled.connect(lambda on: self.put("row", on or None))
         form.addRow("Style:", _line(cells, whole))

@@ -244,7 +244,23 @@ def _rule_problems(rule) -> list[str]:
             found.append(f'{needs[0]}: {blank[0]!r} is blank: to style empty cells, use "is empty"')
     elif kind == "sql" and not without_comments(rule["sql"]).strip():
         found.append("sql: the condition is blank or only comments: write one, e.g. \"amount\" > 10")
+    elif kind == "sql" and _statements(rule["sql"]) > 1:
+        found.append("sql: DuckDB reads it as more than one statement: a condition is one expression, with no ; "
+                     "ending it")
     return found
+
+
+def _query(line: str) -> str:
+    """The query that finds the rows whose values meet a rule's line, in the table the rules load (rule_results)."""
+    return f"SELECT {ROW} FROM shown WHERE {condition(line, True)}"
+
+
+def _statements(line: str) -> int:
+    """How many statements DuckDB reads in a line's query (1 when it cannot read it: the run says why)."""
+    try:
+        return len(duckdb.extract_statements(_query(line)))
+    except duckdb.Error:
+        return 1
 
 
 def _where(n: int, rule: dict) -> str:
@@ -253,21 +269,24 @@ def _where(n: int, rule: dict) -> str:
 
 def rule_results(shown: pl.DataFrame, rules: list[dict], workdir: Path) -> list[dict]:
     """For each rule, {column: the rows (from 0) whose value there meets it}, as DuckDB works it out on the rows'
-    values (`shown`, written to a Parquet file in `workdir`), with Check Table's conditions."""
+    values (`shown`, written to a Parquet file in `workdir`), with Check Table's conditions. A rule sees only its
+    table: the values loaded, DuckDB reads and writes no file and no network, its configuration locked."""
     if ROW in shown.columns:
         raise Failed(f"the table has a column named {ROW}, the name DuckDB gives a row's number in the table's file, "
                      "by which the rules number the rows: rename it first (e.g. in a DuckDB SQL block)")
     workdir.mkdir(parents=True, exist_ok=True)
     shown.write_parquet(workdir / "shown.parquet")
-    source = f"read_parquet({_sql_literal(str(workdir / 'shown.parquet'))})"
     results = []
     with closing(duckdb.connect()) as con:
+        con.execute(f"CREATE TABLE shown AS SELECT *, {ROW} FROM read_parquet("
+                    f"{_sql_literal(str(workdir / 'shown.parquet'))})")
+        con.execute("SET enable_external_access = false; SET lock_configuration = true")
         for n, rule in enumerate(rules, 1):
             met = {}
             for column in rule["columns"]:
                 line = _LINES[rule["kind"]][0](_q(column), rule)
                 try:
-                    found = con.execute(f"SELECT {ROW} FROM {source} WHERE {condition(line, True)}").fetchall()
+                    found = con.execute(_query(line)).fetchall()
                 except duckdb.Error as e:
                     raise Failed(f"{_where(n, rule)} on {_q(column)}: {not_checkable(line, e)}") from None
                 met[column] = {row for (row,) in found}

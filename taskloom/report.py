@@ -179,19 +179,26 @@ def _fixed(d: decimal.Decimal, number: dict, decimals: int) -> str:
 
 
 def _custom_number(d: decimal.Decimal, spec: str) -> tuple[str, decimal.Decimal]:
-    """A custom field's text of a number, and the number it shows: its figure alone (no width, sign or separators),
-    read back. f, e, g or % with no precision has Python's 6 (Decimal's shows every digit the number has)."""
+    """A custom field's text of a number, as Python writes it, and the number it shows (its figure alone: no width,
+    sign or separators), rounded or cut as written to the digits the field shows. f, e, g or % with no precision has
+    Python's 6 (Decimal's shows every digit the number has). f and % are written by Decimal, every digit as written;
+    e, g and none by Python's float of the figure, which keeps its at most 11 digits (Decimal writes 1.00e+2, 100.0
+    for g and 1E+20 for none); none with no precision rounds nothing, and writes a whole number as Python an int."""
     found = NUMBER_SPEC.fullmatch(spec)
-    if not found["precision"] and found["type"] in (*"fFeEgG", "%"):
-        spec = spec[:found.start("type")] + ".6" + found["type"]
-        found = NUMBER_SPEC.fullmatch(spec)
-    if found["type"] == "d":  # (Decimal has no d: a whole number, rounded first)
+    kind, precision = found["type"], found["precision"]
+    if not precision and kind in (*"fFeEgG", "%"):
+        spec, precision = spec[:found.start("type")] + ".6" + kind, "6"
+    if kind == "d":  # (Decimal has no d: a whole number, rounded first)
         whole = _figure(d, 0)
         return format(int(whole), spec), whole
-    text = re.sub(r"([eE][+-])(\d)\b", r"\g<1>0\2", format(d, spec))  # (an exponent of 2 digits at least, as Python's)
-    figure = decimal.Decimal(format(d, (f".{found['precision']}" if found["precision"] else "") + found["type"])
-                             .rstrip("%"))
-    return text, figure / 100 if found["type"] == "%" else figure
+    if kind in ("f", "F", "%"):
+        figure = decimal.Decimal(format(d, f".{precision}{kind}").rstrip("%"))
+        return format(d, spec), figure / 100 if kind == "%" else figure
+    if precision is None:  # (an int's Decimal has no exponent; a float's, from its repr, has one)
+        return format(d if d.as_tuple().exponent == 0 else float(d), spec), d
+    digits = max(int(precision) + (kind in ("e", "E")), 1)  # (significant ones: g and none take 0 as 1, as Python)
+    figure = decimal.Decimal(format(d, f".{digits - 1}e"))
+    return format(float(figure), spec), figure
 
 
 def _currency(d: decimal.Decimal, number: dict) -> str:
