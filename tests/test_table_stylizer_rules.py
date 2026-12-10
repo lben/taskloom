@@ -552,3 +552,110 @@ def test_a_cell_of_only_spaces_is_empty_as_check_table_counts_it_and_matches_onl
         f"is not empty fills rows {marked(grid.cells('again'), OTHER)}, not 1, 5 and 6; the cells: "
         f"{texts(grid.cells('again'))}")
 
+
+# --- TS-3: a rule sees only its table ---------------------------------------------------------------------------------
+# (notes/stages/stage-08-schema.md, "Rules see only their table": a rule opens no file, reads none and writes none, in
+# the run as in the sample; a condition is one expression, so Validate refuses one DuckDB reads as more statements)
+
+def sql_text(path: Path) -> str:
+    """A path as an SQL text: in single quotes, a quote in it doubled."""
+    return "'" + str(path).replace("'", "''") + "'"
+
+
+def two_statements(target: Path) -> str:
+    """A condition that closes the rule's own query, writes `target` (COPY) and opens a query again."""
+    return f"true) IS TRUE; COPY (SELECT 42) TO {sql_text(target)}; SELECT 1 AS file_row_number WHERE (true"
+
+
+def file_readers(folder: Path) -> dict:
+    """id: a condition that is one expression, true for n = 3 only when it reads one of the files it makes in
+    `folder` (each says 2)."""
+    (folder / "limit.txt").write_text("2\n", encoding="utf-8")
+    (folder / "limit.csv").write_text("limit_value\n2\n", encoding="utf-8")
+    (folder / "two.bin").write_bytes(b"ab")
+    (folder / "listed").mkdir()
+    for name in ("a.txt", "b.txt"):
+        (folder / "listed" / name).write_text("x", encoding="utf-8")
+    return {
+        "read_text": f'"n" > (SELECT CAST(trim(content) AS INTEGER) FROM read_text({sql_text(folder / "limit.txt")}))',
+        "read_csv": f'"n" > (SELECT max(limit_value) FROM read_csv({sql_text(folder / "limit.csv")}))',
+        "a file named in FROM": f'"n" > (SELECT max(limit_value) FROM {sql_text(folder / "limit.csv")})',
+        "read_blob": f'"n" > (SELECT octet_length(content) FROM read_blob({sql_text(folder / "two.bin")}))',
+        "glob": f'"n" > (SELECT count(*) FROM glob({sql_text(folder / "listed")} || \'/*.txt\'))',
+    }
+
+
+def failed_naming(env, home: Home, blocks: dict, edges, rule: str) -> str:
+    """Run the flow (the engine's run): it must be refused before it starts or fail at the Stylizer, naming `rule`
+    (e.g. r"rule 1\\b.*\\bsql"). What it said."""
+    try:
+        result = run(env, home, blocks, edges)
+    except FlowError as e:
+        said = "\n".join(line for line in e.errors if line.startswith("stylize: "))
+    else:
+        if result.status == "success":
+            grid = Grid(str(result.outputs[("stylize", "html")]))
+            pytest.fail(f"the run succeeded; the body's fills, row by row: {[fills(r) for r in grid.body]}")
+        said = errors_of(home, result.run_id).get("stylize", "")
+    assert re.search(rule, said, re.I), f"the refusal or the Stylizer's error does not name {rule!r}: {said!r}"
+    return said
+
+
+@pytest.mark.invariant("TS-3")
+def test_validate_refuses_a_condition_of_more_than_one_statement_naming_the_rule_and_writes_no_file(env, tmp_path):
+    """A rule sees only its table: rule 2's condition, written by hand, closes the rule's query and adds a COPY that
+    writes a file. `taskloom validate` refuses it, naming the block, rule 2 (sql) and why (a condition is one
+    expression, not more statements); the file is not written."""
+    target = tmp_path / "written.csv"
+    rules = [{"columns": ["amount"], "kind": "is_empty", "fill": MARK},
+             {"columns": ["amount"], "kind": "sql", "sql": two_statements(target), "fill": OTHER}]
+    lines = refusals(env, {"data": data(amount=[1.0, 2.0]), "stylize": stylizer(rules=rules)},
+                     ["data.table -> stylize.table"])
+
+    named = [line for line in lines if "stylize" in line and re.search(r"\brule 2\b.*\bsql\b", line, re.I)]
+    assert named and any(re.search(r"statement|one (condition|expression)|;", line.split("rule 2", 1)[1], re.I)
+                         for line in named), lines
+    assert not target.exists(), "Validate wrote the file"
+
+
+@pytest.mark.invariant("TS-3")
+def test_a_run_with_a_condition_of_more_than_one_statement_writes_no_file_and_names_the_rule(env, home, tmp_path):
+    """A rule sees only its table: the same condition (it writes a file with COPY) as rule 2. The engine's run is
+    refused before it starts or fails at the Stylizer, naming rule 2 (sql); the file is not written."""
+    target = tmp_path / "written.csv"
+    rules = [{"columns": ["amount"], "kind": "is_empty", "fill": MARK},
+             {"columns": ["amount"], "kind": "sql", "sql": two_statements(target), "fill": OTHER}]
+    blocks = {"data": data(amount=[1.0, 2.0]), "stylize": stylizer(rules=rules)}
+    try:
+        failed_naming(env, home, blocks, ["data.table -> stylize.table"], r"\brule 2\b.*\bsql\b")
+    finally:  # (the file written is the failure, whatever the run said)
+        assert not target.exists(), f"the run wrote {target.name}: {target.read_text(encoding='utf-8')!r}"
+
+
+@pytest.mark.invariant("TS-3")
+@pytest.mark.parametrize("reader", ["read_text", "read_csv", "a file named in FROM", "read_blob", "glob"])
+def test_a_condition_that_reads_a_file_fails_the_run_naming_the_rule(env, home, tmp_path, reader):
+    """A rule sees only its table: rule 1's condition, written by hand and one expression, is true for n = 3 only if
+    it reads a file made for the test (with read_text, read_csv, a file named in FROM, read_blob, or glob listing a
+    folder). The engine's run fails at the Stylizer (or is refused), naming rule 1 (sql); it does not style the row
+    from what the file says."""
+    line = file_readers(tmp_path)[reader]
+    blocks = {"data": data(n=[1, 2, 3]),
+              "stylize": stylizer(rules=[{"columns": ["n"], "kind": "sql", "sql": line, "fill": MARK}])}
+
+    failed_naming(env, home, blocks, ["data.table -> stylize.table"], r"\brule 1\b.*\bsql\b")
+
+
+@pytest.mark.invariant("TS-3")
+def test_a_condition_holding_a_semicolon_in_a_text_or_a_comment_is_one_statement_and_runs(env, home):
+    """Refusing more statements does not refuse one: a condition whose text value holds a semicolon, with a comment
+    holding one too, is one expression. Validate takes it and the run fills the row whose region is "a;b"."""
+    line = "\"region\" = 'a;b' -- north; south"
+    blocks = {"data": data(region=["north", "a;b", "south"]),
+              "stylize": stylizer(rules=[{"columns": ["region"], "kind": "sql", "sql": line, "fill": MARK}])}
+    checked = env.taskloom("validate", write_flow(env.root / "flow.yaml", blocks, ["data.table -> stylize.table"]))
+    assert checked.returncode == 0, f"Validate refused it: {checked.stdout}{checked.stderr}"
+
+    grid = Grid(styled(env, home, blocks["data"], rules=blocks["stylize"]["config"]["rules"]))
+    assert marked(grid.cells("region")) == [2], f"the rule fills rows {marked(grid.cells('region'))}, not 2"
+

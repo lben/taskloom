@@ -213,6 +213,51 @@ def test_a_custom_number_format_without_a_precision_is_written_as_in_python(env,
     assert shown(grid, NO_PRECISION) == {k: [want] for k, (_, _, want) in NO_PRECISION.items()}
 
 
+# (a custom format, values on which rounding half up on the number as written and Python's own rounding of the binary
+# number agree: no digit dropped is a 5 that ends the number, so Python's text is the one TS-13 promises)
+AS_PYTHON = [
+    ("{:.2e}", [0.0, 100.0, 1234.0, -1234.0, 0.000123]), ("{:.2e}", [0, 100]),  # (and in a column of whole numbers)
+    ("{:10.2e}", [100.0, 0.0, -1234.0]), ("{:010.2e}", [100.0, -1234.0]), ("{:+.2e}", [0.0, 100.0]),
+    ("{:e}", [0.0, 100.0, 1234.0]), ("{:.3E}", [1234.0, 0.0]), ("{:.0e}", [0.0, 100.0, 1234.0]),
+    ("{:g}", [100.0, 0.0, 1234.0, 1e20, 0.5, 0.000123]), ("{:g}", [100, 0]), ("{:,g}", [1234.0, 100.0]),
+    ("{:10g}", [100.0, 0.0]), ("{:010g}", [100.0]), ("{:+g}", [100.0]), ("{:.2g}", [100.0, 0.0, 1234.0, 0.5]),
+    ("{:.3g}", [1.0, 10.0, 1234.0, 0.0, 0.25]), ("{:G}", [1e20, 100.0]),
+    ("{:}", [1e20, 100.0, 0.5, 1234.5, 0.0]), ("{:10}", [1e20, 100.0]), ("{:+}", [100.0, 1e20]), ("{:,}", [1234.5]),
+    ("{:.3}", [1234.0, 100.0, 0.5, 2.5, 0.0, -100.0]), ("{:.0}", [0.0, 100.0, 1234.0]), ("{:10.3}", [1234.0]),
+    ("{:f}", [0.0, 100.0, 1234.0]), ("{:.2f}", [0.0, 1234.5678, -100.0]), ("{:10.2f}", [100.0, -1234.5]),
+    ("{:010.2f}", [-1234.5]), ("{:+.1f}", [100.0, 0.0]), ("{:,.2f}", [1234567.0]), ("{:.0f}", [100.0, 1234.0]),
+    ("{:.1f}", [0]),
+    ("{:%}", [0.5, 0.0]), ("{:.1%}", [0.25, 0.0, 1.0]), ("{:+.0%}", [0.5]), ("{:10.1%}", [0.25]),
+    ("{:010.1%}", [0.25]),
+    ("{:d}", [0.0, 100.0, 1234.0]), ("{:,d}", [1234.0]), ("{:+d}", [100.0]), ("{:10d}", [100.0]),
+    ("{:010d}", [-100.0]),
+]
+
+
+@pytest.mark.invariant("TS-13")
+def test_a_custom_number_format_gives_pythons_own_text_where_no_rounding_tie_is_in_question(env, home):
+    """TS-13 (Custom: a number format written as in Python; rounding on the number as written): on values where
+    rounding half up on the number as written and Python's rounding of the binary number agree, each custom format
+    gives the text Python's own format gives, for each type (f, e, g, %, d, capitals, none), with and without a
+    precision, a width, a sign and zero padding: {:.2e} on 0.0 and on 0 gives 0.00e+00, {:10.2e} on 100.0 is 10
+    characters wide, {:g} on 100.0 gives 100 and {:.3} on 1234.0 gives 1.23e+03, as Python writes them. (Where they
+    do not agree, 2.675 and 0.125 at 2 decimals, the tests above hold: half up, as written.)"""
+    assert "{:.2e}".format(0.0) == "{:.2e}".format(0) == "0.00e+00" and len("{:10.2e}".format(100.0)) == 10
+    assert "{:g}".format(100.0) == "100" and "{:.3}".format(1234.0) == "1.23e+03"  # (the cases found, as Python has)
+    rows = max(len(values) for _, values in AS_PYTHON)
+    names = [f"c{i}" for i in range(len(AS_PYTHON))]
+    grid = formatted(env, home, {n: (values * rows)[:rows] for n, (_, values) in zip(names, AS_PYTHON)},
+                     {n: {"format": "custom", "custom": spec} for n, (spec, _) in zip(names, AS_PYTHON)})
+
+    wrong = []
+    for name, (spec, values) in zip(names, AS_PYTHON):
+        python = [spec.format(int(v) if spec.endswith("d}") else v) for v in values]
+        written = texts(grid.cells(name))[:len(values)]
+        wrong += [f"{spec} on {v!r}: {got!r}, Python gives {want!r}" for v, got, want in zip(values, written, python)
+                  if got != want]
+    assert not wrong, "\n".join(wrong)
+
+
 CUSTOM_DATES = {  # column: (date_custom, the value as a Python expression, its text)
     "with_time": ("{:%d %b %Y, %H:%M}", "datetime.datetime(2026, 12, 8, 14, 5)", "08 Dec 2026, 14:05"),
     "without_time": ("{:%d %b %Y}", "datetime.date(2026, 12, 8)", "08 Dec 2026"),

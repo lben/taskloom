@@ -301,6 +301,7 @@ def _number(**over):
 
 
 RULE_ROWS = {"columns": ["rows"], "kind": "above", "a": 3}
+RULE_ONE_OF = {"columns": ["outcome"], "kind": "is_one_of", "values": ["passed"]}
 
 # (the settings as written by hand; what Validate's line names: the setting and where, then the value; what opens the
 # part of the form that reads it, besides selecting the block: More… for the column rows, or the rule)
@@ -378,6 +379,48 @@ WRONG_TYPES = [
           "Rules: rule 1 (between): b_in", "'yes'", "TS-3", opens_rule, case="between's second or equal, opened"),
     wrong({"rules": [{"columns": ["rows"], "kind": "sql", "sql": 5}]}, "Rules: rule 1 (sql): sql", "5", "TS-3",
           opens_rule, case="rule's condition, opened"),
+    wrong({"rules": [{**RULE_ONE_OF, "values": 5}]}, "Rules: rule 1 (is_one_of): values", "5", "TS-3", opens_rule,
+          case="is one of's values a number, opened"),
+    wrong({"rules": [{**RULE_ONE_OF, "values": True}]}, "Rules: rule 1 (is_one_of): values", "True", "TS-3",
+          opens_rule, case="is one of's values true, opened"),
+    wrong({"rules": [{**RULE_ONE_OF, "values": "passed"}]}, "Rules: rule 1 (is_one_of): values", "'passed'", "TS-3",
+          opens_rule, case="is one of's values a text, opened"),
+    wrong({"rules": [{**RULE_ONE_OF, "values": {"passed": 1}}]}, "Rules: rule 1 (is_one_of): values",
+          "{'passed': 1}", "TS-3", opens_rule, case="is one of's values a map, opened"),
+    wrong({"rules": [{**RULE_ONE_OF, "values": [[1], "passed"]}]}, "Rules: rule 1 (is_one_of): values",
+          "[[1], 'passed']", "TS-3", opens_rule, case="is one of's value a list, opened"),
+    wrong({"rules": [{**RULE_ONE_OF, "values": [True]}]}, "Rules: rule 1 (is_one_of): values", "[True]", "TS-3",
+          opens_rule, case="is one of's value true, opened"),
+    wrong({"rules": [{**RULE_ROWS, "columns": 5}]}, "Rules: rule 1 (above): columns", "5", "TS-3", opens_rule,
+          case="rule columns a number, opened"),
+    wrong({"rules": [{**RULE_ROWS, "columns": "rows"}]}, "Rules: rule 1 (above): columns", "'rows'", "TS-3",
+          opens_rule, case="rule columns a text, opened"),
+    wrong({"rules": [{**RULE_ROWS, "columns": {"rows": 1}}]}, "Rules: rule 1 (above): columns", "{'rows': 1}", "TS-3",
+          opens_rule, case="rule columns a map, opened"),
+    wrong({"rules": [{**RULE_ROWS, "kind": 5}]}, "Rules: rule 1 (5): kind", "5", "TS-3", opens_rule,
+          case="rule kind a number, opened"),
+    wrong({"rules": [{**RULE_ROWS, "row": "yes"}]}, "Rules: rule 1 (above): row", "'yes'", "TS-3", opens_rule,
+          case="rule's whole row, opened"),
+    wrong({"rules": [{**RULE_ROWS, "a": True}]}, "Rules: rule 1 (above): a", "True", "TS-3", opens_rule,
+          case="rule value true, opened"),
+    wrong({"rules": [{**RULE_ROWS, "a": None}]}, "Rules: rule 1 (above): a", "None", "TS-3", opens_rule,
+          case="rule value empty, opened"),
+    wrong({"rules": [{"columns": ["rows"], "kind": "between", "a": 1, "b": "x"}]}, "Rules: rule 1 (between): b",
+          "'x'", "TS-3", opens_rule, case="between's second value, opened"),
+    wrong({"rules": [{"columns": ["rows"], "kind": "between", "a": 1, "b": [3]}]}, "Rules: rule 1 (between): b",
+          "[3]", "TS-3", opens_rule, case="between's second value a list, opened"),
+    wrong({"rules": [{"columns": ["rows"], "kind": "sql", "sql": ["\"rows\" > 1"]}]}, "Rules: rule 1 (sql): sql",
+          "['\"rows\" > 1']", "TS-3", opens_rule, case="rule's condition a list, opened"),
+    wrong({"rules": [{**RULE_ROWS, "fill": 5}]}, "Rules: rule 1 (above): fill", "5", "TS-3", opens_rule,
+          case="rule fill a number, opened"),
+    wrong({"rules": [{**RULE_ROWS, "color": [1]}]}, "Rules: rule 1 (above): color", "[1]", "TS-3", opens_rule,
+          case="rule text colour, opened"),
+    wrong({"rules": [{**RULE_ROWS, "bold": "yes"}]}, "Rules: rule 1 (above): bold", "'yes'", "TS-3", opens_rule,
+          case="rule bold, opened"),
+    wrong({"rules": [{**RULE_ROWS, "italic": 1}]}, "Rules: rule 1 (above): italic", "1", "TS-3", opens_rule,
+          case="rule italic, opened"),
+    wrong({"rules": [{**RULE_ROWS, "line": [1]}]}, "Rules: rule 1 (above): line", "[1]", "TS-3", opens_rule,
+          case="rule line a list, opened"),
 ]
 
 

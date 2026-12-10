@@ -223,10 +223,18 @@ def click_sample(win, where, modifiers=Qt.NoModifier):
     settle()
 
 
-def right_click(win, qtbot, where, choose_item: str | None = None, offered: bool = True) -> dict[str, bool]:
+def as_shown(text: str) -> str:
+    """A menu item's or a button's text as Qt shows it: an & marks the next character as its shortcut and is not
+    shown, so && shows one &."""
+    return re.sub(r"&(.)", r"\1", text, flags=re.S)
+
+
+def right_click(win, qtbot, where, choose_item: str | None = None, offered: bool = True,
+                shown: bool = False) -> dict[str, bool]:
     """Right-click the sample at `where`, as you would, then click the menu's item `choose_item` when it can be
     clicked (offered: the menu must list it); the menu is closed when nothing is to be chosen. What the menu listed:
-    {item text: can be clicked}."""
+    {item text: can be clicked}, each text with every & taken out (shown: as Qt shows it, as_shown)."""
+    text_of_item = as_shown if shown else (lambda text: text.replace("&", ""))
     at = reach(win, where)
     viewport = sample(win).viewport()
     for kind, buttons in ((QEvent.MouseButtonPress, Qt.RightButton), (QEvent.MouseButtonRelease, Qt.NoButton)):
@@ -252,8 +260,8 @@ def right_click(win, qtbot, where, choose_item: str | None = None, offered: bool
                 return
         else:
             actions = [a for a in popup.actions() if a.text()]
-            listed.update({a.text().replace("&", ""): a.isEnabled() for a in actions})
-            chosen = next((a for a in actions if a.text().replace("&", "") == choose_item and a.isEnabled()), None)
+            listed.update({text_of_item(a.text()): a.isEnabled() for a in actions})
+            chosen = next((a for a in actions if text_of_item(a.text()) == choose_item and a.isEnabled()), None)
             if chosen is not None:
                 QTest.mouseClick(popup, Qt.LeftButton, Qt.NoModifier, popup.actionGeometry(chosen).center())
         done.append(True)
@@ -859,6 +867,31 @@ def test_clear_the_look_keeps_only_the_header_text_and_show(win, qtbot, tmp_path
     assert config_of(tab) == {"columns": {"team": {"header": "Team"}, "region": {"fill": AMBER}},
                               "rules": [rule]}, config_of(tab)
     wait_for(lambda: fill_of(data_table(win), 1, 0) != GREEN, QUICK, "team is still filled green")
+    clean(win)
+
+
+@pytest.mark.invariant("TS-6")
+@pytest.mark.invariant("TS-11")
+def test_a_column_name_holding_an_ampersand_shows_as_written_in_the_menu_and_on_the_buttons(win, qtbot, tmp_path,
+                                                                                           monkeypatch):
+    """TS-6 (column names show as text, as typed): a column named R&D. Its right-click menu shows "Style this column
+    (R&D)" and "Clear the look of R&D"; "Add a rule for this column…" opens the rule, whose "the cells of R&D" button
+    shows the name as written; and no button Properties then shows (the style bar's, the rule's) shows the name
+    without its & (Qt reads one & in a menu item's or a button's text as a shortcut mark, and does not show it)."""
+    monkeypatch.setenv("TASKLOOM_HOME", str(tmp_path / "home"))  # (the `win` fixture's Taskloom folder)
+    ran(win, qtbot, tmp_path, table_code({"R&D": [1, 2, 3], "team": TEAMS}))
+
+    listed = right_click(win, qtbot, on_text("R&D", 0), shown=True)
+    right_click(win, qtbot, on_text("R&D", 1), ADD_RULE)
+    buttons = sorted({as_shown(b.text()) for b in body(win).findChildren(QAbstractButton) if visible(b) and b.text()})
+
+    problems = [f"the menu shows no {item!r}: {list(listed)}" for item in ("Style this column (R&D)",
+                                                                           "Clear the look of R&D")
+                if item not in listed]
+    if "the cells of R&D" not in buttons:
+        problems.append(f"the rule shows no button 'the cells of R&D': {buttons}")
+    problems += [f"a button shows {text!r}" for text in buttons if "RD" in text]
+    assert not problems, "\n".join(problems)
     clean(win)
 
 

@@ -58,6 +58,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QAbstractSpinBox, QApplication,  # noqa: E402
                                QCheckBox, QComboBox, QFormLayout, QGroupBox, QHeaderView, QLabel, QLineEdit,
                                QListView, QRadioButton, QSpinBox, QTextEdit, QToolTip, QWidget)
+from pytestqt.exceptions import format_captured_exceptions  # noqa: E402
 
 from tests.test_load_state import load_state  # noqa: E402
 from tests.test_paths_editor_editing import (clean, labelled, menu, press, select_only, settle,  # noqa: E402
@@ -577,6 +578,27 @@ def test_before_the_first_run_a_block_that_knows_its_columns_gives_the_samples_h
 
 
 @pytest.mark.invariant("TS-4")
+def test_before_the_first_run_every_column_hidden_shows_the_form_and_says_why_there_is_no_sample(
+        win, qtbot, tmp_path, monkeypatch):
+    """Every column hidden (Validate takes it; the run fails saying so), before any run, the block before knowing its
+    columns (a Check Table's results): selecting the Stylizer raises nothing, Properties shows its form and no table,
+    and says why there is no sample: every column is hidden."""
+    monkeypatch.setenv("TASKLOOM_HOME", str(tmp_path / "home"))  # (the `win` fixture's Taskloom folder)
+    config = {"columns": {name: {"show": False} for name in ("check", "outcome", "rows", "details")}}
+    tab = opened(win, flow(tmp_path / "flow.yaml", table_code({"n": [1, 2, 3]}), config, after_checks=True),
+                 select=None)
+
+    with qtbot.captureExceptions() as raised:
+        select_only(tab, "stylize")
+    assert not raised, f"Properties raised showing the Stylizer:\n{format_captured_exceptions(raised)}"
+    for title in ("Table settings", "Columns", "Rules", "Rows"):
+        group(win, title)
+    assert grid(win) == [], f"a table shows: {grid(win)}"
+    assert "every column is hidden" in said(win), f"Properties does not say every column is hidden: {said(win)}"
+    assert config_of(tab) == config and not tab.doc.dirty, f"showing the block changed it: {config_of(tab)}"
+
+
+@pytest.mark.invariant("TS-4")
 def test_after_a_run_the_sample_shows_the_first_50_rows_and_each_setting_at_once(win, qtbot, tmp_path):
     """After a run, the sample is the first 50 rows of the 120 the block before gave, in order, with "Showing the first
     50 rows" under it; a setting changed in the form (the header row's fill, a header text) shows in it at once, with
@@ -901,6 +923,65 @@ def test_dragging_a_rule_changes_which_one_wins(win, qtbot, tmp_path):
     assert "above 50" in rule_items(win)[0] and "above 90" in rule_items(win)[1], rule_items(win)
     wait_for(lambda: rule_fills(win, "Success %") == [GREEN] * 3 + [AMBER] * 3 + [None], QUICK,
              lambda: f"after the drag: {fills(win, 'Success %')}")
+    clean(win)
+
+
+def sql_text(path: Path) -> str:
+    """A path as an SQL text: in single quotes, a quote in it doubled."""
+    return "'" + str(path).replace("'", "''") + "'"
+
+
+@pytest.mark.invariant("TS-3")
+@pytest.mark.invariant("TS-4")
+def test_the_sample_runs_no_rule_reading_a_file_as_the_block_is_selected_and_raises_nothing(
+        win, qtbot, tmp_path, monkeypatch):
+    """A rule sees only its table, in the sample as in the run (stage-08 decision "Rules see only their table"): rule
+    1's condition, written by hand, is true for n = 3 only if it reads a file made for the test (it says 2). After a
+    run, selecting the Stylizer raises nothing, the sample shows the table's three rows, and no cell takes the rule's
+    fill."""
+    monkeypatch.setenv("TASKLOOM_HOME", str(tmp_path / "home"))  # (the `win` fixture's Taskloom folder)
+    limit = tmp_path / "limit.txt"
+    limit.write_text("2\n", encoding="utf-8")
+    line = f'"n" > (SELECT CAST(trim(content) AS INTEGER) FROM read_text({sql_text(limit)}))'
+    config = {"rules": [{"columns": ["n"], "kind": "sql", "sql": line, "fill": GREEN}]}
+    tab = opened(win, flow(tmp_path / "flow.yaml", table_code({"n": [1, 2, 3]}), config), select=None)
+    run_now(win, qtbot, tab)
+
+    with qtbot.captureExceptions() as raised:
+        select_only(tab, "stylize")
+    assert not raised, f"Properties raised showing the Stylizer:\n{format_captured_exceptions(raised)}"
+    wait_for_grid(win, lambda g: [r[0] for r in g] == ["n", "1", "2", "3"], "the sample does not show n's 3 rows")
+    assert GREEN not in fills(win, "n"), f"the sample's rule read the file: n's fills are {fills(win, 'n')}"
+    clean(win)
+
+
+@pytest.mark.invariant("TS-3")
+@pytest.mark.invariant("TS-4")
+def test_a_condition_of_more_than_one_statement_typed_in_the_form_writes_no_file_and_the_error_line_names_the_rule(
+        win, qtbot, tmp_path, monkeypatch):
+    """A rule sees only its table, in the sample as in the run: after a run, rule 1's condition ("n" > 1, which the
+    sample shows) typed as one that closes the rule's query and adds a COPY writing a file. Nothing raises, as it is
+    typed nor as the block is selected again; the file is not written; the flow's rule is the condition as typed and
+    Properties' error line names rule 1 (Validate refuses a condition of more than one statement)."""
+    monkeypatch.setenv("TASKLOOM_HOME", str(tmp_path / "home"))  # (the `win` fixture's Taskloom folder)
+    target = tmp_path / "written.csv"
+    typed = f"true) IS TRUE; COPY (SELECT 42) TO {sql_text(target)}; SELECT 1 AS file_row_number WHERE (true"
+    config = {"rules": [{"columns": ["n"], "kind": "sql", "sql": '"n" > 1', "fill": GREEN}]}
+    tab = opened(win, flow(tmp_path / "flow.yaml", table_code({"n": [1, 2, 3]}), config), select=None)
+    run_now(win, qtbot, tab)
+    select_only(tab, "stylize")
+    wait_for(lambda: fills(win, "n")[1:] == [GREEN, GREEN], QUICK, lambda: f"n's fills: {fills(win, 'n')}")
+
+    with qtbot.captureExceptions() as raised:
+        enter(one(row(open_rule(win, 0), "Condition:"), QLineEdit), typed)
+        select_only(tab, "data")
+        select_only(tab, "stylize")
+    assert not raised, f"Properties raised:\n{format_captured_exceptions(raised)}"
+    assert not target.exists(), f"the sample wrote {target.name}: {target.read_text(encoding='utf-8')!r}"
+    assert config_of(tab)["rules"][0]["sql"] == typed, config_of(tab)["rules"]
+    error = win.properties.error
+    assert not error.isHidden() and re.search(r"\brule 1\b", error.text()), (
+        f"Properties' error line does not name rule 1: {error.text()!r}")
     clean(win)
 
 
