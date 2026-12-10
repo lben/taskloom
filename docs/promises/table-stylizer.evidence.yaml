@@ -38,9 +38,10 @@ TS-3:
     one holding that line.
   not_green: >-
     The lines are compared with Check Table's on 10 rows (empty numbers, an empty and a missing text, a quote) and the
-    example's edges; not every value. Weak spot: "an empty cell matches only is empty" is kept by the picked kinds'
-    lines alone. Validate takes an Equal to of an empty text, an Is one of listing one, or a line written by hand,
-    each of which meets an empty text cell, and no test tries them.
+    example's edges; not every value. "An empty cell matches only is empty" holds for the picked kinds: Validate
+    refuses an Equal to or an Is one of with a blank or spaces-only value, and is empty counts null, blank and
+    spaces-only text as Check Table does with "Count empty text as missing". A line written by hand is the user's own
+    and can still meet an empty cell, as it would in Check Table.
 TS-4:
   enforced: >-
     StylizerEditor.show_sample (taskloom/editor/stylizer.py) shows the table of the block before, as _source finds it
@@ -122,7 +123,7 @@ TS-11:
     Undo; Sample.paintEvent draws the selection's outline on its viewport only, never in the page.
   not_green: >-
     Clicks and keys are sent offscreen as Qt sends them. More… sets each side's border, not the scope's border key
-    for all four sides at once, and its letter spacing takes whole px where Validate takes one decimal.
+    for all four sides at once (every border look can still be made side by side).
 TS-13:
   enforced: >-
     report._number (taskloom/report.py) works on Decimal(repr(value)), rounding half up or cutting in a local context

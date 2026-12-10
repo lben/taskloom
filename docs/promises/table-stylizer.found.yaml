@@ -10,6 +10,14 @@ found:
     found_by: the test writer
     fixed_in: b4209c2
     guarded_by: tests/test_docs_help.py::test_every_row_of_every_built_in_block_shows_a_card_with_what_it_is_for_examples_and_learn_more
+  - what: A rule Equal to an empty or spaces-only text, or Is one of a list holding one, was accepted and matched empty cells, though TS-3 says an empty cell matches only "is empty"; and a cell of only spaces did not count as empty, as Check Table counts it. Now Validate and the rule form refuse such a value and say to use "is empty", which matches null, blank and spaces-only text.
+    found_by: the evidence writer
+    fixed_in: 45a827c
+    guarded_by: tests/test_table_stylizer_rules.py::test_a_run_of_a_rule_whose_value_is_an_empty_text_is_refused_and_styles_no_empty_cell
+  - what: More… took letter spacing in whole px only, though the setting takes one decimal, so 0.5 px could not be set from the sample (TS-11); now it takes one decimal.
+    found_by: the evidence writer
+    fixed_in: 45a827c
+    guarded_by: tests/test_table_stylizer_clicks.py::test_more_sets_a_letter_spacing_with_one_decimal_and_the_email_shows_it
 lighter:
   - "Nobody opens real Outlook before the release: what the email shows there rests on caniemail's published tables for classic Outlook and Outlook.com, and dashed, dotted and double borders have no entry there."
   - "The sample is read as pixels, offscreen, as Qt draws it on the test's system; what it cannot show (mso-line-height-rule, the tr, th and td tags, cellpadding) is checked in the HTML only."
