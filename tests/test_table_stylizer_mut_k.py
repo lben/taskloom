@@ -19,9 +19,8 @@ a condition DuckDB reads as more than one statement, saying `a condition is one 
 guide), in an error of the contract's shape (stage-08-schema.md, section 3: `<block id>: <setting label>: <where>:
 <why>`).
 
-Not tested: the bar's "as the table" for no text colour. No user reaches it: every look Validate takes has a text
-colour (Taskloom's own, #1c2530, at least: a colour is #rrggbb, and "Taskloom's own" in a colour list unsets it), and
-with a value Validate refuses Run now stops and the sample shows no table to click, so the bar never shows."""
+The bar's "none" and "as the table" for a column whose colour is of another type (More… for the column shows the bar
+with no run) are tested in tests/test_table_stylizer_mut_l.py."""
 
 import os
 
