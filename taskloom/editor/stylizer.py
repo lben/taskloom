@@ -369,7 +369,8 @@ def _refused(settings: dict) -> bool:
 
 def sample_page(path: str, settings: dict) -> tuple[str, list[str], set[str], str, int]:
     """(the email's page of the table's first rows, as the block's settings style them; the table's columns; those
-    holding numbers, which the email puts right; a line to show under it; the rows it shows). Reads only those rows."""
+    holding numbers, which the email puts right; a line to show under it; the rows it shows). Reads only those rows,
+    but for the rules: they read the rows the run's rules read, as a condition may read the whole table."""
     table = Table(Path(path))
     names = list(table.schema)
     numbers = {name for name, kind in table.schema.items() if kind.is_numeric()}
@@ -380,17 +381,19 @@ def sample_page(path: str, settings: dict) -> tuple[str, list[str], set[str], st
     cut = bool(first) and first <= SAMPLE_ROWS  # (then the email shows these rows and its note too)
     frame = table.scan().head(first if cut else SAMPLE_ROWS).collect()
     total, said = table.num_rows, ""
-    if frame.height < (min(first, total) if first else total):
+    written = min(first, total) if first else total  # (the rows the email shows, and its rules see)
+    if frame.height < written:
         said = f"Showing the first {frame.height} rows"
     try:
         shown = block._shown(settings, names)
     except Failed as e:
         return "", names, numbers, str(e), 0
     marks = {}
-    if settings["rules"] and frame.height:
+    if settings["rules"]:  # (worked out in DuckDB; only the marks of the rows shown are drawn)
+        seen = frame if frame.height == written else table.scan().head(written).collect()
         with tempfile.TemporaryDirectory() as folder:
             try:
-                marks = block._marks(frame, settings, Path(folder))
+                marks = block._marks(seen, settings, Path(folder))
             except Failed as e:
                 said = f"{said}\n{e}".strip()
     page = styled_table(frame.select(shown), settings, marks, total if cut else frame.height)

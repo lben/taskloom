@@ -404,7 +404,7 @@ class TableStylizer(Block):
         shown = _shown(settings, list(table.schema))
         first = settings["first_rows"]
         frame = (table.scan().head(first) if first else table.scan()).collect()
-        marks = _marks(frame, settings, ctx.new_path("rules")) if settings["rules"] and frame.height else {}
+        marks = _marks(frame, settings, ctx.new_path("rules")) if settings["rules"] else {}
         return {"html": Html(styled_table(frame.select(shown), settings, marks, table.num_rows))}
 
 
