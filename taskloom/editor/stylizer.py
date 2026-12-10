@@ -33,6 +33,7 @@ SAMPLE_ROWS = 50  # the first rows the sample shows (a run's table may have mill
 EMAIL_WIDTH = 900  # px: the sample lays the email out as wide as a reading pane, and scrolls sideways
 NO_RUN = "Run the flow once to see your data here"
 NOT_RIGHT = "The sample shows once the settings above are right"
+OTHER_ROWS = "A rule that reads other rows is worked out on the rows shown here: the email may mark other rows."
 NOT_HERE = "not in this table"
 INPUTS = (QLineEdit, QComboBox, QAbstractSpinBox, QCheckBox, QRadioButton)  # what a row's card shows on, its label too
 SWATCHES = [("Green", "#c6efce"), ("Amber", "#ffeb9c"), ("Red", "#ffc7ce"), ("Black", "#000000"),
@@ -369,8 +370,8 @@ def _refused(settings: dict) -> bool:
 
 def sample_page(path: str, settings: dict) -> tuple[str, list[str], set[str], str, int]:
     """(the email's page of the table's first rows, as the block's settings style them; the table's columns; those
-    holding numbers, which the email puts right; a line to show under it; the rows it shows). Reads only those rows,
-    but for the rules: they read the rows the run's rules read, as a condition may read the whole table."""
+    holding numbers, which the email puts right; a line to show under it; the rows it shows). Reads only those rows:
+    a rule reading other rows (a subquery) is worked out on them, the line under the sample saying so (OTHER_ROWS)."""
     table = Table(Path(path))
     names = list(table.schema)
     numbers = {name for name, kind in table.schema.items() if kind.is_numeric()}
@@ -389,13 +390,14 @@ def sample_page(path: str, settings: dict) -> tuple[str, list[str], set[str], st
     except Failed as e:
         return "", names, numbers, str(e), 0
     marks = {}
-    if settings["rules"]:  # (worked out in DuckDB; only the marks of the rows shown are drawn)
-        seen = frame if frame.height == written else table.scan().head(written).collect()
+    if settings["rules"]:  # (checked on no rows too, as the run checks them)
         with tempfile.TemporaryDirectory() as folder:
             try:
-                marks = block._marks(seen, settings, Path(folder))
+                marks = block._marks(frame, settings, Path(folder))
             except Failed as e:
                 said = f"{said}\n{e}".strip()
+    if frame.height < written and any(r["kind"] == "sql" and block._subquery(r["sql"]) for r in settings["rules"]):
+        said = f"{said}\n{OTHER_ROWS}"
     page = styled_table(frame.select(shown), settings, marks, total if cut else frame.height)
     return email_document(page), names, numbers, said, frame.height
 

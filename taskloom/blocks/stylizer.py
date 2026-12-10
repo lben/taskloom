@@ -6,6 +6,7 @@ run as SQL conditions through Check Table's code, on the rows shown, with their 
 
 from __future__ import annotations
 
+import json
 import math
 import re
 import string
@@ -261,6 +262,16 @@ def _statements(line: str) -> int:
         return len(duckdb.extract_statements(_query(line)))
     except duckdb.Error:
         return 1
+
+
+def _subquery(line: str) -> bool:
+    """Whether DuckDB reads a subquery in a line, by which it may read other rows than the row it tests (DuckDB's own
+    parse, json_serialize_sql, built into its wheel; a line it cannot read: False, the run says why)."""
+    with closing(duckdb.connect()) as con:
+        parsed = con.execute("SELECT json_serialize_sql(?)", [_query(line)]).fetchone()[0]
+    classes = []
+    json.loads(parsed, object_hook=lambda node: classes.append(node.get("class")) or node)
+    return "SUBQUERY" in classes
 
 
 def _where(n: int, rule: dict) -> str:

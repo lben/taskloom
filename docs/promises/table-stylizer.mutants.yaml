@@ -11,8 +11,8 @@
 # _RULE, _CHANGES, DATES, _TYPED_FONT: their lambdas are not functions mutmut plants in) and its config;
 # report.py's TABLE_LOOK, FONTS, SIDES, LINES, NBSP, MARKS, RED_NEGATIVE, _MONTHS, _DAYS, DATE_CODES, DATE_FORMATS,
 # NUMBER_SPEC and PERCENT; check_table.RESULTS and Check Table's outputs; the form's constants (SAMPLE_ROWS,
-# EMAIL_WIDTH, NO_RUN, NOT_RIGHT, NOT_HERE, INPUTS, SWATCHES, KINDS, FORMATS, BORDERS, CASES, LINE_NAMES, SCOPES,
-# OUTLINE); fields.Field.own_panel; canvas.BLOCK_ICONS, registry.BUILTIN_MODULES and the imports. ports.Table's
+# EMAIL_WIDTH, NO_RUN, NOT_RIGHT, OTHER_ROWS, NOT_HERE, INPUTS, SWATCHES, KINDS, FORMATS, BORDERS, CASES, LINE_NAMES,
+# SCOPES, OUTLINE); fields.Field.own_panel; canvas.BLOCK_ICONS, registry.BUILTIN_MODULES and the imports. ports.Table's
 # __init__ (an output's columns known before the block runs) is a method of a class inside a class, where mutmut
 # plants nothing: test_before_the_first_run_a_block_that_knows_its_columns_gives_the_samples_header_row reads it;
 # so are fields.Int's and fields.Float's coerce (a placeholder refused in a setting that takes none, by
@@ -213,6 +213,7 @@ scope:
         - taskloom/editor/stylizer.py _for_table
         - taskloom/editor/stylizer.py _refused
         - taskloom/editor/stylizer.py sample_page
+        - taskloom/blocks/stylizer.py _subquery
         - taskloom/editor/stylizer.py header_page
         - taskloom/editor/stylizer.py Sample.__init__
         - taskloom/editor/stylizer.py Sample.showEvent

@@ -1427,10 +1427,12 @@ without code.
 **The sample.** Properties shows the first 50 rows of the table from the block before (from
 the last run, or from the run you loaded), styled as the email shows them, and it changes as
 soon as you change a setting. It reads only those rows, so a table of millions of rows is
-fine; "Showing the first 50 rows" under it says when there are more. Before the first run it
-shows the column names when the block before knows them, and otherwise says "Run the flow
-once to see your data here". Ctrl + does not zoom it: it shows the table at the email's real
-size.
+fine; "Showing the first 50 rows" under it says when there are more. Then a condition you
+write that reads other rows (a subquery, such as the highest value) is worked out on the rows
+shown, and a note under the sample says so, as the email may mark other rows. Before the first
+run it shows the column names when the block before knows them, and otherwise says "Run the
+flow once to see your data here". Ctrl + does not zoom it: it shows the table at the email's
+real size.
 
 **Clicking the sample.** Click a cell or a header to select its column; Ctrl+click adds or
 takes away a column, and Shift+click selects the columns between. A style bar shows beside
