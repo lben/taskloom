@@ -69,6 +69,7 @@ scope:
         - tests/test_placeholders.py -k "whole_number_number_and_list or well_formed_placeholder_in_a_number"
         - tests/test_table_stylizer_mut_g.py -k validate
         - tests/test_table_stylizer_mut_i.py -k validate
+        - tests/test_table_stylizer_mut_k.py -k validate_refuses
     # The rules: the cells each one meets, worked out by DuckDB with Check Table's conditions, and its builders of
     # the missing, one of and range lines, which Check Table's own checks use too (TS-3, TS-9, TS-13).
     - mutate:
@@ -171,6 +172,7 @@ scope:
         - tests/test_table_stylizer_mut_h.py -k "table_settings or bar_shows or leaves_properties or hides_its_card"
         - tests/test_table_stylizer_mut_i.py -k the_form
         - tests/test_table_stylizer_mut_j.py
+        - tests/test_table_stylizer_mut_k.py -k "names_the_colour or no_colour or no_fill"
     # The Columns list: header texts, order, show, More… for a column (TS-2, TS-10, TS-13).
     - mutate:
         - taskloom/editor/stylizer.py StylizerEditor._listed
@@ -218,6 +220,7 @@ scope:
         - tests/test_table_stylizer_mut_i.py -k rule_editor
         - tests/test_table_stylizer_invalid.py -k empty_value_typed
         - tests/test_table_stylizer_clicks.py -k ampersand
+        - tests/test_table_stylizer_mut_k.py -k "is_one_of or rules_fill"
     # The sample: the email's page of the first rows of the last run, or its header row before one (TS-4, TS-5,
     # TS-8, TS-14).
     - mutate:
@@ -280,6 +283,7 @@ scope:
         - tests/test_table_stylizer_mut_e.py
         - tests/test_table_stylizer_mut_h.py -k "more_shows or validate_refuses"
         - tests/test_table_stylizer_mut_i.py -k middle_click
+        - tests/test_table_stylizer_mut_k.py -k bars_fill
     - mutate:
         - taskloom/blocks/check_table.py CheckTable.run
         - taskloom/blocks/check_table.py CheckTable._conditions
