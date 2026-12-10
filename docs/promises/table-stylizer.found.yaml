@@ -78,6 +78,18 @@ found:
     found_by: mutation testing
     fixed_in: 3b12f28
     guarded_by: tests/test_table_stylizer_mut_b.py::test_the_style_row_names_the_columns_by_their_header_texts
+  - what: "A number column with no alignment set showed Align left checked in the style bar, while the sample and the email put its numbers right (TS-2); now the bar shows Align right, as they do."
+    found_by: mutation testing
+    fixed_in: a09575a
+    guarded_by: tests/test_table_stylizer_mut_d.py::test_a_number_column_with_no_alignment_set_shows_align_right_in_the_bar
+  - what: "A change in the form that builds Properties again (a format chosen in More…, Add rule…) sent Properties back to the top (TS-11): the canvas, showing the change, built it again before the form read where it was scrolled, and the place was set back before the new form's boxes were laid out; now Properties stays where it was."
+    found_by: mutation testing
+    fixed_in: a09575a
+    guarded_by: tests/test_table_stylizer_mut_f.py::test_choosing_a_format_in_more_or_add_rule_leaves_properties_where_it_was_scrolled
+  - what: "Only the first N rows written by hand as a text, a decimal, true or a list showed in the Rows row as set (Only the first, the count box on), where the form's widgets show a value of another type as unset (TS-7); now it shows as when it is unset (All rows, the count box off), the flow left as written and the error line naming it."
+    found_by: mutation testing
+    fixed_in: a09575a
+    guarded_by: tests/test_table_stylizer_invalid.py::test_only_the_first_n_rows_of_the_wrong_type_shows_in_the_form_as_unset
 lighter:
   - "Nobody opens real Outlook before the release: what the email shows there rests on caniemail's published tables for classic Outlook and Outlook.com, and dashed, dotted and double borders have no entry there."
   - "The sample is read as pixels, offscreen, as Qt draws it on the test's system; what it cannot show (mso-line-height-rule, the tr, th and td tags, cellpadding) is checked in the HTML only."
