@@ -877,9 +877,11 @@ class PropertiesPanel(QScrollArea):
     def show_block(self, doc, block_id, block_info: dict | None = None):
         self.block_info = block_info if block_info is not None else {}
         shown = (self.doc, self.block_id)
-        if self._committing and (doc, block_id) == shown and any(bar.isVisible() for bar in self.findChildren(FindBar)):
+        if self._committing and (doc, block_id) == shown and (
+                any(bar.isVisible() for bar in self.findChildren(FindBar)) or getattr(self.stylizer, "in_place", 0)):
             # The canvas drawn again after an edit here, e.g. a code box saved as the focus went into its find bar:
-            # this shows it already, and building it again would take the open bar away from under the focus.
+            # this shows it already, and building it again would take the open bar away from under the focus (or
+            # the Table Stylizer's boxes, as one of them is changed in place).
             return
         self._finish_editing()
         if (doc, block_id) == shown and self.block_id != block_id:
