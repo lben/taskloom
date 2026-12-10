@@ -36,8 +36,8 @@ from PySide6.QtGui import QFont, QImage, QTextDocument  # noqa: E402
 
 from tests.table_stylizer_output import MAIL, html_of, python_table, read, stylizer, write_flow  # noqa: E402
 from tests.test_paths_editor_editing import clean, select_only, settle  # noqa: E402
-from tests.test_table_stylizer_editor import (FIRST, data_table, fills, opened, run_now, sample,  # noqa: E402
-                                             text_of, wait_for_grid)
+from tests.test_table_stylizer_editor import (FIRST, data_table, fills, opened, run_now, said,  # noqa: E402
+                                             sample, text_of, wait_for_grid)
 from tests.test_table_stylizer_look import BASIC, EVERYTHING  # noqa: E402
 
 READY = 10  # seconds for a selected Stylizer's sample to show its table (how fast is TS-4's, in the editor tests)
@@ -722,3 +722,31 @@ def test_a_rule_that_reads_the_whole_table_marks_in_the_sample_what_it_marks_in_
     assert in_sample == [r for r in in_email if r <= FIRST], (
         f"of the {FIRST} rows it shows, the sample fills rows {in_sample}; the email fills rows {in_email}")
     clean(win)
+
+
+# --- a number rule on a text column: the sample of an empty table says what the sample of one with rows says ----------
+
+@pytest.mark.invariant("TS-3")
+def test_a_number_rule_on_a_text_column_shows_its_error_with_an_empty_table_as_with_rows(win, qtbot, tmp_path):
+    """TS-3 (a number rule on a column whose values are text fails, naming the rule and the column; a rule is checked
+    on an empty table as on any other) in the editor's sample: two Stylizers with the same rules, rule 1 "t is not
+    empty" and rule 2 "n is above 95", n holding text ("1", "2", ...); one takes DATA's 4 rows, the other an empty
+    table of the same text columns. After Run now, the first selected: its sample shows its rows and Properties a line
+    naming rule 2 and n. The second selected: its sample shows the header and "no rows", and Properties shows the same
+    line naming rule 2."""
+    rules = [{"columns": ["t"], "kind": "is_not_empty", "bold": True},
+             {"columns": ["n"], "kind": "above", "a": 95, "fill": RED}]
+    stylizers = {"rows": {"rules": rules}, "empty": {"rules": rules}}
+    tab = opened(win, flow(tmp_path / "flow.yaml", stylizers, empty=("empty",)), select=None)
+    run_now(win, qtbot, tab)
+    texts, signs, before = {}, {}, None
+    for name, rows in (("rows", 1 + BODY_ROWS), ("empty", 2)):
+        before = show(win, tab, name, rows, before).html
+        texts[name] = said(win)
+        signs[name] = [line for line in texts[name].splitlines() if "rule 2" in line]
+    clean(win)
+
+    assert any('"n"' in line for line in signs["rows"]), (
+        f"with 4 rows, Properties shows no line naming rule 2 on n: {texts['rows']!r}")
+    assert signs["empty"] == signs["rows"], (
+        f"with no rows, Properties shows {signs['empty']} of rule 2; with 4 rows, {signs['rows']}")
