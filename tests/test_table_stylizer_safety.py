@@ -20,14 +20,15 @@ BASIC = 'table = pl.DataFrame({"Region": ["north east", "South"], "Stores": [123
 BLACK = {"width": 1, "style": "solid", "color": "#000000"}
 
 
-def problems(env, settings: dict) -> list[str]:
-    """Validate's errors for the flow file of a table into a Stylizer set as `settings`."""
+def problems(env, settings: dict, **top) -> list[str]:
+    """Validate's errors for the flow file of a table into a Stylizer set as `settings` (`top`: the file's other
+    keys, e.g. params)."""
     from taskloom.config import Home
     from taskloom.flow import load_flow, validate
     from taskloom.registry import discover
 
     path = write_flow(env.root / "check.yaml", {"data": python_table(BASIC), STYLIZE: stylizer(settings)},
-                      ["data.table -> stylize.table"])
+                      ["data.table -> stylize.table"], **top)
     errors, _ = validate(load_flow(path), discover(None), Home(env.home))
     return errors
 
@@ -96,6 +97,7 @@ REFUSED = {
         "{0.__class__}"),
     "the order naming a column twice": ({"order": ["Stores", "Region", "Stores"]}, "Order: ", "Stores"),
     "only the first 0 rows": ({"first_rows": 0}, "Only the first N rows: ", ""),
+    "a column's settings under a name that is not a text": ({"columns": {1: {"bold": True}}}, "Columns: ", "1"),
 }
 
 
@@ -113,6 +115,17 @@ def test_validate_refuses_a_value_off_its_list_naming_the_setting(env, settings,
     mine = [e for e in errors if e.startswith(f"{STYLIZE}: {label}")]
     assert mine, f"no error starting {STYLIZE + ': ' + label!r}: {errors}"
     assert any(refused in e for e in mine), f"no error holding {refused!r}: {mine}"
+
+
+@pytest.mark.invariant("TS-6")
+def test_validate_refuses_a_placeholder_in_only_the_first_n_rows_which_takes_none(env):
+    """TS-6 (Validate refuses any value off its list, naming the setting) and the contract's decision h (no
+    placeholders in the Stylizer's settings): first_rows "{{n}}", with the flow parameter n set to 2: Validate gives an
+    error naming the Stylizer and "Only the first N rows" (so the run never reads "{{n}}" as a number of rows)."""
+    errors = problems(env, {"first_rows": "{{n}}"}, params={"n": {"type": "int", "value": 2}})
+
+    label = f"{STYLIZE}: Only the first N rows"
+    assert any(e.startswith(label) for e in errors), f"no error starting {label!r}: {errors}"
 
 
 ACCEPTED = {

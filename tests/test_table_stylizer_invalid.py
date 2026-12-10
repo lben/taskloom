@@ -11,6 +11,8 @@ results the Stylizer gets, so the Stylizer knows its columns before any run: che
 - Properties' error line names the setting and the value, as it does for other blocks, and Validate lists the same
   problem as today (`stylize: <setting>: <where>: <why>`);
 - the value changed in the form and the flow saved, Validate finds no problems and the file holds the new value.
+The same, but for the change, for a value of the wrong type wherever the form reads it (as the block is selected, as
+More… for a column opens, as a rule opens); and the error line shows a column name like <b>x</b> as written.
 A rule naming a column the table lacks is not Validate's to find (it cannot know the table): the run fails naming the
 rule and the column, the form shows before and after that run, and the rule removed in the form, the flow runs.
 A rule whose value is an empty text or only spaces (TS-3: an empty cell matches only "is empty"), as written in the
@@ -33,14 +35,14 @@ import yaml
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QAbstractButton, QComboBox, QLineEdit, QSpinBox  # noqa: E402
+from PySide6.QtWidgets import QAbstractButton, QCheckBox, QComboBox, QLineEdit, QSpinBox  # noqa: E402
 from pytestqt.exceptions import format_captured_exceptions  # noqa: E402
 
 from tests.test_paths_editor_editing import clean, menu, select_only, settle  # noqa: E402
 from tests.test_table_stylizer_editor import (AMBER, GREEN, NOT_HERE, RED, body, button, click,  # noqa: E402
                                               choose, config_of, enter, flow, group, in_combo, in_spin_box,
-                                              more_for, number_boxes, one, open_rule, opened, pick_colour, row,
-                                              rule_box, rule_items, run_now, set_header_text, table_code,
+                                              more_for, number_boxes, one, open_rule, opened, pick_colour, plain,
+                                              row, rule_box, rule_items, run_now, set_header_text, table_code,
                                               table_settings, visible)
 
 GROUPS = ("Table settings", "Columns", "Rules", "Rows")
@@ -117,6 +119,21 @@ def border_style_solid(win):
 
 def font_georgia(win):
     choose(one(table_settings(win, "Font:"), QComboBox), "Georgia")
+
+
+def size_15(win):
+    enter(one(table_settings(win, "Font:"), QSpinBox), 15)
+
+
+def border_width_1(win):
+    enter(one(table_settings(win, "Borders:"), QSpinBox), 1)
+
+
+def header_bold(win):
+    """Tick the header row's Bold so it ends ticked (a click on a ticked box first unticks it)."""
+    if one(table_settings(win, "Header row:"), QCheckBox, "Bold").isChecked():
+        click(one(table_settings(win, "Header row:"), QCheckBox, "Bold"))
+    click(one(table_settings(win, "Header row:"), QCheckBox, "Bold"))  # (Properties is built again after a change)
 
 
 def marks_dot(win):
@@ -214,6 +231,14 @@ INVALID = [
     pytest.param({"columns": ["rows"]}, ("Columns", "['rows'] is not a map"), header_text,
                  {"columns": {"rows": {"header": "Rows checked"}}},
                  marks=pytest.mark.invariant("TS-14"), id="a list where a map goes: columns"),
+    pytest.param({"table": {"size": "big"}}, ("Table: size", "'big'"), size_15, {"table": {"size": 15}},
+                 marks=pytest.mark.invariant("TS-2"), id="a text where a number goes: size"),
+    pytest.param({"header": {"bold": "yes"}}, ("Header: bold", "'yes'"), header_bold, {"header": {"bold": True}},
+                 marks=pytest.mark.invariant("TS-2"), id="a text where true or false goes: header bold"),
+    pytest.param({"table": {"border": {"width": "x", "style": "solid", "color": "#000000"}}},
+                 ("Table: border: width", "'x'"), border_width_1,
+                 {"table": {"border": {"width": 1, "style": "solid", "color": "#000000"}}},
+                 marks=pytest.mark.invariant("TS-2"), id="a text where a number goes: border width"),
 ]
 
 
@@ -250,6 +275,154 @@ def test_a_setting_validate_refuses_shows_in_the_form_unchanged_and_changed_ther
     assert win.statusBar().currentMessage() == "flow.yaml: no problems found", win.statusBar().currentMessage()
     error = win.properties.error  # (Properties is built again after each change)
     assert error.isHidden() or not error.text(), error.text()
+    clean(win)
+
+
+# --- a value of the wrong type, wherever the form reads it -----------------------------------------------------------
+
+def opens_more(win):
+    more_for(win, "rows", "rows")
+
+
+def opens_rule(win):
+    open_rule(win, 0)
+
+
+def wrong(config, where, what, invariant, opens=None, case=""):
+    return pytest.param(config, (where, what), opens, marks=pytest.mark.invariant(invariant), id=case)
+
+
+def _border(**over):
+    return {"width": 1, "style": "solid", "color": "#000000", **over}
+
+
+def _number(**over):
+    return {"columns": {"rows": {"number": over}}}
+
+
+RULE_ROWS = {"columns": ["rows"], "kind": "above", "a": 3}
+
+# (the settings as written by hand; what Validate's line names: the setting and where, then the value; what opens the
+# part of the form that reads it, besides selecting the block: More… for the column rows, or the rule)
+WRONG_TYPES = [
+    wrong({"table": {"padding_left": "x"}}, "Table: padding_left", "'x'", "TS-2", case="table padding"),
+    wrong({"table": {"font": 12}}, "Table: font", "12", "TS-2", case="table font"),
+    wrong({"table": {"color": [1]}}, "Table: color", "[1]", "TS-2", case="table text colour"),
+    wrong({"table": {"bold": "yes"}}, "Table: bold", "'yes'", "TS-2", case="table bold"),
+    wrong({"table": {"border": "x"}}, "Table: border", "'x'", "TS-2", case="table border"),
+    wrong({"table": {"border": _border(color=5)}}, "Table: border: color", "5", "TS-2", case="border colour"),
+    wrong({"table": {"border": _border(style=[1])}}, "Table: border: style", "[1]", "TS-2", case="border style"),
+    wrong({"table": {"borders": [1]}}, "Table: borders", "[1]", "TS-2", case="table borders"),
+    wrong({"table": {"width": [1]}}, "Table: width", "[1]", "TS-2", case="table width"),
+    wrong({"table": {"position": [1]}}, "Table: position", "[1]", "TS-2", case="table position"),
+    wrong({"table": {"letter_spacing": "x"}}, "Table: letter_spacing", "'x'", "TS-2", opens_more,
+          case="table letter spacing, in More…"),
+    wrong({"header": {"fill": [1]}}, "Header: fill", "[1]", "TS-2", case="header fill"),
+    wrong({"header": {"color": [1]}}, "Header: color", "[1]", "TS-2", case="header text colour"),
+    wrong({"header": {"case": [1]}}, "Header: case", "[1]", "TS-2", case="header case"),
+    wrong({"stripes": {"fill": [1]}}, "Stripes: fill", "[1]", "TS-2", case="stripes fill"),
+    wrong({"columns": {"rows": "x"}}, "Columns: rows", "'x'", "TS-14", case="a column's settings"),
+    wrong({"columns": {"rows": {"header": [1]}}}, "Columns: rows: header", "[1]", "TS-14", case="header text"),
+    wrong({"columns": {"rows": {"align": [1]}}}, "Columns: rows: align", "[1]", "TS-2", case="column alignment"),
+    wrong({"columns": {"rows": {"number": "x"}}}, "Columns: rows: number", "'x'", "TS-13", case="number settings"),
+    wrong(_number(format=[1]), "Columns: rows: number: format", "[1]", "TS-13", case="number format"),
+    wrong({"columns": {"rows": {"letter_spacing": "x"}}}, "Columns: rows: letter_spacing", "'x'", "TS-2", opens_more,
+          case="column letter spacing"),
+    wrong({"columns": {"rows": {"size": "x"}}}, "Columns: rows: size", "'x'", "TS-2", opens_more,
+          case="column size"),
+    wrong({"columns": {"rows": {"font": 12}}}, "Columns: rows: font", "12", "TS-2", opens_more, case="column font"),
+    wrong({"columns": {"rows": {"fill": [1]}}}, "Columns: rows: fill", "[1]", "TS-2", opens_more,
+          case="column fill"),
+    wrong({"columns": {"rows": {"line_height": "x"}}}, "Columns: rows: line_height", "'x'", "TS-2", opens_more,
+          case="column line height"),
+    wrong({"columns": {"rows": {"valign": [1]}}}, "Columns: rows: valign", "[1]", "TS-2", opens_more,
+          case="column vertical alignment"),
+    wrong({"columns": {"rows": {"case": [1]}}}, "Columns: rows: case", "[1]", "TS-2", opens_more,
+          case="column case"),
+    wrong({"columns": {"rows": {"wrap": [1]}}}, "Columns: rows: wrap", "[1]", "TS-2", opens_more,
+          case="column wrap"),
+    wrong({"columns": {"rows": {"padding_left": "x"}}}, "Columns: rows: padding_left", "'x'", "TS-2", opens_more,
+          case="column padding"),
+    wrong({"columns": {"rows": {"border_top": _border(width="x")}}}, "Columns: rows: border_top: width", "'x'",
+          "TS-2", opens_more, case="column side's border width"),
+    wrong(_number(format="number", decimals="x"), "Columns: rows: number: decimals", "'x'", "TS-13", opens_more,
+          case="decimals"),
+    wrong(_number(format="number", thousands="yes"), "Columns: rows: number: thousands", "'yes'", "TS-13",
+          opens_more, case="thousands separator"),
+    wrong(_number(format="number", rounding=[1]), "Columns: rows: number: rounding", "[1]", "TS-13", opens_more,
+          case="rounding"),
+    wrong(_number(format="number", marks=[1]), "Columns: rows: number: marks", "[1]", "TS-13", opens_more,
+          case="marks"),
+    wrong(_number(format="currency", symbol=5), "Columns: rows: number: symbol", "5", "TS-13", opens_more,
+          case="currency symbol"),
+    wrong(_number(format="currency", negatives_red="yes"), "Columns: rows: number: negatives_red", "'yes'", "TS-13",
+          opens_more, case="negatives in red"),
+    wrong(_number(format="date", time="yes"), "Columns: rows: number: time", "'yes'", "TS-13", opens_more,
+          case="date with its time"),
+    wrong(_number(format="custom", custom=5), "Columns: rows: number: custom", "5", "TS-13", opens_more,
+          case="custom number format"),
+    wrong(_number(format="date", date_custom=5), "Columns: rows: number: date_custom", "5", "TS-13", opens_more,
+          case="custom date format"),
+    wrong({"rules": ["x"]}, "Rules: rule 1", "'x'", "TS-3", case="a rule"),
+    wrong({"rules": [{**RULE_ROWS, "columns": [1]}]}, "Rules: rule 1 (above): columns", "[1]", "TS-3",
+          case="rule columns"),
+    wrong({"rules": [{**RULE_ROWS, "fill": [1]}]}, "Rules: rule 1 (above): fill", "[1]", "TS-3", case="rule fill"),
+    wrong({"rules": [{**RULE_ROWS, "line": 5}]}, "Rules: rule 1 (above): line", "5", "TS-3", case="rule line"),
+    wrong({"rules": [{**RULE_ROWS, "kind": [1]}]}, "Rules: rule 1 ([1]): kind", "[1]", "TS-3", opens_rule,
+          case="rule kind, opened"),
+    wrong({"rules": [{**RULE_ROWS, "a": [1]}]}, "Rules: rule 1 (above): a", "[1]", "TS-3", opens_rule,
+          case="rule value, opened"),
+    wrong({"rules": [{**RULE_ROWS, "a_in": "yes"}]}, "Rules: rule 1 (above): a_in", "'yes'", "TS-3", opens_rule,
+          case="rule's or equal, opened"),
+    wrong({"rules": [{"columns": ["rows"], "kind": "between", "a": 1, "b": 3, "b_in": "yes"}]},
+          "Rules: rule 1 (between): b_in", "'yes'", "TS-3", opens_rule, case="between's second or equal, opened"),
+    wrong({"rules": [{"columns": ["rows"], "kind": "sql", "sql": 5}]}, "Rules: rule 1 (sql): sql", "5", "TS-3",
+          opens_rule, case="rule's condition, opened"),
+]
+
+
+@pytest.mark.parametrize("config, named, opens", WRONG_TYPES)
+def test_a_value_of_the_wrong_type_shows_in_the_form_unchanged_and_the_error_line_names_it(
+        win, qtbot, tmp_path, config, named, opens):
+    """A value of a type its setting does not take (a text for a number or for true or false, a list or a number for
+    a choice, a colour or a text, a text for a map), read by the form as the block is selected, or as More… for the
+    column or the rule is opened: nothing raises and Properties shows the form; the file, the flow's settings and its
+    changed mark stay as they were; Properties' error line and Validate name the setting and the value."""
+    where, what = named
+    path = flow(tmp_path / "flow.yaml", DATA, config, after_checks=True)
+    written = path.read_bytes()
+    tab = opened(win, path, select=None)
+
+    shows_the_form(win, qtbot, tab)
+    if opens:
+        with qtbot.captureExceptions() as raised:
+            try:
+                opens(win)
+            finally:  # (what raised is the failure, rather than what the form then lacks)
+                assert not raised, f"Properties raised opening it:\n{format_captured_exceptions(raised)}"
+
+    left_as_written(tab, path, written, config)
+    error = win.properties.error
+    assert not error.isHidden() and where in error.text() and what in error.text(), (
+        f"Properties' error line does not name {where} and {what}: {error.text()!r}")
+    problems = validate(win)
+    assert any(line.startswith(f"stylize: {where}") and what in line for line in problems.splitlines()), (
+        f"Validate does not name {where} and {what}: {problems!r}")
+    clean(win)
+
+
+@pytest.mark.invariant("TS-6")
+def test_the_error_line_shows_a_column_name_like_markup_as_written(win, qtbot, tmp_path):
+    """TS-6 (every text shows as text): a column named <b>x</b> whose fill Validate refuses: Properties' error line
+    shows "Columns: <b>x</b>: fill" as written, not x in bold."""
+    config = {"columns": {"<b>x</b>": {"fill": "red"}}}
+    tab = opened(win, flow(tmp_path / "flow.yaml", DATA, config, after_checks=True), select=None)
+
+    shows_the_form(win, qtbot, tab)
+
+    error = win.properties.error
+    assert not error.isHidden() and "Columns: <b>x</b>: fill" in plain(error), (
+        f"Properties' error line shows {plain(error)!r} (its text: {error.text()!r})")
     clean(win)
 
 

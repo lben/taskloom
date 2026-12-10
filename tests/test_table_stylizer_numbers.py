@@ -127,6 +127,22 @@ def test_a_currency_has_its_symbol_before_or_after_and_its_negatives_in_brackets
         f"only the negative with the tick is red ({RED_NEGATIVE}): {colours}")
 
 
+@pytest.mark.invariant("TS-13")
+def test_a_currency_negative_that_shows_as_zero_is_neither_in_brackets_nor_red(env, home):
+    """TS-13 (Currency: negatives in brackets, with an "in red" tick; rounding on the number as written): with
+    brackets and red ticked, -0.004 at 2 decimals shows $0.00, without brackets and not red (the shown number is not
+    negative); -1.5 shows in brackets and red."""
+    grid = formatted(env, home, {"usd": [-0.004, -1.5]},
+                     {"usd": {"format": "currency", "decimals": 2, "symbol": "$", "symbol_at": "before",
+                              "negatives": "brackets", "negatives_red": True}})
+    usd = grid.cells("usd")
+    assert texts(usd)[0] == "$0.00", texts(usd)
+    assert re.fullmatch(r"\(\$1\.50\)|\$\(1\.50\)", texts(usd)[1]), texts(usd)
+    colours = [c["style"].get("color") for c in usd]
+    assert [c == RED_NEGATIVE for c in colours] == [False, True], (
+        f"only the negative shown as one is red ({RED_NEGATIVE}): {colours}")
+
+
 DATES = {"2026-12-08": "2026-12-08", "08/12/2026": "08/12/2026", "12/08/2026": "12/08/2026",
          "8 Dec 2026": "8 Dec 2026", "Dec 8, 2026": "Dec 8, 2026"}
 
@@ -174,6 +190,27 @@ def test_a_custom_number_format_is_written_as_in_python_with_text_around_its_fie
     grid = formatted(env, home, values, {k: {"format": "custom", **f} for k, (f, _, _) in CUSTOM.items()})
     assert {k: v[:len(CUSTOM[k][2])] for k, v in shown(grid, CUSTOM).items()} == {
         k: want for k, (_, _, want) in CUSTOM.items()}
+
+
+NO_PRECISION = {  # column: (format, its value, its text): Python's 6 decimals (f, e, %) or 6 digits (g)
+    "kg": ("{:f} kg", 2.5, "2.500000 kg"),
+    "general": ("{:g}", 1234567.0, "1.23457e+06"),
+    "sci": ("{:e}", 2.5, "2.500000e+00"),
+    "share": ("{:%}", 0.5, "50.000000%"),
+    "half_f": ("{:f}", 5e-07, "0.000001"),
+    "half_g": ("{:g}", 1234565.0, "1.23457e+06"),
+}
+
+
+@pytest.mark.invariant("TS-13")
+def test_a_custom_number_format_without_a_precision_is_written_as_in_python(env, home):
+    """TS-13 (Custom: written as in Python; rounding on the number as written): with no precision, f, e and % give
+    Python's 6 decimals and g its 6 significant digits: {:f} kg on 2.5 (2.500000 kg), {:g} on 1234567.0
+    (1.23457e+06), {:e} on 2.5 (2.500000e+00), {:%} on 0.5 (50.000000%); rounded half up on the number as written,
+    {:f} on 5e-07 (0.000001) and {:g} on 1234565.0 (1.23457e+06), where Python shows 0.000000 and 1.23456e+06."""
+    grid = formatted(env, home, {k: [v] for k, (_, v, _) in NO_PRECISION.items()},
+                     {k: {"format": "custom", "custom": f} for k, (f, _, _) in NO_PRECISION.items()})
+    assert shown(grid, NO_PRECISION) == {k: [want] for k, (_, _, want) in NO_PRECISION.items()}
 
 
 CUSTOM_DATES = {  # column: (date_custom, the value as a Python expression, its text)
@@ -247,6 +284,7 @@ REFUSED_NUMBERS = {  # the custom format, what the message must have to say why
     "two fields": ("{:.1f} of {:.1f}", r"\bone\b|\btwo\b|\b2\b|more than|fields"),
     "no field": ("kg", r"field"),
     "an unpaired brace": ("{:.2f} }", r"brace|single|unmatched|unpaired|\{\{|\}\}"),
+    "z with the type d": ("{:zd}", r"\bz\b|zero"),
 }
 
 
@@ -254,8 +292,9 @@ REFUSED_NUMBERS = {  # the custom format, what the message must have to say why
 @pytest.mark.parametrize("case", list(REFUSED_NUMBERS))
 def test_validate_refuses_a_custom_number_format_saying_why(env, case):
     """Combinations row 5 (TS-13: Validate accepts one field with no name and no ! conversion, of type f, e, g, % or d
-    or none, and refuses the rest, saying why): {0.x}, {!r}, {:n}, {:c}, {:x}, two fields, no field and an unpaired
-    brace are each refused, the message naming the block, Columns, the column and why."""
+    or none, and refuses the rest, saying why): {0.x}, {!r}, {:n}, {:c}, {:x}, two fields, no field, an unpaired
+    brace and z with d (Python refuses z for whole numbers) are each refused, the message naming the block, Columns,
+    the column and why."""
     text, why = REFUSED_NUMBERS[case]
     refused(env, {"format": "custom", "custom": text}, why)
 

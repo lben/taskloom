@@ -925,6 +925,40 @@ def test_a_column_or_rule_naming_a_column_the_table_lacks_is_kept_and_shown_as_n
     wait_for_grid(win, lambda g: g and g[0] == ["team", "success_pct"], "the sample does not show the table")
 
 
+@pytest.mark.invariant("TS-10")
+def test_a_name_in_the_order_the_table_lacks_is_listed_as_not_in_this_table(win, qtbot, tmp_path):
+    """The order names ghost, then team; the table has team and success_pct: after the run, the Columns list has a
+    row for ghost saying "not in this table", as for a column's settings, and the settings are kept as they were."""
+    config = {"order": ["ghost", "team"]}
+    tab = opened(win, flow(tmp_path / "flow.yaml", table_code(SUCCESS), config), select=None)
+    run_now(win, qtbot, tab)
+    select_only(tab, "stylize")
+
+    view = columns_view(win)
+    assert any(NOT_HERE in text for text in cell_texts(view, column_row(view, "ghost"))), cell_texts(
+        view, column_row(view, "ghost"))
+    assert config_of(tab) == config, config_of(tab)
+    clean(win)
+
+
+@pytest.mark.invariant("TS-10")
+@pytest.mark.invariant("TS-14")
+def test_moving_a_column_keeps_in_the_order_a_name_the_table_lacks(win, qtbot, tmp_path):
+    """The order names ghost, then team; the table has team and success_pct: after the run, success_pct moved up with
+    ▲ comes before team in the sample, and the order still names ghost (a setting for a column the table lacks is
+    kept)."""
+    tab = opened(win, flow(tmp_path / "flow.yaml", table_code(SUCCESS), {"order": ["ghost", "team"]}), select=None)
+    run_now(win, qtbot, tab)
+    select_only(tab, "stylize")
+
+    select_column(win, "success_pct")
+    click(button(group(win, "Columns"), "▲"))
+    wait_for_grid(win, lambda g: g and g[0] == ["success_pct", "team"], "▲ did not move the column")
+    order = config_of(tab).get("order", [])
+    assert "ghost" in order, f"moving a column dropped ghost from the order: {order}"
+    clean(win)
+
+
 # --- TS-2, TS-13, TS-14 through the form ------------------------------------------------------------------------------
 
 @pytest.mark.invariant("TS-2")

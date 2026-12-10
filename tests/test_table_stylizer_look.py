@@ -126,6 +126,8 @@ ALONE = {
     "the header's letter spacing": (
         {"header": {"letter_spacing": 1.5}},
         [("letter-spacing", lambda t, c, r: "1.5px" if t == "th" else {None, "0px"})]),
+    "the body's letter spacing of -0.0, written as 0": (
+        {"body": {"letter_spacing": -0.0}}, [("letter-spacing", lambda t, c, r: {None, "0px"})]),
     "the body's text colour": (
         {"body": {"color": "#7f0000"}}, [("color", lambda t, c, r: "#ffffff" if t == "th" else "#7f0000")]),
     "the whole table's text colour on the body": (
