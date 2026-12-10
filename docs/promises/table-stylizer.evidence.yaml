@@ -22,7 +22,8 @@ TS-2:
     case and keeps a value on one line, and _styled_cell writes a column's width. Validate's tables _LOOK, _LEVELS and
     _COLUMN (taskloom/blocks/stylizer.py) take exactly these settings and ranges. In the form,
     StylizerEditor._look (taskloom/editor/stylizer.py) shows TABLE_LOOK's value where a setting is unset;
-    form_settings and _maps_in read a map or list written as something else as unset, and _spin, _tick, _combo and
+    form_settings and _maps_in read a map or list written as something else, and a rule's value Validate's _RULE
+    refuses, as unset, and _spin, _tick, _combo and
     colour_button show a value of another type as unset, the flow left as written and its error line naming it.
   not_green: >-
     Each setting is tried alone and against the scope over it, with values the tests pick; not every value of each
@@ -33,7 +34,11 @@ TS-3:
     shows it) and lets a later rule update an earlier one's mark, so the lower rule wins; rule_results runs each
     rule's line from _LINES through check_table.condition (taskloom/blocks/check_table.py), the code CheckTable's
     _conditions runs, with DuckDB on the values written to a Parquet file, and turns a DuckDB error into a failure
-    naming the rule (_where) and the column through check_table.not_checkable. _LINES builds its lines with Check
+    naming the rule (_where) and the column through check_table.not_checkable. A rule sees only its table, in the run
+    and in the sample alike (sample_page in taskloom/editor/stylizer.py runs the same _marks): rule_results loads the
+    values into a table, then turns DuckDB's external access off and locks its configuration, so a condition reads
+    and writes no file and no network; _rule_problems refuses a condition DuckDB reads as more than one statement in
+    the query the run runs (_statements, _query), naming the rule. _LINES builds its lines with Check
     Table's own builders, check_table.missing, one_of and in_range, which its missing values and values checks use
     too, so there is one copy of each; missing is the only line meeting an empty cell among the picked kinds' lines,
     as a comparison with an empty cell is not true. In the editor,
@@ -45,13 +50,16 @@ TS-3:
     example's edges; not every value. "An empty cell matches only is empty" holds for the picked kinds: Validate
     refuses an Equal to or an Is one of with a blank or spaces-only value, and is empty counts null, blank and
     spaces-only text as Check Table does with "Count empty text as missing". A line written by hand is the user's own
-    and can still meet an empty cell, as it would in Check Table.
+    and can still meet an empty cell, as it would in Check Table. A condition reaching outside its table is tried with
+    read_text, read_csv, read_blob, glob, a file named in FROM and a second statement writing a file; not every
+    function DuckDB has.
 TS-4:
   enforced: >-
     StylizerEditor.show_sample (taskloom/editor/stylizer.py) shows the table of the block before, as _source finds it
     in the canvas's block_info (the last run or the loaded one; the table shown last while that block runs again; its
     columns from ports.Table(columns=...) before a run), with sample_page, which reads only head(SAMPLE_ROWS) of the
-    table's file and its row count, or header_page, or NO_RUN; StylizerEditor.change shows it again after each change.
+    table's file and its row count, or header_page (with every column hidden, no sample and the run's reason under
+    it), or NO_RUN; StylizerEditor.change shows it again after each change.
     The Sample is not a zoom pane, so Zoom.eventFilter (taskloom/editor/zoom.py) swallows Ctrl + over it, and Qt's own
     Ctrl wheel zoom changes only a default font the page, written in px, does not use.
   not_green: >-
@@ -78,7 +86,9 @@ TS-6:
     calls it, before every run too. Properties' error line (PropertiesPanel.__init__, taskloom/editor/panels.py) shows
     its text as written, never as markup. report._content and
     report.cell_text (taskloom/report.py) escape every text written (cells, header texts, the empty-table text, a
-    currency symbol, the text around a custom field); a column's name goes in as a header text.
+    currency symbol, the text around a custom field); a column's name goes in as a header text. In the form,
+    StylizerEditor._menu and RuleEditor._changes (taskloom/editor/stylizer.py) write a column's & as && in a menu
+    item's or a button's text, which Qt would read as a shortcut mark.
   not_green: >-
     Validate is tried with each value on its lists and the values off them the tests name (a colour ending in a style
     sheet, a font with a quote, system-ui, sizes off their ranges, a date format holding <b>, a custom field reaching
@@ -136,7 +146,9 @@ TS-13:
   enforced: >-
     report._number (taskloom/report.py) works on Decimal(repr(value)), rounding half up or cutting in a local context
     (_figure, _fixed), with _currency, _custom_number, the MARKS and the PERCENT forms; _dated and DATE_FORMATS write
-    dates with DATE_CODES' English names; a custom f, e, g or % with no precision has Python's 6 (_custom_number);
+    dates with DATE_CODES' English names; _custom_number writes a custom field as Python's format does, f and % by
+    Decimal and e, g and no type by Python's float of the figure rounded half up as written (a custom f, e, g or %
+    with no precision has Python's 6);
     shown_number gives the rules the number the text shows (shown_values in taskloom/blocks/stylizer.py), and
     _negative the red of a negative shown (-0.004 at 2 decimals shows $0.00, not red). Validate's _NUMBER,
     _number_spec (NUMBER_SPEC; types f, e, g, %, d and capitals; d with no decimals; then Python's own format of a
@@ -146,7 +158,9 @@ TS-13:
     values in the column's format.
   not_green: >-
     Formats are tried with the values the tests pick (2.675, 1.13, 0.125, 79.9999, negatives, the date forms and
-    codes); not every number or date. CI runs the tests on Linux and Windows; the same text on macOS is not
+    codes); not every number or date. Custom formats are compared with Python's own format on the specs and values
+    test_a_custom_number_format_gives_pythons_own_text_where_no_rounding_tie_is_in_question picks, where no rounding
+    tie is in question. CI runs the tests on Linux and Windows; the same text on macOS is not
     checked there.
 TS-14:
   enforced: >-

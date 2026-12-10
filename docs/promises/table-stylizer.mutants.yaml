@@ -56,13 +56,14 @@ scope:
         - taskloom/blocks/stylizer.py _date_spec
         - taskloom/blocks/stylizer.py _custom_check
         - taskloom/blocks/stylizer.py _rule_problems
+        - taskloom/blocks/stylizer.py _statements
         - taskloom/blocks/stylizer.py _where
         - taskloom/blocks/stylizer.py TableStylizer.problems
         - taskloom/block.py _placeholders_in
       tests:
         - tests/test_table_stylizer_safety.py -k "validate or fixed_list or refused_value"
         - tests/test_table_stylizer_numbers.py -k validate_refuses
-        - tests/test_table_stylizer_rules.py -k validate_refuses
+        - tests/test_table_stylizer_rules.py -k "validate_refuses or semicolon"
         - tests/test_table_stylizer_look.py -k "font_from_the_list or every_setting_at_once"
         - tests/test_table_stylizer_invalid.py
         - tests/test_placeholders.py -k "whole_number_number_and_list or well_formed_placeholder_in_a_number"
@@ -71,6 +72,7 @@ scope:
     - mutate:
         - taskloom/blocks/stylizer.py _sql_value
         - taskloom/blocks/stylizer.py _range
+        - taskloom/blocks/stylizer.py _query
         - taskloom/blocks/stylizer.py rule_results
         - taskloom/blocks/stylizer.py shown_values
         - taskloom/blocks/stylizer.py _marks

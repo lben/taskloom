@@ -50,6 +50,34 @@ found:
     found_by: the reviewer
     fixed_in: 8b6fa2f
     guarded_by: tests/test_table_stylizer_look.py::test_each_look_setting_alone_styles_the_cells_of_its_scope_and_leaves_the_rest_as_taskloom_has_them
+  - what: "A column name holding & lost it in the sample's right-click menu and on the rule's \"the cells of\" button (R&D showed RD), as Qt reads one & in such a text as a shortcut mark (TS-6); now each writes it as &&, which Qt shows as &."
+    found_by: the reviewer
+    fixed_in: 3b12f28
+    guarded_by: tests/test_table_stylizer_clicks.py::test_a_column_name_holding_an_ampersand_shows_as_written_in_the_menu_and_on_the_buttons
+  - what: "A rule's condition written by hand could read files (read_text, read_csv, a file named in FROM) and, as a second statement, write one, in the run and in the sample shown as the block was selected, though a rule sees only its table (TS-3); now rule_results loads the values, turns DuckDB's external access off and locks its configuration, and Validate refuses a condition DuckDB reads as more than one statement, naming the rule (tests/test_table_stylizer_rules.py::test_validate_refuses_a_condition_of_more_than_one_statement_naming_the_rule_and_writes_no_file guards that)."
+    found_by: the reviewer
+    fixed_in: 3b12f28
+    guarded_by: tests/test_table_stylizer_rules.py::test_a_condition_that_reads_a_file_fails_the_run_naming_the_rule
+  - what: "A custom number format of e, g or no type was written as Decimal writes it, not as Python (TS-13): {:.2e} on 0 gave 0.00e+02, {:g} on 100.0 gave 100.0, {} on 1e20 gave 1E+20, and {:>10.1e} was one character wider; now each is written as Python writes it, still rounded half up on the number as written."
+    found_by: the reviewer
+    fixed_in: 3b12f28
+    guarded_by: tests/test_table_stylizer_numbers.py::test_a_custom_number_format_gives_pythons_own_text_where_no_rounding_tie_is_in_question
+  - what: "A rule written by hand whose is one of values was a number or true (values 5) made Properties raise as the rule opened; now the form reads each of a rule's keys through Validate's checks, shows one it refuses as unset, the flow left as written, and the error line names it."
+    found_by: the reviewer
+    fixed_in: 3b12f28
+    guarded_by: tests/test_table_stylizer_invalid.py::test_a_value_of_the_wrong_type_shows_in_the_form_unchanged_and_the_error_line_names_it
+  - what: "With every column hidden, before a run, the block before knowing its columns (a Check Table's results), Properties raised Failed as the Stylizer was selected and showed no form (TS-4); now it shows the form and, in place of the sample, the run's reason: every column is hidden."
+    found_by: the reviewer
+    fixed_in: 3b12f28
+    guarded_by: tests/test_table_stylizer_editor.py::test_before_the_first_run_every_column_hidden_shows_the_form_and_says_why_there_is_no_sample
+  - what: "The quick buttons read the number format of the first column clicked only, so with two columns selected, one in Number and one in none, .0→.00 gave the second decimals but no format, or both Number, by the order they were clicked (TS-13); now each selected column of no such format becomes Number."
+    found_by: mutation testing
+    fixed_in: 3b12f28
+    guarded_by: tests/test_table_stylizer_mut_a.py::test_quick_buttons_give_two_selected_columns_the_same_result_in_either_order
+  - what: "The rule form's Style row named the columns by their data names (the cells of success_pct), where the approved picture 7-rules.png and the Column row show their header texts (the cells of Success %) (TS-3); now it shows the header texts."
+    found_by: mutation testing
+    fixed_in: 3b12f28
+    guarded_by: tests/test_table_stylizer_mut_b.py::test_the_style_row_names_the_columns_by_their_header_texts
 lighter:
   - "Nobody opens real Outlook before the release: what the email shows there rests on caniemail's published tables for classic Outlook and Outlook.com, and dashed, dotted and double borders have no entry there."
   - "The sample is read as pixels, offscreen, as Qt draws it on the test's system; what it cannot show (mso-line-height-rule, the tr, th and td tags, cellpadding) is checked in the HTML only."
