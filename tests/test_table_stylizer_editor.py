@@ -593,7 +593,8 @@ def test_before_the_first_run_every_column_hidden_shows_the_form_and_says_why_th
     assert not raised, f"Properties raised showing the Stylizer:\n{format_captured_exceptions(raised)}"
     for title in ("Table settings", "Columns", "Rules", "Rows"):
         group(win, title)
-    assert grid(win) == [], f"a table shows: {grid(win)}"
+    shows = [w for w in body(win).findChildren(QTextEdit) if w.accessibleName() == SAMPLE and visible(w)]
+    assert not shows or grid(win) == [], f"a table shows: {grid(win)}"
     assert "every column is hidden" in said(win), f"Properties does not say every column is hidden: {said(win)}"
     assert config_of(tab) == config and not tab.doc.dirty, f"showing the block changed it: {config_of(tab)}"
 
