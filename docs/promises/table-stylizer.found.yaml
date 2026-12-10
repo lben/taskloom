@@ -1,0 +1,18 @@
+# The bugs proving the Table Stylizer block found after its first tests, each fixed and guarded by a test since (the
+# proof PDF counts and lists them before the details; tests/test_promises_found.py checks each test exists), and where
+# it is checked more lightly.
+found:
+  - what: "A flow file holding a setting Validate refuses, written by hand (e.g. first_rows of -3, a colour that is not #rrggbb, a list where columns takes a map), made Properties raise as the Stylizer was selected, and it showed no form; now the form shows each setting as Validate reads it, or as written where Validate refuses it, and the error line names it."
+    found_by: the test writer
+    fixed_in: b4209c2
+    guarded_by: tests/test_table_stylizer_invalid.py::test_a_setting_validate_refuses_shows_in_the_form_unchanged_and_changed_there_the_flow_is_valid
+  - what: The rows of the Stylizer's own form (Table settings, More, the open rule, Rows) showed no help card when the mouse rested on them, unlike every other row of Properties; now each shows its label, what its setting is for, and Learn more.
+    found_by: the test writer
+    fixed_in: b4209c2
+    guarded_by: tests/test_docs_help.py::test_every_row_of_every_built_in_block_shows_a_card_with_what_it_is_for_examples_and_learn_more
+lighter:
+  - "Nobody opens real Outlook before the release: what the email shows there rests on caniemail's published tables for classic Outlook and Outlook.com, and dashed, dotted and double borders have no entry there."
+  - "The sample is read as pixels, offscreen, as Qt draws it on the test's system; what it cannot show (mso-line-height-rule, the tr, th and td tags, cellpadding) is checked in the HTML only."
+  - "Clicks, keys and wheel turns on the sample are sent offscreen as the system sends them; a real mouse and keyboard were not used."
+  - "Validate is tried with each value on its lists and some values off them; no check tries every value a flow file could hold."
+  - "A setting read from a reference (TS-6) comes with release 8b's import (TS-12); none is tried in 8a."
