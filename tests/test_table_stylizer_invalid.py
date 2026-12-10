@@ -186,6 +186,8 @@ def values_passed_warned(win):
 INVALID = [
     pytest.param({"first_rows": -3}, ("Only the first N rows", "-3"), first_rows_20, {"first_rows": 20},
                  marks=pytest.mark.invariant("TS-7"), id="a number out of range: first_rows -3"),
+    pytest.param({"first_rows": 20_000_000}, ("Only the first N rows", "20000000"), first_rows_20, {"first_rows": 20},
+                 marks=pytest.mark.invariant("TS-7"), id="a number out of range: first_rows 20000000"),
     pytest.param({"table": {"padding_left": 500}}, ("Table: padding_left", "500"), padding_15,
                  {"table": {"padding_left": 15}},
                  marks=pytest.mark.invariant("TS-2"), id="a number out of range: padding 500"),
