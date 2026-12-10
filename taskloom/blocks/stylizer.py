@@ -264,7 +264,9 @@ def _statements(line: str) -> int:
 
 
 def _where(n: int, rule: dict) -> str:
-    return f"Rules: rule {n} ({rule.get('kind')})"
+    """The rule as Validate's and the run's lines name it: its number, and its kind when it has one."""
+    kind = rule.get("kind")
+    return f"Rules: rule {n}" if kind is None else f"Rules: rule {n} ({kind})"
 
 
 def rule_results(shown: pl.DataFrame, rules: list[dict], workdir: Path) -> list[dict]:
@@ -274,7 +276,7 @@ def rule_results(shown: pl.DataFrame, rules: list[dict], workdir: Path) -> list[
     if ROW in shown.columns:
         raise Failed(f"the table has a column named {ROW}, the name DuckDB gives a row's number in the table's file, "
                      "by which the rules number the rows: rename it first (e.g. in a DuckDB SQL block)")
-    workdir.mkdir(parents=True, exist_ok=True)
+    workdir.mkdir(exist_ok=True)
     shown.write_parquet(workdir / "shown.parquet")
     results = []
     with closing(duckdb.connect()) as con:

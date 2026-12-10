@@ -274,9 +274,6 @@ def test_the_style_bar_shows_the_columns_look_and_each_button_its_name_and_state
 
 
 @pytest.mark.invariant("TS-2")
-@pytest.mark.xfail(strict=True, reason="bug: a number column with no alignment set shows Align left checked in the "
-                                       "style bar, while the sample and the email put its numbers right (TS-2: numbers "
-                                       "go right unless you change it; a look left unset shows its values in the form)")
 def test_a_number_column_with_no_alignment_set_shows_align_right_in_the_bar(win, qtbot, tmp_path):
     ran(win, qtbot, tmp_path, DATA, {})
     select(win, "runs")

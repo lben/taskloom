@@ -230,10 +230,6 @@ def test_a_rule_being_set_up_leaves_the_others_in_the_sample_the_bar_and_more_si
     clean(win)
 
 
-@pytest.mark.xfail(strict=True, reason="Bug: a change in the form (a column's format, Add rule…) builds Properties "
-                   "again during the change (panels.py show_block, from the canvas's block_selected) before "
-                   "StylizerEditor.rebuild reads the scroll position it keeps (editor/stylizer.py rebuild): it reads "
-                   "0 and Properties jumps to the top")
 @pytest.mark.invariant("TS-11")
 def test_choosing_a_format_in_more_or_add_rule_leaves_properties_where_it_was_scrolled(win, qtbot, tmp_path):
     """n selected by a click in the sample, More… open, Properties scrolled down: choosing Currency in More… writes

@@ -12,12 +12,13 @@ import tempfile
 from pathlib import Path
 
 import polars as pl
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPalette, QPen, QPixmap, QTextOption, QTextTable
-from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox,
-                               QFormLayout, QFrame, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
-                               QListWidgetItem, QMenu, QPushButton, QRadioButton, QSpinBox, QTableWidget,
-                               QTableWidgetItem, QTextBrowser, QTextEdit, QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QApplication, QCheckBox, QColorDialog, QComboBox,
+                               QDoubleSpinBox, QFormLayout, QFrame, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
+                               QLineEdit, QListWidget, QListWidgetItem, QMenu, QPushButton, QRadioButton, QSpinBox,
+                               QTableWidget, QTableWidgetItem, QTextBrowser, QTextEdit, QToolButton, QVBoxLayout,
+                               QWidget)
 
 from ..blocks import stylizer as block
 from ..blocks.check_table import _q
@@ -366,14 +367,15 @@ def _refused(settings: dict) -> bool:
     return bool(cls.problems(config, {}, set()))
 
 
-def sample_page(path: str, settings: dict) -> tuple[str, list[str], str, int]:
-    """(the email's page of the table's first rows, as the block's settings style them; the table's columns; a line
-    to show under it; the rows it shows). Reads only those rows."""
+def sample_page(path: str, settings: dict) -> tuple[str, list[str], set[str], str, int]:
+    """(the email's page of the table's first rows, as the block's settings style them; the table's columns; those
+    holding numbers, which the email puts right; a line to show under it; the rows it shows). Reads only those rows."""
     table = Table(Path(path))
     names = list(table.schema)
+    numbers = {name for name, kind in table.schema.items() if kind.is_numeric()}
     settings = _for_table(settings, names)
     if _refused(settings):
-        return "", names, NOT_RIGHT, 0
+        return "", names, numbers, NOT_RIGHT, 0
     first = settings["first_rows"]
     cut = bool(first) and first <= SAMPLE_ROWS  # (then the email shows these rows and its note too)
     frame = table.scan().head(first if cut else SAMPLE_ROWS).collect()
@@ -383,7 +385,7 @@ def sample_page(path: str, settings: dict) -> tuple[str, list[str], str, int]:
     try:
         shown = block._shown(settings, names)
     except Failed as e:
-        return "", names, str(e), 0
+        return "", names, numbers, str(e), 0
     marks = {}
     if settings["rules"] and frame.height:
         with tempfile.TemporaryDirectory() as folder:
@@ -392,7 +394,7 @@ def sample_page(path: str, settings: dict) -> tuple[str, list[str], str, int]:
             except Failed as e:
                 said = f"{said}\n{e}".strip()
     page = styled_table(frame.select(shown), settings, marks, total if cut else frame.height)
-    return email_document(page), names, said, frame.height
+    return email_document(page), names, numbers, said, frame.height
 
 
 def header_page(names: list[str], settings: dict) -> str:
@@ -444,22 +446,25 @@ class StylizerEditor(QWidget):
         (rebuild False: only the sample, the form's boxes kept as they are, still to be used)."""
         value = copy.deepcopy(self.settings[key])
         edit(value)
+        at = self.panel.verticalScrollBar().value()
         self.in_place = not rebuild  # (Properties is not built again as the canvas shows the change)
         try:
             self.panel._set(key, _pruned(value) if value not in ({}, []) else None)
         finally:
             self.in_place = False
         if rebuild:
-            self.rebuild()
+            self.rebuild(at)
         else:
             self.settings[key] = value
             self.show_sample()
 
-    def rebuild(self):
+    def rebuild(self, at: int | None = None):
+        """Properties built again, scrolled where it is (`at`: where it was before a change, which the canvas, showing
+        the change, built it again for). Its boxes show a turn later: then, laid out, it scrolls back."""
         bar = self.panel.verticalScrollBar()
-        at = bar.value()
+        at = bar.value() if at is None else at
         self.panel.refresh()
-        QTimer.singleShot(0, lambda: bar.setValue(at))
+        QTimer.singleShot(0, lambda: (QApplication.sendPostedEvents(None, QEvent.LayoutRequest), bar.setValue(at)))
 
     def put(self, key: str, path: tuple, value):
         """Set settings[key][path...] to value (None: unset it, so Taskloom's own look shows)."""
@@ -508,9 +513,10 @@ class StylizerEditor(QWidget):
             return False
         self.shown = path
         page, names, said, self.sample.rows = "", known, NO_RUN, 0
+        self.numbers = set()  # (the table's columns holding numbers: before a run, not known)
         if path is not None:
             try:
-                page, names, said, self.sample.rows = sample_page(path, self.settings)
+                page, names, self.numbers, said, self.sample.rows = sample_page(path, self.settings)
             except Exception as e:  # (a run's files cleaned up as Keep runs says, or a table that cannot be read)
                 page, names, said = "", None, f"Cannot show the sample: {e}"
         elif known and _refused(self.settings):
@@ -531,9 +537,11 @@ class StylizerEditor(QWidget):
 
     # --- Table settings -----------------------------------------------------------------------------------------------
 
-    def _look(self, scope: str, key: str):
-        """What `scope` shows of `key`: as set there, else as set for the whole table, else Taskloom's own."""
-        levels = (self.settings[scope], self.settings["table"], TABLE_LOOK[scope], TABLE_LOOK["table"])
+    def _look(self, scope: str, key: str, column: str | None = None):
+        """What `scope` shows of `key`: as set there, else as set for the whole table, else Taskloom's own (in
+        `column`, numbers right, as the email puts them)."""
+        typed = [{"align": "right"}] if column in self.numbers else []
+        levels = (self.settings[scope], self.settings["table"], TABLE_LOOK[scope], *typed, TABLE_LOOK["table"])
         return next((level[key] for level in levels if key in level), None)
 
     def _table_box(self) -> QGroupBox:
@@ -574,8 +582,8 @@ class StylizerEditor(QWidget):
     def _header_rows(self, form: QFormLayout):
         put = lambda key: lambda v: self.put("header", (key,), v)  # noqa: E731
         form.addRow("Header row:", _line(
-            colour_button("Fill", self._look("header", "fill"), put("fill"), "Fill"),
-            colour_button("Text", self._look("header", "color"), put("color"), "Text"),
+            colour_button("Fill", self._look("header", "fill"), put("fill")),
+            colour_button("Text", self._look("header", "color"), put("color")),
             _tick("Bold", self._look("header", "bold"), put("bold"))))
         form.addRow("", _line(_combo(CASES, self._look("header", "case"), put("case"))))
 
@@ -633,7 +641,7 @@ class StylizerEditor(QWidget):
             view.setCurrentCell(listed.index(self.state["column"]), 1)
         view.setFixedHeight(view.horizontalHeader().sizeHint().height() + 2 * view.frameWidth()
                             + sum(view.rowHeight(r) for r in range(len(listed))) + 2)
-        view.currentCellChanged.connect(lambda r, *_: self.state.update(column=listed[r] if r >= 0 else None))
+        view.currentCellChanged.connect(lambda r, *_: self.state.update(column=listed[r]))
         view.itemChanged.connect(lambda item: self._column_changed(listed[item.row()], item))
         layout.addWidget(view)
         more = QPushButton("More…")
@@ -877,8 +885,8 @@ class StylizerEditor(QWidget):
         scope = self.state["scope"]
         if scope != "columns":
             return [self._look(scope, key)]
-        under = None if key == "width" else self._look("body", key)  # (a column's width is not the table's)
-        return [self.settings["columns"].get(n, {}).get(key, under) for n in self.state["cols"]]
+        return [self.settings["columns"].get(n, {}).get(key, None if key == "width" else self._look("body", key, n))
+                for n in self.state["cols"]]  # (a column's width is not the table's)
 
     def _now(self, key: str):
         return self._values(key)[0]
@@ -893,8 +901,7 @@ class StylizerEditor(QWidget):
         paths = {(k if isinstance(k, tuple) else (k,)): v for k, v in values.items()}
         if scope == "columns":
             paths = {(n, *p): v for n in self.state["cols"] for p, v in paths.items()}
-        self.change("columns" if scope == "columns" else scope,
-                    lambda setting: [_place(setting, p, v) for p, v in paths.items()], rebuild)
+        self.change(scope, lambda setting: [_place(setting, p, v) for p, v in paths.items()], rebuild)
 
     def _quick(self, number: dict):
         """Excel's quick buttons ($, %, 1,000, a decimal more or less), in each selected column: one of no such format
@@ -912,7 +919,7 @@ class StylizerEditor(QWidget):
         layout = QVBoxLayout(bar)
         heads = [self._header(n) for n in self.state.get("cols") or []]
         texts = {"columns": f"Column: {heads[0]}" if len(heads) == 1 else f"{len(heads)} columns: {', '.join(heads)}"}
-        scopes = _combo({**(texts if heads else {}), **SCOPES}, scope,
+        scopes = _combo({**texts, **SCOPES}, scope,
                         lambda s: self._pick(self.state.get("cols") or [], s))
         scopes.setAccessibleName("Scope")
         bold = QToolButton(text="B", checkable=True, checked=all(self._values("bold")), accessibleName="Bold",
@@ -985,7 +992,7 @@ class StylizerEditor(QWidget):
         return box
 
     def _open_rule(self, i: int):
-        self.state["rule"] = i if i >= 0 else None
+        self.state["rule"] = i
         self.rebuild()
 
     def _reorder(self, view: QListWidget):
@@ -1017,6 +1024,7 @@ class StylizerEditor(QWidget):
         box = QGroupBox("Rows")
         form = QFormLayout(box)
         first = self.settings["first_rows"]  # (as written, when Validate refuses it: -3 shows 1)
+        first = first if type(first) is int else None  # (a value of another type shows as unset)
         count = _spin(first if isinstance(first, int) else 500, 1, 10_000_000,
                       lambda n: self._set_rows("first_rows", n), "")
         count.setEnabled(first is not None)
@@ -1030,8 +1038,9 @@ class StylizerEditor(QWidget):
         return box
 
     def _set_rows(self, key: str, value):
+        at = self.panel.verticalScrollBar().value()
         self.panel._set(key, None if value == block.TableStylizer.config[key].default else value)
-        self.rebuild()
+        self.rebuild(at)
 
 
 class RuleEditor(QGroupBox):

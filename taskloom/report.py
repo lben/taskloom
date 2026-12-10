@@ -319,27 +319,31 @@ def styled_table(frame: pl.DataFrame, settings: dict, marks: dict, total_rows: i
     body, stripes, columns, empty_text) style it over Taskloom's own look, each cell's style written inline; `marks`
     ({(row, column): what a rule changes}) over the rest. The note says how many rows there are when `total_rows` is
     more than the rows shown."""
-    table = {**TABLE_LOOK["table"], **settings.get("table", {})}
-    stripes = {**TABLE_LOOK["stripes"], **settings.get("stripes", {})}
+    table = {**TABLE_LOOK["table"], **settings["table"]}
+    stripes = {**TABLE_LOOK["stripes"], **settings["stripes"]}
     names, rows = frame.columns, max(frame.height, 1)
-    columns = [settings.get("columns", {}).get(name, {}) for name in names]
+    columns = [settings["columns"].get(name, {}) for name in names]
 
     def under(part: str, c: int | None) -> list[dict]:
         """Taskloom's own look (numbers right), then the whole table's settings and the header's or the body's."""
         typed = [{"align": "right"}] if c is not None and frame.schema[names[c]].is_numeric() else []
-        return [TABLE_LOOK["table"], *typed, TABLE_LOOK[part], settings.get("table", {}), settings.get(part, {})]
+        return [TABLE_LOOK["table"], *typed, TABLE_LOOK[part], settings["table"], settings[part]]
 
     def drawn(r: int, c: int, last: int) -> tuple:
         return _drawn(table["borders"], r == 0, r == rows, c == 0, c == last)
 
-    head = [_styled_cell("th", column.get("header", name), [*under("header", c), _header_part(column)],
-                  drawn(0, c, len(names) - 1), column) for c, (name, column) in enumerate(zip(names, columns))]
+    head = []
+    for c, (name, column) in enumerate(zip(names, columns)):
+        look = [*under("header", c), _header_part(column)]
+        head.append(_styled_cell("th", column.get("header", name), look, _style(look, drawn(0, c, len(names) - 1)),
+                                 column))
     if frame.height:
         layers = {(c, striped): [*under("body", c), *([stripes] if striped and stripes["fill"] != "none" else []),
                                  columns[c]] for c in range(len(names)) for striped in (False, True)}
         body = _body_rows(frame, columns, layers, marks, lambda r, c: drawn(r, c, len(names) - 1))
     else:  # one cell across the columns
-        empty = _styled_cell("td", settings.get("empty_text", "no rows"), under("body", None), drawn(1, 0, 0), {})
+        look = under("body", None)
+        empty = _styled_cell("td", settings["empty_text"], look, _style(look, drawn(1, 0, 0)), {})
         body = [f'<tr>{empty.replace("<td ", f'<td colspan="{len(names)}" ', 1)}</tr>']
     attrs = (' width="100%"' if table["width"] == "full" else "") + (
         ' align="center"' if table["position"] == "center" else "")
@@ -371,17 +375,18 @@ def _body_rows(frame: pl.DataFrame, columns: list[dict], layers: dict, marks: di
             if not extra and key not in styles:
                 styles[key] = _style(under, sides)
             style = _style(under + extra, sides) if extra else styles[key]
-            cells.append(_styled_cell("td", cell_text(value, column), under + extra, sides, column, style))
+            cells.append(_styled_cell("td", cell_text(value, column), under + extra, style, column))
         rows.append(f"<tr>{''.join(cells)}</tr>")
     return rows
 
 
-def _styled_cell(tag: str, text: str, layers: list[dict], drawn: tuple, column: dict, style: str = "") -> str:
+def _styled_cell(tag: str, text: str, layers: list[dict], style: str, column: dict) -> str:
+    """A cell: `style` its style attribute (_style of `layers`), the text as its merged layers show it."""
     look = {}
     for layer in layers:
         look.update(layer)
     width = f' width="{column["width"]}"' if "width" in column else ""
-    return f'<{tag} style="{style or _style(layers, drawn)}"{width}>{_content(text, look)}</{tag}>'
+    return f'<{tag} style="{style}"{width}>{_content(text, look)}</{tag}>'
 
 
 def email_document(body: str) -> str:
