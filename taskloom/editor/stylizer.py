@@ -14,8 +14,8 @@ from pathlib import Path
 import polars as pl
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPalette, QPen, QPixmap, QTextOption, QTextTable
-from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QCheckBox, QColorDialog, QComboBox, QFormLayout,
-                               QFrame, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
+from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QCheckBox, QColorDialog, QComboBox, QDoubleSpinBox,
+                               QFormLayout, QFrame, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMenu, QPushButton, QRadioButton, QSpinBox, QTableWidget,
                                QTableWidgetItem, QTextBrowser, QTextEdit, QToolButton, QVBoxLayout, QWidget)
 
@@ -671,7 +671,10 @@ class StylizerEditor(QWidget):
         italic.toggled.connect(style("italic"))
         form.addRow("Style:", _line(italic))
         form.addRow("Case:", _combo(CASES, self._now("case"), style("case")))
-        form.addRow("Letter spacing:", _spin(round(self._now("letter_spacing")), 0, 20, style("letter_spacing")))
+        spacing = QDoubleSpinBox(minimum=0, maximum=20, decimals=1, suffix=" px", keyboardTracking=False)
+        spacing.setValue(self._now("letter_spacing"))
+        spacing.valueChanged.connect(style("letter_spacing"))
+        form.addRow("Letter spacing:", spacing)
         height = _spin(self._now("line_height") or 7, 7, 100, lambda v: self._style({"line_height": v if v > 7
                                                                                      else None}))
         height.setSpecialValueText("normal")
@@ -1042,8 +1045,7 @@ class RuleEditor(QGroupBox):
         kind = self.rule.get("kind")
         if kind == "is_one_of":
             box = QLineEdit(", ".join(str(v) for v in self.rule.get("values") or []), placeholderText="a, b, c")
-            box.editingFinished.connect(lambda: self.put("values", [_typed(v) for v in box.text().split(",")
-                                                                    if v.strip()] or None))
+            box.editingFinished.connect(lambda: self.put("values", [_typed(v) for v in box.text().split(",")]))
             form.addRow("Values:", box)
         elif kind in ("above", "below", "equal_to"):
             form.addRow("Value:", _line(*self._end("a", kind != "equal_to")))
@@ -1058,8 +1060,9 @@ class RuleEditor(QGroupBox):
                 ] if ticked else [box]
 
     def _typed_value(self, key: str, text: str):
-        value = _typed(text) if text.strip() else None
-        if isinstance(value, str) and self.rule.get("kind") != "equal_to":
+        kind = self.rule.get("kind")
+        value = _typed(text) if text.strip() or kind == "equal_to" else None  # (an equal to's blank: Validate says why)
+        if isinstance(value, str) and kind != "equal_to":
             self.editor.panel.error.setText(f"Rules: rule {self.i + 1}: {key}: {value!r} is not a number")
             self.editor.panel.error.show()
             return

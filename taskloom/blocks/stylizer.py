@@ -192,7 +192,7 @@ def _beyond(sign: str, key: str):
     return lambda c, rule: f"{c} {sign}{'=' if rule.get(f'{key}_in') else ''} {_sql_value(rule[key])}"
 
 
-_EMPTY = "{0} IS NULL OR CAST({0} AS VARCHAR) = ''"
+_EMPTY = "{0} IS NULL OR trim(CAST({0} AS VARCHAR)) = ''"  # (only spaces are empty too, as Check Table's empty text)
 # A rule's SQL line on one column (its name quoted), from what the rule picks; the values the kind needs.
 _LINES = {
     "above": (_beyond(">", "a"), ("a",)),
@@ -227,6 +227,11 @@ def _rule_problems(rule) -> list[str]:
         found = [f"{key}: {rule[key]!r} is not a number" for key in needs if not _is_number(rule[key])]
         if kind == "between" and not found and rule["a"] > rule["b"]:
             found.append(f"a ({rule['a']!r}) is above b ({rule['b']!r})")
+    elif kind in ("equal_to", "is_one_of"):  # (a blank value would match empty cells, which only is_empty matches)
+        values = rule["values"] if kind == "is_one_of" else [rule["a"]]
+        blank = [v for v in values if isinstance(v, str) and not v.strip()]
+        if blank:
+            found.append(f'{needs[0]}: {blank[0]!r} is blank: to style empty cells, use "is empty"')
     elif kind == "sql" and not without_comments(rule["sql"]).strip():
         found.append("sql: the condition is blank or only comments: write one, e.g. \"amount\" > 10")
     return found
