@@ -71,12 +71,12 @@ def _align_icon(where: str) -> QIcon:
     return QIcon(pixmap)
 
 
-def colour_button(text: str, colour: str | None, pick, name: str = "") -> QToolButton:
-    """A button showing `colour` (not a text: unset) that lists colours to pick, each item holding its #rrggbb;
-    pick(None): unset."""
+def colour_button(text: str, colour: str | None, pick, name: str = "", none: str = "no fill") -> QToolButton:
+    """A button showing `colour` (not a text: unset; pointing at it says `none`) that lists colours to pick, each item
+    holding its #rrggbb; pick(None): unset."""
     colour = colour if isinstance(colour, str) else None
     button = QToolButton(text=str(text), icon=_swatch(colour), toolButtonStyle=Qt.ToolButtonTextBesideIcon,
-                         popupMode=QToolButton.InstantPopup, toolTip=f"{name or text}: {colour or 'as set below'}")
+                         popupMode=QToolButton.InstantPopup, toolTip=f"{name or text}: {colour or none}")
     button.setAccessibleName(name or text)
     menu = QMenu(button)
     menu.addAction("Taskloom's own").triggered.connect(lambda: pick(None))
@@ -560,7 +560,8 @@ class StylizerEditor(QWidget):
         size = _spin(self._look("table", "size"), 6, 72, lambda v: self.put("table", ("size",), v))
         form.addRow("Font:", _line(font, size))
         form.addRow("Text:", _line(colour_button("Colour", self._look("table", "color"),
-                                                 lambda c: self.put("table", ("color",), c), "Text colour")))
+                                                 lambda c: self.put("table", ("color",), c), "Text colour",
+                                                 "as the email")))
         padding = _spin(self._look("table", "padding_left"), 0, 50, self._set_padding)
         form.addRow("Padding:", _line(padding, "every side"))
         border = {**TABLE_LOOK["table"]["border"], **t.get("border", {})}
@@ -588,7 +589,7 @@ class StylizerEditor(QWidget):
         put = lambda key: lambda v: self.put("header", (key,), v)  # noqa: E731
         form.addRow("Header row:", _line(
             colour_button("Fill", self._look("header", "fill"), put("fill")),
-            colour_button("Text", self._look("header", "color"), put("color")),
+            colour_button("Text", self._look("header", "color"), put("color"), none="as the table"),
             _tick("Bold", self._look("header", "bold"), put("bold"))))
         form.addRow("", _line(_combo(CASES, self._look("header", "case"), put("case"))))
 
@@ -617,7 +618,7 @@ class StylizerEditor(QWidget):
         show.setCheckState(Qt.Checked if column.get("show", True) else Qt.Unchecked)
         items = [show, QTableWidgetItem(f"{name} ({NOT_HERE})" if missing else name),
                  QTableWidgetItem(header(name, self.settings["columns"])),
-                 QTableWidgetItem(str(column.get("align", "auto"))),
+                 QTableWidgetItem(str(column.get("align", self._look("body", "align", name)))),
                  QTableWidgetItem(next((t for k, t in FORMATS.items() if k == column.get("number", {}).get(
                      "format")), "")),
                  QTableWidgetItem("one line" if column.get("wrap") == "one_line" else "wrap"),
@@ -939,20 +940,21 @@ class StylizerEditor(QWidget):
             aligns.append(QToolButton(icon=_align_icon(key), checkable=True, checked=self._now("align") == key,
                                       accessibleName=f"Align {text}", toolTip=f"Align {text}"))
             aligns[-1].clicked.connect(lambda _=False, k=key: self._style({"align": k}))
-        colour = self._colour("color", "Text colour")
+        colour = self._colour("color", "Text colour", "as the table")
         for widget in (colour, bold, line, *aligns):
             widget.setEnabled(scope != "stripes")  # (the stripes have a fill only)
         more = QPushButton("More…", clicked=lambda: (self.state.update(more=True), self.rebuild()))
-        layout.addWidget(_line(scopes, self._colour("fill", "Fill"), colour, bold, line, *aligns, more))
+        layout.addWidget(_line(scopes, self._colour("fill", "Fill", "none"), colour, bold, line, *aligns, more))
         if scope == "columns":
             layout.addWidget(self._number_bar())
         return bar
 
-    def _colour(self, key: str, name: str) -> QToolButton:
-        """A colour button of the bar; it says "mixed" when the selected columns differ."""
+    def _colour(self, key: str, name: str, none: str) -> QToolButton:
+        """A colour button of the bar; it says "mixed" when the selected columns differ, `none` when they show no
+        colour."""
         values = self._values(key)
         mixed = len({repr(v) for v in values}) > 1
-        button = colour_button("", None if mixed else values[0], lambda c: self._style({key: c}), name)
+        button = colour_button("", None if mixed else values[0], lambda c: self._style({key: c}), name, none)
         if mixed:
             button.setToolTip(f"{name}: mixed")
         return button
@@ -1125,7 +1127,8 @@ class RuleEditor(QGroupBox):
         italic = QToolButton(text="I", checkable=True, checked=bool(rule.get("italic")), toolTip="Italic")
         italic.toggled.connect(lambda on: self.put("italic", on or None))
         form.addRow("Then:", _line(colour_button("Fill", rule.get("fill"), lambda c: self.put("fill", c)),
-                                   colour_button("Text", rule.get("color"), lambda c: self.put("color", c)),
+                                   colour_button("Text", rule.get("color"), lambda c: self.put("color", c),
+                                                 none="as it is"),
                                    bold, italic))
         form.addRow("Line:", _combo(LINE_NAMES, rule.get("line", "none"),
                                     lambda v: self.put("line", None if v == "none" else v)))

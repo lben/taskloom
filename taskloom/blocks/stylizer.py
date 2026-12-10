@@ -25,7 +25,7 @@ from .check_table import ROW, _q, condition, in_range, missing, not_checkable, o
 from .data import _sql_literal
 
 # The settings below take no {{placeholders}}, so Validate sees every value.
-_FIRST_ROWS = fields.Int(required=False, minimum=1, label="Only the first N rows", help=(
+_FIRST_ROWS = fields.Int(required=False, minimum=1, maximum=10_000_000, label="Only the first N rows", help=(
     "Show only this many rows, the first ones, with a note saying how many there are (empty: every row)."),
     examples=["50", "100", "500"])
 _EMPTY_TEXT = fields.Text(default="no rows", label="If the table is empty, show", help=(

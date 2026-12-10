@@ -77,10 +77,6 @@ def test_the_columns_list_names_the_alignment_and_format_set_and_never_a_format_
 
 
 @pytest.mark.invariant("TS-2")
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason=(
-    "bug: the Columns list's Align cell says 'auto' for a column with no alignment set "
-    "(taskloom/editor/stylizer.py:620), where TS-2 shows Taskloom's own value in the form and picture 1 shows left for "
-    "text and right for numbers, as the sample and the style bar do"))
 def test_the_columns_list_shows_taskloom_s_own_alignment_for_a_column_with_none_set(win, qtbot, tmp_path):
     """After a run (the form knows which columns hold numbers): team, a text column, reads left in the Columns list's
     Align; cost, a number column, reads right (numbers go right unless changed)."""

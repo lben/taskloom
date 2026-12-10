@@ -95,9 +95,10 @@ class fields:
     class Int(Field):
         template = True
 
-        def __init__(self, default=None, minimum: int | None = None, **kw):
+        def __init__(self, default=None, minimum: int | None = None, maximum: int | None = None, **kw):
             super().__init__(default=default, **kw)
             self.minimum = minimum
+            self.maximum = maximum
 
         def coerce(self, value):
             if has_placeholders(value):
@@ -107,6 +108,8 @@ class fields:
             value = int(value)
             if self.minimum is not None and value < self.minimum:
                 raise ValueError(f"expected {self.minimum} or more, got {value}")
+            if self.maximum is not None and value > self.maximum:
+                raise ValueError(f"expected {self.maximum} or less, got {value}")
             return value
 
     class Float(Field):
