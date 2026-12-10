@@ -66,7 +66,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import (QAbstractButton, QAbstractSlider, QAbstractSpinBox, QApplication,  # noqa: E402
                                QCheckBox, QComboBox, QFormLayout, QLabel, QLineEdit, QMenu, QSpinBox, QWidget)
 
-from tests.test_paths_editor_editing import menu, select_only, settle  # noqa: E402
+from tests.test_paths_editor_editing import clean, menu, select_only, settle  # noqa: E402
 from tests.test_table_stylizer_editor import (AMBER, BLACK, GREEN, MORE, NOT_HERE, PERCENT, QUICK, RED,  # noqa: E402
                                               body, button, cell_texts, choose, click, column_row, columns_view,
                                               config_of, counting_code, data_table, engine_html, enter, fill_of,
@@ -441,6 +441,7 @@ def test_a_click_on_a_cells_text_or_its_empty_space_selects_its_column(win, qtbo
 
     bar_press(win, "Bold")
     assert config_of(tab) == {"columns": {"team": {"bold": True}}}, config_of(tab)
+    clean(win)
 
 
 # --- row 13: the "no rows" line, the note and beside the table --------------------------------------------------------
@@ -512,6 +513,7 @@ def test_ctrl_and_shift_select_across_a_hidden_column_and_one_the_table_lacks(wi
     assert config_of(tab) == {"columns": {"owner": {"show": False}, "cost": {"bold": False}, "team": {"bold": True},
                                           "status": {"bold": True}},
                               "order": ["team", "owner", "cost", "region", "status"]}, config_of(tab)
+    clean(win)
 
 
 # --- row 13: two columns with different values ------------------------------------------------------------------------
@@ -538,6 +540,7 @@ def test_two_columns_with_different_values_show_mixed_and_one_control_changes_on
                                           "region": {"fill": RED, "bold": True}}}, config_of(tab)
     wait_for(lambda: [fill_of(data_table(win), 1, c) for c in range(2)] == [RED, RED], QUICK,
              lambda: f"the sample's fills: {[fill_of(data_table(win), 1, c) for c in range(3)]}")
+    clean(win)
 
 
 # --- TS-11: the scope widens; every look setting from the bar or More… ------------------------------------------------
@@ -562,10 +565,10 @@ EVERY = {  # scope: (the Scope box's text, More's title, the bar's and More's va
     "body": ("The body", "More for the body",
              {"fill": GREEN, "line": "Strikethrough", "align": "Align right", "font": "Tahoma", "size": 12,
               "case": "Capitalize Each Word", "letter_spacing": 3, "line_height": 18, "valign": "top",
-              "padding": {"top": 3, "right": 4, "bottom": 5, "left": 6}},
+              "padding": {"top": 3, "right": 4, "bottom": 7, "left": 6}},
              {"fill": GREEN, "color": BLACK, "bold": True, "line": "strikethrough", "align": "right", "font": "Tahoma",
               "size": 12, "italic": True, "case": "capitalize", "letter_spacing": 3, "line_height": 18,
-              "valign": "top", "padding_top": 3, "padding_right": 4, "padding_bottom": 5, "padding_left": 6}),
+              "valign": "top", "padding_top": 3, "padding_right": 4, "padding_bottom": 7, "padding_left": 6}),
     "table": ("The whole table", "More for the whole table",
               {"fill": RED, "line": "Underline", "align": "Align centre", "font": "Courier New", "size": 14,
                "case": "UPPERCASE", "letter_spacing": 1, "line_height": 19, "valign": "bottom",
@@ -635,6 +638,7 @@ def test_every_look_setting_is_set_from_the_bar_or_more_for_each_scope(win, qtbo
     r, c, fill = SHOWS[scope]
     wait_for(lambda: fill_of(data_table(win), r, c) == fill, QUICK,
              lambda: f"the sample's cell ({r}, {c}) is filled {fill_of(data_table(win), r, c)}, not {fill}")
+    clean(win)
 
 
 @pytest.mark.invariant("TS-11")
@@ -650,6 +654,7 @@ def test_the_scope_widened_to_the_stripes_fills_every_second_row(win, qtbot, tmp
     assert config_of(tab) == {"stripes": {"fill": GREEN}}, config_of(tab)
     wait_for(lambda: fill_of(data_table(win), 2, 0) == GREEN and fill_of(data_table(win), 1, 0) != GREEN, QUICK,
              lambda: f"the rows' fills: {[fill_of(data_table(win), r, 0) for r in (1, 2, 3)]}")
+    clean(win)
 
 
 # --- TS-13 through the bar and More… ----------------------------------------------------------------------------------
@@ -692,6 +697,7 @@ def test_the_bars_number_format_and_quick_buttons_change_the_clicked_columns_for
     percent = [re.escape(PERCENT).replace(r"\{\}", "{}").format(n) for n in (r"9[56](\.\d+)?", r"50(\.0+)?")]
     wait_for(lambda: all(re.fullmatch(p, t) for p, t in zip(percent, column_texts(win, "share"))), QUICK,
              lambda: f"%: share shows {column_texts(win, 'share')}")
+    clean(win)
 
 
 @pytest.mark.invariant("TS-11")
@@ -757,6 +763,7 @@ def test_more_sets_every_number_format_setting_of_a_clicked_column(win, qtbot, t
     assert written["share"] == {"number": {"format": "percent", "percent": "hundred", "decimals": 1}}, written
     assert written["weight"] == {"number": {"format": "custom", "custom": "{:,.2f} kg"}}, written
     assert written["when"] == {"number": {"format": "date", "date": "8 Dec 2026", "time": True}}, written
+    clean(win)
 
 
 # --- TS-11: the right-click menu --------------------------------------------------------------------------------------
@@ -775,6 +782,7 @@ def test_the_right_click_menu_selects_the_column_and_adds_a_rule_for_it(win, qtb
     assert [rule["columns"] for rule in config_of(tab).get("rules", [])] == [["region"]], config_of(tab)
     assert len(rule_items(win)) == 1, rule_items(win)
     assert rule_box(win).title() == "Rule 1 of 1"
+    clean(win)
 
 
 @pytest.mark.invariant("TS-11")
@@ -810,6 +818,7 @@ def test_hide_this_column_hides_it_and_the_last_column_shown_cannot_be_hidden(wi
     win.message_boxes.clear()  # (refused, maybe saying so)
     assert config_of(tab) == before and ticked(win, "team"), config_of(tab)
     assert grid(win)[0] == ["team"], grid(win)[0]
+    clean(win)
 
 
 @pytest.mark.invariant("TS-11")
@@ -824,6 +833,7 @@ def test_clear_the_look_keeps_only_the_header_text_and_show(win, qtbot, tmp_path
     assert config_of(tab) == {"columns": {"team": {"header": "Team"}, "region": {"fill": AMBER}},
                               "rules": [rule]}, config_of(tab)
     wait_for(lambda: fill_of(data_table(win), 1, 0) != GREEN, QUICK, "team is still filled green")
+    clean(win)
 
 
 # --- row 13: each change one step of Undo and Redo --------------------------------------------------------------------
@@ -869,6 +879,7 @@ def test_each_change_from_the_bar_more_and_the_menu_is_one_step_of_undo_and_redo
         redo.trigger()
         settle()
         assert tab.doc.data == expected, "a Redo did not go forward exactly one change"
+    clean(win)
 
 
 # --- row 13: the same change in the form gives the same flow file -----------------------------------------------------
@@ -948,6 +959,7 @@ def test_a_styled_column_missing_after_a_rerun_is_kept_and_clicks_style_the_new_
     selects(win, ["team"], "a click on team after the re-run")
     bar_press(win, "Bold")
     assert config_of(tab) == {"columns": {"cost": {"bold": True}, "team": {"bold": True}}}, config_of(tab)
+    clean(win)
 
 
 @pytest.mark.invariant("TS-11")
@@ -980,6 +992,7 @@ def test_columns_renamed_or_reordered_between_runs_are_found_by_name(win, qtbot,
     bar_press(win, "Bold")
     assert config_of(tab) == {"columns": {"team": {"fill": GREEN}, "runs": {"bold": True},
                                           "run_count": {"bold": True}}}, config_of(tab)
+    clean(win)
 
 
 # --- row 13: scrolled sideways then clicked ---------------------------------------------------------------------------
@@ -1006,6 +1019,7 @@ def test_a_click_after_scrolling_the_sample_sideways_selects_the_column_under_it
     selects(win, [names[-2]], "a click on the last but one, scrolled sideways")
     bar_press(win, "Bold")
     assert config_of(tab) == {"columns": {names[-2]: {"bold": True}}}, config_of(tab)
+    clean(win)
 
 
 # --- row 13: Ctrl + over the sample -----------------------------------------------------------------------------------
@@ -1077,6 +1091,7 @@ def test_a_click_while_a_run_is_going_selects_and_styles_the_column(win, qtbot, 
     wait_for_grid(win, lambda g: [r[0] for r in g] == ["run", "2", "2", "2"], "run 2's table does not show")
     assert config_of(tab) == {"columns": {"team": {"bold": True}}}, config_of(tab)
     assert first_char(data_table(win), 1, 1).font().bold(), "team is not bold in run 2's table"
+    clean(win)
 
 
 # --- row 13: no mark of the selection in the output -------------------------------------------------------------------
