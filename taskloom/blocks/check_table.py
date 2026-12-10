@@ -25,6 +25,7 @@ EXAMPLES = 5  # the example rows (or values) a failing check shows
 NUMBER = r"[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?"  # as Python and SQL write numbers
 DATE, TIME = "[0-9]{4}-[0-9]{2}-[0-9]{2}", "[0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]+)?)?"
 ROW = "file_row_number"  # (DuckDB's: a row's place in the Parquet file, from 0)
+RESULTS = {"check": pl.String, "outcome": pl.String, "rows": pl.Int64, "details": pl.String}  # the results table
 # The table's summary in the run history, e.g. "table: 1,234 rows × 5 columns; results: ...": the row count this block
 # passed on in an earlier run, as Run history shows it (engine._summary, Table.summary).
 PASSED_ON = re.compile(r"(?:^|; )table: ([\d,]+) rows ×")
@@ -156,7 +157,7 @@ class CheckTable(Block):
                    "table's file, so tables of millions of rows are fine.")
     category = "Checks"
     inputs = {"table": ports.Table()}
-    outputs = {"table": ports.Table(), "results": ports.Table()}
+    outputs = {"table": ports.Table(), "results": ports.Table(columns=tuple(RESULTS))}
     config = {
         "row_count": fields.Bool(default=False, label="Row count", help=(
             "Ticked: the table has at least At least rows and/or at most At most rows.")),
@@ -317,8 +318,7 @@ class CheckTable(Block):
                     ctx.log(f"{name}: failed: {details}", "ERROR")
                     failures.append(f"{name}: {details}")
                 rows.append((name, outcome, broken, details))
-        results = Table.from_frame(pl.DataFrame(rows, schema={"check": pl.String, "outcome": pl.String,
-                                                              "rows": pl.Int64, "details": pl.String}, orient="row"),
+        results = Table.from_frame(pl.DataFrame(rows, schema=RESULTS, orient="row"),
                                    ctx.new_path("results.parquet"))
         if failures:
             raise Failed("\n".join(failures), results=results)

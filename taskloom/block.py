@@ -50,6 +50,10 @@ class ports:
     class Table(Port):
         kind = "table"
 
+        def __init__(self, *args, columns: tuple[str, ...] = (), **kwargs):
+            super().__init__(*args, **kwargs)
+            self.columns = tuple(columns)  # an output's columns when the block knows them before it runs
+
 
 class fields:
     """Config field types. The editor builds the properties panel from these."""
@@ -61,6 +65,8 @@ class fields:
         template = False
         # Emptying its box in Properties is refused, coerce("") saying why, instead of setting it back to its default.
         never_empty = False
+        # Set in its block's own form in Properties (e.g. the Table Stylizer's), not on a row of its own.
+        own_panel = False
 
         def __init__(self, default=None, required: bool | None = None, help: str = "", label: str = "",
                      examples=(), only_if: dict | None = None, writes: bool = False):

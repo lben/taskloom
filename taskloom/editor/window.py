@@ -981,7 +981,7 @@ class MainWindow(QMainWindow):
     def _on_block_selected(self, tab: FlowTab, block_id, chosen=True):
         if tab is not self.current:
             return
-        self.properties.show_block(tab.doc, block_id)
+        self.properties.show_block(tab.doc, block_id, tab.block_info)
         if block_id is not None and chosen:  # (an edit on Parameters or Flow stays on that tab)
             self.right_tabs.setCurrentWidget(self.properties)
         self.log.set_filter(block_id)
@@ -1742,6 +1742,8 @@ class MainWindow(QMainWindow):
         tab.scene.show_result(block, info)
         if tab is self.current and block in tab.scene.selected_block_ids():
             self.preview.show_outputs(block, tab.block_info[block], block in tab.scene.old)
+        if tab is self.current:
+            self.properties.show_results(tab.block_info)
 
     def _needs_you(self, block: str, info: dict) -> dict:
         """A block's result `info` as it shows (RL-15): one that needs you, or one a crash ended while it (or an item

@@ -368,3 +368,7 @@ class TableStylizer(Block):
         frame = (table.scan().head(first) if first else table.scan()).collect()
         marks = _marks(frame, settings, ctx.new_path("rules")) if settings["rules"] and frame.height else {}
         return {"html": Html(styled_table(frame.select(shown), settings, marks, table.num_rows))}
+
+
+for _field in TableStylizer.config.values():
+    _field.own_panel = True  # (Properties shows the Stylizer's own form: taskloom/editor/stylizer.py)
