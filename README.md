@@ -65,7 +65,7 @@ edges:
 | Logic | If, Python Code, Wait, Ask User, Loop (blocks once per item), Splitter and Merger (lines side by side) |
 | Files | Copy, Move and Delete Files, on this computer, on network folders or on servers over SSH |
 | Servers | SSH Command, Start and Stop Remote Process, Health Check, Remote Extract, API Request, Session (cookies) |
-| Reports | Chart, HTML Template, To Excel (with a native Excel chart) |
+| Reports | Chart, HTML Template, Table Stylizer (a table styled for email), To Excel (with a native Excel chart) |
 | Email | Send Email (made for desktop Outlook, with a plain-text version and attachments) |
 | Debug | Inspect: shows the data passing through, also as Markdown, pictures and Mermaid diagrams |
 
