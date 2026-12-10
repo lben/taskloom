@@ -1441,13 +1441,14 @@ the selection. Its **Scope** says what you are styling (`Column: Success %`,
 selection. The bar has Fill, Text colour, Bold, Line (underline or strikethrough) and Align
 left, centre and right; on a number or date column also the number format and Excel's quick
 buttons: $, %, 1,000 (thousands separator), .0→.00 (one more decimal) and .00→.0 (one
-fewer). Pointing at Fill or Text colour names its colour, or says `as the table` when the
-selection sets none. **More…** opens every other setting for the same selection. Right-click
-the sample for **Add a rule for this column…**, **Hide this column**, **Clear the look of**
-the column (its header text and Show stay), or to select the header row, the body, the
-stripes or the whole table. The bar, More… and the menu change the same settings as the form
-(its Table settings, Columns, Rules and Rows); each change is one step of Undo (Ctrl+Z), and
-the email carries no mark of what was selected.
+fewer). Pointing at Fill or Text colour names the colour the selection shows, Taskloom's own
+look included: `none` for no fill, `as the table` for no text colour, `mixed` when the
+selected columns differ. **More…** opens every other setting for the same selection.
+Right-click the sample for **Add a rule for this column…**, **Hide this column**, **Clear
+the look of** the column (its header text and Show stay), or to select the header row, the
+body, the stripes or the whole table. The bar, More… and the menu change the same settings
+as the form (its Table settings, Columns, Rules and Rows); each change is one step of Undo
+(Ctrl+Z), and the email carries no mark of what was selected.
 
 **What you can set**, for the whole table, the header row, the body or a column (a colour is
 written `#rrggbb`):
