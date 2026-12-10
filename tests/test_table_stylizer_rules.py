@@ -309,6 +309,56 @@ def test_a_number_rule_on_a_column_that_arrived_as_text_fails_the_run_naming_the
     assert duckdb_says in said, f"Check Table's DuckDB message {duckdb_says!r} is not in the Stylizer's: {said!r}"
 
 
+# A table with no rows: job and status are text columns, amount a number column.
+NO_ROWS = {"type": "logic.python", "config": {"inputs": [], "outputs": ["table"], "code": (
+    'table = pl.DataFrame(schema={"job": pl.String, "status": pl.String, "amount": pl.Float64})\n')}}
+
+
+@pytest.mark.invariant("TS-3")
+@pytest.mark.parametrize("kind", list(TEXT_RULES))
+def test_a_number_rule_on_a_text_column_of_an_empty_table_fails_the_run_as_on_a_table_with_rows(env, home, kind):
+    """TS-3 (a rule's line gives the same answer as Check Table for the same data; a number rule on a column whose
+    values are text fails the run, as Check Table does, naming the rule and the column), on a table with no rows: as
+    on the table with rows above, `taskloom run` fails; the Stylizer's error names rule 2, its kind and the column
+    status, with what DuckDB said, as Check Table says it for the same line on the same empty table."""
+    extra, line = TEXT_RULES[kind]
+    blocks = {"data": NO_ROWS,
+              "stylize": stylizer(rules=[{"columns": ["job"], "kind": "is_not_empty", "bold": True},
+                                         {"columns": ["status"], "kind": kind, **extra, "fill": RED}]),
+              "check": check_table(line)}
+    result = env.taskloom("run", write_flow(env.root / "flow.yaml", blocks,
+                                            ["data.table -> stylize.table", "data.table -> check.table"]))
+    run_id, status = env.last_run()
+    errors = errors_of(home, run_id)
+    checked = errors.get("check", "")
+    assert "is not a condition DuckDB can check on this table: " in checked, (
+        f"Check Table does not refuse {line!r} on the empty table: {errors}")
+    assert result.returncode != 0 and status == "failed", (
+        f"the run did not fail ({status}): {result.stdout[-1500:]}{result.stderr[-1500:]}")
+    said = errors.get("stylize", "")
+    assert re.search(rf"\brule 2\b.*\b{kind}\b", said) and "status" in said, (
+        f"the Stylizer's error does not name rule 2 ({kind}) and the column status: {errors}")
+    duckdb_says = checked.split("check on this table: ", 1)[1].strip()
+    assert duckdb_says in said, f"Check Table's DuckDB message {duckdb_says!r} is not in the Stylizer's: {said!r}"
+
+
+@pytest.mark.invariant("TS-3")
+def test_rules_that_are_valid_on_the_columns_of_an_empty_table_let_the_run_succeed_showing_no_rows(env, home):
+    """TS-3 (a rule is checked on an empty table as on any other) with TS-7 (a table with no rows shows its header and
+    "no rows"): on the same empty table, rules valid on its columns (above on the number column amount; is one of, is
+    empty and a condition written by hand on the text column status; a whole-row rule): the run succeeds and the Html
+    shows the header row and the one line "no rows"."""
+    rules = [{"columns": ["amount"], "kind": "above", "a": 95, "fill": MARK},
+             {"columns": ["status"], "kind": "is_one_of", "values": ["late", "lost"], "fill": OTHER},
+             {"columns": ["status"], "kind": "is_empty", "bold": True},
+             {"columns": ["status"], "kind": "sql", "sql": "\"status\" LIKE 'l%' AND \"amount\" < 10", "italic": True},
+             {"columns": ["amount"], "row": True, "kind": "below", "a": 80, "fill": RED}]
+    grid = Grid(styled(env, home, NO_ROWS, rules=rules))
+
+    assert grid.names == ["job", "status", "amount"], grid.names
+    assert [[c["text"].strip() for c in row] for row in grid.body] == [["no rows"]], grid.body
+
+
 # --- combinations row 3: two rules on one cell, three columns, a whole row, the order -----------------------------------
 
 def style_of(cell) -> dict:

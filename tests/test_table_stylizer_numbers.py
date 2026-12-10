@@ -258,6 +258,41 @@ def test_a_custom_number_format_gives_pythons_own_text_where_no_rounding_tie_is_
     assert not wrong, "\n".join(wrong)
 
 
+# (a custom format with Python's # (its alternate form), and values: whole numbers, a column of ints, or floats; none
+# where rounding half up on the number as written and Python's rounding of the binary number differ)
+ALTERNATE = [
+    ("{:#}", [5, 0, 1234, -7]), ("{:#} u", [5, 0]), ("{:#,}", [1234, 5]), ("{:#10}", [5, -7]), ("{:#010}", [5, -7]),
+    ("{:+#}", [5, 0]), ("{:#d}", [5, 0]), ("{:#,d}", [1234]), ("{:#f}", [5]), ("{:#.2f}", [5, 0]),
+    ("{:#.0f}", [5, 1234]), ("{:#e}", [5]), ("{:#.0e}", [100]), ("{:#g}", [100, 0]), ("{:#.0%}", [1]),
+    ("{:#}", [2.5, 5.0, 0.0, 1e20]), ("{:#} u", [2.5, 5.0]), ("{:#,}", [1234.5]), ("{:#10}", [2.5]),
+    ("{:+#}", [2.5, 0.0]), ("{:#.3}", [1234.0, 100.0, 2.5]), ("{:#.0}", [100.0, 5.0]), ("{:#f}", [2.5]),
+    ("{:#.0f}", [5.0, 100.0]), ("{:#.2f}", [2.5, -7.0]), ("{:#e}", [2.5]), ("{:#.0e}", [100.0, 0.0]),
+    ("{:#g}", [100.0, 2.5]), ("{:#.3g}", [1234.0, 0.25]), ("{:#.0g}", [100.0]), ("{:#%}", [0.5]),
+    ("{:#.0%}", [0.5]), ("{:#E}", [2.5]), ("{:#G}", [100.0]), ("{:#F}", [2.5]),
+]
+
+
+@pytest.mark.invariant("TS-13")
+def test_a_custom_number_format_with_pythons_hash_gives_pythons_own_text_on_whole_numbers_and_floats(env, home):
+    """TS-13 (Custom: a number format written as in Python): Python's # (alternate form) with no type, with a type
+    (d, f, e, g, %, capitals) and with text, a width, zero padding, a sign or a thousands separator, on a column of
+    whole numbers and on a column of floats, gives the text Python's own format gives: {:#} u on 5 and 0 gives "5 u"
+    and "0 u" (an int has no decimal point to keep), on 2.5 "2.5 u"; {:#.0f} on 5 gives "5." and {:#g} on 100 gives
+    "100.000", as Python writes them. Validate accepts each (the run starts)."""
+    assert "{:#} u".format(5) == "5 u" and "{:#.0f}".format(5) == "5." and "{:#g}".format(100) == "100.000"
+    rows = max(len(values) for _, values in ALTERNATE)
+    names = [f"c{i}" for i in range(len(ALTERNATE))]
+    grid = formatted(env, home, {n: (values * rows)[:rows] for n, (_, values) in zip(names, ALTERNATE)},
+                     {n: {"format": "custom", "custom": spec} for n, (spec, _) in zip(names, ALTERNATE)})
+
+    wrong = []
+    for name, (spec, values) in zip(names, ALTERNATE):
+        written = texts(grid.cells(name))[:len(values)]
+        wrong += [f"{spec} on {v!r}: {got!r}, Python gives {spec.format(v)!r}" for v, got in zip(values, written)
+                  if got != spec.format(v)]
+    assert not wrong, "\n".join(wrong)
+
+
 CUSTOM_DATES = {  # column: (date_custom, the value as a Python expression, its text)
     "with_time": ("{:%d %b %Y, %H:%M}", "datetime.datetime(2026, 12, 8, 14, 5)", "08 Dec 2026, 14:05"),
     "without_time": ("{:%d %b %Y}", "datetime.date(2026, 12, 8)", "08 Dec 2026"),

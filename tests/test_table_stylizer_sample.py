@@ -34,9 +34,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtGui import QFont, QImage, QTextDocument  # noqa: E402
 
-from tests.table_stylizer_output import MAIL, html_of, python_table, stylizer, write_flow  # noqa: E402
+from tests.table_stylizer_output import MAIL, html_of, python_table, read, stylizer, write_flow  # noqa: E402
 from tests.test_paths_editor_editing import clean, select_only, settle  # noqa: E402
-from tests.test_table_stylizer_editor import data_table, opened, run_now, sample, text_of  # noqa: E402
+from tests.test_table_stylizer_editor import (FIRST, data_table, fills, opened, run_now, sample,  # noqa: E402
+                                             text_of, wait_for_grid)
 from tests.test_table_stylizer_look import BASIC, EVERYTHING  # noqa: E402
 
 READY = 10  # seconds for a selected Stylizer's sample to show its table (how fast is TS-4's, in the editor tests)
@@ -685,3 +686,39 @@ def test_where_scopes_cross_the_sample_holds_the_emails_page(env, smtp, win, qtb
     problems = sample_and_email(win, qtbot, smtp, env.root / "crossings.yaml", CROSSINGS)
 
     assert not problems, "\n".join(problems)
+
+
+# --- a rule that reads the whole table: the sample marks what the email marks ----------------------------------------
+
+MARKED = "#abcdef"  # a fill no look of Taskloom's has
+
+
+@pytest.mark.invariant("TS-5")
+def test_a_rule_that_reads_the_whole_table_marks_in_the_sample_what_it_marks_in_the_email(
+        env, smtp, win, qtbot, monkeypatch):
+    """TS-5 (the sample and the email agree): n holds 1 to 60; rule 1, written by hand, fills the cell of the largest n
+    of the table the rules see ("n" = (SELECT max("n") FROM shown)). Run from the editor into Send Email: the email
+    fills row 60 only. The Stylizer selected, its sample shows the first 50 rows, n 1 to 50, and fills of them what
+    the email fills: none."""
+    monkeypatch.setenv("TASKLOOM_HOME", str(env.home))  # (the `win` fixture's Taskloom folder)
+    rule = {"columns": ["n"], "kind": "sql", "sql": '"n" = (SELECT max("n") FROM shown)', "fill": MARKED}
+    blocks = {"manual": {"type": "trigger.manual"}, "data": python_table("table = pl.DataFrame({'n': range(1, 61)})"),
+              "stylize": stylizer({"rules": [rule]}), "mail": MAIL}
+    edges = ["manual.start -> data.after", "data.table -> stylize.table", "stylize.html -> mail.body"]
+    tab = opened(win, write_flow(env.root / "flow.yaml", blocks, edges), select=None)
+    run_now(win, qtbot, tab)
+    assert tab.runs[-1].status == "success", win.log.text.toPlainText()[-3000:]
+    assert len(smtp.messages) == 1, f"{len(smtp.messages)} emails sent"
+    email = read(html_of(smtp.messages[0]))
+    assert [c.text for c in email.column("n")] == [str(i) for i in range(1, 61)], email.texts()[:3]
+    in_email = [i for i, c in enumerate(email.column("n"), 1) if c.style.get("background-color") == MARKED]
+    assert in_email == [60], f"the email fills rows {in_email}"
+
+    select_only(tab, "stylize")
+    wait_for_grid(win, lambda g: [r[0] for r in g] == ["n", *map(str, range(1, FIRST + 1))],
+                  f"the sample does not show n 1 to {FIRST}")
+    in_sample = [i for i, f in enumerate(fills(win, "n"), 1) if f == MARKED]
+
+    assert in_sample == [r for r in in_email if r <= FIRST], (
+        f"of the {FIRST} rows it shows, the sample fills rows {in_sample}; the email fills rows {in_email}")
+    clean(win)
