@@ -62,7 +62,9 @@ rows:
     them, and otherwise "Run the flow once to see your data here". Ctrl + does not zoom it: it shows the email's real
     size.
   TS-5: >-
-    The sample and the email agree. The block writes only styles from a fixed list. The editor's sample shows every
+    The sample and the email agree. One exception: a condition written by hand that reads other rows (a subquery or a
+    window, such as the highest value) is worked out in the sample on the rows it shows, and a note under the sample
+    says so, as the email may mark other rows. The block writes only styles from a fixed list. The editor's sample shows every
     item on the list; caniemail's published tables show every item for classic Outlook and for Outlook.com, which
     stands in for new Outlook; a test checks every output against the list. Nobody opens real Outlook before the
     release, so this row is amber in the proof and says why. Dashed, dotted and double borders have no published
