@@ -90,6 +90,18 @@ found:
     found_by: mutation testing
     fixed_in: a09575a
     guarded_by: tests/test_table_stylizer_invalid.py::test_only_the_first_n_rows_of_the_wrong_type_shows_in_the_form_as_unset
+  - what: "Rules were not checked on a table with no rows, in the run or in the sample, so a number rule on a text column of an empty table let the run succeed and Properties showed nothing of it, where with rows the run fails naming the rule and the column, as Check Table fails on the same empty table (TS-3); now a rule is checked on an empty table as on any other: such a rule fails the run and shows in Properties naming the rule, and rules valid on the table's columns still let the run succeed, showing \"no rows\" (tests/test_table_stylizer_sample.py::test_a_number_rule_on_a_text_column_shows_its_error_with_an_empty_table_as_with_rows and tests/test_table_stylizer_rules.py::test_rules_that_are_valid_on_the_columns_of_an_empty_table_let_the_run_succeed_showing_no_rows guard those)."
+    found_by: the third reviewer
+    fixed_in: b8f0f2a
+    guarded_by: tests/test_table_stylizer_rules.py::test_a_number_rule_on_a_text_column_of_an_empty_table_fails_the_run_as_on_a_table_with_rows
+  - what: "The sample worked the rules out on its 50 rows only, so a condition that reads the whole table (\"n\" = (SELECT max(\"n\") FROM shown), n holding 1 to 60) filled row 50 in the sample where the email fills row 60 (TS-5); now the sample's rules see the rows the run's rules see, worked out in DuckDB in the same closed connection, and only the display keeps to 50 rows."
+    found_by: the third reviewer
+    fixed_in: b8f0f2a
+    guarded_by: tests/test_table_stylizer_sample.py::test_a_rule_that_reads_the_whole_table_marks_in_the_sample_what_it_marks_in_the_email
+  - what: "A custom number format with Python's # and no type wrote a whole number with a point ({:#} on 5 gave 5., {:#,} on 1234 gave 1,234.), where Python writes 5 and 1,234, as # adds an int nothing (TS-13); now a whole number is written as Python writes an int, with # or without it."
+    found_by: the third reviewer
+    fixed_in: 1736b94
+    guarded_by: tests/test_table_stylizer_numbers.py::test_a_custom_number_format_with_pythons_hash_gives_pythons_own_text_on_whole_numbers_and_floats
 lighter:
   - "Nobody opens real Outlook before the release: what the email shows there rests on caniemail's published tables for classic Outlook and Outlook.com, and dashed, dotted and double borders have no entry there."
   - "The sample is read as pixels, offscreen, as Qt draws it on the test's system; what it cannot show (mso-line-height-rule, the tr, th and td tags, cellpadding) is checked in the HTML only."
