@@ -18,9 +18,9 @@ import polars as pl
 from ..block import Block, fields, ports, setting_label
 from ..engine import Failed
 from ..params import without_comments
-from ..report import (DATE_CODES, DATE_FORMATS, FONTS, LINES, MARKS, NUMBER_SPEC, SIDES, Html, shown_number,
-                      styled_table)
-from .check_table import ROW, _q, condition, not_checkable
+from ..report import (DATE_CODES, DATE_FORMATS, FONTS, LINES, MARKS, NUMBER_SPEC, SIDES, Html, cell_text,
+                      shown_number, styled_table)
+from .check_table import ROW, _q, condition, in_range, missing, not_checkable, one_of
 from .data import _sql_literal
 
 # The settings below take no {{placeholders}}, so Validate sees every value.
@@ -130,6 +130,10 @@ def _number_spec(text: str, spec: str):
     if int(found["precision"] or 0) > 10 or int(found["width"] or 0) > 40 or found["type"] == "d" and found[
             "precision"]:
         return f"{text!r}: at most 10 decimals (d none) and a width of at most 40"
+    try:  # (Python's own format() says what else it refuses, e.g. z with d)
+        cell_text(-1.5, {"number": {"format": "custom", "custom": "{:" + spec + "}"}})
+    except ValueError as e:
+        return f"{text!r}: {e}"
 
 
 def _date_spec(text: str, spec: str):
@@ -187,21 +191,27 @@ def _sql_value(v) -> str:
     return repr(v) if _is_number(v) else _sql_literal(v)
 
 
-def _beyond(sign: str, key: str):
-    """The line comparing a column with the rule's number `key` (a or b): sign, or sign= when that end is included."""
-    return lambda c, rule: f"{c} {sign}{'=' if rule.get(f'{key}_in') else ''} {_sql_value(rule[key])}"
+def _range(low: str | None, high: str | None):
+    """The line of a rule whose number `low` (a or b) is its lower end and `high` its upper end (None: none), each end
+    included when the rule ticks it."""
+    def line(c: str, rule: dict) -> str:
+        ends, included = zip(*[(None, False) if key is None else (_sql_value(rule[key]), bool(rule.get(f"{key}_in")))
+                                for key in (low, high)])
+        return in_range(c, *ends, *included)
+    return line
 
 
-_EMPTY = "{0} IS NULL OR trim(CAST({0} AS VARCHAR)) = ''"  # (only spaces are empty too, as Check Table's empty text)
-# A rule's SQL line on one column (its name quoted), from what the rule picks; the values the kind needs.
+# A rule's SQL line on one column (its name quoted), from what the rule picks, by Check Table's own builders (an empty
+# cell: null, or a text of only spaces, as Check Table counts it with "Count empty text as missing"); the values the
+# kind needs.
 _LINES = {
-    "above": (_beyond(">", "a"), ("a",)),
-    "below": (_beyond("<", "a"), ("a",)),
-    "between": (lambda c, rule: f"{_beyond('>', 'a')(c, rule)} AND {_beyond('<', 'b')(c, rule)}", ("a", "b")),
+    "above": (_range("a", None), ("a",)),
+    "below": (_range(None, "a"), ("a",)),
+    "between": (_range("a", "b"), ("a", "b")),
     "equal_to": (lambda c, rule: f"{c} = {_sql_value(rule['a'])}", ("a",)),
-    "is_empty": (lambda c, rule: _EMPTY.format(c), ()),
-    "is_not_empty": (lambda c, rule: f"NOT ({_EMPTY.format(c)})", ()),
-    "is_one_of": (lambda c, rule: f"{c} IN ({', '.join(_sql_value(v) for v in rule['values'])})", ("values",)),
+    "is_empty": (lambda c, rule: missing(c, True), ()),
+    "is_not_empty": (lambda c, rule: f"NOT ({missing(c, True)})", ()),
+    "is_one_of": (lambda c, rule: one_of(c, [_sql_value(v) for v in rule["values"]]), ("values",)),
     "sql": (lambda c, rule: rule["sql"], ("sql",)),
 }
 _CHANGES = ("fill", "color", "bold", "italic", "line")  # what a rule changes on a cell
@@ -355,6 +365,8 @@ class TableStylizer(Block):
         if not isinstance(columns, dict):
             found.append(f"{label('columns')}: {columns!r} is not a map of the columns' names to their settings")
         else:
+            found += [f"{label('columns')}: {name!r} is not a column name: write it as a text" for name in columns
+                      if not isinstance(name, str)]
             found += [f"{label('columns')}: {name}: {why}" for name, column in columns.items()
                       for why in _map_problems(column, _COLUMN)]
         if why := _names(config["order"]):

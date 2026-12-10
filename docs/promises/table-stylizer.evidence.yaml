@@ -21,7 +21,9 @@ TS-2:
     name before Arial's, sizes in px, the borders pattern of _drawn, then each side's border), _content changes the
     case and keeps a value on one line, and _styled_cell writes a column's width. Validate's tables _LOOK, _LEVELS and
     _COLUMN (taskloom/blocks/stylizer.py) take exactly these settings and ranges. In the form,
-    StylizerEditor._look (taskloom/editor/stylizer.py) shows TABLE_LOOK's value where a setting is unset.
+    StylizerEditor._look (taskloom/editor/stylizer.py) shows TABLE_LOOK's value where a setting is unset;
+    form_settings and _maps_in read a map or list written as something else as unset, and _spin, _tick, _combo and
+    colour_button show a value of another type as unset, the flow left as written and its error line naming it.
   not_green: >-
     Each setting is tried alone and against the scope over it, with values the tests pick; not every value of each
     range nor every pair of settings. How Outlook draws the cells rests on TS-5.
@@ -31,8 +33,10 @@ TS-3:
     shows it) and lets a later rule update an earlier one's mark, so the lower rule wins; rule_results runs each
     rule's line from _LINES through check_table.condition (taskloom/blocks/check_table.py), the code CheckTable's
     _conditions runs, with DuckDB on the values written to a Parquet file, and turns a DuckDB error into a failure
-    naming the rule (_where) and the column through check_table.not_checkable; _EMPTY is the only line meeting an
-    empty cell among the picked kinds' lines, as a comparison with an empty cell is not true. In the editor,
+    naming the rule (_where) and the column through check_table.not_checkable. _LINES builds its lines with Check
+    Table's own builders, check_table.missing, one_of and in_range, which its missing values and values checks use
+    too, so there is one copy of each; missing is the only line meeting an empty cell among the picked kinds' lines,
+    as a comparison with an empty cell is not true. In the editor,
     StylizerEditor._rules_box and _reorder (taskloom/editor/stylizer.py) drag rules into order, sentence and
     check_table_lines write the sentence and the line under it, and RuleEditor._edit_sql turns the rule into a sql
     one holding that line.
@@ -70,7 +74,9 @@ TS-6:
     TableStylizer.problems (taskloom/blocks/stylizer.py) runs _map_problems, which refuses an unknown key, over
     _LEVELS, _COLUMN and _NUMBER, and _rule_problems over each rule: _colour (#rrggbb), _whole ranges, _font (FONTS or
     letters, digits, spaces and hyphens, not system-ui), _one_of for the offered formats, _custom_check with
-    _number_spec and _date_spec for custom formats; flow.validate calls it, before every run too. report._content and
+    _number_spec and _date_spec for custom formats, and a column named by something other than a text; flow.validate
+    calls it, before every run too. Properties' error line (PropertiesPanel.__init__, taskloom/editor/panels.py) shows
+    its text as written, never as markup. report._content and
     report.cell_text (taskloom/report.py) escape every text written (cells, header texts, the empty-table text, a
     currency symbol, the text around a custom field); a column's name goes in as a header text.
   not_green: >-
@@ -82,8 +88,9 @@ TS-7:
     report.cell_text (taskloom/report.py) gives an empty text for a missing value; report.styled_table writes one cell
     across the shown columns with empty_text when there are no rows, and the note "Showing N of M rows." when the
     table has more rows than written; TableStylizer.run (taskloom/blocks/stylizer.py) writes every row unless
-    first_rows is set (off by default, _FIRST_ROWS); _shown and _placed in taskloom/blocks/reports.py, which HTML
-    Template uses, leave an Html as it is, so their 500-row cut applies to tables only.
+    first_rows is set (off by default, _FIRST_ROWS, which takes no placeholder: fields.Int.coerce in
+    taskloom/block.py refuses one in a setting that takes none); _shown and _placed in taskloom/blocks/reports.py,
+    which HTML Template uses, leave an Html as it is, so their 500-row cut applies to tables only.
   not_green: >-
     Empty cells are tried in the column types the tests name; 10,000 rows and 50 columns are written in bounded time
     and size, larger tables are not tried.
@@ -109,7 +116,8 @@ TS-10:
     _shown and _in_table (taskloom/blocks/stylizer.py) fail the run naming Columns, Order or the rule (Rules, rule n
     and its kind) with the missing columns and the table's own; settings are keyed by the data's column name. In the
     editor, _for_table (taskloom/editor/stylizer.py) leaves such settings out of the sample only, and
-    StylizerEditor._column_row and _rules_box show them, kept, as "not in this table".
+    StylizerEditor._listed, _column_row and _rules_box show them, kept, as "not in this table" (an order's name too,
+    which _move keeps).
   not_green: >-
     Tried with a missing column in a header text, a column's look, the order and a rule, and with columns renamed and
     reordered between runs; not every setting a column can hold.
@@ -128,11 +136,14 @@ TS-13:
   enforced: >-
     report._number (taskloom/report.py) works on Decimal(repr(value)), rounding half up or cutting in a local context
     (_figure, _fixed), with _currency, _custom_number, the MARKS and the PERCENT forms; _dated and DATE_FORMATS write
-    dates with DATE_CODES' English names; shown_number gives the rules the number the text shows (shown_values in
-    taskloom/blocks/stylizer.py). Validate's _NUMBER, _number_spec (NUMBER_SPEC; types f, e, g, %, d and capitals; d
-    with no decimals) and _date_spec (only DATE_CODES), through _custom_check (one field, no name, no conversion),
-    refuse the rest saying why. In the editor, _number_bar and _quick (taskloom/editor/stylizer.py) give the quick
-    buttons, _number_rows the More… rows, and value_text shows a rule's values in the column's format.
+    dates with DATE_CODES' English names; a custom f, e, g or % with no precision has Python's 6 (_custom_number);
+    shown_number gives the rules the number the text shows (shown_values in taskloom/blocks/stylizer.py), and
+    _negative the red of a negative shown (-0.004 at 2 decimals shows $0.00, not red). Validate's _NUMBER,
+    _number_spec (NUMBER_SPEC; types f, e, g, %, d and capitals; d with no decimals; then Python's own format of a
+    sample number, which refuses z with d) and _date_spec (only DATE_CODES), through _custom_check (one field, no
+    name, no conversion), refuse the rest saying why. In the editor, _number_bar and _quick
+    (taskloom/editor/stylizer.py) give the quick buttons, _number_rows the More… rows, and value_text shows a rule's
+    values in the column's format.
   not_green: >-
     Formats are tried with the values the tests pick (2.675, 1.13, 0.125, 79.9999, negatives, the date forms and
     codes); not every number or date. CI runs the tests on Linux and Windows; the same text on macOS is not

@@ -50,9 +50,9 @@ OUTLINE = "#2f6fde"  # the selection's outline, in the sample only
 
 # --- small widgets ----------------------------------------------------------------------------------------------------
 
-def _swatch(colour: str | None) -> QIcon:
+def _swatch(colour) -> QIcon:
     pixmap = QPixmap(14, 14)
-    pixmap.fill(QColor(colour) if colour and colour != "none" else Qt.transparent)
+    pixmap.fill(QColor(colour) if isinstance(colour, str) and colour not in ("", "none") else Qt.transparent)
     return QIcon(pixmap)
 
 
@@ -70,8 +70,10 @@ def _align_icon(where: str) -> QIcon:
 
 
 def colour_button(text: str, colour: str | None, pick, name: str = "") -> QToolButton:
-    """A button showing `colour` that lists colours to pick, each item holding its #rrggbb; pick(None): unset."""
-    button = QToolButton(text=text, icon=_swatch(colour), toolButtonStyle=Qt.ToolButtonTextBesideIcon,
+    """A button showing `colour` (not a text: unset) that lists colours to pick, each item holding its #rrggbb;
+    pick(None): unset."""
+    colour = colour if isinstance(colour, str) else None
+    button = QToolButton(text=str(text), icon=_swatch(colour), toolButtonStyle=Qt.ToolButtonTextBesideIcon,
                          popupMode=QToolButton.InstantPopup, toolTip=f"{name or text}: {colour or 'as set below'}")
     button.setAccessibleName(name or text)
     menu = QMenu(button)
@@ -94,20 +96,21 @@ def _combo(choices: dict, current, chosen) -> QComboBox:
     """A list of choices' texts; chosen(key) when one is picked."""
     box = QComboBox()
     box.addItems(list(choices.values()))
-    box.setCurrentIndex(list(choices).index(current) if current in choices else 0)
+    keys = list(choices)  # (current may be any value: a list is no dict key)
+    box.setCurrentIndex(keys.index(current) if current in keys else 0)
     box.activated.connect(lambda i: chosen(list(choices)[i]))
     return box
 
 
 def _spin(value: int, low: int, high: int, chosen, suffix: str = " px") -> QSpinBox:
     box = QSpinBox(minimum=low, maximum=high, suffix=suffix, keyboardTracking=False)
-    box.setValue(value)
+    box.setValue(value if type(value) is int else low)  # (another type: as unset)
     box.valueChanged.connect(chosen)  # (typed: on Enter or leaving the box; the arrows: each step)
     return box
 
 
 def _tick(text: str, on: bool, chosen) -> QCheckBox:
-    box = QCheckBox(text, checked=on)
+    box = QCheckBox(text, checked=on is True)
     box.toggled.connect(chosen)
     return box
 
@@ -171,7 +174,7 @@ def value_text(value, column: dict) -> str:
 def sentence(rule: dict, columns: dict) -> str:
     """The rule as words read it: above 95 leaves 95 out; from 80 up to and including 95 takes both."""
     names = rule.get("columns") or []
-    col = " or ".join(columns.get(n, {}).get("header", n) for n in names)
+    col = " or ".join(header(n, columns) for n in names)
     first = columns.get(names[0], {}) if names else {}
     a, b = value_text(rule.get("a"), first), value_text(rule.get("b"), first)
     kind = rule.get("kind")
@@ -191,10 +194,16 @@ def sentence(rule: dict, columns: dict) -> str:
     return f"{col}: {rule.get('sql', '')}"
 
 
+def header(name: str, columns: dict) -> str:
+    """The text the column's header shows (its header text, a text, else its name)."""
+    text = columns.get(name, {}).get("header")
+    return text if isinstance(text, str) else name
+
+
 def effect(rule: dict) -> str:
     parts = [f"fill {rule['fill']}" if "fill" in rule else "", f"text {rule['color']}" if "color" in rule else "",
              "bold" if rule.get("bold") else "", "italic" if rule.get("italic") else "",
-             rule["line"] if rule.get("line", "none") != "none" else ""]
+             str(rule["line"]) if rule.get("line", "none") != "none" else ""]
     return ("whole row " if rule.get("row") else "") + (", ".join(p for p in parts if p) or "no change yet")
 
 
@@ -202,7 +211,7 @@ def check_table_lines(rule: dict) -> list[str]:
     """The Check Table line the rule runs on each of its columns ([]: it lacks a value)."""
     try:
         return [block._LINES[rule["kind"]][0](_q(c), rule) for c in rule["columns"]]
-    except (KeyError, TypeError):
+    except (KeyError, TypeError, AttributeError):  # (a value of another type)
         return []
 
 
@@ -314,7 +323,8 @@ def _for_table(settings: dict, names: list[str]) -> dict:
 
 def form_settings(config: dict) -> dict:
     """The block's settings as its form shows them: each as Validate reads it, or as written where Validate refuses
-    it (Properties' error line names it); a map or a list written as something else shows as unset."""
+    it (Properties' error line names it); a map or a list written as something else shows as unset, within a setting
+    too (the widgets show a value of another type as unset)."""
     cls, settings = block.TableStylizer, {}
     for key, f in cls.config.items():
         written = {key: config[key]} if key in config else {}
@@ -324,8 +334,26 @@ def form_settings(config: dict) -> dict:
             value = config[key]
         if isinstance(f.default, (dict, list)) and not isinstance(value, type(f.default)):
             value = f.default
-        settings[key] = copy.deepcopy(value)
+        settings[key] = _maps_in(key, copy.deepcopy(value))
     return settings
+
+
+def _texts(value) -> bool:
+    return isinstance(value, list) and all(isinstance(v, str) for v in value)
+
+
+def _maps_in(key: str, value):
+    """A setting less the maps and lists in it written as something else: a look's border, a column (named by a
+    text), its number format, a rule, a rule's columns, the order."""
+    if key in block._LEVELS:
+        return {k: v for k, v in value.items() if k != "border" or isinstance(v, dict)}
+    if key == "columns":
+        return {name: {k: v for k, v in column.items() if k != "number" or isinstance(v, dict)}
+                if isinstance(column, dict) else {} for name, column in value.items() if isinstance(name, str)}
+    if key == "rules":
+        return [{k: v for k, v in rule.items() if k != "columns" or _texts(v)} if isinstance(rule, dict) else {}
+                for rule in value]
+    return value if key != "order" or _texts(value) else []
 
 
 def _refused(settings: dict) -> bool:
@@ -511,7 +539,7 @@ class StylizerEditor(QWidget):
         t = self.settings["table"]
         font = QComboBox(editable=True)
         font.addItems(list(FONTS))
-        font.setCurrentText(t.get("font", "Arial"))
+        font.setCurrentText(str(t.get("font", "Arial")))
         font.textActivated.connect(lambda name: self.put("table", ("font",), name.strip() or None))
         size = _spin(self._look("table", "size"), 6, 72, lambda v: self.put("table", ("size",), v))
         form.addRow("Font:", _line(font, size))
@@ -560,10 +588,10 @@ class StylizerEditor(QWidget):
     # --- Columns ------------------------------------------------------------------------------------------------------
 
     def _listed(self) -> list[str]:
-        """The Columns list's names: in the order set, then the table's others, then those only a setting names."""
-        names = self.names or []
-        ordered = [n for n in self.settings["order"] if n in names or not self.names]
-        listed = ordered + [n for n in names if n not in ordered]
+        """The Columns list's names: in the order set (a name the table lacks too: it says "not in this table"), then
+        the table's others, then those only a setting names."""
+        ordered = list(self.settings["order"])
+        listed = ordered + [n for n in self.names or [] if n not in ordered]
         return listed + [n for n in self.settings["columns"] if n not in listed]
 
     def _column_row(self, name: str) -> list[QTableWidgetItem]:
@@ -572,8 +600,10 @@ class StylizerEditor(QWidget):
         show = QTableWidgetItem()
         show.setCheckState(Qt.Checked if column.get("show", True) else Qt.Unchecked)
         items = [show, QTableWidgetItem(f"{name} ({NOT_HERE})" if missing else name),
-                 QTableWidgetItem(column.get("header", name)), QTableWidgetItem(column.get("align", "auto")),
-                 QTableWidgetItem(FORMATS.get(column.get("number", {}).get("format"), "")),
+                 QTableWidgetItem(header(name, self.settings["columns"])),
+                 QTableWidgetItem(str(column.get("align", "auto"))),
+                 QTableWidgetItem(next((t for k, t in FORMATS.items() if k == column.get("number", {}).get(
+                     "format")), "")),
                  QTableWidgetItem("one line" if column.get("wrap") == "one_line" else "wrap"),
                  QTableWidgetItem(f"{column['width']} px" if "width" in column else "auto")]
         for i, item in enumerate(items):
@@ -662,7 +692,7 @@ class StylizerEditor(QWidget):
         form.addRow(QLabel("<b>Text</b>"))
         font = QComboBox(editable=True)
         font.addItems(list(FONTS))
-        font.setCurrentText(self._now("font"))
+        font.setCurrentText(str(self._now("font")))
         font.textActivated.connect(lambda name: self._style({"font": name.strip() or None}))
         form.addRow("Font:", font)
         form.addRow("Size:", _spin(self._now("size"), 6, 72, style("size")))
@@ -672,7 +702,7 @@ class StylizerEditor(QWidget):
         form.addRow("Style:", _line(italic))
         form.addRow("Case:", _combo(CASES, self._now("case"), style("case")))
         spacing = QDoubleSpinBox(minimum=0, maximum=20, decimals=1, suffix=" px", keyboardTracking=False)
-        spacing.setValue(self._now("letter_spacing"))
+        spacing.setValue(self._now("letter_spacing") if block._is_number(self._now("letter_spacing")) else 0)
         spacing.valueChanged.connect(style("letter_spacing"))
         form.addRow("Letter spacing:", spacing)
         height = _spin(self._now("line_height") or 7, 7, 100, lambda v: self._style({"line_height": v if v > 7
@@ -764,14 +794,14 @@ class StylizerEditor(QWidget):
     def _symbol(number: dict, chosen) -> QComboBox:
         box = QComboBox(editable=True)
         box.addItems(["$", "€", "£", "¥"])
-        box.setCurrentText(number.get("symbol", "$"))
+        box.setCurrentText(str(number.get("symbol", "$")))
         box.textActivated.connect(lambda s: chosen(s.strip() or None))
         return box
 
     @staticmethod
     def _custom(number: dict, put) -> QLineEdit:
         key = "date_custom" if number.get("format") == "date" else "custom"
-        box = QLineEdit(number.get(key, ""), placeholderText="{:%d %b %Y, %H:%M}" if key == "date_custom"
+        box = QLineEdit(str(number.get(key, "")), placeholderText="{:%d %b %Y, %H:%M}" if key == "date_custom"
                         else "{:,.2f} kg")
         box.editingFinished.connect(lambda: put(key)(box.text() or None))
         return box
@@ -786,7 +816,7 @@ class StylizerEditor(QWidget):
             return []
 
     def _header(self, name: str) -> str:
-        return self.settings["columns"].get(name, {}).get("header", name)
+        return header(name, self.settings["columns"])
 
     def _picked(self, at: int | None, event):
         """A press on the sample: on a cell, its column (Ctrl or Meta: one more or one less; Shift: the columns shown
@@ -914,7 +944,7 @@ class StylizerEditor(QWidget):
         number = self._number()
         box = _combo(FORMATS, number.get("format"), lambda f: self._style({("number", "format"): f}))
         box.setAccessibleName("Number format")
-        decimals = number.get("decimals", 2)
+        decimals = number.get("decimals", 2) if type(number.get("decimals", 2)) is int else 2
         quick = {"$": {"format": "currency"}, "%": {"format": "percent"},
                  "1,000": {"thousands": not number.get("thousands", True)},
                  ".0→.00": {"decimals": min(10, decimals + 1)}, ".00→.0": {"decimals": max(0, decimals - 1)}}
@@ -1008,14 +1038,14 @@ class RuleEditor(QGroupBox):
         columns = editor.settings["columns"]
         form = QFormLayout(self)
         names = self.rule.get("columns") or []
-        form.addRow("Column:", QLabel(" or ".join(columns.get(n, {}).get("header", n) for n in names),
+        form.addRow("Column:", QLabel(" or ".join(header(n, columns) for n in names),
                                       textFormat=Qt.PlainText))
         form.addRow("When it is:", _combo(KINDS, self.rule.get("kind"), self._kind))
         self._values(form)
         form.addRow("Reads:", QLabel(f"<b>{html.escape(sentence(self.rule, columns))}</b>", wordWrap=True))
         lines = check_table_lines(self.rule)
         if self.rule.get("kind") == "sql":
-            condition = QLineEdit(self.rule.get("sql", ""))
+            condition = QLineEdit(str(self.rule.get("sql", "")))
             condition.editingFinished.connect(lambda: self.put("sql", condition.text().strip() or None))
             form.addRow("Condition:", condition)
         else:

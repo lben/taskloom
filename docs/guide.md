@@ -588,8 +588,8 @@ edges:
   SQL code takes flow
   parameters only; other code (Python, Polars, If, Check File's Since and Check Table's Latest
   at least, and an HTML Template, which fills in its own `{{name}}`), yes/no and choice
-  settings, and a Splitter's At most at once (Validate checks the lines with it before the
-  run) take none. Validate
+  settings, a Splitter's At most at once (Validate checks the lines with it before the
+  run) and a Table Stylizer's Only the first N rows take none. Validate
   (F7, `taskloom check`, `taskloom validate`) refuses a name that is neither a parameter
   nor an input of the block, and one that is both (`{{value}} could be the parameter value or
   the input value: rename one`). Nothing is filled in silently: the

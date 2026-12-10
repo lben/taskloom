@@ -412,7 +412,7 @@ _AT_MOST = fields.Int(required=False, minimum=1, label="At most at once", only_i
                            "database and the computer from too many lines at once. No {{placeholders}}: Validate "
                            "checks the lines with it before the run.",
                       examples=["2", "4", "8"])
-_AT_MOST.template = False  # (see Splitter.problems)
+_AT_MOST.template = False  # (so a placeholder in it is refused: fields.Int.coerce)
 
 NEVER_ENDS = "(without a limit it might never end)"
 
@@ -491,13 +491,6 @@ class Splitter(Block):
         AT_MOST: _AT_MOST,
         **_if_one_fails("line"),
     }
-
-    @classmethod
-    def problems(cls, config, sources, params):
-        if has_placeholders(config[AT_MOST]):
-            return [f"{_AT_MOST.label}: write a whole number, 1 or more (not a placeholder: Validate checks the lines "
-                    "with it before the run)"]
-        return []
 
     def run(self, ctx, value=None):
         return {LINES: value}  # (the run gives each line its own copy, and writes in the Log how they run)

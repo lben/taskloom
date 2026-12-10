@@ -956,7 +956,7 @@ class PropertiesPanel(QScrollArea):
                       f"<br><span style='color: gray'>{html.escape(spec.get('type'))}{note}</span>",
                       wordWrap=bool(note))
         layout.addWidget(head)
-        self.error = QLabel()
+        self.error = QLabel(textFormat=Qt.PlainText)  # (as written: a value like <b>x</b> is no markup)
         self.error.setWordWrap(True)
         self.error.setStyleSheet(f"color: {STATUS_COLORS['failed']};")
         self.error.hide()

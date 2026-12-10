@@ -8,13 +8,16 @@
 # counted, not run, and its reason names the tests that fail when the changed lines are taken out by hand, or says
 # that none does. The change's other lines are not functions of their own, so nothing is planted in them: the block's
 # tables of what Validate allows and of the rules' SQL lines (_BORDER, _NUMBER, _LOOK, _LEVELS, _COLUMN, _LINES,
-# _RULE, _CHANGES, _EMPTY, DATES, _TYPED_FONT: their lambdas are not functions mutmut plants in) and its config;
+# _RULE, _CHANGES, DATES, _TYPED_FONT: their lambdas are not functions mutmut plants in) and its config;
 # report.py's TABLE_LOOK, FONTS, SIDES, LINES, NBSP, MARKS, RED_NEGATIVE, _MONTHS, _DAYS, DATE_CODES, DATE_FORMATS,
 # NUMBER_SPEC and PERCENT; check_table.RESULTS and Check Table's outputs; the form's constants (SAMPLE_ROWS,
 # EMAIL_WIDTH, NO_RUN, NOT_RIGHT, NOT_HERE, INPUTS, SWATCHES, KINDS, FORMATS, BORDERS, CASES, LINE_NAMES, SCOPES,
 # OUTLINE); fields.Field.own_panel; canvas.BLOCK_ICONS, registry.BUILTIN_MODULES and the imports. ports.Table's
 # __init__ (an output's columns known before the block runs) is a method of a class inside a class, where mutmut
-# plants nothing: test_before_the_first_run_a_block_that_knows_its_columns_gives_the_samples_header_row reads it.
+# plants nothing: test_before_the_first_run_a_block_that_knows_its_columns_gives_the_samples_header_row reads it;
+# so are fields.Int's and fields.Float's coerce (a placeholder refused in a setting that takes none, by
+# _placeholders_in, tested whole): test_validate_refuses_a_placeholder_in_only_the_first_n_rows_which_takes_none reads
+# them.
 # Four functions are left out: Qt calls them with a signal's value they do not take, which mutmut's wrapper of a
 # function it plants in would pass on, so they would fail with no bug planted. StylizerEditor._add_rule (Add rule…'s
 # clicked) runs in test_the_users_example_set_up_through_the_form_gives_the_examples_settings_and_email and
@@ -55,26 +58,32 @@ scope:
         - taskloom/blocks/stylizer.py _rule_problems
         - taskloom/blocks/stylizer.py _where
         - taskloom/blocks/stylizer.py TableStylizer.problems
+        - taskloom/block.py _placeholders_in
       tests:
         - tests/test_table_stylizer_safety.py -k "validate or fixed_list or refused_value"
         - tests/test_table_stylizer_numbers.py -k validate_refuses
         - tests/test_table_stylizer_rules.py -k validate_refuses
         - tests/test_table_stylizer_look.py -k "font_from_the_list or every_setting_at_once"
         - tests/test_table_stylizer_invalid.py
-    # The rules: the cells each one meets, worked out by DuckDB with Check Table's conditions (TS-3, TS-9, TS-13).
+        - tests/test_placeholders.py -k "whole_number_number_and_list or well_formed_placeholder_in_a_number"
+    # The rules: the cells each one meets, worked out by DuckDB with Check Table's conditions, and its builders of
+    # the missing, one of and range lines, which Check Table's own checks use too (TS-3, TS-9, TS-13).
     - mutate:
         - taskloom/blocks/stylizer.py _sql_value
-        - taskloom/blocks/stylizer.py _beyond
+        - taskloom/blocks/stylizer.py _range
         - taskloom/blocks/stylizer.py rule_results
         - taskloom/blocks/stylizer.py shown_values
         - taskloom/blocks/stylizer.py _marks
         - taskloom/blocks/check_table.py condition
         - taskloom/blocks/check_table.py not_checkable
+        - taskloom/blocks/check_table.py missing
+        - taskloom/blocks/check_table.py one_of
+        - taskloom/blocks/check_table.py in_range
       tests:
         - tests/test_table_stylizer_rules.py -k "not validate_refuses"
         - tests/test_table_stylizer_numbers.py -k rule_on_a_formatted_column
         - tests/test_table_stylizer_look.py -k "rule or hidden_column"
-        - tests/test_check_table.py -k "conditions_every_row or not_valid_sql"
+        - tests/test_check_table.py -k "conditions_every_row or not_valid_sql or no_missing_values or values_within"
     # The run and the styled table: the columns shown, each cell's style inline over Taskloom's look (TS-1, TS-2,
     # TS-5 to TS-8, TS-10, TS-14).
     - mutate:
@@ -125,6 +134,8 @@ scope:
         - taskloom/editor/stylizer.py _pruned
         - taskloom/editor/stylizer.py _place
         - taskloom/editor/stylizer.py form_settings
+        - taskloom/editor/stylizer.py _texts
+        - taskloom/editor/stylizer.py _maps_in
         - taskloom/editor/stylizer.py StylizerEditor.__init__
         - taskloom/editor/stylizer.py StylizerEditor.change
         - taskloom/editor/stylizer.py StylizerEditor.rebuild
@@ -157,6 +168,7 @@ scope:
     - mutate:
         - taskloom/editor/stylizer.py value_text
         - taskloom/editor/stylizer.py sentence
+        - taskloom/editor/stylizer.py header
         - taskloom/editor/stylizer.py effect
         - taskloom/editor/stylizer.py check_table_lines
         - taskloom/editor/stylizer.py _typed
@@ -231,6 +243,8 @@ scope:
     - mutate:
         - taskloom/blocks/check_table.py CheckTable.run
         - taskloom/blocks/check_table.py CheckTable._conditions
+        - taskloom/blocks/check_table.py CheckTable._missing
+        - taskloom/blocks/check_table.py CheckTable._within
         - taskloom/editor/panels.py RowHelp.__init__
         - taskloom/editor/panels.py PropertiesPanel.__init__
         - taskloom/editor/panels.py PropertiesPanel.show_block
@@ -251,6 +265,14 @@ not_tested:
     test_conditions_every_row_must_meet_each_checked_separately_a_missing_value_breaks_one and
     test_a_condition_that_is_not_valid_sql_fails_the_block_naming_it_even_when_set_to_warn fail; without the second,
     the latter.
+  taskloom/blocks/check_table.py CheckTable._missing: >-
+    The missing values check, in which this change replaced its own line of SQL by a call to missing (tested whole),
+    which gives the same rows (a text of only spaces read as text, as before): without it,
+    test_no_missing_values_in_the_columns_listed_or_every_column_up_to_a_number_or_a_percentage fails.
+  taskloom/blocks/check_table.py CheckTable._within: >-
+    The values check's list or range, in which this change replaced two lines by calls to one_of and in_range (tested
+    whole), which give the same SQL as before: without either,
+    test_values_within_a_range_or_a_list_numbers_and_dates_in_text_read_as_such_missing_ones_not_counted fails.
   taskloom/editor/panels.py RowHelp.__init__: >-
     A row's card, in which this change touched one line: a row with no examples (each row of the Table Stylizer's
     form) leaves out the examples' line, which was empty. No test fails without it: the card tests read a card's
@@ -258,7 +280,8 @@ not_tested:
   taskloom/editor/panels.py PropertiesPanel.__init__: >-
     Properties as it is made, to which this change added three lines (the runs' results shown, the Table Stylizer's
     form shown and what is open in it): without them, every test of tests/test_table_stylizer_editor.py and of
-    tests/test_table_stylizer_invalid.py fails.
+    tests/test_table_stylizer_invalid.py fails; and changed one, its error line showing text as written: without that,
+    test_the_error_line_shows_a_column_name_like_markup_as_written fails.
   taskloom/editor/panels.py PropertiesPanel.show_block: >-
     A block shown in Properties, in which this change touched two lines. It is given the runs' results of the tab
     shown and keeps them: no test fails without the line that keeps them, as show_results (tested whole) keeps them

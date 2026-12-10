@@ -146,6 +146,25 @@ def not_checkable(rule: str, error: Exception) -> str:
     return f"{rule!r} is not a condition DuckDB can check on this table: {_duckdb_message(error)}"
 
 
+# SQL true where a value (a quoted column, or SQL reading one) is what Check Table's checks and the Table Stylizer's
+# rules look for: missing, one of a list, within a range.
+
+def missing(value: str, empty_text: bool) -> str:
+    """Null, or (empty_text) a text that is blank or only spaces; a value of another type is never blank."""
+    return f"{value} IS NULL" + (f" OR trim(CAST({value} AS VARCHAR)) = ''" if empty_text else "")
+
+
+def one_of(value: str, literals: list[str]) -> str:
+    return f"{value} IN ({', '.join(literals)})"
+
+
+def in_range(value: str, low: str | None, high: str | None, low_in: bool = True, high_in: bool = True) -> str:
+    """Above `low` and below `high` (None: no such end), or at an end included."""
+    ends = [f"{value} >{'=' * low_in} {low}"] * (low is not None) + [f"{value} <{'=' * high_in} {high}"] * (
+        high is not None)
+    return " AND ".join(ends)
+
+
 class CheckTable(Block):
     type_id = "checks.check_table"
     title = "Check Table"
@@ -389,20 +408,19 @@ class CheckTable(Block):
         most = limit * n / 100 if percent else limit
         allowed = f"at most {limit:g}% of {_rows(n)} allowed" if percent else f"at most {limit:g} allowed"
 
-        def missing(column):
-            empty = c.empty_text and _kind(self.schema[column]) == "text"
-            return f"{_q(column)} IS NULL" + (f" OR trim({_q(column)}) = ''" if empty else "")
+        def missing_in(column):
+            return missing(_q(column), c.empty_text and _kind(self.schema[column]) == "text")
 
-        counts = self._one("SELECT " + ", ".join(f"count(*) FILTER (WHERE {missing(col)})" for col in columns)
+        counts = self._one("SELECT " + ", ".join(f"count(*) FILTER (WHERE {missing_in(col)})" for col in columns)
                            + f" FROM {self.source}")
         over = [(col, k) for col, k in zip(columns, counts) if k > most]
         if not over:
             some = ", ".join(f"{col} {k:,}" for col, k in zip(columns, counts) if k)
             return True, 0, f"no column has more missing values than allowed ({allowed})" + (
                 f"; missing: {some}" if some else "")
-        details = "; ".join(f"{col}: {k:,} missing ({allowed}): {self._examples(missing(col), [col])}"
+        details = "; ".join(f"{col}: {k:,} missing ({allowed}): {self._examples(missing_in(col), [col])}"
                             for col, k in over)
-        return False, self._count([missing(col) for col, _ in over]), details
+        return False, self._count([missing_in(col) for col, _ in over]), details
 
     def _unique(self):
         columns = self.config.unique_columns
@@ -471,7 +489,7 @@ class CheckTable(Block):
         if ".." not in allowed:
             items = [item.strip() for item in allowed.split(",") if item.strip()]
             literals = [_literal(item) if has == "text" else self._bound(column, has, item) for item in items]
-            return f"{q} IN ({', '.join(literals)})", f"one of {', '.join(items)}"
+            return one_of(q, literals), f"one of {', '.join(items)}"
         ends = [end.strip() for end in allowed.split("..", 1)]
         given = [end for end in ends if end]
         if not given:
@@ -486,8 +504,7 @@ class CheckTable(Block):
         value = q if has != "text" else (f"(CASE WHEN {_reads(kind, q)} THEN TRY_CAST(trim({q}) AS "
                                          f"{'DOUBLE' if kind == 'float' else 'DATE'}) END)")  # (else not within)
         low, high = (self._bound(column, kind, end) if end else None for end in ends)
-        sql = [f"{value} >= {low}"] * bool(low) + [f"{value} <= {high}"] * bool(high)
-        return " AND ".join(sql), f"within {allowed}"
+        return in_range(value, low, high), f"within {allowed}"
 
     @staticmethod
     def _bound(column: str, kind: str, text: str) -> str:

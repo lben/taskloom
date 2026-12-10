@@ -101,7 +101,7 @@ class fields:
 
         def coerce(self, value):
             if has_placeholders(value):
-                return value  # read as a whole number once its placeholders are filled in, as the block runs
+                return _placeholders_in(self, value, "whole number")
             if isinstance(value, bool) or not isinstance(value, (int, str)):
                 raise ValueError(f"expected an integer, got {value!r}")
             value = int(value)
@@ -114,7 +114,7 @@ class fields:
 
         def coerce(self, value):
             if has_placeholders(value):
-                return value  # read as a number once its placeholders are filled in, as the block runs
+                return _placeholders_in(self, value, "number")
             if isinstance(value, bool) or not isinstance(value, (int, float, str)):
                 raise ValueError(f"expected a number, got {value!r}")
             return float(value)
@@ -270,6 +270,14 @@ class fields:
                 result[source] = next(c for c in candidates if c not in taken)
                 taken.add(result[source])
             return result
+
+
+def _placeholders_in(field: fields.Field, value, what: str):
+    """A number setting written with placeholders: kept as written, read as a number once they are filled in as the
+    block runs; refused for a setting that takes none (template False: nothing fills them in)."""
+    if not field.template:
+        raise ValueError(f"write a {what}, not a {{{{placeholder}}}}: this setting takes none, got {value!r}")
+    return value
 
 
 def has_placeholders(value) -> bool:

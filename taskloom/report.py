@@ -180,8 +180,11 @@ def _fixed(d: decimal.Decimal, number: dict, decimals: int) -> str:
 
 def _custom_number(d: decimal.Decimal, spec: str) -> tuple[str, decimal.Decimal]:
     """A custom field's text of a number, and the number it shows: its figure alone (no width, sign or separators),
-    read back."""
+    read back. f, e, g or % with no precision has Python's 6 (Decimal's shows every digit the number has)."""
     found = NUMBER_SPEC.fullmatch(spec)
+    if not found["precision"] and found["type"] in (*"fFeEgG", "%"):
+        spec = spec[:found.start("type")] + ".6" + found["type"]
+        found = NUMBER_SPEC.fullmatch(spec)
     if found["type"] == "d":  # (Decimal has no d: a whole number, rounded first)
         whole = _figure(d, 0)
         return format(int(whole), spec), whole
@@ -249,9 +252,10 @@ def shown_number(value, column: dict) -> decimal.Decimal:
     return _number(value, column.get("number", {}))[1]
 
 
-def _negative(value) -> bool:
+def _negative(value, column: dict) -> bool:
+    """Whether the cell shows a number below zero (-0.004 at 2 decimals shows 0.00: not below zero)."""
     return isinstance(value, (int, float, decimal.Decimal)) and not isinstance(value, bool) and value == value \
-        and value < 0
+        and shown_number(value, column) < 0
 
 
 def _content(text: str, look: dict) -> str:
@@ -283,7 +287,7 @@ def _style(layers: list[dict], drawn: tuple) -> str:
     css.update({"color": look["color"].lower(), "font-family": FONTS.get(look["font"]) or f"'{look['font']}', {FONT}",
                 "font-size": f"{look['size']}px", "font-weight": "bold" if look["bold"] else "normal",
                 "font-style": "italic" if look["italic"] else "normal", "text-decoration": LINES[look["line"]],
-                "letter-spacing": f"{look['letter_spacing']:g}px"})
+                "letter-spacing": f"{abs(look['letter_spacing']):g}px"})  # (abs: -0.0 is written 0px)
     if "line_height" in look:
         css.update({"line-height": f"{look['line_height']}px", "mso-line-height-rule": "exactly"})
     css.update({"text-align": look["align"], "vertical-align": look["valign"]})
@@ -352,8 +356,8 @@ def _body_rows(frame: pl.DataFrame, columns: list[dict], layers: dict, marks: di
         cells = []
         for c, value in enumerate(row):
             column, sides, under = columns[c], drawn(r, c), layers[c, r % 2 == 0]
-            extra = [{"color": RED_NEGATIVE}] if column.get("number", {}).get("negatives_red") and _negative(value) \
-                else []
+            red = column.get("number", {}).get("negatives_red") and _negative(value, column)
+            extra = [{"color": RED_NEGATIVE}] if red else []
             if (r - 1, frame.columns[c]) in marks:
                 extra.append(marks[r - 1, frame.columns[c]])
             key = (c, r % 2 == 0, sides)
