@@ -152,7 +152,8 @@ DATE_FORMATS = {
     "12/08/2026": lambda t: _dated("%m/%d/%Y", t), "8 Dec 2026": lambda t: f"{t.day} {_dated('%b %Y', t)}",
     "Dec 8, 2026": lambda t: f"{_dated('%b', t)} {t.day}, {_dated('%Y', t)}"}
 # A custom number format's field spec, as Python's format() reads it (Validate allows the types f F e E g G % d).
-NUMBER_SPEC = re.compile(r"(?:.?[<>=^])?[-+ ]?z?#?0?(?P<width>\d*)[,_]?(?:\.(?P<precision>\d+))?(?P<type>.?)")
+NUMBER_SPEC = re.compile(
+    r"(?:.?[<>=^])?[-+ ]?z?(?P<alternate>#?)0?(?P<width>\d*)[,_]?(?:\.(?P<precision>\d+))?(?P<type>.?)")
 PERCENT = NBSP + "%"  # after a percent's number (TS-13 writes 95.5 %)
 
 
@@ -194,8 +195,10 @@ def _custom_number(d: decimal.Decimal, spec: str) -> tuple[str, decimal.Decimal]
     if kind in ("f", "F", "%"):
         figure = decimal.Decimal(format(d, f".{precision}{kind}").rstrip("%"))
         return format(d, spec), figure / 100 if kind == "%" else figure
-    if precision is None:  # (an int's Decimal has no exponent; a float's, from its repr, has one)
-        return format(d if d.as_tuple().exponent == 0 else float(d), spec), d
+    if precision is None and d.as_tuple().exponent == 0:  # (an int's Decimal, no exponent: # adds an int nothing)
+        return format(d, spec[:found.start("alternate")] + spec[found.end("alternate"):]), d
+    if precision is None:  # (a float's Decimal, from its repr, has an exponent)
+        return format(float(d), spec), d
     digits = max(int(precision) + (kind in ("e", "E")), 1)  # (significant ones: g and none take 0 as 1, as Python)
     figure = decimal.Decimal(format(d, f".{digits - 1}e"))
     return format(float(figure), spec), figure
