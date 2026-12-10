@@ -13,14 +13,16 @@ empty, show:" "shown under the header"; pictures 2 to 4 for the blue outline aro
 whole table), the promises' and the guide's."""
 
 import os
+from collections import Counter
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtGui import QImage  # noqa: E402
+from PySide6.QtGui import QGuiApplication, QImage  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QAbstractSlider, QCheckBox, QComboBox,  # noqa: E402
                                QLabel, QLineEdit, QSpinBox, QTextEdit)
@@ -30,6 +32,7 @@ from tests.test_paths_editor_editing import clean, select_only, settle  # noqa: 
 from tests.test_table_stylizer_clicks import (THREE, bar, click_sample, in_bar, on_text, ran, right_click,  # noqa: E402
                                               right_of_table, runs_code, scope_box, selects, selection_of, set_scope,
                                               text_span)
+from tests.test_table_stylizer_sample import near, runs  # noqa: E402
 from tests.test_table_stylizer_editor import (AMBER, GREEN, NO_RUN, QUICK, SAMPLE, button, cell_texts,  # noqa: E402
                                               body, choose, click, column_row, columns_view, config_of, data_table,
                                               drag_rule, enter, flow, group, headers, more_for, one, open_rule, opened,
@@ -42,6 +45,7 @@ HELP = ("Columns are found by the data's name (Column); the table shows Header t
 NOT_RIGHT = "The sample shows once the settings above are right"
 CANNOT = "Cannot show the sample: "
 OUTLINE = (0x2f, 0x6f, 0xde)  # the blue of the selection's outline (pictures 2 to 4)
+LINE = 16  # px: the outline's sides are this long at least (a header row's height), a letter's strokes shorter
 
 
 # --- what the sample shows --------------------------------------------------------------------------------------------
@@ -66,17 +70,48 @@ def under_sample(win) -> str:
     return plain(labels[0]) if visible(labels[0]) else ""
 
 
-def blue_box(win) -> tuple[int, int, int, int] | None:
-    """(left, top, right, bottom) of the outline's blue in the sample's view (None: no blue shown)."""
-    port = sample(win).viewport()
-    image = port.grab().toImage().convertToFormat(QImage.Format_RGB32)
-    ratio = image.devicePixelRatio() or 1
-    found = [(x, y) for y in range(image.height()) for x in range(image.width())
-             if all(abs(a - b) <= 40 for a, b in zip(image.pixelColor(x, y).getRgb()[:3], OUTLINE))]
-    if not found:
+def shown(win) -> tuple[np.ndarray, float]:
+    """The sample's view as it shows now (height x width x RGB), and its pixels per px."""
+    image = sample(win).viewport().grab().toImage().convertToFormat(QImage.Format.Format_RGB888)
+    w, h = image.width(), image.height()
+    rows = np.frombuffer(image.constBits(), np.uint8, count=image.sizeInBytes()).reshape(h, image.bytesPerLine())
+    return rows[:, :w * 3].reshape(h, w, 3).copy(), image.devicePixelRatio() or 1  # (the image's own pixels go with it)
+
+
+def in_lines(mask: np.ndarray) -> np.ndarray:
+    """The pixels of `mask` in a run of LINE or more across or down: lines, as the outline's sides are."""
+    lines = np.zeros_like(mask)
+    for flags, out in ((mask, lines), (mask.T, lines.T)):
+        for i, along in enumerate(flags):
+            for start, length in runs(along):
+                if length >= LINE:
+                    out[i, start:start + length] = True
+    return lines
+
+
+def blue_box(win) -> tuple[float, float, float, float] | None:
+    """(left, top, right, bottom) of the outline's blue lines in the sample's view (None: none shown). Only lines of
+    its blue: where a font is drawn with coloured edges (Linux), a letter's strokes have bluish pixels beside them,
+    single or a few in a row, which no one sees as an outline."""
+    image, ratio = shown(win)
+    ys, xs = np.nonzero(in_lines(near(image, OUTLINE)))
+    if not len(xs):
         return None
-    xs, ys = [p[0] for p in found], [p[1] for p in found]
-    return min(xs) / ratio, min(ys) / ratio, max(xs) / ratio, max(ys) / ratio
+    return float(xs.min()) / ratio, float(ys.min()) / ratio, float(xs.max()) / ratio, float(ys.max()) / ratio
+
+
+def evidence(win) -> str:
+    """(for the Linux run only) what the earlier measure, any pixel within 40 of the outline's blue, found."""
+    image, ratio = shown(win)
+    loose = np.abs(image.astype(np.int16) - np.array(OUTLINE, np.int16)).max(axis=2) <= 40
+    ys, xs = np.nonzero(loose)
+    box = (int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())) if len(xs) else None
+    longest = [max((n for along in m for _, n in runs(along)), default=0) for m in (loose, loose.T)]
+    colours = Counter(map(tuple, image[loose].tolist())).most_common(8)
+    font = sample(win).document().defaultFont()
+    return (f"[{QGuiApplication.platformName()}, {font.family()} {font.pointSizeF()} pt, ratio {ratio}] within 40 of "
+            f"the outline's blue: {int(loose.sum())} px in {box}, longest run across {longest[0]}, down {longest[1]}, "
+            f"colours {colours}; within 8: {int(near(image, OUTLINE).sum())} px; in lines: {blue_box(win)}")
 
 
 def spans(win, c: int, rows) -> tuple[int, int, int, int]:
@@ -239,13 +274,15 @@ def test_before_the_first_run_the_sample_shows_only_the_header_row_or_says_why_i
 
     opened(win, flow(tmp_path / "known.yaml", table_code({"n": [1]}), after_checks=True))
     assert sample(win).toPlainText().split() == ["check", "outcome", "rows", "details"], sample(win).toPlainText()
+    seen = ["header only, nothing selected: " + evidence(win)]
     click_sample(win, on_text("outcome", 0))
     selects(win, ["outcome"], "a click on outcome's header")
     left, top, right, bottom = outlined(win, "outcome selected before a run")
     text = spans(win, 1, [0])
     previous, following = spans(win, 0, [0]), spans(win, 2, [0])
+    seen.append(f"outcome selected (its header {text}, between {previous[2]} and {following[0]}): " + evidence(win))
     assert previous[2] < left <= text[0] and text[2] <= right < following[0] and top <= text[1] and bottom >= text[3], \
-        f"the outline {left, top, right, bottom} is not around outcome's header {text}"
+        f"the outline {left, top, right, bottom} is not around outcome's header {text}; {seen}"
     set_scope(win, "The body")
     wait_for(lambda: (blue_box(win) or (0, 0, 0, 99))[3] - (blue_box(win) or (0, 0, 0, 0))[1] < text[3] - text[1],
              QUICK, lambda: f"the body of a table with no rows outlines {blue_box(win)}: the header row {text}")
@@ -260,6 +297,7 @@ def test_before_the_first_run_the_sample_shows_only_the_header_row_or_says_why_i
     assert not shows_sample(win) and under_sample(win) == NO_RUN, (shows_sample(win), under_sample(win))
     win.message_boxes.clear()
     clean(win)
+    pytest.fail(f"(evidence for the Linux run; the test itself passed) {seen}")
 
 
 @pytest.mark.invariant("TS-4")
@@ -348,15 +386,17 @@ def test_the_selection_is_outlined_in_blue_around_its_column_the_header_row_the_
     cells, from above its header to below its last row, between team's texts and status'. The header row: round
     the header row only; the body: round the rows under it; the whole table: round all of it (pictures 2 to 4)."""
     ran(win, qtbot, tmp_path, table_code(THREE))
-    assert blue_box(win) is None, f"the sample shows blue before anything is selected: {blue_box(win)}"
+    seen = ["nothing selected: " + evidence(win)]
+    assert blue_box(win) is None, f"the sample shows blue before anything is selected: {blue_box(win)}; {seen}"
     assert sample(win).verticalScrollBar().maximum() == 0, "the sample of three rows does not show whole: it scrolls"
 
     click_sample(win, on_text("region", 1))
     selects(win, ["region"], "a click on region")
     left, top, right, bottom = outlined(win, "region selected")
     text, before, after = spans(win, 1, range(4)), spans(win, 0, range(4)), spans(win, 2, range(4))
+    seen.append(f"region selected (its texts {text}, between {before[2]} and {after[0]}): " + evidence(win))
     assert before[2] < left <= text[0] and text[2] <= right < after[0], \
-        f"the outline {left, right} is not round region's texts {text[0], text[2]} between {before[2], after[0]}"
+        f"the outline {left, right} is not round region's texts {text[0], text[2]} between {before[2], after[0]}; {seen}"
     assert top <= text[1] and bottom >= text[3], f"the outline {top, bottom} does not cover {text[1], text[3]}"
 
     whole = spans(win, 0, range(4))[0], spans(win, 2, range(4))[2]
@@ -374,6 +414,7 @@ def test_the_selection_is_outlined_in_blue_around_its_column_the_header_row_the_
         if scope == "The body":
             assert top > header[3], f"the body's outline {top, bottom} takes in the header row ({header[3]})"
     clean(win)
+    pytest.fail(f"(evidence for the Linux run; the test itself passed) {seen}")
 
 
 @pytest.mark.invariant("TS-11")
@@ -394,9 +435,11 @@ def test_the_outline_stays_round_the_column_with_the_sample_scrolled_sideways_an
     assert view.horizontalScrollBar().value() > 0 and view.verticalScrollBar().value() > 0, "the sample is not scrolled"
     left, top, right, bottom = outlined(win, "column_7 selected, scrolled")
     text, before = spans(win, 7, [49, 50]), spans(win, 6, [49, 50])
-    assert before[2] < left <= text[0] and right >= text[2], f"the outline {left, right} is not round {text}"
+    seen = [f"column_7 selected, scrolled (its texts {text}, column_6's right {before[2]}): " + evidence(win)]
+    assert before[2] < left <= text[0] and right >= text[2], f"the outline {left, right} is not round {text}; {seen}"
     assert text[3] <= bottom <= text[3] + 20, f"the outline ends at {bottom}, not under the last row {text[3]}"
     clean(win)
+    pytest.fail(f"(evidence for the Linux run; the test itself passed) {seen}")
 
 
 # --- clicks and the right-click menu ----------------------------------------------------------------------------------
