@@ -91,6 +91,7 @@ scope:
         - tests/test_check_table.py -k "conditions_every_row or not_valid_sql or no_missing_values or values_within"
         - tests/test_table_stylizer_mut_g.py -k "duckdb_cannot or file_row_number"
         - tests/test_table_stylizer_editor.py -k dragging
+        - tests/test_table_stylizer_mut_i.py -k check_table_line_in_capitals
     # The run and the styled table: the columns shown, each cell's style inline over Taskloom's look (TS-1, TS-2,
     # TS-5 to TS-8, TS-10, TS-14).
     - mutate:
@@ -173,6 +174,7 @@ scope:
         - tests/test_table_stylizer_mut_i.py -k the_form
         - tests/test_table_stylizer_mut_j.py
         - tests/test_table_stylizer_mut_k.py -k "names_the_colour or no_colour or no_fill"
+        - tests/test_table_stylizer_mut_l.py -k as_the_email
     # The Columns list: header texts, order, show, More… for a column (TS-2, TS-10, TS-13).
     - mutate:
         - taskloom/editor/stylizer.py StylizerEditor._listed
@@ -284,6 +286,7 @@ scope:
         - tests/test_table_stylizer_mut_h.py -k "more_shows or validate_refuses"
         - tests/test_table_stylizer_mut_i.py -k middle_click
         - tests/test_table_stylizer_mut_k.py -k bars_fill
+        - tests/test_table_stylizer_mut_l.py -k style_bar
     - mutate:
         - taskloom/blocks/check_table.py CheckTable.run
         - taskloom/blocks/check_table.py CheckTable._conditions
@@ -370,22 +373,25 @@ kinds:
       and stays closed the same way; the state is not saved or shown anywhere.
     mutants:
       - taskloom.editor.stylizer.xǁStylizerEditorǁ_more_box__mutmut_39
-  - kind: The row under Borders given no label as None instead of an empty text
+  - kind: A row going on from the one above given no label as None instead of an empty text
     why: >-
-      Qt's form layout makes no label for a row whose label is an empty text, and none for None either: the border's
-      colour and style row shows the same widgets, in the same place under the pattern list, with no label in both.
+      Qt's form layout makes no label for a row whose label is an empty text, and none for None either: the row under
+      Header row (its letter case list) and the row under Borders (the border's colour and style) show the same
+      widgets, in the same place, with no label in both (a form built both ways has the same rows, no label widget in
+      the row, and the same place and width for each row's widgets), and no card shows for them either way.
     mutants:
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ_table_box__mutmut_220
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_header_rows__mutmut_89
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_table_box__mutmut_224
   - kind: The Line list's starting choice, for a rule with no line, given as another value
     why: >-
       A rule with no line opens with the Line list on its first choice, None, for any value not on the list: the list
       starts on its first item when the rule's value is not one of its choices, so "none", no value at all, "XXnoneXX"
       or "NONE" all show None, and nothing is written until the user picks another choice.
     mutants:
-      - taskloom.editor.stylizer.xǁRuleEditorǁ_changes__mutmut_125
-      - taskloom.editor.stylizer.xǁRuleEditorǁ_changes__mutmut_127
-      - taskloom.editor.stylizer.xǁRuleEditorǁ_changes__mutmut_130
+      - taskloom.editor.stylizer.xǁRuleEditorǁ_changes__mutmut_129
       - taskloom.editor.stylizer.xǁRuleEditorǁ_changes__mutmut_131
+      - taskloom.editor.stylizer.xǁRuleEditorǁ_changes__mutmut_134
+      - taskloom.editor.stylizer.xǁRuleEditorǁ_changes__mutmut_135
   - kind: The Check Table line's font name in other capitals
     why: >-
       Qt finds a font by its family name ignoring capitals: "courier new" and "COURIER NEW" give the same Courier New as
@@ -455,12 +461,6 @@ kinds:
       words, values and states are the same.
     mutants:
       - taskloom.editor.stylizer.xǁStylizerEditorǁ_style_bar__mutmut_7
-  - kind: A form row with no label given as None, not as ""
-    why: >-
-      Qt makes a row's label only for a text that is not empty, so the header's Case row gets no label from "" or from
-      None alike: the same row, its list under the same column.
-    mutants:
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ_header_rows__mutmut_85
   - kind: A grey hint's style written in capitals
     why: >-
       Qt reads a style sheet's property and palette role names in either case, so "COLOR: PALETTE(PLACEHOLDER-TEXT)"
@@ -534,12 +534,6 @@ kinds:
       - taskloom.editor.stylizer.xǁSampleǁ__init____mutmut_22
       - taskloom.editor.stylizer.xǁSampleǁ__init____mutmut_6
       - taskloom.editor.stylizer.xǁSampleǁshowEvent__mutmut_1
-  - kind: Rules checked on no rows, or no rules checked
-    why: >-
-      With no rules the marks are none, and with no rows there is no cell to mark: checking them anyway gives no marks,
-      as not checking them does.
-    mutants:
-      - taskloom.editor.stylizer.x_sample_page__mutmut_45
   - kind: The Show and Column cells have the same flags
     why: >-
       Every cell of a Columns list row is made enabled and selectable, and only Header text editable: taking the Column
@@ -618,7 +612,6 @@ kinds:
       the same settings and state: it shows the same.
     mutants:
       - taskloom.editor.stylizer.xǁStylizerEditorǁshow_sample__mutmut_5
-      - taskloom.editor.stylizer.xǁStylizerEditorǁshow_sample__mutmut_6
   - kind: A spin box's suffix None is no suffix
     why: >-
       Qt takes None as the empty text: the Rows box shows the number alone either way.
@@ -746,13 +739,13 @@ kinds:
     mutants:
       - taskloom.blocks.stylizer.xǁTableStylizerǁrun__mutmut_26
       - taskloom.blocks.stylizer.xǁTableStylizerǁrun__mutmut_27
-  - kind: The Format cell's text for a format no list has, None in place of ""
+  - kind: The Columns list's Format cell for a format Validate refuses, made of None instead of an empty text
     why: >-
-      The Columns list's Format cell falls back to its default only for a format that is none of Taskloom's (one written
-      by hand that Validate refuses, such as [1]); Qt shows a cell's text None as the empty text "", so the cell is
-      empty either way. A format Taskloom has, or none, still shows its name.
+      Every number format Validate takes is on the form's list (Taskloom's own for none set), so only a format Validate
+      refuses, written by hand in the flow file, reaches this cell. Qt makes a table cell of None as of an empty text:
+      both show an empty Format cell, with the same text ("") read from it.
     mutants:
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ_column_row__mutmut_46
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_column_row__mutmut_54
   - kind: The default in decimals' type check, read only when no decimals are set
     why: >-
       The bar's .0→.00 and .00→.0 check whether the decimals set are a whole number; with none set, the check reads its
