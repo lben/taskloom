@@ -386,7 +386,9 @@ def test_your_example_set_up_in_properties_and_the_email_it_sends(proof, smtp, e
     view = sample(win)
     top = QRect(view.mapTo(win, QPoint(0, 0)), view.size())
     p.shot(win, "① stylize, the Table Stylizer. ② Its sample in Properties: the 7 rows from the last run, in "
-                "Taskloom's own table look, laid out 900 px wide as in a reading pane (it scrolls sideways).",
+                "Taskloom's own table look, laid out 900 px wide as in a reading pane (it scrolls sideways). The "
+                "line above it says which block the table comes from, its rows, when that run gave it, and how to "
+                "click.",
            highlight=["stylize", view], badges=True, zoom=[top.adjusted(0, 0, 0, min(0, 380 - top.height()))])
     p.check("② The sample shows the table's header and its 7 rows",
             grid(win)[0][:4] == ["Team", "Status", "Runs", "success_pct"] and [r[0] for r in grid(win)[1:]] == TEAMS)
@@ -431,10 +433,12 @@ def test_your_example_set_up_in_properties_and_the_email_it_sends(proof, smtp, e
     add_rule(win, "success_pct", "Above", a=95, fill=GREEN)
     add_rule(win, "success_pct", "Between", a=80, b=95, a_in=True, b_in=True, fill=AMBER)
     add_rule(win, "success_pct", "Below", a=80, fill=RED)
-    p.shot(group(win, "Rules"), "The Rules list: each rule reads as a sentence, the values in the column's format; "
-                                "the lower rule wins where two match. Rule 4 of 4 is open.")
-    p.check("The rules read: Status is FAILED; Success % above 95.00; Success % from 80.00 up to and including "
-            "95.00; Success % below 80.00", first_lines(win) == RULES)
+    p.shot(group(win, "Rules"), "The Rules list: each rule starts with ⋮⋮, to drag it by, and reads as a sentence, "
+                                "the values in the column's format; the lower rule wins where two match. Rule 4 of 4 "
+                                "is open.")
+    p.check("The rules read, each after ⋮⋮ (to drag it by): Status is FAILED; Success % above 95.00; Success % from "
+            "80.00 up to and including 95.00; Success % below 80.00",
+            first_lines(win) == [f"⋮⋮  {rule}" for rule in RULES])
     wait_for(lambda: sample_fills(win, "Success %") == SUCCESS_FILLS, QUICK,
              lambda: f"the sample's Success % fills: {sample_fills(win, 'Success %')}")
     fills = sample_fills(win, "Success %")
@@ -493,8 +497,10 @@ def test_your_example_set_up_in_properties_and_the_email_it_sends(proof, smtp, e
     box = open_rule(win, 2)
     rules = side_by_side(qtbot, ("Approved (mockup picture 7, the rules)", approved(p, "7-rules.png")),
                          ("Taskloom now: the Rules group", group(win, "Rules").grab().toImage()))
-    p.shot(rules, "The rules beside the approved picture; Rule 3 of 4 open: Between, from 80 (included) to 95 "
-                  "(included), its sentence, and the Check Table line it runs.")
+    p.shot(rules, "The rules beside the approved picture; Rule 3 of 4 open: its column, Success %, with + column to "
+                  "add another; Between, from 80 (included) to 95 (included); its sentence, and under it a line "
+                  "saying it reads in Success %'s number format and tests the number as shown; the Check Table line "
+                  "it runs; and a line saying an empty Success % matches only “is empty”.")
     p.check("Rule 3 of 4 is open and its Check Table line is \"success_pct\" >= 80 AND \"success_pct\" <= 95",
             box.title() == "Rule 3 of 4" and '"success_pct" >= 80 AND "success_pct" <= 95' in lines_shown(box))
     p.note("The mockup's line reads round(\"success_pct\", 2) >= 80 …; the block writes the plain column and runs "

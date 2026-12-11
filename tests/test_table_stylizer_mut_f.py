@@ -34,6 +34,7 @@ from tests.test_table_stylizer_mut_b import DARK_RED  # noqa: E402
 from tests.test_table_stylizer_mut_e import NOT_RIGHT, shows_sample, under_sample  # noqa: E402
 
 LEARN_MORE = "Learn more ›"
+HANDLE = "⋮⋮  "  # (each rule's item starts with it, to drag the rule by, as the approved mockup writes it)
 
 
 def rule_editors(win) -> list[QGroupBox]:
@@ -62,11 +63,12 @@ def letters(text: str) -> str:
 @pytest.mark.invariant("TS-13")
 def test_each_rule_reads_in_the_rules_list_as_its_sentence_its_effect_and_a_swatch_of_its_fill(win, tmp_path):
     """Before any run (the Check Table before it knows its columns: check, outcome, rows, details; rows shows 2
-    decimals), each rule's item is its sentence, "→ " and its effect, and "not in this table" under it for the
-    columns the table lacks; a square of its fill beside it. A rule on two columns names both ("or"); is one of lists
-    its values; a number shows in its column's format, or Taskloom's own (1,234.50) where the column has none, and
-    with all its decimals where the format shows fewer (79.995, not 80.00); a rule still being set up shows no made-up
-    word for its missing column, value or condition; a rule that changes nothing says so in plain words."""
+    decimals), each rule's item is ⋮⋮ (to drag it by) and its sentence, "→ " and its effect, and "not in this table"
+    under it for the columns the table lacks; a square of its fill beside it. A rule on two columns names both ("or");
+    is one of lists its values; a number shows in its column's format, or Taskloom's own (1,234.50) where the column
+    has none, and with all its decimals where the format shows fewer (79.995, not 80.00); a rule still being set up
+    shows no made-up word for its missing column, value or condition; a rule that changes nothing says so in plain
+    words."""
     rules = [
         {"columns": ["outcome", "details"], "kind": "is_one_of", "values": ["Ingest", "Billing"], "fill": RED},
         {"columns": ["rows"], "kind": "above", "a": 5, "fill": GREEN, "color": DARK_RED, "bold": True,
@@ -91,24 +93,28 @@ def test_each_rule_reads_in_the_rules_list_as_its_sentence_its_effect_and_a_swat
             problems.append(f"rule {i + 1} ({what}): the list shows {items[i]}")
 
     expect(0, "two columns, is one of two texts",
-           items[0][:2] == ["outcome or details is one of Ingest, Billing", f"→ fill {RED}"])
+           items[0][:2] == [HANDLE + "outcome or details is one of Ingest, Billing", f"→ fill {RED}"])
     expect(1, "every change, the whole row",
-           items[1][:2] == ["rows above 5.00", f"→ whole row fill {GREEN}, text {DARK_RED}, bold, italic, underline"])
-    expect(2, "more decimals than the column shows", items[2][0] == "rows below 79.995")
+           items[1][:2] == [HANDLE + "rows above 5.00",
+                             f"→ whole row fill {GREEN}, text {DARK_RED}, bold, italic, underline"])
+    expect(2, "more decimals than the column shows", items[2][0] == HANDLE + "rows below 79.995")
     no_change = items[2][1].removeprefix("→ ") if len(items[2]) > 1 else ""
     expect(2, "a rule that changes nothing: plain lower-case words",
            items[2][1].startswith("→ ") and re.fullmatch(r"[a-z]+( [a-z]+)*", no_change) is not None
            and "fill" not in no_change and "text" not in no_change)
     expect(3, "numbers in Taskloom's own format",
-           items[3][:2] == ["check is one of 1,234.50, 2.25", f"→ fill {AMBER}"])
-    expect(4, "the condition written by hand", items[4][0].startswith("outcome") and
+           items[3][:2] == [HANDLE + "check is one of 1,234.50, 2.25", f"→ fill {AMBER}"])
+    expect(4, "the condition written by hand", items[4][0].startswith(HANDLE + "outcome") and
            items[4][0].endswith("outcome <> 'passed'"))
-    expect(5, "no condition yet: nothing after the column", letters(items[5][0]) == "details")
-    expect(6, "no value yet: no word or number for it", letters(items[6][0]) == "rowsabove"
+    expect(5, "no condition yet: nothing after the column", items[5][0].startswith(HANDLE)
+           and letters(items[5][0]) == "details")
+    expect(6, "no value yet: no word or number for it", items[6][0].startswith(HANDLE)
+           and letters(items[6][0]) == "rowsabove"
            and not re.search(r"\d", items[6][0]))
-    expect(7, "two columns the table lacks", items[7][:2] == ["lost or gone is empty", f"→ fill {AMBER}"]
+    expect(7, "two columns the table lacks", items[7][:2] == [HANDLE + "lost or gone is empty", f"→ fill {AMBER}"]
            and len(items[7]) == 3 and re.findall(r"\w+", items[7][2]) == ["lost", "gone", *NOT_HERE.split()])
-    expect(8, "no column yet: no word for it", letters(items[8][0]) == "isnotempty")
+    expect(8, "no column yet: no word for it", items[8][0].startswith(HANDLE)
+           and letters(items[8][0]) == "isnotempty")
     for i in (*range(7), 8):
         expect(i, f"its columns are in the table: no {NOT_HERE!r} line", len(items[i]) == 2)
     swatches = [item_swatch(win, i) for i in range(len(rules))]
@@ -123,8 +129,9 @@ def test_each_rule_reads_in_the_rules_list_as_its_sentence_its_effect_and_a_swat
 def test_add_rule_adds_an_above_rule_on_the_selected_column_opened_and_remove_works_only_on_an_open_rule(win,
                                                                                                          tmp_path):
     """No rule: Remove is not enabled. Add rule… with rows selected in Columns writes a rule on rows of kind above
-    (the mockup's new rule), opens it ("Rule 1 of 1", When it is: Above) and lists it as "rows above …"; Remove is
-    enabled and takes it away: the flow is as it was (no setting), no rule is open and Remove is not enabled again."""
+    (the mockup's new rule), opens it ("Rule 1 of 1", When it is: Above) and lists it as "⋮⋮  rows above …"; Remove
+    is enabled and takes it away: the flow is as it was (no setting), no rule is open and Remove is not enabled
+    again."""
     tab = opened(win, flow(tmp_path / "flow.yaml", table_code({"n": [1]}), {}, after_checks=True))
     remove = lambda: button(group(win, "Rules"), "Remove")  # noqa: E731 (built again with the form)
     assert not remove().isEnabled(), "with no rule, Remove is enabled"
@@ -136,7 +143,7 @@ def test_add_rule_adds_an_above_rule_on_the_selected_column_opened_and_remove_wo
     assert [g.title() for g in editors] == ["Rule 1 of 1"], f"open rule editors: {[g.title() for g in editors]}"
     kind = one(row(rule_box(win), "When it is:"), QComboBox).currentText()
     assert kind == "Above", f"the new rule's When it is: shows {kind!r}"
-    assert rule_items(win)[0].startswith("rows above"), f"the new rule is listed as {rule_items(win)[0]!r}"
+    assert rule_items(win)[0].startswith(HANDLE + "rows above"), f"the new rule is listed as {rule_items(win)[0]!r}"
     assert remove().isEnabled(), "with the new rule open, Remove is not enabled"
     click(remove())
     assert config_of(tab) == {}, f"after Add rule… and Remove the flow is not as it was (none set): {config_of(tab)}"

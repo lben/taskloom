@@ -4,11 +4,12 @@ rows shows of the rule as the flow file holds it, and what each click, choice an
 Driven through the real editor window as tests/test_table_stylizer_editor.py drives it (its helpers and names), with
 no run: the rules are read from the flow file, so the form shows them before the first run. The expected texts are
 the approved mockup's (notes/stages/stage-08-mockup, 7-rules.png and 7b-rule-kinds.png): "Column:" (the columns'
-header texts), "When it is:", "Value:" or "Values:" (Between: "from", a box, an "included" tick, "to", a box, a tick),
-"Reads:", "Check Table line:" with "Edit SQL" and the line under them, "Then:" (Fill, Text, B with the tooltip
-"Bold", I with "Italic"; a colour button's tooltip "<its name>: <its colour>"), "Line:" (None, Underline,
-Strikethrough) and "Style:" ("the cells of <the columns>" or "the whole row"). The columns are joined with "or", as
-the rule's sentence joins them, and an Is one of's values with ", ", as its sentence lists them."""
+header texts, then the button "+ column"), "When it is:", "Value:" or "Values:" (Between: "from", a box, an
+"included" tick, "to", a box, a tick), "Reads:", "Check Table line:" with "Edit SQL" and the line under them, "Then:"
+(Fill, Text, B with the tooltip "Bold", I with "Italic"; a colour button's tooltip "<its name>: <its colour>"),
+"Line:" (None, Underline, Strikethrough) and "Style:" ("the cells of <the columns>" or "the whole row"). The columns
+are joined with "or", as the rule's sentence joins them, and an Is one of's values with ", ", as its sentence lists
+them."""
 
 import os
 import re
@@ -30,6 +31,7 @@ from tests.test_table_stylizer_editor import (GREEN, SQL_KIND, button, choose, c
 DARK_RED = "#9c0006"
 DATA = table_code({"team": ["Ingest", "Billing"], "runs": [97, 12], "errors": [3, 0], "cost": [1.5, 2.25]})
 LINES = ["None", "Underline", "Strikethrough"]  # TS-2: one line (none, underline or strikethrough)
+PLUS_COLUMN = "+ column"  # (after the columns in the Column: row, as the approved mockup draws it)
 
 
 def describe(widget) -> str:
@@ -89,17 +91,17 @@ COLUMNS = {"cost": {"header": "<b>Cost</b>"}}
 def test_each_rule_opens_showing_its_columns_values_line_changes_and_style_as_the_flow_holds_them(win, qtbot,
                                                                                                tmp_path):
     """Each rule, clicked in the Rules list, shows in its editor: its columns' header texts as typed (a <b> shows as
-    typed), joined with "or"; its kind; its values in their boxes and its "included" ticks (Above and Below: one box
-    and a tick, Between: from, a box, a tick, to, a box, a tick, Equal to: one box and no tick, Is one of: one box
-    listing them, with an example list when empty; a value not set: an empty box); the Check Table line, one per
-    column, under "Check Table line:", as typed, and Edit SQL (off when there is no line yet, as no value is set);
-    after Write the condition yourself, the Condition box (empty when the flow holds none); Then: Fill and Text
+    typed), joined with "or", then + column; its kind; its values in their boxes and its "included" ticks (Above and
+    Below: one box and a tick, Between: from, a box, a tick, to, a box, a tick, Equal to: one box and no tick, Is one
+    of: one box listing them, with an example list when empty; a value not set: an empty box); the Check Table line,
+    one per column, under "Check Table line:", as typed, and Edit SQL (off when there is no line yet, as no value is
+    set); after Write the condition yourself, the Condition box (empty when the flow holds none); Then: Fill and Text
     showing their colours in their tooltips, B and I pressed in when set; Line: its choice among None, Underline and
     Strikethrough; Style: the cells of its columns or the whole row, the one set chosen."""
     tab = opened(win, flow(tmp_path / "flow.yaml", DATA, {"columns": COLUMNS, "rules": RULES}))
     with qtbot.captureExceptions() as raised:
         box = open_rule(win, 0)
-        assert shown(box, "Column:") == ["runs or errors"]
+        assert shown(box, "Column:") == ["runs or errors", PLUS_COLUMN]
         assert shown(box, "When it is:") == ["<Above>"]
         assert shown(box, "Value:") == ["[5]", "included on"]
         assert '"runs" >= 5\n"errors" >= 5' in [t.text() for t in box.findChildren(QLabel) if visible(t)], (
@@ -118,7 +120,7 @@ def test_each_rule_opens_showing_its_columns_values_line_changes_and_style_as_th
         assert shown(box, "Values:") == ["from", "[80]", "included off", "to", "[95]", "included on"]
 
         box = open_rule(win, 2)
-        assert shown(box, "Column:") == ["<b>Cost</b>"]
+        assert shown(box, "Column:") == ["<b>Cost</b>", PLUS_COLUMN]
         assert shown(box, "Value:") == ["[<b>x</b>]"]
         assert line_under(box, "\"cost\" = '<b>x</b>'"), lines_shown(box)
         assert shown(box, "Then:") == ["Fill", "Text", "B", "I"]
@@ -261,14 +263,14 @@ def test_a_long_rule_reads_in_full_within_the_width_of_properties(win, tmp_path)
 
 @pytest.mark.invariant("TS-3")
 def test_the_style_row_names_the_columns_by_their_header_texts(win, tmp_path):
-    """A rule on success_pct, whose header text is Success %: its Column: row and its Style row both name it Success %,
-    as the approved mockup shows ("the cells of Success %")."""
+    """A rule on success_pct, whose header text is Success %: its Column: row (Success %, then + column) and its Style
+    row both name it Success %, as the approved mockup shows ("the cells of Success %")."""
     rule = {"columns": ["success_pct"], "kind": "above", "a": 95}
     config = {"columns": {"success_pct": {"header": "Success %"}}, "rules": [rule]}
     opened(win, flow(tmp_path / "flow.yaml", table_code({"success_pct": [99.2, 72.5]}), config))
     box = open_rule(win, 0)
     try:
-        assert shown(box, "Column:") == ["Success %"]
+        assert shown(box, "Column:") == ["Success %", PLUS_COLUMN]
         assert shown(box, "Style:") == ["the cells of Success % on", "the whole row off"]
     finally:
         clean(win)
