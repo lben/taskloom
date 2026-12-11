@@ -1016,7 +1016,7 @@ class StylizerEditor(QWidget):
         view = QListWidget(dragDropMode=QAbstractItemView.InternalMove)
         for i, rule in enumerate(rules):
             missing = [c for c in rule.get("columns") or [] if self.names is not None and c not in self.names]
-            text = f"{sentence(rule, columns)}\n    → {effect(rule)}"
+            text = f"⋮⋮  {sentence(rule, columns)}\n    → {effect(rule)}"  # (⋮⋮: where to drag it by)
             item = QListWidgetItem(_swatch(rule.get("fill")), text + (f"\n    {', '.join(missing)}: {NOT_HERE}"
                                                                       if missing else ""))
             item.setData(Qt.UserRole, i)
