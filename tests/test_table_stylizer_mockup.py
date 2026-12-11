@@ -14,12 +14,16 @@ four places where the proof on screen (tests/proofs/test_proof_table_stylizer.py
     help lines of the rule editor (picture 7): under "Reads:", for a number column, "In <header>'s number format
     (<format>), and it tests the number as shown, so the colour matches it; on a Percent column of 0 to 1, 0.95 reads
     95 %."; under the Check Table line, "An empty <header> matches only “is empty”: this rule leaves it as it is."
+    After Edit SQL (kind Write the condition yourself, picture 7c), under the Condition box: "A line of SQL, as Check
+    Table's: the rule styles the cells (or rows) where it is true. Pick another kind to go back to picking."
 (c) TS-3: the Rules list's ⋮⋮ handles: each rule's item starts with ⋮⋮ and the line above the list says "Where two
     rules match a cell, the lower one wins: drag ⋮⋮ to change the order." (the mockup's words, less its "(question
     1)"). The offscreen platform the tests run on has no drag and drop (Qt's QDrag returns at once), so the test does
     what a user's drag does up to the drop: it presses on the handle and moves past Qt's drag distance inside the
     item; the list it pressed must still be there (a press that builds Properties again leaves nothing to drag), and
-    Qt's own drop on an InternalMove list (the row moved in the list's model) ends it.
+    Qt's own drop on an InternalMove list (the row moved in the list's model) ends it. A drag started on a rule that
+    is not open (by its handle or anywhere on its item) is checked so too: the mockup opens a rule on its click, and a
+    press that opens it, building Properties again, ends the drag before it starts.
 (d) TS-11: the selection's blue outline ends at the table's own edges (pictures 2 and 4), not below it or right of
     it: measured on the pixels as tests/test_table_stylizer_mut_e.py measures it (lines of the outline's own blue at
     least 16 px long, as Linux draws text with coloured edges), against the table's 1 px black grid seen before
@@ -42,15 +46,16 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QModelIndex, QPoint, Qt, QTimer  # noqa: E402
 from PySide6.QtGui import QDrag, QImage, QPalette  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QAbstractButton, QAbstractItemView, QApplication, QLabel, QMenu  # noqa: E402
+from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QApplication, QComboBox,  # noqa: E402
+                               QGroupBox, QLabel, QLineEdit, QMenu)
 
 from tests.test_paths_editor_editing import clean, select_only, settle  # noqa: E402
 from tests.test_table_stylizer_clicks import (THREE, as_shown, click_sample, on_text, ran, selects,  # noqa: E402
                                               set_scope)
-from tests.test_table_stylizer_editor import (AMBER, BLACK, GREEN, NO_RUN, NUMBER_2, QUICK, SUCCESS, body,  # noqa: E402
-                                              config_of, fills, flow, one, open_rule, opened, plain, row,
-                                              rule_box, rule_fills, rule_items, rules_list, sample,
-                                              table_code, visible, wait_for)
+from tests.test_table_stylizer_editor import (AMBER, BLACK, GREEN, NO_RUN, NUMBER_2, QUICK, SQL_KIND,  # noqa: E402
+                                              SUCCESS, body, button, click, config_of, fills, flow, one, open_rule,
+                                              opened, plain, row, rule_box, rule_fills, rule_items, rules_list,
+                                              sample, table_code, visible, wait_for)
 from tests.test_table_stylizer_mut_e import blue_box, outlined, shown  # noqa: E402
 from tests.test_table_stylizer_sample import dark, near  # noqa: E402
 
@@ -185,23 +190,25 @@ def test_plus_column_adds_a_column_to_the_open_rule_and_the_sample_styles_its_ce
     click on it offers the table's columns, Uptime % among them; picked, the rule looks at both: the flow's rule
     names success_pct and uptime_pct, the Column row shows both, and the sample fills Uptime % above 95 (96.5, 99.0,
     97.0) green too, Success % as before."""
-    rule = {"columns": ["success_pct"], "kind": "above", "a": 95, "fill": GREEN}
-    tab = ran(win, qtbot, tmp_path, table_code(UPTIME), {"columns": HEADERS, "rules": [rule]})
-    wait_for(lambda: rule_fills(win, "Success %") == [GREEN] + [None] * 6, QUICK,
-             lambda: f"before: Success % {fills(win, 'Success %')}")
-    open_rule(win, 0)
+    try:
+        rule = {"columns": ["success_pct"], "kind": "above", "a": 95, "fill": GREEN}
+        tab = ran(win, qtbot, tmp_path, table_code(UPTIME), {"columns": HEADERS, "rules": [rule]})
+        wait_for(lambda: rule_fills(win, "Success %") == [GREEN] + [None] * 6, QUICK,
+                 lambda: f"before: Success % {fills(win, 'Success %')}")
+        open_rule(win, 0)
 
-    plus_column(win, qtbot, "Uptime %")
+        plus_column(win, qtbot, "Uptime %")
 
-    written = config_of(tab)["rules"]
-    assert written == [{**rule, "columns": ["success_pct", "uptime_pct"]}], written
-    shows = " ".join(plain(w) if isinstance(w, QLabel) else w.text() for w in row(rule_box(win), "Column:")
-                     if isinstance(w, (QLabel, QAbstractButton)) and visible(w))  # (its columns, as text or chips)
-    assert "Success %" in shows and "Uptime %" in shows, f"the Column row shows {shows!r}"
-    wait_for(lambda: rule_fills(win, "Uptime %") == [GREEN, GREEN, None, None, GREEN, None, None]
-             and rule_fills(win, "Success %") == [GREEN] + [None] * 6, QUICK,
-             lambda: f"after: Uptime % {fills(win, 'Uptime %')}, Success % {fills(win, 'Success %')}")
-    clean(win)
+        written = config_of(tab)["rules"]
+        assert written == [{**rule, "columns": ["success_pct", "uptime_pct"]}], written
+        shows = " ".join(plain(w) if isinstance(w, QLabel) else w.text() for w in row(rule_box(win), "Column:")
+                         if isinstance(w, (QLabel, QAbstractButton)) and visible(w))  # (its columns, as text or chips)
+        assert "Success %" in shows and "Uptime %" in shows, f"the Column row shows {shows!r}"
+        wait_for(lambda: rule_fills(win, "Uptime %") == [GREEN, GREEN, None, None, GREEN, None, None]
+                 and rule_fills(win, "Success %") == [GREEN] + [None] * 6, QUICK,
+                 lambda: f"after: Uptime % {fills(win, 'Uptime %')}, Success % {fills(win, 'Success %')}")
+    finally:
+        clean(win)
 
 
 def y_of(box, text: str, starts: bool = False) -> int:
@@ -242,6 +249,36 @@ def test_the_rule_editor_says_under_its_sentence_and_its_check_table_line_how_th
     clean(win)
 
 
+SQL_NOTE = ("A line of SQL, as Check Table's: the rule styles the cells (or rows) where it is true. Pick another kind "
+            "to go back to picking.")
+
+
+@pytest.mark.invariant("TS-3")
+def test_after_edit_sql_a_note_under_the_condition_says_what_the_line_does_and_how_to_go_back_to_picking(
+        win, qtbot, tmp_path):
+    """Picture 7c: a picked rule (from 80 up to and including 95) shows no such note; after Edit SQL its kind is Write
+    the condition yourself and, under the Condition box, before "Then:", the note reads as the mockup's."""
+    rule = {"columns": ["success_pct"], "kind": "between", "a": 80, "a_in": True, "b": 95, "b_in": True, "fill": AMBER}
+    try:
+        ran(win, qtbot, tmp_path, table_code(SUCCESS), {"columns": NUMBER_2, "rules": [rule]})
+        box = open_rule(win, 0)
+        said = [plain(w) for w in box.findChildren(QLabel) if visible(w)]
+        assert SQL_NOTE not in said, f"a picked rule shows the SQL note: {said}"
+
+        click(button(box, "Edit SQL"))
+
+        box = rule_box(win)
+        assert one(row(box, "When it is:"), QComboBox).currentText() == SQL_KIND
+        said = [plain(w) for w in box.findChildren(QLabel) if visible(w)]
+        assert SQL_NOTE in said, f"after Edit SQL the rule editor's lines are {said}; picture 7c's note: {SQL_NOTE!r}"
+        condition = one(row(box, "Condition:"), QLineEdit).mapTo(box, QPoint(0, 0)).y()
+        order = [condition, y_of(box, SQL_NOTE), y_of(box, "Then:")]
+        assert order == sorted(order) and len(set(order)) == 3, \
+            f"the Condition box, the note and Then: are at {order}, not one under another"
+    finally:
+        clean(win)
+
+
 # --- (c) the Rules list's ⋮⋮ handles ----------------------------------------------------------------------------------
 
 def handle_at(view, r: int) -> QPoint:
@@ -271,14 +308,14 @@ def same(a, b) -> bool:
         shiboken6.getCppPointer(a)[0] == shiboken6.getCppPointer(b)[0]
 
 
-def press_handle_and_drag(win, at: int, to: int):
-    """Press on rule `at`'s ⋮⋮ and move along past Qt's drag distance, inside its item, as a drag starts (offscreen,
-    Qt's drag returns at once; a cancel after 5 s ends one that waits, elsewhere). The list pressed must still be the
-    one shown, unchanged: a drag goes on in it. Then Qt's drop on an InternalMove list, made on that list: the row
-    moved to place `to` in its model; and the button let go, as the drop is (on the list shown by then)."""
+def drag_from(win, at: int, to: int, start: QPoint):
+    """Press at `start` on rule `at`'s item and move along past Qt's drag distance, inside the item, as a drag starts
+    (offscreen, Qt's drag returns at once; a cancel after 5 s ends one that waits, elsewhere). The list pressed must
+    still be the one shown, unchanged: a drag goes on in it. Then Qt's drop on an InternalMove list, made on that list:
+    the row moved to place `to` in its model; and the button let go, as the drop is (on the list shown by then)."""
     view = rules_list(win)
     assert view.dragDropMode() == QAbstractItemView.InternalMove, "the rules cannot be dragged into order"
-    items, start = rule_items(win), handle_at(view, at)
+    items = rule_items(win)
     end = start + QPoint(QApplication.startDragDistance() + 3, 0)
     assert view.indexAt(end).row() == at, "the test's drag start leaves the item"
     guard = QTimer(singleShot=True, interval=5000)
@@ -298,8 +335,13 @@ def press_handle_and_drag(win, at: int, to: int):
         guard.stop()
         QTest.mouseRelease(rules_list(win).viewport(), Qt.LeftButton, Qt.NoModifier, end)
         settle()
-    assert pressed, f"a press on rule {at + 1}'s {HANDLE} and the drag's start built Properties again or changed " \
-                    f"the rules ({rule_items(win)}): the list pressed is gone, so the rule cannot be dragged"
+    assert pressed, f"a press on rule {at + 1} and the drag's start built Properties again or changed the rules " \
+                    f"({rule_items(win)}): the list pressed is gone, so the rule cannot be dragged"
+
+
+def press_handle_and_drag(win, at: int, to: int):
+    """Drag rule `at` by its ⋮⋮ to place `to`, as drag_from()."""
+    drag_from(win, at, to, handle_at(rules_list(win), at))
 
 
 @pytest.mark.invariant("TS-3")
@@ -307,24 +349,51 @@ def test_a_rule_dragged_by_its_handle_moves_and_the_lower_rule_then_wins_in_the_
     """Above 90 green, then above 50 amber: the lower wins, so every value from 50 is amber. Each item starts with
     ⋮⋮ and the line above the list says to drag it. The amber rule, not open, dragged by its ⋮⋮ to the top: the
     flow's rules are amber then green, and green, now the lower, wins on 99.2 and the two 95.00s."""
-    green = {"columns": ["success_pct"], "kind": "above", "a": 90, "fill": GREEN}
-    amber = {"columns": ["success_pct"], "kind": "above", "a": 50, "fill": AMBER}
-    tab = ran(win, qtbot, tmp_path, table_code(SUCCESS), {"columns": NUMBER_2, "rules": [green, amber]})
-    wait_for(lambda: rule_fills(win, "Success %") == [AMBER] * 6 + [None], QUICK,
-             lambda: f"before the drag: {fills(win, 'Success %')}")
-    note = "Where two rules match a cell, the lower one wins: drag ⋮⋮ to change the order."
-    lines = [plain(label) for label in rules_list(win).parentWidget().findChildren(QLabel) if visible(label)]
-    assert note in lines, f"the Rules list's line is not picture 7's {note!r}: {lines}"
-    items = rule_items(win)
-    assert [item.startswith(HANDLE) for item in items] == [True, True], f"the rules' items: {items}"
+    try:
+        green = {"columns": ["success_pct"], "kind": "above", "a": 90, "fill": GREEN}
+        amber = {"columns": ["success_pct"], "kind": "above", "a": 50, "fill": AMBER}
+        tab = ran(win, qtbot, tmp_path, table_code(SUCCESS), {"columns": NUMBER_2, "rules": [green, amber]})
+        wait_for(lambda: rule_fills(win, "Success %") == [AMBER] * 6 + [None], QUICK,
+                 lambda: f"before the drag: {fills(win, 'Success %')}")
+        note = "Where two rules match a cell, the lower one wins: drag ⋮⋮ to change the order."
+        lines = [plain(label) for label in rules_list(win).parentWidget().findChildren(QLabel) if visible(label)]
+        assert note in lines, f"the Rules list's line is not picture 7's {note!r}: {lines}"
+        items = rule_items(win)
+        assert [item.startswith(HANDLE) for item in items] == [True, True], f"the rules' items: {items}"
 
-    press_handle_and_drag(win, 1, 0)
+        press_handle_and_drag(win, 1, 0)
 
-    assert config_of(tab)["rules"] == [amber, green], config_of(tab)["rules"]
-    assert "above 50" in rule_items(win)[0] and "above 90" in rule_items(win)[1], rule_items(win)
-    wait_for(lambda: rule_fills(win, "Success %") == [GREEN] * 3 + [AMBER] * 3 + [None], QUICK,
-             lambda: f"after the drag: {fills(win, 'Success %')}")
-    clean(win)
+        assert config_of(tab)["rules"] == [amber, green], config_of(tab)["rules"]
+        assert "above 50" in rule_items(win)[0] and "above 90" in rule_items(win)[1], rule_items(win)
+        wait_for(lambda: rule_fills(win, "Success %") == [GREEN] * 3 + [AMBER] * 3 + [None], QUICK,
+                 lambda: f"after the drag: {fills(win, 'Success %')}")
+    finally:
+        clean(win)
+
+
+@pytest.mark.invariant("TS-3")
+def test_a_drag_started_on_a_rule_that_is_not_open_goes_on_and_moves_it(win, qtbot, tmp_path):
+    """A user drags a rule they have not opened: the press on it must not build Properties again (its Rules list, the
+    one the drag goes on in, would be gone). Above 90 green, above 50 amber, no rule open; the amber rule pressed and
+    dragged to the top: the flow's rules are amber then green, and green, now the lower, wins on 99.2 and the 95.00s."""
+    try:
+        green = {"columns": ["success_pct"], "kind": "above", "a": 90, "fill": GREEN}
+        amber = {"columns": ["success_pct"], "kind": "above", "a": 50, "fill": AMBER}
+        tab = ran(win, qtbot, tmp_path, table_code(SUCCESS), {"columns": NUMBER_2, "rules": [green, amber]})
+        wait_for(lambda: rule_fills(win, "Success %") == [AMBER] * 6 + [None], QUICK,
+                 lambda: f"before the drag: {fills(win, 'Success %')}")
+        shown_now = [g.title() for g in body(win).findChildren(QGroupBox) if visible(g)]
+        assert not any(t.startswith("Rule ") for t in shown_now), f"a rule is open before the drag: {shown_now}"
+        view = rules_list(win)
+        item = view.visualRect(view.model().index(1, 0))
+
+        drag_from(win, 1, 0, QPoint(item.center().x(), item.top() + 8))
+
+        assert config_of(tab)["rules"] == [amber, green], config_of(tab)["rules"]
+        wait_for(lambda: rule_fills(win, "Success %") == [GREEN] * 3 + [AMBER] * 3 + [None], QUICK,
+                 lambda: f"after the drag: {fills(win, 'Success %')}")
+    finally:
+        clean(win)
 
 
 # --- (d) the outline at the table's own edges -------------------------------------------------------------------------
@@ -376,4 +445,3 @@ def test_the_outline_ends_at_the_tables_own_edges_not_below_or_right_of_it(win, 
     assert all(abs(a - b) <= NEAR for a, b in zip(box, table)), \
         f"the whole table's outline (left, top, right, bottom) is {box}; the table is {table}"
     clean(win)
-
