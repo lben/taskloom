@@ -1507,15 +1507,15 @@ value in a number column shows as it is.
   e.g. `{:,.2f} kg`, `USD {:,.0f}`, `{:+.1%}` or `{:.2e}`; for a date, Python's date codes,
   e.g. `{:%d %b %Y, %H:%M}`. Write a brace of the text twice: `{{` or `}}`.
 
-Rounding works on the number as written, as Excel does: 2.675 with 2 decimals shows 2.68
-and `{:.2f}` shows 0.125 as 0.13 (Python itself shows 2.67 and 0.12); cut, 1.13 stays 1.13.
+Rounding works on the number as written, as Excel does: 2.675 with 2 decimals shows 2.68 and
+`{:.2f}` shows 0.125 as 0.13 (Python itself shows 2.67 and 0.12); cut, 1.13 stays 1.13.
 Validate checks a custom format before the run and refuses, saying why: no field or more
-than one; a field with a name or an index (`{0}`, `{x}`), or with `!r` or `!s`; a type other
-than `f`, `F`, `e`, `E`, `g`, `G`, `%` or `d` (`d` first rounds to a whole number) or none,
-such as `n`, `x` or `s`; more than 10 decimals, or a width over 40. A custom date takes only
-the codes that give the same text on Windows, Linux and macOS: `%Y %y %m %d %H %I %M %S %p %B
-%b %A %a %j %%`, with names in English; others, such as `%-d`, `%c`, `%x`, `%X` and `%Z`,
-are refused, saying why.
+than one; a field with an index or a name (`{0}`, or a name such as x between the braces),
+or with `!r` or `!s`; a type other than `f`, `F`, `e`, `E`, `g`, `G`, `%` or `d` (`d` first
+rounds to a whole number) or none, such as `n`, `x` or `s`; more than 10 decimals, or a
+width over 40. A custom date takes only the codes that give the same text on Windows, Linux
+and macOS: `%Y %y %m %d %H %I %M %S %p %B %b %A %a %j %%`, with names in English; others,
+such as `%-d`, `%c`, `%x`, `%X` and `%Z`, are refused, saying why.
 
 Validate refuses any other value typed into the flow file too, naming the setting: a colour
 that is not `#rrggbb` (`red`, `#fff`), a size outside its range, a font name with anything
