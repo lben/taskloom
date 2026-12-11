@@ -1432,7 +1432,10 @@ write that reads other rows (a subquery, such as the highest value) is worked ou
 shown, and a note under the sample says so, as the email may mark other rows. Before the first
 run it shows the column names when the block before knows them, and otherwise says "Run the
 flow once to see your data here". Ctrl + does not zoom it: it shows the table at the email's
-real size.
+real size. A line above it says what it shows: after a run, `Sample: the table from {{block}}
+({{rows}} rows), as its last run gave it ({{date}}, {{time}}), laid out 900 px wide as in a
+reading pane: scroll sideways for the rest.`, then how to click it; before the first run,
+that the block before names its columns before it runs, or only `Sample`.
 
 **Clicking the sample.** Click a cell or a header to select its column; Ctrl+click adds or
 takes away a column, and Shift+click selects the columns between. A style bar shows beside
@@ -1528,16 +1531,22 @@ does nothing.
 column selected in Columns (or right-click the sample: Add a rule for this column…), and a
 click on a rule opens it. A rule has one or more columns and styles their cells, or the whole
 row when the condition is met in any of them (also in a hidden column); it changes the fill,
-text colour, bold, italic or line. **When it is:** Above, Below, Between, Equal to, Is empty,
-Is not empty, Is one of, or Write the condition yourself; Above's and Below's value, and
-each end of Between, has an "included" tick; Is one of takes its values separated by commas
-(its empty box shows `a, b, c`). **Reads:** says the rule as a sentence, with
-its values in the column's format, e.g. `Success % from 80.00 up to and including 95.00`.
-Under it, **Check Table line:** shows the line of SQL it runs, as a Check Table condition is
-written: `"success_pct" >= 80 AND "success_pct" <= 95`. **Edit SQL** switches the rule to
+text colour, bold, italic or line. **Column:** shows its columns; **+ column** lists the
+table's other columns, and the one you pick is added to the rule. **When it is:** Above,
+Below, Between, Equal to, Is empty, Is not empty, Is one of, or Write the condition
+yourself; Above's and Below's value, and each end of Between, has an "included" tick; Is one
+of takes its values separated by commas (its empty box shows `a, b, c`). **Reads:** says the
+rule as a sentence, with its values in the column's format, e.g.
+`Success % from 80.00 up to and including 95.00`; on a number column a line under it names
+the column's number format (`Number, 2 decimals, rounded`), the number the rule tests. Under
+it, **Check Table line:** shows the line of SQL it runs, as a Check Table condition is
+written: `"success_pct" >= 80 AND "success_pct" <= 95`, and a line says an empty cell
+matches only Is empty, so the rule leaves it as it is. **Edit SQL** switches the rule to
 Write the condition yourself, with that line ready to edit, for what the list does not have
-(dates, two columns at once: `"status" = 'FAILED' AND "retries" > 2`). A condition is one
-expression: Validate refuses one that DuckDB reads as more than one statement, saying
+(dates, two columns at once: `"status" = 'FAILED' AND "retries" > 2`); a note under the
+**Condition:** box says the rule styles the cells (or rows) where the line is true, and that
+picking another kind goes back to picking. A condition is one expression: Validate refuses
+one that DuckDB reads as more than one statement, saying
 `a condition is one expression, with no ; ending it`.
 
 The line runs through Check Table's own code (DuckDB), so it gives the same answer as Check
@@ -1546,7 +1555,7 @@ shown as 80.00 meets "from 80" (pasted into a Check Table, the same line tests t
 values). An empty cell matches only Is empty. A number rule on a column whose values are text
 fails the run, naming the rule and the column, as Check Table does. When two rules match the
 same cell, the lower one in the list wins for what both change, and each keeps what only it
-changes; drag the rules in the list to put them in order.
+changes; drag a rule by its ⋮⋮ in the list to put them in order.
 
 **Rows.**
 

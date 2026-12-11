@@ -114,6 +114,34 @@ found:
     found_by: mutation testing
     fixed_in: 16dfba9
     guarded_by: tests/test_table_stylizer_mut_k.py::test_the_header_rows_and_rows_colour_buttons_with_no_colour_say_no_fill_and_as_the_table
+  - what: "Properties showed no line above the sample, where the approved mockup (pictures 1 and 9) says what it shows: after a run, the block the table comes from, its rows, when its last run gave it, the width it is laid out at and how to click; before the first run, that the block before names its columns, or only Sample (TS-4). Now the line is there in each case; tests/test_table_stylizer_mockup.py::test_before_the_first_run_the_line_above_the_sample_says_what_it_shows_and_how_to_click guards the second."
+    found_by: the proof on screen beside the approved mockup
+    fixed_in: a6334c7
+    guarded_by: tests/test_table_stylizer_mockup.py::test_after_a_run_the_line_above_the_sample_names_the_block_before_its_rows_its_run_time_and_how_to_click
+  - what: "The open rule's Column row had no + column, so a rule could look at only the columns it was written with, though the approved mockup (picture 7) shows the button and a rule may have several columns (TS-3); now + column lists the table's other columns and the one picked is added to the rule."
+    found_by: the proof on screen beside the approved mockup
+    fixed_in: 292aa20
+    guarded_by: tests/test_table_stylizer_mockup.py::test_plus_column_adds_a_column_to_the_open_rule_and_the_sample_styles_its_cells_too
+  - what: "The rule editor did not say, as the approved mockup does (picture 7), that a rule on a number column tests the number as its format shows it, nor that an empty cell matches only is empty (TS-3); now a line under the sentence names the column's number format and a line under the Check Table line speaks of empty cells."
+    found_by: the proof on screen beside the approved mockup
+    fixed_in: a6334c7
+    guarded_by: tests/test_table_stylizer_mockup.py::test_the_rule_editor_says_under_its_sentence_and_its_check_table_line_how_the_rule_reads_numbers_and_empty_cells
+  - what: "After Edit SQL the rule editor showed the Condition box with no word on what the line does or how to go back to picking, which the approved mockup (picture 7c) says under it (TS-3); now the note is there."
+    found_by: the proof on screen beside the approved mockup
+    fixed_in: a6334c7
+    guarded_by: tests/test_table_stylizer_mockup.py::test_after_edit_sql_a_note_under_the_condition_says_what_the_line_does_and_how_to_go_back_to_picking
+  - what: "The Rules list's items had no ⋮⋮ to drag them by and the line above the list said to drag a rule, where the approved mockup (picture 7) shows ⋮⋮ on each item and says to drag it (TS-3); now each item starts with ⋮⋮ and the line says drag ⋮⋮."
+    found_by: the proof on screen beside the approved mockup
+    fixed_in: a6334c7 (the items' ⋮⋮, fb1429c)
+    guarded_by: tests/test_table_stylizer_mockup.py::test_a_rule_dragged_by_its_handle_moves_and_the_lower_rule_then_wins_in_the_sample
+  - what: "A press on a rule that was not open opened it at once, building Properties again, so the Rules list the drag started in was gone and the rule could not be dragged (TS-3); now a rule opens on the click's release, and a drag goes on."
+    found_by: the proof on screen beside the approved mockup
+    fixed_in: a6334c7
+    guarded_by: tests/test_table_stylizer_mockup.py::test_a_drag_started_on_a_rule_that_is_not_open_goes_on_and_moves_it
+  - what: "The selection's outline ran past the table's right and bottom edges by about the cells' padding (19 px below a table of padding 15), where the approved mockup (pictures 2 and 4) draws it on the table's own edges (TS-11); now it ends at them."
+    found_by: the proof on screen beside the approved mockup
+    fixed_in: a6334c7
+    guarded_by: tests/test_table_stylizer_mockup.py::test_the_outline_ends_at_the_tables_own_edges_not_below_or_right_of_it
 lighter:
   - "Nobody opens real Outlook before the release: what the email shows there rests on caniemail's published tables for classic Outlook and Outlook.com, and dashed, dotted and double borders have no entry there."
   - "The sample is read as pixels, offscreen, as Qt draws it on the test's system; what it cannot show (mso-line-height-rule, the tr, th and td tags, cellpadding) is checked in the HTML only."
