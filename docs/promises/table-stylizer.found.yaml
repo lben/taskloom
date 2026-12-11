@@ -142,6 +142,10 @@ found:
     found_by: the proof on screen beside the approved mockup
     fixed_in: a6334c7
     guarded_by: tests/test_table_stylizer_mockup.py::test_the_outline_ends_at_the_tables_own_edges_not_below_or_right_of_it
+  - what: "On a grid of thick borders the selection's outline stopped short of the table's right and bottom edges by the border's width (7 px on an 8 px grid, the widest TS-2 allows), inside the last cells' borders, where the approved mockup (pictures 2 and 4) draws it on the table's own edges (TS-11); now it reaches them, whatever the border's width."
+    found_by: mutation testing (a test written for a surviving mutant)
+    fixed_in: ee7a7ba
+    guarded_by: tests/test_table_stylizer_mut_m.py::test_on_an_8_px_grid_a_columns_outline_hugs_the_column_and_reaches_the_tables_own_edges
 lighter:
   - "Nobody opens real Outlook before the release: what the email shows there rests on caniemail's published tables for classic Outlook and Outlook.com, and dashed, dotted and double borders have no entry there."
   - "The sample is read as pixels, offscreen, as Qt draws it on the test's system; what it cannot show (mso-line-height-rule, the tr, th and td tags, cellpadding) is checked in the HTML only."
