@@ -319,11 +319,11 @@ class Sample(QTextBrowser):
             return text - QPointF(f.leftPadding() + f.leftBorder(), f.topPadding() + f.topBorder())
 
         def end(r: int, c: int) -> QPointF:
-            """Where cell (r, c)'s right and bottom borders start: the table's own edge, which its frame's box (drawn
+            """Where cell (r, c)'s right and bottom borders end: the table's own edge, which its frame's box (drawn
             from the first cell's text) passes by the padding."""
             f = table.cellAt(r, c).format().toTableCellFormat()
             text = layout.blockBoundingRect(table.cellAt(r, c).lastCursorPosition().block()).bottomRight()
-            return text + QPointF(f.rightPadding(), f.bottomPadding())
+            return text + QPointF(f.rightPadding() + f.rightBorder(), f.bottomPadding() + f.bottomBorder())
 
         last_row, last_column = table.rows() - 1, table.columns() - 1
         xs = [corner(0, c).x() for c in range(table.columns())] + [end(0, last_column).x()]
