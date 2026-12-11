@@ -1738,7 +1738,7 @@ class MainWindow(QMainWindow):
         info = self._needs_you(block, info)
         tab.block_info[block] = {"status": info.get("status"), "tables": info.get("tables") or {},
                                  "previews": info.get("previews") or {}, "error": info.get("error"),
-                                 "run_id": info.get("run_id")}
+                                 "run_id": info.get("run_id"), "finished": info.get("finished")}
         tab.scene.show_result(block, info)
         if tab is self.current and block in tab.scene.selected_block_ids():
             self.preview.show_outputs(block, tab.block_info[block], block in tab.scene.old)

@@ -5,6 +5,7 @@ Properties (one step of Undo) and builds Properties again, so the sample and the
 from __future__ import annotations
 
 import copy
+import datetime as dt
 import decimal
 import html
 import math
@@ -24,8 +25,8 @@ from ..blocks import stylizer as block
 from ..blocks.check_table import _q
 from ..engine import Failed
 from ..flow import BlockSpec, block_config
-from ..report import (FONTS, HEADER_BG, INK, LINE, SIDES, STRIPE, TABLE_LOOK, cell_text, email_document, shown_number,
-                      styled_table)
+from ..report import (DATE_FORMATS, FONTS, HEADER_BG, INK, LINE, SIDES, STRIPE, TABLE_LOOK, cell_text, email_document,
+                      shown_number, styled_table)
 from ..table import Table
 from . import docs
 
@@ -209,6 +210,20 @@ def effect(rule: dict) -> str:
     return ("whole row " if rule.get("row") else "") + (", ".join(p for p in parts if p) or "no change yet")
 
 
+def format_summary(number: dict) -> str:
+    """A column's number format in words, as the Format row names it: Number, 2 decimals, rounded."""
+    form, ends = number.get("format"), "cut" if number.get("rounding") == "cut" else "rounded"
+    decimals = number.get("decimals", 2)
+    places = f"{decimals} decimal{'s' * (decimals != 1)}, {ends}"
+    if form in ("number", "percent"):
+        return f"{FORMATS[form]}, {places}"
+    if form == "currency":
+        return f"Currency {number.get('symbol', '$')}, {places}"
+    if form == "custom":
+        return f"Custom {number.get('custom', '{:,.2f}')}, {ends}"
+    return FORMATS.get(form, str(form))
+
+
 def check_table_lines(rule: dict) -> list[str]:
     """The Check Table line the rule runs on each of its columns ([]: it lacks a value)."""
     try:
@@ -297,15 +312,23 @@ class Sample(QTextBrowser):
         if scope is None or not tables:
             return []
         table, layout = tables[0], self.document().documentLayout()
-        whole = layout.frameBoundingRect(table)
 
         def corner(r: int, c: int) -> QPointF:
             f = table.cellAt(r, c).format().toTableCellFormat()
             text = layout.blockBoundingRect(table.cellAt(r, c).firstCursorPosition().block()).topLeft()
             return text - QPointF(f.leftPadding() + f.leftBorder(), f.topPadding() + f.topBorder())
 
-        xs = [corner(0, c).x() for c in range(table.columns())] + [whole.right()]
-        ys = [corner(r, 0).y() for r in range(table.rows())] + [whole.bottom()]
+        def end(r: int, c: int) -> QPointF:
+            """Where cell (r, c)'s right and bottom borders start: the table's own edge, which its frame's box (drawn
+            from the first cell's text) passes by the padding."""
+            f = table.cellAt(r, c).format().toTableCellFormat()
+            text = layout.blockBoundingRect(table.cellAt(r, c).lastCursorPosition().block()).bottomRight()
+            return text + QPointF(f.rightPadding(), f.bottomPadding())
+
+        last_row, last_column = table.rows() - 1, table.columns() - 1
+        xs = [corner(0, c).x() for c in range(table.columns())] + [end(0, last_column).x()]
+        ys = [corner(r, 0).y() for r in range(table.rows())] + [
+            max(end(last_row, c).y() for c in range(table.columns()))]  # (its tallest cell)
         if scope == "columns":
             return [QRectF(QPointF(xs[c], ys[0]), QPointF(xs[c + 1], ys[-1])) for c in columns]
         top, bottom = {"header": (0, 1), "table": (0, -1)}.get(scope, (min(1, len(ys) - 1), -1))
@@ -429,16 +452,17 @@ class StylizerEditor(QWidget):
         self.state = state
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        self.sample, self.said = Sample(state.setdefault("scroll", [0, 0])), _muted("")
+        self.above, self.sample, self.said = _muted(""), Sample(state.setdefault("scroll", [0, 0])), _muted("")
         self.sample.picked, self.sample.menu_for = self._picked, self._menu
+        layout.addWidget(self.above)
         layout.addWidget(self.sample)
         layout.addWidget(self.said)
         self.names = self.shown = None  # the table's columns (None: not known); the file shown
         self.show_sample()
         if self.state.get("scope"):  # (the style bar and More… under the sample: what its clicks selected)
-            layout.insertWidget(1, self._style_bar())
+            layout.insertWidget(2, self._style_bar())
             if self.state.get("more"):
-                layout.insertWidget(2, self._more_box())
+                layout.insertWidget(3, self._more_box())
         layout.addWidget(self._table_box())
         layout.addWidget(self._columns_box())
         layout.addWidget(self._rules_box())
@@ -493,44 +517,55 @@ class StylizerEditor(QWidget):
 
     # --- the sample ---------------------------------------------------------------------------------------------------
 
-    def _source(self) -> tuple[str | None, list[str] | None]:
+    def _source(self) -> tuple[str | None, list[str] | None, str, str | None]:
         """(the Parquet file of the table coming in, as the canvas shows its block's result; its columns when its block
-        knows them before a run). While that block runs again, the table the sample showed last."""
+        knows them before a run; that block; when its run made the file). While that block runs again, the table the
+        sample showed last."""
         sources = self.panel._sources().get("table") or []
         if not sources:
-            return None, None
+            return None, None, "", None
         source, port = sources[0].split(".", 1)
         info = self.panel.block_info.get(source) or {}
-        path = (info.get("tables") or {}).get(port)
-        last = self.state.get("table") or (None, None)
+        path, finished = (info.get("tables") or {}).get(port), info.get("finished")
+        last = self.state.get("table") or (None, None, None)
         if path is None and info.get("status") in (None, "running") and last[0] == sources[0]:
-            path = last[1]  # (its block is running again: it has no result yet)
-        self.state["table"] = (sources[0], path)
+            path, finished = last[1:]  # (its block is running again: it has no result yet)
+        self.state["table"] = (sources[0], path, finished)
         cls = self.panel.registry.get((self.panel.doc.blocks.get(source) or {}).get("type"))
         output = getattr(cls, "outputs", {}).get(port)
-        return path, list(getattr(output, "columns", ())) or None
+        return path, list(getattr(output, "columns", ())) or None, source, finished
 
     def show_sample(self, only_new: bool = False) -> bool:
         """Show the sample as the table and the settings are now (only_new: only if the table is another one); True
         when the table's columns changed."""
-        path, known = self._source()
+        path, known, source, finished = self._source()
         if only_new and path == self.shown:
             return False
         self.shown = path
-        page, names, said, self.sample.rows = "", known, NO_RUN, 0
+        page, names, said, self.sample.rows, above = "", known, NO_RUN, 0, "Sample"
         self.numbers = set()  # (the table's columns holding numbers: before a run, not known)
         if path is not None:
             try:
                 page, names, self.numbers, said, self.sample.rows = sample_page(path, self.settings)
+                total = Table(Path(path)).num_rows
             except Exception as e:  # (a run's files cleaned up as Keep runs says, or a table that cannot be read)
                 page, names, said = "", None, f"Cannot show the sample: {e}"
+            if page:
+                at = dt.datetime.fromisoformat(finished) if finished else None
+                when = f" ({DATE_FORMATS['8 Dec 2026'](at)}, {at:%H:%M})" if at else ""
+                above = (f"Sample: the table from {source} ({total} row{'s' * (total != 1)}), as its last run gave "
+                         f"it{when}, laid out {EMAIL_WIDTH} px wide as in a reading pane: scroll sideways for the rest. "
+                         "Click a cell or a header to style its column (Ctrl or Shift for more); right-click for rules.")
         elif known and _refused(self.settings):
             said = NOT_RIGHT
         elif known:
             try:
                 page = header_page(known, self.settings)
+                above = (f"Sample: {source} names its columns before it runs, so they are shown; its rows come with "
+                         "the first run. Click a header to style its column.")
             except Failed as e:  # (every column hidden: the run fails saying so)
                 said = str(e)
+        self.above.setText(above)
         self.sample.setVisible(bool(page))
         self.sample.show_page(page)
         self.said.setText(said)
@@ -976,7 +1011,7 @@ class StylizerEditor(QWidget):
     def _rules_box(self) -> QGroupBox:
         box = QGroupBox("Rules")
         layout = QVBoxLayout(box)
-        layout.addWidget(_muted("Where two rules match a cell, the lower one wins: drag a rule to change the order."))
+        layout.addWidget(_muted("Where two rules match a cell, the lower one wins: drag ⋮⋮ to change the order."))
         rules, columns = self.settings["rules"], self.settings["columns"]
         view = QListWidget(dragDropMode=QAbstractItemView.InternalMove)
         for i, rule in enumerate(rules):
@@ -989,7 +1024,8 @@ class StylizerEditor(QWidget):
         opened = self.state.get("rule")
         if opened is not None and opened < len(rules):
             view.setCurrentRow(opened)
-        view.currentRowChanged.connect(self._open_rule)
+        # On the click's release: building Properties again on the press would end a drag it starts.
+        view.itemClicked.connect(lambda item: self._open_rule(view.row(item)))
         view.model().rowsMoved.connect(lambda *_: self._reorder(view))
         layout.addWidget(view)
         layout.addWidget(_line(QPushButton("Add rule…", clicked=self._add_rule),
@@ -1065,17 +1101,27 @@ class RuleEditor(QGroupBox):
         form.addRow("When it is:", _combo(KINDS, self.rule.get("kind"), self._kind))
         self._values(form)
         form.addRow("Reads:", QLabel(f"<b>{html.escape(sentence(self.rule, columns))}</b>", wordWrap=True))
-        lines = check_table_lines(self.rule)
+        lines, first = check_table_lines(self.rule), names[0] if names else None
         if self.rule.get("kind") == "sql":
             condition = QLineEdit(str(self.rule.get("sql", "")))
             condition.editingFinished.connect(lambda: self.put("sql", condition.text().strip() or None))
             form.addRow("Condition:", condition)
+            form.addRow("", _muted("A line of SQL, as Check Table's: the rule styles the cells (or rows) where it is "
+                                   "true. Pick another kind to go back to picking."))
         else:
+            if first in editor.numbers:
+                number = format_summary(columns.get(first, {}).get("number", {}))
+                form.addRow("", _muted(f"In {header(first, columns)}'s number format ({number}), and it tests the "
+                                       "number as shown, so the colour matches it; on a Percent column of 0 to 1, "
+                                       "0.95 reads 95 %."))
             edit = QPushButton("Edit SQL", clicked=self._edit_sql, enabled=bool(lines))
             form.addRow("Check Table line:", _line(edit))
             shown = QLabel("\n".join(lines), textFormat=Qt.PlainText, wordWrap=True)
             shown.setFont(QFont("Courier New"))
             form.addRow(shown)
+            if first is not None and self.rule.get("kind") != "is_empty":  # (an is empty rule styles them)
+                form.addRow("", _muted(f"An empty {header(first, columns)} matches only “is empty”: this rule leaves "
+                                       "it as it is."))
         self._changes(form)
         editor.cards(form, "rules")
 
