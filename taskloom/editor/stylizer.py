@@ -1096,8 +1096,8 @@ class RuleEditor(QGroupBox):
         columns = editor.settings["columns"]
         form = QFormLayout(self)
         names = self.rule.get("columns") or []
-        form.addRow("Column:", QLabel(" or ".join(header(n, columns) for n in names),
-                                      textFormat=Qt.PlainText))
+        form.addRow("Column:", _line(QLabel(" or ".join(header(n, columns) for n in names), textFormat=Qt.PlainText),
+                                     self._plus_column(names)))
         form.addRow("When it is:", _combo(KINDS, self.rule.get("kind"), self._kind))
         self._values(form)
         form.addRow("Reads:", QLabel(f"<b>{html.escape(sentence(self.rule, columns))}</b>", wordWrap=True))
@@ -1124,6 +1124,20 @@ class RuleEditor(QGroupBox):
                                        "it as it is."))
         self._changes(form)
         editor.cards(form, "rules")
+
+    def _plus_column(self, names: list) -> QToolButton:
+        """"+ column": lists the table's other columns (before a run, those the settings name); one picked, the rule
+        looks at it too."""
+        editor, columns = self.editor, self.editor.settings["columns"]
+        offered = [n for n in (editor.names if editor.names is not None else editor._listed()) if n not in names]
+        button = QToolButton(text="+ column", autoRaise=True, toolTip="A rule can look at more than one column",
+                             popupMode=QToolButton.InstantPopup, enabled=bool(offered))
+        menu = QMenu(button)
+        for n in offered:  # (Qt reads one & in an item's text as a shortcut mark)
+            menu.addAction(header(n, columns).replace("&", "&&")).triggered.connect(
+                lambda _=False, n=n: self.put("columns", [*names, n]))
+        button.setMenu(menu)
+        return button
 
     def put(self, key: str, value):
         self.editor.change("rules", lambda rules: rules[self.i].pop(key, None) if value is None
