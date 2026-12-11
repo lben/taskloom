@@ -16,8 +16,9 @@ naming no column (its columns written as 5 in the flow file, which the form read
 setting Validate refuses does (tests/test_table_stylizer_invalid.py): it names no column, so it shows no empty-cell
 line. The line above the sample counts its table's rows: 2 rows, not "2 row". The outline goes around the selection
 at the table's own edges (pictures 2 and 4), measured on the pixels as tests/test_table_stylizer_mockup.py measures it,
-against the table's black grid seen before anything is selected; TS-2 allows a border up to 8 px wide, and the outline
-starts at the grid's outer edge, not inside the first cell."""
+against the table's black grid seen before anything is selected; TS-2 allows a border up to 8 px wide, and a column's
+outline starts at the grid's outer edge, not inside the first cell, and its side between two columns runs on the
+grid's line between them."""
 
 import datetime as dt
 import os
@@ -37,7 +38,8 @@ from tests.test_table_stylizer_editor import (AMBER, BLACK, GREEN, NO_RUN, NUMBE
                                               table_code, visible, wait_for)
 from tests.test_table_stylizer_invalid import DATA, shows_the_form  # noqa: E402
 from tests.test_table_stylizer_mockup import NEAR, SQL_NOTE, grid_box, lines_above_sample, minutes  # noqa: E402
-from tests.test_table_stylizer_mut_e import blue_box, outlined  # noqa: E402
+from tests.test_table_stylizer_mut_e import blue_box, outlined, shown  # noqa: E402
+from tests.test_table_stylizer_sample import dark, runs  # noqa: E402
 
 NUMBER_LINE = ("In Success %'s number format (Number, 2 decimals, rounded), and it tests the number as shown, so the "
                "colour matches it; on a Percent column of 0 to 1, 0.95 reads 95 %.")
@@ -189,15 +191,32 @@ def test_a_rule_naming_no_column_opens_and_shows_no_empty_cell_line(win, qtbot, 
 
 # --- TS-11: the outline at the table's own edges ----------------------------------------------------------------------
 
+def lines_down(win) -> list[tuple[float, float]]:
+    """(left, right) of each of the table's black grid lines down the sample's view, left to right: its dark runs
+    down 40 px or longer (longer than any letter's stroke), as grid_box finds them."""
+    image, ratio = shown(win)
+    xs = [x for x, along in enumerate(dark(image).T) if any(length >= 40 for _, length in runs(along))]
+    found: list[list[int]] = []
+    for x in xs:
+        if found and x == found[-1][1] + 1:
+            found[-1][1] = x
+        else:
+            found.append([x, x])
+    return [(a / ratio, b / ratio) for a, b in found]
+
+
 @pytest.mark.invariant("TS-11")
-def test_on_an_8_px_grid_the_first_columns_outline_starts_at_the_tables_own_left_and_top_edges(win, qtbot, tmp_path):
+def test_on_an_8_px_grid_the_first_columns_outline_hugs_the_column_from_the_tables_own_left_and_top_edges(
+        win, qtbot, tmp_path):
     """An 8 px black grid (the widest border), the flow run once: no blue before anything is selected; a click on
-    team, the first column, outlines it from the grid's outer left and top edges, each within 3 px."""
+    team, the first column, outlines it from the grid's outer left and top edges, each within 3 px, to the grid's
+    line between team and region (within 3 px of it), not inside team's text or region's cell."""
     try:
         ran(win, qtbot, tmp_path, table_code(THREE), THICK)
         view = sample(win)
         assert view.horizontalScrollBar().value() == 0 and view.verticalScrollBar().value() == 0, "the test's data"
-        table = grid_box(win)
+        table, down = grid_box(win), lines_down(win)
+        assert len(down) == 4, f"the test's data: three columns' grid lines, not {down}"
         assert blue_box(win) is None, "the sample shows blue before anything is selected"
         click_sample(win, on_text("team", 1))
         selects(win, ["team"], "a click on team")
@@ -207,3 +226,5 @@ def test_on_an_8_px_grid_the_first_columns_outline_starts_at_the_tables_own_left
 
     assert abs(box[0] - table[0]) <= NEAR and abs(box[1] - table[1]) <= NEAR, \
         f"team's outline starts at ({box[0]}, {box[1]}); the table at ({table[0]}, {table[1]})"
+    assert down[1][0] - NEAR <= box[2] <= down[1][1] + NEAR, \
+        f"team's outline's right side is at {box[2]}; the grid's line between team and region spans {down[1]}"
