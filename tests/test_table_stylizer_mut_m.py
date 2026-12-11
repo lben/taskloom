@@ -206,11 +206,12 @@ def lines_down(win) -> list[tuple[float, float]]:
 
 
 @pytest.mark.invariant("TS-11")
-def test_on_an_8_px_grid_the_first_columns_outline_hugs_the_column_from_the_tables_own_left_and_top_edges(
-        win, qtbot, tmp_path):
+def test_on_an_8_px_grid_a_columns_outline_hugs_the_column_and_reaches_the_tables_own_edges(win, qtbot, tmp_path):
     """An 8 px black grid (the widest border), the flow run once: no blue before anything is selected; a click on
     team, the first column, outlines it from the grid's outer left and top edges, each within 3 px, to the grid's
-    line between team and region (within 3 px of it), not inside team's text or region's cell."""
+    line between team and region (within 3 px of it), not inside team's text or region's cell; a click on status, the
+    last column, outlines it to the grid's outer right and bottom edges, each within 3 px, as on the left and top:
+    not inside the table's right and bottom borders."""
     try:
         ran(win, qtbot, tmp_path, table_code(THREE), THICK)
         view = sample(win)
@@ -221,6 +222,11 @@ def test_on_an_8_px_grid_the_first_columns_outline_hugs_the_column_from_the_tabl
         click_sample(win, on_text("team", 1))
         selects(win, ["team"], "a click on team")
         box = outlined(win, "team selected")
+        click_sample(win, on_text("status", 1))
+        selects(win, ["status"], "a click on status")
+        wait_for(lambda: blue_box(win) is not None and blue_box(win)[0] >= down[2][0] - NEAR, QUICK,
+                 lambda: f"status selected: the outline is {blue_box(win)}, not around status")
+        last = blue_box(win)
     finally:
         clean(win)
 
@@ -228,3 +234,5 @@ def test_on_an_8_px_grid_the_first_columns_outline_hugs_the_column_from_the_tabl
         f"team's outline starts at ({box[0]}, {box[1]}); the table at ({table[0]}, {table[1]})"
     assert down[1][0] - NEAR <= box[2] <= down[1][1] + NEAR, \
         f"team's outline's right side is at {box[2]}; the grid's line between team and region spans {down[1]}"
+    assert abs(last[2] - table[2]) <= NEAR and abs(last[3] - table[3]) <= NEAR, \
+        f"status's outline ends at ({last[2]}, {last[3]}); the table at ({table[2]}, {table[3]})"
