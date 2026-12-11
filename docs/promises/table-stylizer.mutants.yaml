@@ -223,6 +223,7 @@ scope:
         - tests/test_table_stylizer_invalid.py -k empty_value_typed
         - tests/test_table_stylizer_clicks.py -k ampersand
         - tests/test_table_stylizer_mut_k.py -k "is_one_of or rules_fill"
+        - tests/test_table_stylizer_mut_m.py -k "rules_editor or rules_note or naming_no_column"
     # The sample: the email's page of the first rows of the last run, or its header row before one (TS-4, TS-5,
     # TS-8, TS-14).
     - mutate:
@@ -245,6 +246,7 @@ scope:
         - tests/test_table_stylizer_mut_e.py
         - tests/test_table_stylizer_mut_f.py
         - tests/test_table_stylizer_mut_i.py -k subquery
+        - tests/test_table_stylizer_mut_m.py -k line_above_the_sample
     # Clicks on the sample: the columns selected, the style bar, More… and the right-click menu (TS-11, with TS-2,
     # TS-3, TS-13, TS-14 as clicks reach them).
     - mutate:
@@ -287,6 +289,7 @@ scope:
         - tests/test_table_stylizer_mut_i.py -k middle_click
         - tests/test_table_stylizer_mut_k.py -k bars_fill
         - tests/test_table_stylizer_mut_l.py -k style_bar
+        - tests/test_table_stylizer_mut_m.py -k outline_hugs
     - mutate:
         - taskloom/blocks/check_table.py CheckTable.run
         - taskloom/blocks/check_table.py CheckTable._conditions
@@ -378,10 +381,15 @@ kinds:
       Qt's form layout makes no label for a row whose label is an empty text, and none for None either: the row under
       Header row (its letter case list) and the row under Borders (the border's colour and style) show the same
       widgets, in the same place, with no label in both (a form built both ways has the same rows, no label widget in
-      the row, and the same place and width for each row's widgets), and no card shows for them either way.
+      the row, and the same place and width for each row's widgets), and no card shows for them either way. So in the
+      open rule's editor: its number-format line, its empty-cell line and the SQL rule's note under the Condition box
+      start at the same place, under the rule's fields, with nothing beside them.
     mutants:
       - taskloom.editor.stylizer.xǁStylizerEditorǁ_header_rows__mutmut_89
       - taskloom.editor.stylizer.xǁStylizerEditorǁ_table_box__mutmut_224
+      - taskloom.editor.stylizer.xǁRuleEditorǁ__init____mutmut_112
+      - taskloom.editor.stylizer.xǁRuleEditorǁ__init____mutmut_137
+      - taskloom.editor.stylizer.xǁRuleEditorǁ__init____mutmut_195
   - kind: The Line list's starting choice, for a rule with no line, given as another value
     why: >-
       A rule with no line opens with the Line list on its first choice, None, for any value not on the list: the list
@@ -397,8 +405,8 @@ kinds:
       Qt finds a font by its family name ignoring capitals: "courier new" and "COURIER NEW" give the same Courier New as
       "Courier New" (QFontInfo reads Courier New, fixed pitch, for all three), so the line shows in the same font.
     mutants:
-      - taskloom.editor.stylizer.xǁRuleEditorǁ__init____mutmut_136
-      - taskloom.editor.stylizer.xǁRuleEditorǁ__init____mutmut_137
+      - taskloom.editor.stylizer.xǁRuleEditorǁ__init____mutmut_184
+      - taskloom.editor.stylizer.xǁRuleEditorǁ__init____mutmut_185
   - kind: Rounding's default read another way when nothing is set
     why: >-
       With no rounding set, each of these reads a value the Rounding list does not have (none, or a changed word), and
@@ -494,8 +502,8 @@ kinds:
   - kind: A box or the outline a pixel or two otherwise
     why: >-
       The Columns list 1 or 2 px taller (every row still shows without scrolling), a row of the form 1 px further in,
-      the sample 1 px taller or its cap 461 px for 460, the blue outline 1 px wider or narrower or moved by a cell's 1
-      px border: every word, value and cell shows the same.
+      the sample 1 px taller or its cap 461 px for 460, the blue outline 1 px wider or narrower: every word, value and
+      cell shows the same.
     mutants:
       - taskloom.editor.stylizer.xǁStylizerEditorǁ_columns_box__mutmut_93
       - taskloom.editor.stylizer.xǁStylizerEditorǁ_columns_box__mutmut_94
@@ -507,8 +515,6 @@ kinds:
       - taskloom.editor.stylizer.xǁSampleǁshow_page__mutmut_5
       - taskloom.editor.stylizer.xǁSampleǁshow_page__mutmut_6
       - taskloom.editor.stylizer.xǁSampleǁshow_page__mutmut_13
-      - taskloom.editor.stylizer.xǁSampleǁ_outlined__mutmut_26
-      - taskloom.editor.stylizer.xǁSampleǁ_outlined__mutmut_27
       - taskloom.editor.stylizer.xǁSampleǁpaintEvent__mutmut_8
       - taskloom.editor.stylizer.xǁSampleǁpaintEvent__mutmut_10
   - kind: The header row's page made a little otherwise
@@ -524,7 +530,7 @@ kinds:
     why: >-
       The outline's rows count the table's rows plus its bottom, at least 2: min(1, n - 1) and min(1, n + 1) are both 1.
     mutants:
-      - taskloom.editor.stylizer.xǁSampleǁ_outlined__mutmut_83
+      - taskloom.editor.stylizer.xǁSampleǁ_outlined__mutmut_115
   - kind: The sample's page sets its own text colour and has no links
     why: >-
       Every cell of the email's page gives its text colour (INK) itself, so the box's own text colour shows nowhere; the
@@ -551,9 +557,15 @@ kinds:
       A wire's source is written block.output, and both are names of letters, digits and _: split at the first dot, at
       the last, or at every dot, it gives the same two names.
     mutants:
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ_source__mutmut_11
       - taskloom.editor.stylizer.xǁStylizerEditorǁ_source__mutmut_12
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ_source__mutmut_15
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_source__mutmut_13
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_source__mutmut_16
+  - kind: The block's name when no table is wired in
+    why: >-
+      With no table wired in, the table's file and its known columns are None, so the line above the sample reads only
+      "Sample": the block's name (the third value, "" or "XXXX") is never shown or used.
+    mutants:
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_source__mutmut_7
   - kind: A column the sample shows has no Show setting
     why: >-
       Clear the look keeps a column's header text and Show; it is offered only on a column the sample shows, whose Show
@@ -612,6 +624,15 @@ kinds:
       the same settings and state: it shows the same.
     mutants:
       - taskloom.editor.stylizer.xǁStylizerEditorǁshow_sample__mutmut_5
+  - kind: A table shown always comes with the time its block finished
+    why: >-
+      A block's table and the time it finished come together (the run's block_finished event and the history write give
+      both, and a block running again keeps the last pair), so where the sample shows a table its time is never missing:
+      these change only what the line above the sample does without one.
+    mutants:
+      - taskloom.editor.stylizer.xǁStylizerEditorǁshow_sample__mutmut_27
+      - taskloom.editor.stylizer.xǁStylizerEditorǁshow_sample__mutmut_31
+      - taskloom.editor.stylizer.xǁStylizerEditorǁshow_sample__mutmut_36
   - kind: A spin box's suffix None is no suffix
     why: >-
       Qt takes None as the empty text: the Rows box shows the number alone either way.
@@ -626,26 +647,28 @@ kinds:
       - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_25
       - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_26
       - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_27
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_36
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_37
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_38
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_39
   - kind: Another name for the key the sample's scroll position is kept under
     why: >-
       The form keeps where the sample is scrolled in its state under one key, named only in that one place: under
       another name (or None) it is stored and read back the same, kept as the form is built again and cleared the same
       when another block shows.
     mutants:
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_30
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_34
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_35
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_32
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_36
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_37
   - kind: A first value set again before anything shows or reads it
     why: >-
-      The line under the sample (its first text) and the table's column names and file shown (their first value) are all
-      set by show_sample, called next in the same __init__, before the form is shown; the first value of show_sample's
-      "changed" answer, the only thing the old names change, is not used there.
+      The lines above and under the sample (their first texts) and the table's column names and file shown (their first
+      value) are all set by show_sample, called next in the same __init__, before the form is shown; the first value of
+      show_sample's "changed" answer, the only thing the old names change, is not used there.
     mutants:
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_38
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_39
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_43
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_29
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_30
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_40
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_41
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_46
   - kind: None where False or an empty text is given, read only as true or false
     why: >-
       The editor's in-place mark after its change (None for False) is read only as true or false (getattr in Properties'
