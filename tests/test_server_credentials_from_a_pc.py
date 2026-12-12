@@ -18,6 +18,7 @@ import unicodedata
 from types import SimpleNamespace
 
 import asyncssh
+import paramiko
 import pytest
 
 import test_paths_scheduler as P
@@ -40,16 +41,19 @@ LONG_KEY = ("Lang-Schlüssel-𝄞-" * 20)[:200]  # C6: 200 characters, some outs
 
 class StandIn:
     """Taskloom on the server, as the PC sees it over SSH. `scheduler`: what `secret status` and the keeper's look
-    find there; `received`: the reply of `secret receive`, or (exit code, stdout, stderr) when it gives none."""
+    find there; `received`: the reply of `secret receive`, or (exit code, stdout, stderr) when it gives none;
+    `unread`: the commands it answers without reading their standard input."""
 
     def __init__(self):
         self.ran = []
         self.scheduler = "none"
         self.received = None
+        self.unread = ()
 
     def answer(self, command: str, environment: dict, given) -> tuple[int, str, str]:
         words = next((w for w in SERVER_COMMANDS if command.endswith(" " + w)), None)
-        self.ran.append(SimpleNamespace(command=command, environment=environment, given=given() if words else None))
+        self.ran.append(SimpleNamespace(command=command, environment=environment,
+                                        given=given() if words and words not in self.unread else None))
         if words == "secret status":
             return reply({"ok": True, "file": True, "scheduler": self.scheduler})
         if words == "scheduler unlock":
@@ -223,3 +227,36 @@ def test_send_to_a_server_whose_taskloom_gives_no_answer_says_sending_failed_why
 
     assert (f"Sending to appserver failed: Taskloom on the server did not answer ({why}). Its file is as it was, or "
             "has all you sent: send again to be sure.") in told, told
+
+
+@pytest.mark.invariant("SV-7")
+def test_a_taskloom_that_ends_before_the_pc_sends_its_input_is_said_as_its_answer_not_as_a_lost_connection(
+        env, stand_in, win, monkeypatch):
+    """Send, and Taskloom on the server ends at once without reading its standard input (exit code 1 and an error
+    line), and the PC gets to send that input only after the server closed the command, as a busy PC does: the dialog
+    says what Taskloom printed, as when the input went first, not that the connection was lost."""
+    credentials.set_server_key("appserver", KEY)
+    S.pc_cards(win, G6, G6_VALUES)
+    stand_in.unread = ("secret receive",)
+    stand_in.received = (1, "", "taskloom: error: argument command: invalid choice: 'secret'\n")
+    sendall = paramiko.Channel.sendall
+
+    def late(channel, data):
+        until = time.monotonic() + 30
+        while not channel.closed and time.monotonic() < until:
+            time.sleep(0.01)
+        return sendall(channel, data)
+
+    told = []
+
+    def steps(dialog):
+        S.tick_only(dialog, ["Kärtchen"])
+        monkeypatch.setattr(paramiko.Channel, "sendall", late)
+        S.W.press(dialog, "Send")
+        told.extend(S.wait_told(win, dialog, "failed"))
+
+    S.in_send_dialog(win, steps)
+
+    assert ("Sending to appserver failed: Taskloom on the server did not answer (taskloom: error: argument command: "
+            "invalid choice: 'secret'). Its file is as it was, or has all you sent: send again to be sure."
+            ) in told, told

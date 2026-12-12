@@ -58,8 +58,14 @@ def run(client: paramiko.SSHClient, command: str, check_cancelled=lambda: None,
             sending()
         channel.exec_command(command)
         if input is not None:
-            channel.sendall(input)
-            channel.shutdown_write()
+            try:
+                channel.sendall(input)
+                channel.shutdown_write()
+            except OSError:
+                # The channel is closed. A command that ended before it read its input (an older Taskloom refusing
+                # the command) gave its exit code and output, read below: that is its answer. -1: no exit code came.
+                if not channel.exit_status_ready() or channel.recv_exit_status() == -1:
+                    raise
         out, err = bytearray(), bytearray()
         while True:
             while channel.recv_ready():
