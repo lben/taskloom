@@ -59,8 +59,8 @@
 # test_a_20_mb_reference_is_imported_while_the_editor_keeps_working, which every test job runs: its bounds are times
 # (the editor's longest wait under 1 s; 0.41 s and 0.44 s in the test jobs on Linux and Windows), and here the tests
 # run 4 at once on 4 processors, which takes the wait past 1 s with no bug planted (run 48981439800: 13 of its 40
-# parts stopped there). It was the only test that reads past a table part's first MAX_ROWS rows: _past_rows, and the
-# line of _tree that calls it, have no test here until one with a part of more rows is added.
+# parts stopped there). _past_rows, and the lines of _tree that call it, are tested here by
+# test_a_tables_rows_past_its_first_ten_are_passed_over_and_what_follows_the_table_is_read, of no time bound.
 # The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants it explains) or
 # one by one (mutant name: why it changes nothing a user could notice). Only those no user could notice are explained:
 # the others stay without a reason until a test catches them. The kinds' mutants in functions 8b changed are named as

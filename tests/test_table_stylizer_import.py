@@ -57,6 +57,7 @@ BIG = 20 * 1024 * 1024  # bytes: the big reference
 IMPORT_SECONDS = 20  # a 20 MB reference is imported within this (from the click to "Imported the look of ...")
 BLOCKED = 1.0  # seconds: while it imports, the editor's events run at least this often (Windows CI pauses 0.3-0.6 s)
 DASH = " – "  # between a thing not taken and why (the mockup's)
+FIRST_ROWS = 10  # rows of each part of a table the import reads (table-stylizer.design.yaml, the import)
 
 # The settings the import never touches, as a flow had them before it (each a setting of the contract).
 KEPT = {"columns": {"runs": {"header": "Runs this week", "align": "right",
@@ -485,6 +486,32 @@ def test_a_table_inside_a_layout_table_is_taken_without_a_question(env, win, mon
 
     assert importing.asked == [], f"it asked: {importing.asked}"
     all_have(run_look(env, win, tab), "header", "background-color", "#6a1b9a")
+
+
+@pytest.mark.invariant("TS-12")
+def test_a_tables_rows_past_its_first_ten_are_passed_over_and_what_follows_the_table_is_read(
+        env, win, monkeypatch, tmp_path):
+    """A table whose body has more than FIRST_ROWS rows, a small table in a cell of the first row past them (in
+    capitals, as older HTML writes it), then a second table: the import asks which of the two tables, each shown by
+    its header texts (the long table's later rows are passed over unread: the small table in one is no choice), and
+    takes the look of the second."""
+    rows = [f'<tr><td>Team {n}</td><td class="amount">{n:,}</td></tr>\n' for n in range(FIRST_ROWS)]
+    rows += [f"<tr><td>Team {FIRST_ROWS}</td><td><TABLE><TBODY><TR><TD>Badge</TD></TR></TBODY></TABLE></td></tr>\n",
+             f'<tr><td>Team {FIRST_ROWS + 1}</td><td class="amount">{FIRST_ROWS + 1}</td></tr>\n']
+    tab = open_flow(win, tmp_path)
+    path = reference(tmp_path, "long.html", page(
+        "table.team th { background-color: #6a1b9a; color: #ffffff; }\n"
+        "table.sales th { background-color: #2e7d32; color: #ffffff; }",
+        data_table("team", rows="".join(rows)) + "\n<p>And by region:</p>\n"
+        + data_table("sales", ("Region", "Sales"))))
+    offered = []
+
+    importing = Importing(win, monkeypatch, path, answer=pick("Region", offered))
+    importing.taken()
+
+    assert len(importing.asked) == 1, importing.asked
+    assert len(offered) == 2 and "Team" in offered[0] and "Region" in offered[1], offered
+    all_have(run_look(env, win, tab), "header", "background-color", "#2e7d32")
 
 
 # --- nothing taken ----------------------------------------------------------------------------------------------------
