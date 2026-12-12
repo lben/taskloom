@@ -66,7 +66,8 @@ taskloom editor examples/daily-sales-report.yaml
 - **Theme:** Tools → Settings → **Theme** is **System** (the default: light or dark as your
   operating system is, also when it switches while the editor is open), **Light** or **Dark**
   (colours like those of JetBrains' dark theme). It applies at once to the whole editor and is
-  kept in `editor.ini`, not in `settings.yaml`.
+  kept in `editor.ini`, not in `settings.yaml`. Under it, **Table look** sets the look of every
+  table Taskloom writes on this computer (see Reports and email, Table look).
 - **Zoom** with the mouse wheel or the control at the top right of the canvas: it shows the
   zoom, and **+** and **−** zoom in and out by the step between them (5% by default, change
   it with its arrows), from 20% to 300%. Or click the zoom, type one (`150` or `150%`) and
@@ -1372,7 +1373,9 @@ a style you write yourself wins, over a table's built-in look too, property by p
 without `!important`: with `<style>td {padding: 15px; border: 1px solid black}</style>` in
 the Template, every cell of `{{my_table}}` gets that padding and border and keeps the rest (the
 dark header, the striped rows, numbers to the right). Your rules style what you show, not the
-email's own frame: that `td` rule puts no border around the whole body.
+email's own frame: that `td` rule puts no border around the whole body. A Table look set in
+Settings (see Table look below) is written on the cells, so it wins over your rules for what it
+sets (a rule marked `!important` still wins), and your rules style the rest.
 
 - **Chart**: `x_label` and `y_label` name its axes, e.g. column `store_id` shown as `Store ID`
   (empty: the column names; a pie chart has no axes).
@@ -1420,17 +1423,19 @@ notify: {when: [failure, success], to: [team@example.com]}
 **Table Stylizer** (`reports.table_stylizer`) takes one table (its `table` input) and gives
 it as HTML (its `html` output), styled as you set it: the font, colours, padding and borders
 of the whole table, the header row, the body, the stripes and each column; number and date
-formats; and rules that colour cells or whole rows by their values. Send Email and HTML
-Template show it as a table. You set it up in Properties, over a sample of your own data,
-without code.
+formats; rules that colour cells or whole rows by their values; colour scales; and totals rows.
+Send Email and HTML Template show it as a table. You set it up in Properties, over a sample of
+your own data, without code, or take the look from a file you have.
 
 **The sample.** Properties shows the first 50 rows of the table from the block before (from
 the last run, or from the run you loaded), styled as the email shows them, and it changes as
 soon as you change a setting. It reads only those rows, so a table of millions of rows is
 fine; "Showing the first 50 rows" under it says when there are more. Then a condition you
 write that reads other rows (a subquery, such as the highest value) is worked out on the rows
-shown, and a note under the sample says so, as the email may mark other rows. Before the first
-run it shows the column names when the block before knows them, and otherwise says "Run the
+shown, and a note under the sample says so, as the email may mark other rows. Totals rows and
+colour scales are not cut to the sample: they are worked out on the same rows as in the email,
+so the sample's totals and colours are the email's. Before the first run it shows the column
+names when the block before knows them, and otherwise says "Run the
 flow once to see your data here". Ctrl + does not zoom it: it shows the table at the email's
 real size. A line above it says what it shows: after a run, `Sample: the table from {{block}}
 ({{rows}} rows), as its last run gave it ({{date}}, {{time}}), laid out 900 px wide as in a
@@ -1480,9 +1485,39 @@ Where two settings meet, the narrower one wins, in this order (weakest first): t
 table, the header row or the body, the stripes, a column, a rule. On a header cell the header
 row keeps its fill, text colour and bold (a coloured column does not recolour its header),
 and the column gives its alignment and width. A setting made for the whole table reaches the
-header row too, unless the header row sets it. A setting left unset starts from Taskloom's
-own table look (a dark header, grid lines, striped rows, numbers to the right), and the form
-shows its value.
+header row too, unless the header row sets it. A setting left unset starts from the Table look
+in Settings where it sets one (see Table look below), else from Taskloom's own table look (a
+dark header, grid lines, striped rows, numbers to the right), and the form shows its value.
+
+**Importing a look.** **Import look from file…**, at the top of Table settings, takes the look
+of a table from a file you pick, once: a `.css`, an `.html` (with its own `<style>` and a `.css`
+its `<link>` names in its folder), an `.eml` or an Outlook `.msg` (its HTML body, also when
+Outlook kept it inside RTF). The flow never reads the file again. The editor keeps working
+while it reads, even a 20 MB page, and one Undo (Ctrl+Z) takes the import back. A file with
+several tables asks **Which table?**, showing each by its header texts; a table that only lays
+out the page around another one is not offered. The import sets the whole table, the header
+row, the body and the stripes, each as most of their cells in the table's first rows have it,
+and replaces what you or an earlier import set there; the columns, their order, the rules, Only
+the first N rows and the empty table's text stay as they are. Properties then says
+`Imported the look of report.html` and, under **Not taken:**, lists each thing left out with
+why:
+
+- what classic Outlook does not show: rounded corners, shadows, opacity, transforms,
+  transitions, animations, filters, outlines, cursors, gradients, see-through `rgba()`
+  colours, and hover, focus and text added before or after;
+- pictures, a background picture too, and a look for some screens only (`@media`);
+- what only one column, row or cell has (`a column's text-align is not guessed: set it on
+  the column`): set it on the column yourself;
+- a font not on every PC: the first one in its font list that the Text list above offers is
+  taken (`Calibri, Arial` gives Arial), else Arial stays;
+- a value a setting does not take (a 12 px border, a 100 px font, 80 px padding), and a border
+  around the table alone (its cells' borders are taken);
+- a stylesheet or picture on the web (`https://`, `//`, `http://`, an `@import` of one), which
+  is never fetched, and a file outside the picked file's folder, which is never read.
+
+A file with no table, no HTML body, that is not an Outlook message, or with nothing a table
+here can have, changes nothing, and Properties says why, e.g. `Nothing imported from
+notes.eml: it has no HTML body, so no table to take a look from.`
 
 **Columns.** The **Columns** list has a row per column of the table: **Show** (untick it to
 hide the column; at least one stays shown), **Column** (its name in the data) and **Header
@@ -1557,6 +1592,37 @@ fails the run, naming the rule and the column, as Check Table does. When two rul
 same cell, the lower one in the list wins for what both change, and each keeps what only it
 changes; drag a rule by its ⋮⋮ in the list to put them in order.
 
+**Colour scales.** On a number column, **When it is:** also offers **Colour scale**
+(`kind: colour_scale`): in place of a condition and a style, the rule fills each cell of its
+one column with a colour blended by the cell's number, as Excel's colour scales do.
+**Colours:** 2 or 3, at first Excel's red, yellow and green (`#f8696b`, `#ffeb84`, `#63be7b`);
+**Lowest:**, **Middle:** (with 3 colours) and **Highest:** are each the lowest value, the
+median or the highest value of the column, or a number you type (`low`, `mid`, `high`).
+**Reads:** says `Success %: colour scale, red → yellow → green`, and the list shows the points
+it took, e.g. `fill blended: lowest 12, median 512, highest 2,315`. In the flow file:
+`{columns: [success_pct], kind: colour_scale, colours: ["#f8696b", "#63be7b"], low: 0, high: 100}`.
+
+- A cell at or below the lowest gets the lowest colour, at or above the highest the highest,
+  and between them a blend of the two colours around it, channel by channel (red, green,
+  blue), each rounded half up: halfway between `#000000` and `#050505` is `#030303`.
+- The lowest, median and highest are of the rows the table shows (all of them, or the first N
+  of Only the first N rows), by each number as its cell shows it, rounded or cut; the sample
+  colours by the same rows, not only its 50. The median of an even count is the mean of the
+  two middle numbers. When every number is the same, or there is one row, each cell gets the
+  lowest colour.
+- An empty cell gets no fill and keeps its own look (a stripe, say); a number column with no
+  numbers runs and fills nothing. A cell holding nan or inf gets the highest colour and -inf
+  the lowest (past every number, as DuckDB orders them), also when the ends are typed; the
+  lowest, median and highest come from the other numbers.
+- A scale changes only the fill, and a rule lower in the list wins over it.
+- A scale on a text column fails the run, naming the rule, its kind and the column; the form
+  greys Colour scale out there. Picking Colour scale for a rule keeps only its first column and
+  gives Excel's three colours.
+- Validate refuses a scale with fewer than 2 or more than 3 colours, a colour that is not
+  `#rrggbb`, an end that is not a number, a typed lowest above the typed highest, a typed
+  middle outside them or with 2 colours, more than one column, the whole row (`row: true`),
+  and a key only another kind takes (`unknown setting 'a'`).
+
 **Rows.**
 
 - **Rows:** All rows (the default), or **Only the first** N rows (`first_rows`): a note under
@@ -1565,6 +1631,42 @@ changes; drag a rule by its ⋮⋮ in the list to put them in order.
 - **If the table is empty, show:** (`empty_text`) a table with no rows shows its header and
   one line, "no rows" unless you type another text here, e.g. `Nothing to report today`. An
   empty cell shows empty.
+
+**Totals rows.** **Add a totals row** adds a row under the body, with `Total` in its first
+column; **Remove the last** takes the last one away. Each totals row has a list under each
+column: – (nothing), a metric, or a text you type then Enter. A number column offers Sum,
+Average, Median, Minimum, Maximum, Range, Count of values, Count distinct, Count empty, Most
+common, Standard deviation, Variance and Percentile… (its number from 0 to 100 beside it, 90 at
+first, or type `Percentile 50`; as Excel's PERCENTILE.INC); a date column Earliest, Latest,
+Count, Count distinct, Count empty and Most common; any other column Count, Count distinct,
+Count empty and Most common. In the flow file:
+`totals_rows: [{team: {text: Total}, sales: {metric: sum}, share: {metric: percentile, p: 50}}]`.
+
+- A metric covers every row of the table, also with Only the first N rows (the note then reads
+  `Showing 10 of 60 rows; totals cover all 60.`), and the sample shows the email's totals: the
+  Sum of all 60 rows, not of the 50 it shows.
+- It is worked out from the values as the cells show them, rounded or cut, in exact decimals
+  (0.1 + 0.2 shows 0.30), and shown in the column's format, rounded half away from zero (a
+  column of whole numbers with no format: a whole number); the counts show as whole numbers.
+- Standard deviation and Variance are of a sample (n − 1, as Excel's STDEV.S and VAR.S), so
+  with one value they show nothing. The median of an even count is the mean of the two middle
+  values. A tie for Most common goes to the value first in the table. With no rows, Sum and
+  the counts show 0 and the others nothing.
+- Count empty counts the empty cells, and in a text column also those of only spaces, as the
+  rules' Is empty does.
+- A cell holding nan, inf or -inf shows it so. Sum, Average, Range, Standard deviation and
+  Variance then follow the arithmetic of floating-point numbers, as DuckDB does: any nan gives
+  nan, inf gives inf, inf with -inf gives nan in a Sum, the Range of inf and -inf is inf, and
+  Standard deviation and Variance with any of them are nan. Minimum, Maximum, Median,
+  Percentile and Most common use DuckDB's order: -inf below every number, inf above, nan above
+  them all. Count of values and Count distinct count such cells (two nan cells are one distinct
+  value); Count empty does not.
+- A hidden column has no totals cell; a totals cell on a column the table lacks fails the run,
+  naming it. Rules and colour scales neither style the totals rows nor count them.
+- The totals rows are bold, with a line above them twice as wide as the table's border (at
+  most 8 px), drawn even when the borders are none; untick **Line above them**
+  (`totals: {line_above: false}`) to leave it out. Click a totals cell in the sample: the Scope
+  is `The totals rows`, and its More… styles them (`totals` in the flow file).
 
 **Where the HTML goes.** Connect `html` to Send Email's `body` to send the table as the
 email, or to HTML Template's `data` to put it in a message, where `{{success}}` shows it
@@ -1675,6 +1777,66 @@ edges:
   - data.table -> stylize.table
   - stylize.html -> mail.body
 ```
+
+### Table look: one look for every table
+
+Tools → Settings → **Table look**: **Edit…** sets the look of every table Taskloom writes on
+this computer: the tables of Send Email and HTML Template, Taskloom's run notices, and whatever
+a Table Stylizer leaves unset. Its window shows a made-up table (text, a number, a date, money)
+that you style as a Stylizer's sample, with the style bar and More…: click the header row or
+the body, and change the Scope (Whole table, Header row, Body, Stripes) to widen or narrow it.
+It has no columns, rules or number formats, so its More… has no Format, Decimals or Wrap.
+
+- **Import from a file…** takes the look of a `.css`, `.html`, `.eml` or `.msg` as the
+  Stylizer's import does (see Importing a look above); what only some columns have is listed
+  as not taken, as this table has no columns.
+- **Reset to Taskloom's look** clears it.
+- **Cancel** leaves the look as it was. **OK**, then **Save** in Settings, keeps it in
+  `table-look.yaml` in the Taskloom folder (with Taskloom's own look, there is no file). OK
+  pressed while a file is still being imported waits for it and keeps the imported look.
+
+The look acts exactly as a Table Stylizer's own settings for the whole table, the header row,
+the body and the stripes would, giving the same email: its whole-table fill reaches the header
+row unless it sets the header row's, and a Stylizer's own settings win over it. In a Send Email
+or HTML Template table it writes on each cell only what it sets, so an HTML Template's own
+`<style>` still styles the rest, as with no look. The output is the same in the light and dark
+themes. The file holds the Stylizer's look settings under `table`, `header`, `body` and
+`stripes`, e.g.:
+
+```yaml
+# table-look.yaml
+table: {font: Georgia, size: 14}
+header: {fill: "#1f4e79", color: "#ffffff"}
+stripes: {fill: "#eef3f8"}
+```
+
+A value Taskloom refuses there (written by hand, e.g. `fill: blue`) fails Validate, naming the
+setting and the file, for a flow where a Send Email, HTML Template or Table Stylizer may get a
+table: by a line into its `body`, `data` or `table` input from a block that may give one. A
+flow that sends only text passes, and so does one whose message holds only a Python Code output
+set to a value written out in its code (`stores = 42`). Validate cannot tell what a computed
+output holds (`count = len(input)`), so such an output counts as a possible table. A run that
+writes a table fails, naming the setting and the file; run notices still go out, in Taskloom's
+own look. The window then opens on Taskloom's look and says why: OK, then Save, replaces the
+file; Cancel leaves it as it is.
+
+**Send to server…** in the window sends the look saved on this computer to Taskloom on your
+servers, so the tables their runs write look the same: press OK and Save first (until then the
+button waits, and its tooltip says so). It lists each SSH server connection with the state of
+its table look, asked of each server as the window opens:
+
+- **Same as this computer** (also when both have Taskloom's own look), **Different** or **Not
+  sent yet**; the last two are ticked at first;
+- **Could not connect:** and why;
+- **Taskloom there is older than 0.47.0: update it first**, which cannot be ticked.
+
+**Send** copies the look into the Taskloom folder of each server ticked, over its SSH
+connection as the cards are sent (the password from the credential store, the server's host
+key known), and shows their new states; a server it cannot reach is left as it was. After a Reset
+here, a server keeping an earlier look shows Different, and Send gives it Taskloom's own. The
+server's next run uses the look, so the same flow run there sends the same email as here. The
+Taskloom command and folder on each server are those of the `keeper` setting for it, else
+`~/taskloom/taskloom` and `~/.taskloom`.
 
 ## Schedules
 
@@ -2231,6 +2393,7 @@ Everything per-user lives in `~/.taskloom` (or `$TASKLOOM_HOME`, or the folder t
 | `connections.yaml` | Connections: databases (a JDBC driver, URL, jar and properties), servers (SSH), mail (SMTP), web APIs |
 | `settings.yaml` | `calendar`, `keep_runs_for`, `java_home`, `max_concurrent_runs`, `keeper`, notifications |
 | `calendars/<name>.yaml` | Holidays: `base: US`, `add: [...]`, `remove: [...]`, `weekend: [sat, sun]` |
+| `table-look.yaml` | The Table look in Settings: the look of every table Taskloom writes here (no file: Taskloom's own) |
 | `blocks/*.py` | Your own blocks, listed under **User Created** in the blocks tree; same `type_id` as a built-in replaces it |
 | `history.db` | Every run, block result and log line |
 | `editor.ini` | Editor preferences, the flows you had open, and the name and email you commit with |

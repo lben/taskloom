@@ -146,9 +146,46 @@ found:
     found_by: mutation testing (a test written for a surviving mutant)
     fixed_in: ee7a7ba
     guarded_by: tests/test_table_stylizer_mut_m.py::test_on_an_8_px_grid_a_columns_outline_hugs_the_column_and_reaches_the_tables_own_edges
+  - what: "A totals row on a number column holding nan, inf or -inf failed the run with Python's raw InvalidOperation from its exact decimals (TS-15); now each total is worked out as DuckDB does (IEEE for Sum, Average, Range, Standard deviation and Variance; DuckDB's order, nan the greatest, for Minimum, Maximum, Median, Percentile and Most common) and shows nan, inf or -inf as the cells do, as decided on 2026-12-12."
+    found_by: the totals implementer
+    fixed_in: fb29127
+    guarded_by: tests/test_table_stylizer_odd_numbers.py::test_totals_of_a_column_holding_nan_or_infinity_are_worked_out_as_duckdb_does_and_shown_as_8a_shows_them
+  - what: "A colour scale silently left cells holding nan, inf or -inf with no fill (TS-16); now its ends and median come from the finite numbers, nan and inf take its highest colour and -inf its lowest, with typed ends too (tests/test_table_stylizer_odd_numbers.py::test_a_scale_gives_nan_and_infinity_the_colour_of_the_typed_end_the_rules_put_them_past guards those)."
+    found_by: the scales implementer
+    fixed_in: fb29127
+    guarded_by: tests/test_table_stylizer_odd_numbers.py::test_a_scale_from_the_data_takes_its_ends_from_the_finite_numbers_and_puts_nan_and_infinity_past_them
+  - what: "Validate took a colour scale holding a setting only other kinds use (a, sql or a fill, written by hand) and ignored it (TS-16); now it refuses it as an unknown setting, naming it."
+    found_by: the scales implementer
+    fixed_in: fb29127
+    guarded_by: tests/test_table_stylizer_odd_numbers.py::test_validate_refuses_a_scale_holding_a_setting_a_scale_does_not_use_as_an_unknown_setting
+  - what: "Validate took a colour scale of 2 colours holding a typed middle (mid), which such a scale has no use for (TS-16); now it refuses it, saying to take mid away or give the scale 3 colours."
+    found_by: the scales implementer
+    fixed_in: fb29127
+    guarded_by: tests/test_table_stylizer_odd_numbers.py::test_validate_refuses_a_scale_of_2_colours_holding_a_typed_middle
+  - what: "A rule switched to Colour scale in the form kept the other kind's settings (its values and its look), which a scale ignores and Validate now refuses (TS-16); now the rule keeps only its first column and gets Excel's three colours."
+    found_by: the gap test writer
+    fixed_in: fb29127
+    guarded_by: tests/test_table_stylizer_odd_numbers.py::test_a_rule_switched_to_a_colour_scale_in_the_form_keeps_only_what_a_scale_uses
+  - what: "A value Taskloom refuses in table-look.yaml failed Validate and the run of every flow with a Send Email or HTML Template, even one whose message holds no table and writes none (TS-17); now it fails Validate only where a Send Email, HTML Template or Table Stylizer may get a table by a line into its table input (a Python Code output set only to values written out in its code, as stores = 42, gives none), and only the runs that write a table."
+    found_by: the Table look implementer (in its report)
+    fixed_in: 47d58ef
+    guarded_by: tests/test_table_look.py::test_a_refused_value_in_the_look_file_leaves_send_email_and_html_template_without_a_table_working
+  - what: "With a Table look in Settings, every cell of a Send Email or HTML Template table had its whole style written inline, so an HTML Template's own <style> lost on what the look does not set (its td colour, under a look setting only the header row's fill) (TS-17); now the look writes on each cell only what it sets, and the template's rules style the rest, as with no look file."
+    found_by: the Table look implementer (in its report)
+    fixed_in: 47d58ef
+    guarded_by: tests/test_table_look.py::test_a_look_setting_only_the_header_fill_leaves_an_html_template_s_own_style_on_the_body_cells
+  - what: "flow.py imported the Table Stylizer's block module to read the Table look for Validate, reaching above its own layer of the architecture charter (TS-17); now each block that writes tables gives its look reader and table inputs as class settings (Block.table_look, Block.table_inputs), which flow.validate calls."
+    found_by: the charter test (tests/test_charter.py), in the Table look implementer's report
+    fixed_in: d24860d
+    guarded_by: tests/test_charter.py::test_code_uses_its_own_layer_and_the_layers_below_never_those_above
+  - what: "In the Table look window, OK pressed while a file was still being imported closed the window with the look as it was, dropping the import (TS-17); now OK waits, the window working, and keeps the imported look once it is taken."
+    found_by: the Send to server implementer
+    fixed_in: f23089c
+    guarded_by: tests/test_table_look_send.py::test_send_copies_the_look_to_the_ticked_servers_only_and_a_run_there_then_sends_the_same_email_as_here
 lighter:
   - "Nobody opens real Outlook before the release: what the email shows there rests on caniemail's published tables for classic Outlook and Outlook.com, and dashed, dotted and double borders have no entry there."
   - "The sample is read as pixels, offscreen, as Qt draws it on the test's system; what it cannot show (mso-line-height-rule, the tr, th and td tags, cellpadding) is checked in the HTML only."
   - "Clicks, keys and wheel turns on the sample are sent offscreen as the system sends them; a real mouse and keyboard were not used."
   - "Validate is tried with each value on its lists and some values off them; no check tries every value a flow file could hold."
-  - "A setting read from a reference (TS-6) comes with release 8b's import (TS-12); none is tried in 8a."
+  - "The import (TS-12) is tried on references made up for the tests: pages, stylesheets, .eml files and .msg files whose RTF tests/table_stylizer_msg.py writes; no email saved by real Outlook is read."
+  - "Send to server… (TS-17) is tried against the tests' own SSH servers on this computer (tests/sshserver.py) running this Taskloom, never a real server."
