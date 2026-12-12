@@ -44,7 +44,7 @@ from tests.test_table_look_send import press as press_in
 from tests.test_table_look_send import rows as send_rows
 from tests.test_table_stylizer_clicks import (NEGATIVE_RED, as_shown, bar, bar_colour, bar_line, bar_press,
                                               click_sample, column_of, more, more_choose, more_tick, more_title,
-                                              named, on_text, reach, right_click, right_of_table, selection_of,
+                                              named, on_text, reach, rect_at, right_click, right_of_table, selection_of,
                                               selects, set_scope)
 from tests.test_table_stylizer_editor import (AMBER, BLACK, EXAMPLE, GREEN, QUICK, RED, add_rule, body, button, choose,
                                               click, column_row, columns_view, config_of, data_table, enter,
@@ -100,6 +100,10 @@ MENU = ["Add a rule for this column…", "Style this column (Success %)", "Hide 
         "Select the body", "Select the stripes", "Select the whole table", "Clear the look of Success %"]
 # Every look setting of the block: the whole table's (every other scope's are among them) and a column's.
 LOOK_KEYS = set(block._LEVELS["table"]) | (set(block._COLUMN) - {"number"})
+# Drawn in the approved pictures 1, 15 and 16 and not built: a Stylizer starts from the Table look (TS-2, TS-17).
+START_FROM = ("Not built: the mockup's Start from row in Table settings (Taskloom's table look, or Nothing: only what "
+              "is set here). A Table Stylizer always starts from the Table look: whatever it leaves unset is "
+              "Taskloom's own table look (TS-2, TS-17).")
 
 
 def flow_of(config: dict) -> dict:
@@ -499,14 +503,10 @@ def test_your_example_set_up_in_properties_and_the_email_it_sends(proof, smtp, e
             first_char(table, 5, c).foreground().color().name() == NEGATIVE_RED)
 
     p.step("Save (File > Save). Close the flow's tab and open success.yaml again, as you would the next day, press "
-           "▶ Run now and click stylize: Properties at rest, beside the approved mockup's picture.")
+           "▶ Run now and click stylize: Properties at rest, beside the approved mockup's picture (the last step "
+           "shows the settings the clicks wrote).")
     save(win)
     written = yaml.safe_load(path.read_text(encoding="utf-8"))["blocks"]["stylize"]["config"]
-    p.text("stylize's settings in success.yaml, as the clicks wrote them",
-           yaml.safe_dump(written, sort_keys=False, allow_unicode=True))
-    p.check("The flow file holds your example (font 15, padding 15, 1 px black borders, Success % with 2 decimals, "
-            "the three rules), the FAILED row rule and Cost's format: nothing else",
-            without_defaults(written) == without_defaults(WANTED))
     tab = reopen(win, tab, path)
     run_now(win, qtbot, tab)
     p.check("The run succeeded and sent the second email", tab.runs[-1].status == "success" and len(smtp.messages) == 2)
@@ -514,13 +514,19 @@ def test_your_example_set_up_in_properties_and_the_email_it_sends(proof, smtp, e
     shows_rows(win, 7, "after the run of the reopened flow")
     wait_for(lambda: sample_fills(win, "Success %") == SUCCESS_FILLS, QUICK,
              lambda: f"the sample's Success % fills: {sample_fills(win, 'Success %')}")
-    at_rest = side_by_side(qtbot, ("Approved (mockup picture 1, at rest; its Totals rows and Start from are the "
-                                   "second release's)", approved(p, "1-at-rest.png")),
+    mockup = approved(p, "1-at-rest.png")
+    at_rest = side_by_side(qtbot, ("Approved (mockup picture 1, at rest; its Totals rows are built, its Start from "
+                                   "is not)", mockup),
                            ("Taskloom now: Properties of stylize, all of it from the top", body(win).grab().toImage()))
     p.shot(at_rest, "Properties at rest, beside the approved picture: the sample with the rules' colours, Table "
-                    "settings, Columns, Rules and Rows.")
+                    "settings, Columns, Totals rows, Rules and Rows.")
+    p.note(START_FROM)
     p.check("The reopened flow's sample shows the same colours and numbers",
             sample_column(win, "Success %") == SHOWN and sample_column(win, "Cost") == COSTS)
+    settings_part = side_by_side(qtbot, ("Approved (mockup picture 1: Table settings)", crop(mockup, 820, 1182)),
+                                 ("Taskloom now: Table settings", group(win, "Table settings").grab().toImage()))
+    p.shot(settings_part, "Table settings at rest, larger, beside the approved picture: no Start from row, as the "
+                          "note on the page before says.")
 
     p.step("Click the third rule in the Rules list: its editor opens under the list.")
     box = open_rule(win, 2)
@@ -567,6 +573,13 @@ def test_your_example_set_up_in_properties_and_the_email_it_sends(proof, smtp, e
     p.check("The sample and the email show the same table, cell by cell: text, fill, text colour, font, size, bold, "
             "italic, line, padding, borders and alignment", not found)
     reader.close()
+
+    p.step("Look at the flow file: stylize's settings in success.yaml as the clicks wrote them, at Save in step 6.")
+    p.text("stylize's settings in success.yaml, as the clicks wrote them",
+           yaml.safe_dump(written, sort_keys=False, allow_unicode=True))
+    p.check("The flow file holds your example (font 15, padding 15, 1 px black borders, Success % with 2 decimals, "
+            "the three rules), the FAILED row rule and Cost's format: nothing else",
+            without_defaults(written) == without_defaults(WANTED))
     for each in win.tabs_list():
         each.doc.dirty = False
 
@@ -880,6 +893,17 @@ def down_to_open(win, widget: QWidget, popup: QWidget, margin: int = 12) -> QIma
     return image.copy(0, 0, image.width(), min(bottom, image.height()))
 
 
+def scroll_to_end(win):
+    """Click the sample's scroll bar under its handle, as you would, until the sample shows the end of its page."""
+    for _ in range(5):
+        bar = sample(win).verticalScrollBar()
+        if bar.value() == bar.maximum():
+            return
+        QTest.mouseClick(bar, Qt.LeftButton, Qt.NoModifier, QPoint(bar.width() // 2, bar.height() - bar.width() - 2))
+        settle()
+    raise AssertionError(f"the sample's scroll bar stays at {bar.value()} of {bar.maximum()}")
+
+
 def crop(image: QImage, top: int, bottom: int) -> QImage:
     """The rows `top` to `bottom` of `image`: the part of a mockup picture a shot compares, so it shows big enough."""
     return image.copy(0, top, image.width(), min(bottom, image.height()) - top)
@@ -1006,6 +1030,8 @@ def test_a_look_imported_from_a_reference_email_eml_and_msg(proof, smtp, env, wi
                             without_above(win, settings_group, whole)))
     p.shot(picture, "Under Table settings, beside the approved picture: what the import took and what it did not, "
                     "each with why.")
+    p.note("Not as in the mockup: it says (its only table) where the mockup says (its first table): this email "
+           "holds one table.")
     said_now = props_said(win)
     p.check("Properties says: Imported the look of team-report.eml (its only table). Taken once: the flow never "
             "reads the file again.", "Imported the look of team-report.eml (its only table). Taken once: the flow "
@@ -1126,6 +1152,8 @@ def test_totals_rows_worked_out_from_the_values_shown(proof, smtp, env, win, qtb
                            ("Taskloom now: the Totals rows group", group(win, TOTALS).grab().toImage()))
     p.shot(picture, "The Totals rows group beside the approved picture: each totals row's cells, one under each "
                     "column, and Add a totals row, Remove the last, Line above them.")
+    p.note("Not as in the mockup: the grid shows one totals row; Median's row is under its scroll bar, and its wider "
+           "columns scroll sideways.")
 
     p.step("Click Total's Success % in the sample: the bar's scope is The totals rows, and it shows that cell's "
            "list. Open the list.")
@@ -1136,6 +1164,14 @@ def test_totals_rows_worked_out_from_the_values_shown(proof, smtp, env, win, qtb
     selects(win, TOTALS_SCOPE, "a click on Total's Success %")
     combo = bar_list(win, 1, "Success %")
     p.check("The bar shows Totals row 1, Success %: Average", combo.currentText() == "Average")
+    scroll_to_end(win)
+    view, table = sample(win), data_table(win)
+    padded = table.cellAt(7, 0).format().toTableCellFormat()
+    note = view.document().find("Showing 6 of 7 rows; totals cover all 7.")
+    p.check("Scrolled to its end, the sample shows Total's and Median's rows and the note whole",
+            not note.isNull() and rect_at(view, note.selectionEnd()).bottom() < view.viewport().height()
+            and rect_at(view, table.cellAt(7, 0).firstCursorPosition().position()).top()
+            >= padded.topPadding() + padded.topBorder())
     combo.showPopup()
     settle()
     popup = combo.view().window()
@@ -1145,8 +1181,12 @@ def test_totals_rows_worked_out_from_the_values_shown(proof, smtp, env, win, qtb
     settle()
     picture = side_by_side(qtbot, ("Approved (mockup picture 15: the sample and the bar)", crop(mockup, 280, 1070)),
                            ("Taskloom now: the sample and the bar, its list open", crop(image, 0, bottom)))
-    p.shot(picture, "Totals rows beside the approved picture: Total and Median under the 6 rows shown, bold with a "
-                    "line above, and the note; the bar for The totals rows with Total's Success % list open.")
+    p.shot(picture, "Totals rows beside the approved picture: the sample scrolled to its end, Total and Median under "
+                    "the 6 rows shown, bold with a line above, and the note; the bar for The totals rows with Total's "
+                    "Success % list open.")
+    p.note("Not as in the mockup: the sample is at most 460 px high and scrolls, so here it is scrolled to its end; "
+           "the mockup draws it whole.")
+    p.note(START_FROM)
 
     p.step("Save and press ▶ Run now. Look at the email it sends.")
     save(win)
@@ -1208,6 +1248,7 @@ def test_a_colour_scale_in_the_rules_list(proof, smtp, env, win, qtbot, monkeypa
                            ("Taskloom now: Rules, the new rule open", without_above(win, group(win, "Rules"), whole)))
     p.shot(picture, "The colour scale beside the approved picture: Rule 5 of 5, on Runs, red → yellow → green, each "
                     "place from the data.")
+    p.note("Not as in the mockup: Column shows Runs as text, not as a button.")
     rule = {k: v for k, v in config_of(tab)["rules"][-1].items() if v is not None and v is not False}
     p.check("The flow holds a fifth rule: Runs, colour scale, #f8696b → #ffeb84 → #63be7b",
             len(config_of(tab)["rules"]) == 5
@@ -1229,6 +1270,11 @@ def test_a_colour_scale_in_the_rules_list(proof, smtp, env, win, qtbot, monkeypa
                     "green (2,315).")
     p.check("The sample's Runs fills are the ones worked out again here: " + ", ".join(fills),
             sample_fills(win, "Runs") == fills)
+    settings_group = group(win, "Table settings")
+    picture = side_by_side(qtbot, ("Approved (mockup picture 16: Table settings)", crop(mockup, 774, 1134)),
+                           ("Taskloom now: Table settings", settings_group.grab().toImage()))
+    p.shot(picture, "Table settings under the sample, beside the approved picture.")
+    p.note(START_FROM)
 
     p.step("Save and press ▶ Run now. Look at the email it sends.")
     save(win)
@@ -1346,6 +1392,9 @@ def test_the_table_look_in_settings_for_every_table_taskloom_writes(proof, smtp,
                                    approved(p, "17c-import-result.png")), ("Taskloom now", got["image"]))
     p.shot(picture, "After the import, beside the approved picture: the sample in the page's look and the list of "
                     "what was not taken; Cancel would keep the table look as it was.")
+    p.note("Not as in the mockup: (its only table) where it says (its first table), as this page holds one table; "
+           "each column width not taken on its own line; Send to server… greyed until this look is saved (OK, then "
+           "Save in Settings), as it sends the saved look.")
     words = " ".join(got["said"].split())
     p.check("The window says: Imported the look of team-report.html (its only table). Taken once: Taskloom never "
             "reads the file again.", "Imported the look of team-report.html (its only table). Taken once: Taskloom "
@@ -1496,6 +1545,8 @@ def test_send_the_table_look_to_servers(proof, env, smtp, servers, looks, win, q
                                    approved(p, "17b-send-to-server.png")), ("Taskloom now", got["image"]))
     p.shot(picture, "Send to server beside the approved picture: each server connection with the state of its table "
                     "look; batch-02 and reports-01 ticked at first; archive-01 greyed.")
+    p.note("Not as in the mockup: edge-01's why is the connection error of its test server here, which has nothing "
+           "listening, where the mockup says timed out after 10 s.")
     why = got["third"]["edge-01"]
     p.check("batch-01 Same as this computer, batch-02 Different, reports-01 Not sent yet, edge-01 Could not connect "
             "with why, archive-01 Taskloom there is older than 0.47.0: update it first",
