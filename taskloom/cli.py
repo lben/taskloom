@@ -411,13 +411,18 @@ def _claim(home: Home, flow, args, start_at):
 
 def _notify(home: Home, flow, result):
     from . import mail
+    from .blocks.stylizer import table_look
     from .history import History
 
+    try:
+        look = table_look(home)
+    except (ValueError, OSError):  # a refused or unreadable Table look: the notice still goes, in the built-in look
+        look = {}
     history = History(home.history_db)
     try:
         event = "success" if result.status == "success" else "failure"
         subject = f"[Taskloom] {flow.name} {'succeeded' if event == 'success' else 'failed'}"
-        if mail.send_notice(home, flow.notify, event, subject, mail.run_summary(history, result.run_id)):
+        if mail.send_notice(home, flow.notify, event, subject, mail.run_summary(history, result.run_id, look)):
             print(f"notified about run #{result.run_id}", file=sys.stderr)
     except Exception as e:  # a notification problem must not change the run's result
         print(f"warning: could not send the notification email: {e}", file=sys.stderr)

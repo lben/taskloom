@@ -828,6 +828,13 @@ def validate(flow: Flow, registry, home, part: set[str] | None = None,
             if port.required and (block_id, name) not in connected:
                 (errors if block_id in part else apart).append(
                     f"blocks.{block_id}: required input '{name}' is not connected")
+    writers = {b: cls.table_look for b, spec in flow.blocks.items()
+               if getattr(cls := registry.get(spec.type), "table_look", None) is not None}
+    if writers:
+        try:
+            next(iter(writers.values()))(home)
+        except (ValueError, OSError) as e:
+            (errors if part & writers.keys() else apart).append(f"the Table look in Settings: {e}")
     warnings += [f"{problem} ({why})" for problem in apart]
     warnings += unconnected_starts(flow, registry)
     loop_errors, loop_warnings = _loop_problems(flow, registry)

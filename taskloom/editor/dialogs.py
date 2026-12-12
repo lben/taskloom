@@ -21,12 +21,14 @@ from .. import credentials
 from ..block import IDENTIFIER
 from ..blocks.logic import as_number, as_yes_no
 from ..blocks.servers import AUTH_NEEDS, AUTHS, BASIC, BEARER, DIGEST, NO_AUTH
-from ..config import SETTINGS_DEFAULTS, keep_runs_for
+from ..blocks.stylizer import LOOK_FILE, table_look
+from ..config import SETTINGS_DEFAULTS, _write_whole, keep_runs_for
 from ..launch import ARGS_VARIABLE, runner_command
 from ..scheduler import ASK_OVER
 from ..table import Table
 from .canvas import STATUS_COLORS
 from .panels import MONO
+from .stylizer import LookWindow
 from .theme import THEMES
 from .zoom import mark
 
@@ -750,6 +752,20 @@ class SettingsDialog(QDialog):
         self.theme.addItems(THEMES)
         self.theme.setCurrentText(theme)
         form.addRow("Theme", self.theme)
+        self.table_look, self.look_problem, self.look_edited = {}, "", False
+        try:
+            self.table_look = table_look(home)
+        except (ValueError, OSError) as e:  # (the window says why, starting from Taskloom's own look)
+            self.look_problem = (f"{e}\nThe window starts from Taskloom's own look: OK then Save replaces the file; "
+                                 "Cancel leaves it as it is.")
+        look_row = QWidget()
+        look_line = QHBoxLayout(look_row)
+        look_line.setContentsMargins(0, 0, 0, 0)
+        look_line.addWidget(QPushButton("Edit…", clicked=self._edit_look))
+        look_line.addWidget(QLabel("for every table Taskloom writes on this computer",
+                                   styleSheet="color: palette(placeholder-text);"))
+        look_line.addStretch()
+        form.addRow("Table look", look_row)
         self.calendar = QLineEdit(self.settings["calendar"] or "", placeholderText="weekends only, e.g. US or a calendars/<name>.yaml")
         self.keep_runs_for = QSpinBox(minimum=1, maximum=100000, value=number)
         self.keep_runs_unit = QComboBox()
@@ -840,6 +856,13 @@ class SettingsDialog(QDialog):
         for col, text in enumerate((connection, command, folder)):
             self.keeper.setItem(r, col, QTableWidgetItem(text))
 
+    def _edit_look(self):
+        """Table look: Edit…: the window on the look as it is here; what its OK leaves, Save writes."""
+        window = LookWindow(self.table_look, self.look_problem, self.parentWidget())  # (not among Settings' own
+        # widgets while it waits to be deleted)
+        if answered(window):
+            self.table_look, self.look_problem, self.look_edited = window.look(), "", True
+
     def _browse(self):
         path = QFileDialog.getExistingDirectory(self, "Java folder (contains bin/java)", self.java_home.text())
         if path:
@@ -862,6 +885,12 @@ class SettingsDialog(QDialog):
         data = {k: v for k, v in data.items() if v != SETTINGS_DEFAULTS[k]}
         self.home.root.mkdir(parents=True, exist_ok=True)
         (self.home.root / "settings.yaml").write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+        if self.look_edited:  # (else its file is left as it is, byte for byte)
+            look_path = self.home.root / LOOK_FILE
+            if self.table_look:
+                _write_whole(look_path, yaml.safe_dump(self.table_look, sort_keys=False, allow_unicode=True))
+            else:  # (Taskloom's own look)
+                look_path.unlink(missing_ok=True)
         if self.at_login.isEnabled():
             from .. import entries
             folder = Path(sys.executable).parent

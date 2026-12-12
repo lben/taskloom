@@ -58,9 +58,14 @@ def _cell(value) -> tuple[str, str]:
     return str(value), "left"
 
 
-def html_table(df: pl.DataFrame, max_rows: int = 500, total_rows: int | None = None) -> str:
+def html_table(df: pl.DataFrame, max_rows: int = 500, total_rows: int | None = None, look: dict | None = None) -> str:
     """An HTML table (header row, striped rows, numbers right-aligned). Its look is TABLE_CSS, which email_document
-    moves into its style attributes."""
+    moves into its style attributes; with a Table look in Settings (`look`: blocks.stylizer.table_look), the table a
+    Table Stylizer set to nothing writes, in that look."""
+    total = df.height if total_rows is None else total_rows
+    if look:
+        unset = {"table": {}, "header": {}, "body": {}, "stripes": {}, "totals": {}, "columns": {}, "empty_text": None}
+        return styled_table(df.head(max_rows), unset, {}, total, look=look)
     head = "".join(f'<th align="left" bgcolor="{HEADER_BG}">{html.escape(c)}</th>' for c in df.columns)
     rows = []
     for i, row in enumerate(df.head(max_rows).iter_rows()):
@@ -70,7 +75,6 @@ def html_table(df: pl.DataFrame, max_rows: int = 500, total_rows: int | None = N
             text, align = _cell(value)
             cells.append(f'<td align="{align}">{html.escape(text)}</td>')
         rows.append(f'<tr bgcolor="{bg}">{"".join(cells)}</tr>')
-    total = df.height if total_rows is None else total_rows
     note = ""
     if total > min(max_rows, df.height):
         note = (f'<p style="font-family:{FONT};font-size:12px;color:{MUTED};margin:6px 0 0;">'
@@ -318,37 +322,45 @@ def _drawn(pattern: str, top: bool, bottom: bool, left: bool, right: bool) -> tu
     return ()
 
 
-def styled_table(frame: pl.DataFrame, settings: dict, marks: dict, total_rows: int, totals: list = ()) -> str:
+def styled_table(frame: pl.DataFrame, settings: dict, marks: dict, total_rows: int, totals: list = (),
+                 look: dict | None = None) -> str:
     """A Table Stylizer's table of every column of `frame`, in its order, as `settings` (the block's: table, header,
-    body, stripes, totals, columns, empty_text) style it over Taskloom's own look, each cell's style written inline;
-    `marks` ({(row, column): what a rule changes}) over the rest; under the body, the totals rows, `totals` their cells'
-    texts. The note says how many rows there are when `total_rows` is more than the rows shown."""
-    table = {**TABLE_LOOK["table"], **settings["table"]}
-    stripes = {**TABLE_LOOK["stripes"], **settings["stripes"]}
-    names, rows = frame.columns, max(frame.height, 1)
+    body, stripes, totals, columns, empty_text) style it over the Table look in Settings (`look`: {scope: its
+    settings}, blocks.stylizer.table_look) over Taskloom's own look, each cell's style written inline; `marks`
+    ({(row, column): what a rule changes}) over the rest; under the body, the totals rows, `totals` their cells'
+    texts. An empty table shows empty_text across its columns (None: only its header row). The note says how many rows
+    there are when `total_rows` is more than the rows shown."""
+    look = look or {}
+    table = {**TABLE_LOOK["table"], **look.get("table", {}), **settings["table"]}
+    stripes = {**TABLE_LOOK["stripes"], **look.get("stripes", {}), **settings["stripes"]}
+    names, rows = frame.columns, frame.height or int(settings["empty_text"] is not None)
     columns = [settings["columns"].get(name, {}) for name in names]
 
     def under(part: str, c: int | None) -> list[dict]:
-        """Taskloom's own look (numbers right), then the whole table's settings and the part's."""
+        """Taskloom's own look (numbers right), then the whole table's and the part's: the Table look's, then the
+        settings'."""
         typed = [{"align": "right"}] if c is not None and frame.schema[names[c]].is_numeric() else []
-        return [TABLE_LOOK["table"], *typed, TABLE_LOOK[part], settings["table"], settings[part]]
+        return [TABLE_LOOK["table"], *typed, TABLE_LOOK[part], look.get("table", {}), look.get(part, {}),
+                settings["table"], settings[part]]
 
     def drawn(r: int, c: int, last: int) -> tuple:
         return _drawn(table["borders"], r == 0, r == rows + len(totals), c == 0, c == last)
 
     head = []
     for c, (name, column) in enumerate(zip(names, columns)):
-        look = [*under("header", c), _header_part(column)]
-        head.append(_styled_cell("th", column.get("header", name), look, _style(look, drawn(0, c, len(names) - 1)),
-                                 column))
+        layers = [*under("header", c), _header_part(column)]
+        head.append(_styled_cell("th", column.get("header", name), layers,
+                                 _style(layers, drawn(0, c, len(names) - 1)), column))
     if frame.height:
         layers = {(c, striped): [*under("body", c), *([stripes] if striped and stripes["fill"] != "none" else []),
                                  columns[c]] for c in range(len(names)) for striped in (False, True)}
         body = _body_rows(frame, columns, layers, marks, lambda r, c: drawn(r, c, len(names) - 1))
-    else:  # one cell across the columns
-        look = under("body", None)
-        empty = _styled_cell("td", settings["empty_text"], look, _style(look, drawn(1, 0, 0)), {})
+    elif rows:  # one cell across the columns
+        layers = under("body", None)
+        empty = _styled_cell("td", settings["empty_text"], layers, _style(layers, drawn(1, 0, 0)), {})
         body = [f'<tr>{empty.replace("<td ", f'<td colspan="{len(names)}" ', 1)}</tr>']
+    else:
+        body = []
     body += _totals_rows(totals, [[*under("totals", c), _header_part(columns[c])] for c in range(len(names))],
                          columns, settings["totals"].get("line_above", True) and table["border"],
                          lambda k, c: drawn(rows + 1 + k, c, len(names) - 1))

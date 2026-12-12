@@ -344,6 +344,9 @@ class Block:
     counts_steps: bool = False
     # The verb of the question before it is run again by hand while it may already have happened (Run it again?).
     again_verb: str = "Run"
+    # Of a block writing tables in the Table look in Settings (Send Email, HTML Template, Table Stylizer): that look's
+    # reader, table_look(home), whose ValueError (a value refused there) fails Validate of a run the block takes part in.
+    table_look = None
 
     def __init__(self, config: dict):
         self.config = SimpleNamespace(**config)

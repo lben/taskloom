@@ -22,6 +22,7 @@ import duckdb
 import polars as pl
 
 from ..block import Block, fields, ports, setting_label
+from ..config import _load_yaml
 from ..engine import Failed
 from ..params import without_comments
 from ..report import (DATE_CODES, DATE_FORMATS, FONTS, LINES, MARKS, NUMBER_SPEC, SIDES, Html, cell_text,
@@ -186,6 +187,31 @@ _LOOK = {"font": _font, "size": _whole(6, 72), "letter_spacing": _spacing, "colo
 _LEVELS = {"table": {**_LOOK, "borders": _one_of("grid", "rows", "outside", "none"), "width": _one_of("fit", "full"),
                      "position": _one_of("left", "center")},
            "header": _LOOK, "body": _LOOK, "stripes": {"fill": _fill}, "totals": {**_LOOK, "line_above": _bool}}
+# The Table look in Settings: this computer's look of every table Taskloom writes, over Taskloom's own and under a
+# Table Stylizer's settings, at the scopes it has (TS-17). Its file is the Taskloom folder's.
+LOOK_FILE = "table-look.yaml"
+LOOK_SCOPES = ("table", "header", "body", "stripes")
+
+
+def look_problems(look: dict) -> list[str]:
+    """What a Table look holds that the Stylizer refuses at its scopes, each naming the setting ([]: nothing)."""
+    problems = [f"unknown key {key!r} (the keys are {', '.join(LOOK_SCOPES)})" for key in look
+                if key not in LOOK_SCOPES]
+    return problems + [f"{scope}: {why}" for scope in LOOK_SCOPES if look.get(scope) is not None
+                       for why in _map_problems(look[scope], _LEVELS[scope])]
+
+
+def table_look(home) -> dict:
+    """The Table look in Settings: {scope: its settings} for each scope it sets ({}: Taskloom's own look). A value the
+    Stylizer refuses there raises ValueError naming the file and the setting."""
+    path = home.root / LOOK_FILE
+    look = _load_yaml(path)
+    problems = look_problems(look)
+    if problems:
+        raise ValueError(f"{path}: " + "; ".join(problems))
+    return {scope: look[scope] for scope in LOOK_SCOPES if look.get(scope)}
+
+
 _COLUMN = {**{k: v for k, v in _LOOK.items() if k not in ("padding_top", "padding_bottom")}, "header": _text,
            "show": _bool, "width": _whole(1, 2000), "wrap": _one_of("wrap", "one_line"),
            "number": lambda v: "; ".join(_map_problems(v, _NUMBER)) or None}
@@ -614,6 +640,7 @@ class TableStylizer(Block):
                    "that style cells or rows by their values; totals rows under it. HTML Template and Send Email show "
                    "it as a table.")
     category = "Reports"
+    table_look = staticmethod(table_look)
     inputs = {"table": ports.Table()}
     outputs = {"html": ports.Any()}
     config = {
@@ -678,7 +705,8 @@ class TableStylizer(Block):
         frame = (table.scan().head(first) if first else table.scan()).collect()
         marks = _marks(frame, settings, ctx.new_path("rules")) if settings["rules"] else {}
         totals = totals_texts(table, settings, shown)
-        return {"html": Html(styled_table(frame.select(shown), settings, marks, table.num_rows, totals))}
+        return {"html": Html(styled_table(frame.select(shown), settings, marks, table.num_rows, totals,
+                                          table_look(ctx.home)))}
 
 
 for _field in TableStylizer.config.values():

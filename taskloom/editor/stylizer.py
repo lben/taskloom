@@ -22,8 +22,8 @@ from PySide6.QtGui import (QColor, QFont, QIcon, QLinearGradient, QPainter, QPal
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QApplication, QCheckBox, QColorDialog, QComboBox,
                                QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGroupBox,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu,
-                               QPushButton, QRadioButton, QSpinBox, QTableWidget, QTableWidgetItem, QTextBrowser,
-                               QTextEdit, QToolButton, QVBoxLayout, QWidget)
+                               QPushButton, QRadioButton, QScrollArea, QSpinBox, QTableWidget, QTableWidgetItem,
+                               QTextBrowser, QTextEdit, QToolButton, QVBoxLayout, QWidget)
 
 from .. import look_import
 from ..blocks import stylizer as block
@@ -472,9 +472,10 @@ def _refused(settings: dict) -> bool:
     return bool(cls.problems(config, {}, set()))
 
 
-def sample_page(path: str, settings: dict) -> tuple[str, list[str], set[str], str, int]:
-    """(the email's page of the table's first rows, as the block's settings style them; the table's columns; those
-    holding numbers, which the email puts right; a line to show under it; the rows it shows). Reads only those rows:
+def sample_page(path: str, settings: dict, look: dict | None = None) -> tuple[str, list[str], set[str], str, int]:
+    """(the email's page of the table's first rows, as the block's settings style them over the Table look in
+    Settings, `look`; the table's columns; those holding numbers, which the email puts right; a line to show under it;
+    the rows it shows). Reads only those rows:
     a rule reading other rows (a subquery) is worked out on them, the line under the sample saying so (OTHER_ROWS);
     the totals rows, as the email's, are of every row."""
     table = Table(Path(path))
@@ -508,15 +509,15 @@ def sample_page(path: str, settings: dict) -> tuple[str, list[str], set[str], st
         totals = block.totals_texts(table, settings, shown)
     except Failed as e:  # (a metric the column's kind has not)
         totals, said = [], f"{said}\n{e}".strip()
-    page = styled_table(frame.select(shown), settings, marks, total if cut else frame.height, totals)
+    page = styled_table(frame.select(shown), settings, marks, total if cut else frame.height, totals, look)
     return email_document(page), names, numbers, said, frame.height
 
 
-def header_page(names: list[str], settings: dict) -> str:
+def header_page(names: list[str], settings: dict, look: dict | None = None) -> str:
     """The page of the header row alone (before the first run: the rows are not known)."""
     settings = _for_table(settings, names)
     frame = pl.DataFrame(schema={n: pl.String for n in names}).select(block._shown(settings, names))
-    page = styled_table(frame, settings, {}, 0)
+    page = styled_table(frame, settings, {}, 0, look=look)
     return email_document(page[:page.index("</tr>") + len("</tr>")] + "</table>")
 
 
@@ -571,12 +572,25 @@ def _which_table(parent: QWidget, name: str, tables: list[str], then):
     dialog.show()
 
 
-def _imported(info: dict, seen) -> QFrame:
-    """What the last import took, or why it took nothing, and each thing it did not take with why; OK (`seen`)."""
+def _import_said(found, name: str, which: str, reader: str, undo: str, unchanged: str) -> dict:
+    """What an import of the file `name` says (`found`: the look taken, or why nothing was: an exception); `reader`
+    never reads the file again; `undo` puts it back, else it is `unchanged`."""
+    if isinstance(found, look_import.Imported):
+        return {"title": f"Imported the look of {name}", "taken": found.taken, "not_taken": found.not_taken,
+                "after_title": f"{which}. Taken once: {reader} never reads the file again.", "undo": undo}
+    why = str(found) if isinstance(found, look_import.Refused) else \
+        f"Nothing imported from {name}: {type(found).__name__}: {found}"
+    return {"title": why, "after_title": "", "taken": "", "not_taken": getattr(found, "not_taken", {}),
+            "undo": unchanged}
+
+
+def _imported(info: dict, seen=None) -> QFrame:
+    """What the last import took, or why it took nothing, and each thing it did not take with why; OK (`seen`), if
+    given."""
     frame = QFrame()
     frame.setFrameShape(QFrame.StyledPanel)
     layout = QVBoxLayout(frame)
-    title = QLabel(f"<b>{html.escape(info['title'])}</b>{html.escape(info['after_title'])}")
+    title = QLabel(f"<b>{html.escape(info['title'])}</b>{html.escape(info['after_title'])}", textFormat=Qt.RichText)
     title.setWordWrap(True)
     layout.addWidget(title)
     lines = [info["taken"], *(["Not taken:"] if info["not_taken"] else []),
@@ -586,9 +600,12 @@ def _imported(info: dict, seen) -> QFrame:
         label.setTextFormat(Qt.PlainText)
         label.setWordWrap(True)
         layout.addWidget(label)
-    ok = QPushButton("OK")
-    ok.clicked.connect(seen)
-    layout.addWidget(_line(_muted(info["undo"]), ok, stretch=False))
+    if seen is None:
+        layout.addWidget(_muted(info["undo"]))
+    else:
+        ok = QPushButton("OK")
+        ok.clicked.connect(seen)
+        layout.addWidget(_line(_muted(info["undo"]), ok, stretch=False))
     return frame
 
 
@@ -626,7 +643,9 @@ class _Import:
         if self.state.get("for") == self.mine:
             self.state.pop("importing", None)
             if found is not None:
-                self.state["imported"] = self._said(found, which)
+                self.state["imported"] = _import_said(found, self.path.name, which, "the flow",
+                                                      "Undo (Ctrl+Z) puts the look back as it was.",
+                                                      "The flow is as it was.")
         if isinstance(found, look_import.Imported) and self.block_id in self.doc.blocks:
             values = {scope: copy.deepcopy(found.settings.get(scope)) for scope in look_import.SCOPES}
             if self._shown():
@@ -639,16 +658,6 @@ class _Import:
             else:
                 self.doc.set_block_values(self.block_id, values)
         self._show()
-
-    def _said(self, found, which: str) -> dict:
-        if isinstance(found, look_import.Imported):
-            return {"title": f"Imported the look of {self.path.name}", "taken": found.taken,
-                    "after_title": f"{which}. Taken once: the flow never reads the file again.",
-                    "not_taken": found.not_taken, "undo": "Undo (Ctrl+Z) puts the look back as it was."}
-        why = str(found) if isinstance(found, look_import.Refused) else \
-            f"Nothing imported from {self.path.name}: {type(found).__name__}: {found}"
-        return {"title": why, "after_title": "", "taken": "", "not_taken": getattr(found, "not_taken", {}),
-                "undo": "The flow is as it was."}
 
     def _shown(self) -> bool:
         return self.panel.stylizer is not None and (self.panel.doc, self.panel.block_id) == self.mine
@@ -665,11 +674,16 @@ class StylizerEditor(QWidget):
     results the canvas shows) and stylizer_state (which column, rule and More… are open, what the sample's clicks
     selected and where it is scrolled to: kept as it is built again; never in the flow)."""
     type_id = block.TableStylizer.type_id
+    has_columns = True  # (the Table look in Settings has none: no column's wrap or width in More…)
 
     def __init__(self, panel):
         super().__init__()
         self.panel = panel
         self.settings = form_settings(panel.doc.settings(panel.block_id))
+        try:
+            self.look = block.table_look(panel.home)  # (under the settings, as in the email)
+        except (ValueError, OSError):  # (Validate says what is wrong in it; the run fails)
+            self.look = {}
         state = panel.stylizer_state
         if state.get("for") != (panel.doc, panel.block_id):
             state.clear()
@@ -773,7 +787,7 @@ class StylizerEditor(QWidget):
         # not known)
         if path is not None:
             try:
-                page, names, self.numbers, said, self.sample.rows = sample_page(path, self.settings)
+                page, names, self.numbers, said, self.sample.rows = sample_page(path, self.settings, self.look)
                 table = Table(Path(path))
                 total, self.kinds = table.num_rows, {n: block.column_kind(k) for n, k in table.schema.items()}
             except Exception as e:  # (a run's files cleaned up as Keep runs says, or a table that cannot be read)
@@ -788,7 +802,7 @@ class StylizerEditor(QWidget):
             said = NOT_RIGHT
         elif known:
             try:
-                page = header_page(known, self.settings)
+                page = header_page(known, self.settings, self.look)
                 above = (f"Sample: {source} names its columns before it runs, so they are shown; its rows come with "
                          "the first run. Click a header to style its column.")
             except Failed as e:  # (every column hidden: the run fails saying so)
@@ -806,10 +820,11 @@ class StylizerEditor(QWidget):
     # --- Table settings -----------------------------------------------------------------------------------------------
 
     def _look(self, scope: str, key: str, column: str | None = None):
-        """What `scope` shows of `key`: as set there, else as set for the whole table, else Taskloom's own (in
-        `column`, numbers right, as the email puts them)."""
+        """What `scope` shows of `key`: as set there, else as set for the whole table, else as the Table look in
+        Settings sets them, else Taskloom's own (in `column`, numbers right, as the email puts them)."""
         typed = [{"align": "right"}] if column in self.numbers else []
-        levels = (self.settings[scope], self.settings["table"], TABLE_LOOK[scope], *typed, TABLE_LOOK["table"])
+        levels = (self.settings[scope], self.settings["table"], self.look.get(scope, {}), self.look.get("table", {}),
+                  TABLE_LOOK[scope], *typed, TABLE_LOOK["table"])
         return next((level[key] for level in levels if key in level), None)
 
     def _table_box(self) -> QGroupBox:
@@ -820,10 +835,9 @@ class StylizerEditor(QWidget):
             layout.addWidget(_imported(self.state["imported"], self._imported_seen))
         form = QFormLayout()
         layout.addLayout(form)
-        t = self.settings["table"]
         font = QComboBox(editable=True)
         font.addItems(list(FONTS))
-        font.setCurrentText(str(t.get("font", "Arial")))
+        font.setCurrentText(str(self._look("table", "font")))
         font.textActivated.connect(lambda name: self.put("table", ("font",), name.strip() or None))
         size = _spin(self._look("table", "size"), 6, 72, lambda v: self.put("table", ("size",), v))
         form.addRow("Font:", _line(font, size))
@@ -832,7 +846,7 @@ class StylizerEditor(QWidget):
                                                  "as the email")))
         padding = _spin(self._look("table", "padding_left"), 0, 50, self._set_padding)
         form.addRow("Padding:", _line(padding, "every side"))
-        border = {**TABLE_LOOK["table"]["border"], **t.get("border", {})}
+        border = {**TABLE_LOOK["table"]["border"], **self._look("table", "border")}
         form.addRow("Borders:", _line(
             _combo(BORDERS, self._look("table", "borders"), lambda v: self.put("table", ("borders",), v)),
             _spin(border["width"], 0, 8, lambda v: self._set_border("width", v))))
@@ -841,7 +855,7 @@ class StylizerEditor(QWidget):
             _combo({s: s for s in ("solid", "dashed", "dotted", "double")}, border["style"],
                    lambda v: self._set_border("style", v))))
         self._header_rows(form)
-        stripes = self.settings["stripes"].get("fill", STRIPE)
+        stripes = {**self.look.get("stripes", {}), **self.settings["stripes"]}.get("fill", STRIPE)
         form.addRow("Rows:", _line(
             _tick("Stripes", stripes != "none", lambda on: self.put("stripes", ("fill",), None if on else "none")),
             colour_button("Fill", stripes, lambda c: self.put("stripes", ("fill",), c), "Stripes' fill")))
@@ -883,8 +897,8 @@ class StylizerEditor(QWidget):
         form.addRow("", _line(_combo(CASES, self._look("header", "case"), put("case"))))
 
     def _set_border(self, key: str, value):
-        """A border is written whole: its width, style and colour (None: Taskloom's own)."""
-        own = TABLE_LOOK["table"]["border"]
+        """A border is written whole: its width, style and colour (None: the Table look's, else Taskloom's own)."""
+        own = {**TABLE_LOOK["table"]["border"], **self.look.get("table", {}).get("border", {})}
         self.change("table", lambda t: t.update(border={**own, **t.get("border", {}), key: own[key] if value is None
                                                         else value}))
 
@@ -1022,9 +1036,10 @@ class StylizerEditor(QWidget):
         form.addRow(QLabel("<b>In the cell</b>"))
         form.addRow("Vertical:", _combo({v: v for v in ("top", "middle", "bottom")}, self._now("valign"),
                                         style("valign")))
-        wrap = _combo({"wrap": "Wrap text", "one_line": "Keep on one line"}, self._now("wrap"), style("wrap"))
-        wrap.setEnabled(columns)
-        form.addRow("Wrap:", wrap)
+        if self.has_columns:
+            wrap = _combo({"wrap": "Wrap text", "one_line": "Keep on one line"}, self._now("wrap"), style("wrap"))
+            wrap.setEnabled(columns)
+            form.addRow("Wrap:", wrap)
         sides = []
         for side in SIDES:
             box = _spin(self._now(f"padding_{side}"), 0, 50, style(f"padding_{side}"))
@@ -1032,11 +1047,12 @@ class StylizerEditor(QWidget):
             box.setEnabled(not columns or side in ("left", "right"))  # (top and bottom: a row's, not a column's)
             sides += [side.capitalize(), box]
         form.addRow("Padding:", _line(*sides))
-        width = _spin((self._now("width") if columns else None) or 0, 0, 2000, lambda v: self._style({"width": v
-                                                                                                       or None}))
-        width.setSpecialValueText("auto")
-        width.setEnabled(columns)
-        form.addRow("Width:", width)
+        if self.has_columns:
+            width = _spin((self._now("width") if columns else None) or 0, 0, 2000,
+                          lambda v: self._style({"width": v or None}))
+            width.setSpecialValueText("auto")
+            width.setEnabled(columns)
+            form.addRow("Width:", width)
 
     def _border_rows(self, form: QFormLayout, scope: str):
         table = scope == "table"
@@ -1213,17 +1229,22 @@ class StylizerEditor(QWidget):
         self.change("columns", lambda setting: [_place(setting, (n, "number", k), v) for n in cols for k, v in (
             {"format": "number", **number} if n in plain else number).items()])
 
+    def _scopes(self) -> dict:
+        """The bar's Scope box: the columns selected, then the wider scopes."""
+        heads = [self._header(n) for n in self.state.get("cols") or []]
+        return {"columns": f"Column: {heads[0]}" if len(heads) == 1 else f"{len(heads)} columns: {', '.join(heads)}",
+                **SCOPES}
+
     def _style_bar(self) -> QFrame:
         """The bar under the sample for what its clicks selected (pictures 2 to 4)."""
         scope = self.state["scope"]
         bar = QFrame(frameShape=QFrame.StyledPanel, accessibleName="Style bar")
         layout = QVBoxLayout(bar)
-        heads = [self._header(n) for n in self.state.get("cols") or []]
-        texts = {"columns": f"Column: {heads[0]}" if len(heads) == 1 else f"{len(heads)} columns: {', '.join(heads)}"}
-        scopes = _combo({**texts, **SCOPES}, scope,
-                        lambda s: self._pick(self.state.get("cols") or [], s))
+        choices = self._scopes()
+        scopes = _combo(choices, scope, lambda s: self._pick(self.state.get("cols") or [], s))
         scopes.setAccessibleName("Scope")
-        scopes.model().item(list({**texts, **SCOPES}).index("totals")).setEnabled(bool(self.settings["totals_rows"]))
+        if "totals" in choices:
+            scopes.model().item(list(choices).index("totals")).setEnabled(bool(self.settings["totals_rows"]))
         bold = QToolButton(text="B", checkable=True, checked=all(self._values("bold")), accessibleName="Bold",
                            toolTip="Bold")
         bold.toggled.connect(lambda on: self._style({"bold": on}))
@@ -1593,3 +1614,175 @@ class RuleEditor(QGroupBox):
         whole = QRadioButton("the whole row", checked=bool(rule.get("row")))
         whole.toggled.connect(lambda on: self.put("row", on or None))
         form.addRow("Style:", _line(cells, whole))
+
+
+# --- the Table look in Settings (TS-17) -------------------------------------------------------------------------------
+
+LOOK_SCOPES = {"table": "Whole table", "header": "Header row", "body": "Body", "stripes": "Stripes"}
+LOOK_NOTE = ("Used by every table Taskloom writes on this computer: tables in Send Email and HTML Template, Taskloom's "
+             "run notices, and whatever a Table Stylizer leaves unset.")
+SAMPLE_NOTE = ("Sample: a made-up table (text, a number, a date, money). Click the header row or the body to style it; "
+               "the bar's first box widens it to the whole table or narrows it to the stripes.")
+MADE_UP = {"Item": ["Paper", "Toner", "Labels", "Staples"], "Count": [1200, 14, 350, 60],
+           "Due": [dt.date(2026, 12, day) for day in (8, 9, 11, 15)], "Amount": [1234.5, 389.9, 42.0, 18.75]}
+
+
+def look_page(look: dict) -> str:
+    """The Table look window's sample: the made-up table as an email shows it in `look` (its date and money formatted
+    as a Stylizer does)."""
+    columns = {"Due": {"number": {"format": "date", "date": "8 Dec 2026"}},
+               "Amount": {"number": {"format": "currency"}}}
+    frame = pl.DataFrame(MADE_UP)
+    settings = {**{scope: {} for scope in block._LEVELS}, "columns": columns, "empty_text": None}
+    return email_document(styled_table(frame, settings, {}, frame.height, look=look))
+
+
+class LookEditor(StylizerEditor):
+    """The Table look window's content (pictures 17 and 17c): what the look is for, Import from a file… and Reset to
+    Taskloom's look, the Stylizer's sample on the made-up table, and its style bar and More… for the whole table, the
+    header row, the body and the stripes; no columns, rules or number formats. `settings` is the look as set here,
+    in the place of a Stylizer's settings; `state`, as the Stylizer's, what the sample's clicks selected."""
+    has_columns = False
+
+    def __init__(self, look: dict, problem: str = ""):
+        QWidget.__init__(self)  # (not the Stylizer's: no flow, no Properties)
+        self.settings = {scope: copy.deepcopy(look.get(scope, {})) for scope in block.LOOK_SCOPES}
+        self.look, self.numbers, self.state, self.problem = {}, set(), {"scroll": [0, 0]}, problem
+        self.importing = self.imported = self.content = None
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.rebuild()
+
+    def rebuild(self, at: int | None = None):
+        """Built again as the look and the selection are now."""
+        if self.content is not None:
+            self.content.hide()
+            self.content.deleteLater()  # (it may be what called: deleted once that is done)
+        self.content = QWidget()
+        layout = QVBoxLayout(self.content)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(_muted(LOOK_NOTE))
+        if self.problem:
+            layout.addWidget(QLabel(self.problem, wordWrap=True, textFormat=Qt.PlainText))
+        take = QPushButton("Import from a file…", enabled=not self.importing, clicked=self._import,
+                           toolTip="Take the look of a table from a .css, .html, .eml or Outlook .msg file, once: "
+                                   "Taskloom never reads the file again")
+        reset = QPushButton("Reset to Taskloom's look", enabled=not self.importing, clicked=self._reset)
+        layout.addWidget(_line(take, reset, *([_muted(f"Importing the look of {self.importing}…")]
+                                              if self.importing else [])))
+        if self.imported:
+            layout.addWidget(_imported(self.imported))
+        layout.addWidget(_muted(SAMPLE_NOTE))
+        self.sample, self.said = Sample(self.state["scroll"]), QLabel(wordWrap=True, textFormat=Qt.PlainText)
+        self.sample.picked = self._picked
+        layout.addWidget(self.sample)
+        layout.addWidget(self.said)
+        self.show_sample()
+        if self.state.get("scope"):
+            layout.addWidget(self._style_bar())
+            if self.state.get("more"):
+                layout.addWidget(self._more_box())
+        layout.addStretch()
+        self.layout().addWidget(self.content)
+
+    def change(self, key: str, edit, rebuild: bool = True):
+        """Set the look's scope `key` as edit(a copy of it) leaves it, then show it."""
+        value = copy.deepcopy(self.settings[key])
+        edit(value)
+        self.settings[key] = _pruned(value)
+        if rebuild:
+            self.rebuild()
+        else:
+            self.show_sample()
+
+    def cards(self, form: QFormLayout, key: str, by_label: dict | None = None):
+        """(None here: they are Properties'.)"""
+
+    def show_sample(self, only_new: bool = False) -> bool:
+        """The made-up table in the look as set; what the Stylizer refuses in it (a font typed) said in its place."""
+        problems = block.look_problems(self.settings)
+        self.said.setText(f"{NOT_RIGHT}: {'; '.join(problems)}" if problems else "")
+        self.said.setVisible(bool(problems))
+        self.sample.setVisible(not problems)
+        self.sample.rows = len(MADE_UP["Item"])
+        self.sample.show_page("" if problems else look_page(self.settings))
+        self.sample.outline = (self.state.get("scope"), [])
+        return False
+
+    def _scopes(self) -> dict:
+        return LOOK_SCOPES
+
+    def _picked(self, at: int | None, total: int | None, event):
+        """A press on the made-up table: on the header row, the header row; on the body, the body; elsewhere
+        nothing."""
+        if at is None:
+            return self._pick([], None)
+        cursor = self.sample.cursorForPosition(event.position().toPoint())
+        self._pick([], "header" if cursor.currentTable().cellAt(cursor).row() == 0 else "body")
+
+    def _reset(self):
+        self.settings, self.imported = {scope: {} for scope in block.LOOK_SCOPES}, None
+        self.rebuild()
+
+    def _import(self):
+        """Import from a file…: the look of a table of the file picked, every scope's, as Properties' import takes it
+        (what only some columns have is not taken: there are none here); the editor works on meanwhile."""
+        path, _ = QFileDialog.getOpenFileName(self, "Import from a file", "",
+                                              "Looks (*.css *.html *.htm *.eml *.msg);;All files (*)")
+        if not path:
+            return
+        path = Path(path)
+        self.importing, self.imported = path.name, None
+        self.rebuild()
+        _in_background(self, lambda: look_import.read(path), lambda found: self._read(path, found))
+
+    def _read(self, path: Path, reference):
+        if isinstance(reference, Exception):
+            self._took(path, reference)
+        elif len(reference.tables) == 1:
+            self._take(path, reference, 0)
+        else:
+            _which_table(self.window(), path.name, reference.tables,
+                         lambda which: self._took(path, None) if which is None else self._take(path, reference, which))
+
+    def _take(self, path: Path, reference, which: int):
+        count = len(reference.tables)
+        which_said = " (its only table)" if count == 1 else f" (table {which + 1} of {count})"
+        _in_background(self, lambda: look_import.look(reference, which, no_columns=True),
+                       lambda found: self._took(path, found, which_said))
+
+    def _took(self, path: Path, found, which: str = ""):
+        """found: the look taken, why nothing was (an exception), or None (no table chosen)."""
+        self.importing = None
+        if isinstance(found, look_import.Imported):
+            self.settings = {scope: copy.deepcopy(found.settings.get(scope, {})) for scope in block.LOOK_SCOPES}
+        if found is not None:
+            self.imported = _import_said(found, path.name, which, "Taskloom", "Cancel keeps the table look as it was.",
+                                         "The table look is as it was.")
+        self.rebuild()
+
+
+class LookWindow(QDialog):
+    """The Table look window (picture 17), from Settings, on `look` ({scope: its settings}); look() is what its OK
+    leaves. `problem`: why the look file cannot be used (the window starts from Taskloom's own look, saying so)."""
+
+    def __init__(self, look: dict, problem: str = "", parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Table look")
+        self.editor = LookEditor(look, problem)
+        scroll = QScrollArea(widgetResizable=True, frameShape=QFrame.NoFrame)
+        scroll.setWidget(self.editor)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self._ok)
+        buttons.rejected.connect(self.reject)
+        layout = QVBoxLayout(self)
+        layout.addWidget(scroll)
+        layout.addWidget(buttons)
+        self.resize(780, 720)
+
+    def _ok(self):
+        if not block.look_problems(self.editor.settings):  # (else the window says what is refused, and stays)
+            self.accept()
+
+    def look(self) -> dict:
+        return {scope: values for scope, values in self.editor.settings.items() if values}

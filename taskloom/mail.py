@@ -151,7 +151,8 @@ def send_notice(home, flow_notify, event: str, subject: str, body: Html) -> bool
     return True
 
 
-def run_summary(history, run_id: int) -> Html:
+def run_summary(history, run_id: int, look: dict | None = None) -> Html:
+    """A run notice's body: the run, its blocks in a table (in the Table look in Settings, `look`), its last errors."""
     run, blocks, logs = history.run(run_id), history.blocks(run_id), history.logs(run_id)
     color = {"success": "#1f8a4c", "failed": "#c0392b"}.get(run["status"], "#5f6d7c")
     rows = pl.DataFrame(
@@ -167,4 +168,4 @@ def run_summary(history, run_id: int) -> Html:
         f'<p style="font-size:16px;margin:0 0 4px;"><b>{html.escape(run["flow"])}</b> '
         f'<span style="color:{color};font-weight:bold;">{run["status"]}</span></p>'
         f'<p style="color:#5f6d7c;margin:0 0 12px;">Run #{run_id} · started {run["started"][:19].replace("T", " ")}'
-        f' · parameters {html.escape(run["params"])}</p>{html_table(rows)}{error_html}')
+        f' · parameters {html.escape(run["params"])}</p>{html_table(rows, look=look)}{error_html}')
