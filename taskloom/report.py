@@ -110,6 +110,7 @@ TABLE_LOOK = {
     "header": {"fill": HEADER_BG, "color": "#ffffff", "bold": True, "padding_top": 6, "padding_bottom": 6},
     "body": {},
     "stripes": {"fill": STRIPE},
+    "totals": {"bold": True},  # (and a line above them: styled_table)
 }
 # Fonts that come with Windows and Mac, each written with fallbacks ending in a generic family; a typed name is
 # written first, before Arial's.
@@ -317,23 +318,23 @@ def _drawn(pattern: str, top: bool, bottom: bool, left: bool, right: bool) -> tu
     return ()
 
 
-def styled_table(frame: pl.DataFrame, settings: dict, marks: dict, total_rows: int) -> str:
+def styled_table(frame: pl.DataFrame, settings: dict, marks: dict, total_rows: int, totals: list = ()) -> str:
     """A Table Stylizer's table of every column of `frame`, in its order, as `settings` (the block's: table, header,
-    body, stripes, columns, empty_text) style it over Taskloom's own look, each cell's style written inline; `marks`
-    ({(row, column): what a rule changes}) over the rest. The note says how many rows there are when `total_rows` is
-    more than the rows shown."""
+    body, stripes, totals, columns, empty_text) style it over Taskloom's own look, each cell's style written inline;
+    `marks` ({(row, column): what a rule changes}) over the rest; under the body, the totals rows, `totals` their cells'
+    texts. The note says how many rows there are when `total_rows` is more than the rows shown."""
     table = {**TABLE_LOOK["table"], **settings["table"]}
     stripes = {**TABLE_LOOK["stripes"], **settings["stripes"]}
     names, rows = frame.columns, max(frame.height, 1)
     columns = [settings["columns"].get(name, {}) for name in names]
 
     def under(part: str, c: int | None) -> list[dict]:
-        """Taskloom's own look (numbers right), then the whole table's settings and the header's or the body's."""
+        """Taskloom's own look (numbers right), then the whole table's settings and the part's."""
         typed = [{"align": "right"}] if c is not None and frame.schema[names[c]].is_numeric() else []
         return [TABLE_LOOK["table"], *typed, TABLE_LOOK[part], settings["table"], settings[part]]
 
     def drawn(r: int, c: int, last: int) -> tuple:
-        return _drawn(table["borders"], r == 0, r == rows, c == 0, c == last)
+        return _drawn(table["borders"], r == 0, r == rows + len(totals), c == 0, c == last)
 
     head = []
     for c, (name, column) in enumerate(zip(names, columns)):
@@ -348,14 +349,30 @@ def styled_table(frame: pl.DataFrame, settings: dict, marks: dict, total_rows: i
         look = under("body", None)
         empty = _styled_cell("td", settings["empty_text"], look, _style(look, drawn(1, 0, 0)), {})
         body = [f'<tr>{empty.replace("<td ", f'<td colspan="{len(names)}" ', 1)}</tr>']
+    body += _totals_rows(totals, [[*under("totals", c), _header_part(columns[c])] for c in range(len(names))],
+                         columns, settings["totals"].get("line_above", True) and table["border"],
+                         lambda k, c: drawn(rows + 1 + k, c, len(names) - 1))
     attrs = (' width="100%"' if table["width"] == "full" else "") + (
         ' align="center"' if table["position"] == "center" else "")
     note = ""
     if total_rows > frame.height:
+        covered = f"; totals cover all {total_rows:,}" if totals else ""
         note = (f'<p style="font-family:{FONT};font-size:12px;color:{MUTED};margin:6px 0 0;">'
-                f"Showing {frame.height:,} of {total_rows:,} rows.</p>")
+                f"Showing {frame.height:,} of {total_rows:,} rows{covered}.</p>")
     return (f'<table cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse"{attrs}>'
             f'<tr>{"".join(head)}</tr>{"".join(body)}</table>{note}')
+
+
+def _totals_rows(totals: list, layers: list, columns: list[dict], border, drawn) -> list[str]:
+    """The totals rows, each cell styled by its column's `layers` (no stripes, red negatives nor rules); above the
+    first, when `border` (the table's) is given, a line twice its width (at most 8 px), drawn whatever the borders."""
+    above = [{"border_top": {**border, "width": min(8, 2 * max(1, border["width"]))}}] if border else []
+    rows = []
+    for k, texts in enumerate(totals):
+        looks = [layers[c] + (above if k == 0 else []) for c in range(len(texts))]
+        rows.append("<tr>" + "".join(_styled_cell("td", text, look, _style(look, drawn(k, c)), columns[c])
+                                     for c, (text, look) in enumerate(zip(texts, looks))) + "</tr>")
+    return rows
 
 
 def _header_part(column: dict) -> dict:

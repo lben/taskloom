@@ -2,7 +2,8 @@
 
 Each setting is checked here, key by key, against a fixed list of values, so none becomes HTML or CSS of its own;
 report.styled_table writes the table over Taskloom's own look (report.TABLE_LOOK), every cell's style inline. Rules
-run as SQL conditions through Check Table's code, on the rows shown, with their values as the cells show them."""
+run as SQL conditions through Check Table's code, on the rows shown, with their values as the cells show them. Totals
+rows are worked out here over every row, from the values as the cells show them, in exact decimals."""
 
 from __future__ import annotations
 
@@ -10,7 +11,9 @@ import json
 import math
 import re
 import string
+from collections import Counter
 from contextlib import closing
+from decimal import Decimal
 from pathlib import Path
 
 import duckdb
@@ -180,7 +183,7 @@ _LOOK = {"font": _font, "size": _whole(6, 72), "letter_spacing": _spacing, "colo
          **{f"border_{side}": _side for side in SIDES}}
 _LEVELS = {"table": {**_LOOK, "borders": _one_of("grid", "rows", "outside", "none"), "width": _one_of("fit", "full"),
                      "position": _one_of("left", "center")},
-           "header": _LOOK, "body": _LOOK, "stripes": {"fill": _fill}}
+           "header": _LOOK, "body": _LOOK, "stripes": {"fill": _fill}, "totals": {**_LOOK, "line_above": _bool}}
 _COLUMN = {**{k: v for k, v in _LOOK.items() if k not in ("padding_top", "padding_bottom")}, "header": _text,
            "show": _bool, "width": _whole(1, 2000), "wrap": _one_of("wrap", "one_line"),
            "number": lambda v: "; ".join(_map_problems(v, _NUMBER)) or None}
@@ -334,6 +337,127 @@ def _marks(frame: pl.DataFrame, settings: dict, workdir: Path) -> dict:
     return marks
 
 
+# --- totals rows (TS-15) --------------------------------------------------------------------------------------------
+
+# The metrics a totals cell offers, by its column's kind (any column holding no numbers nor dates: text).
+METRICS = {"number": ("sum", "average", "median", "minimum", "maximum", "range", "count", "count_distinct",
+                      "count_empty", "most_common", "standard_deviation", "variance", "percentile"),
+           "date": ("earliest", "latest", "count", "count_distinct", "count_empty", "most_common"),
+           "text": ("count", "count_distinct", "count_empty", "most_common")}
+ALL_METRICS = tuple(dict.fromkeys(m for kind in METRICS.values() for m in kind))
+COUNTS = ("count", "count_distinct", "count_empty")  # (shown as whole numbers, in any column)
+_TOTAL = {"metric": _one_of(*ALL_METRICS),
+          "p": lambda v: None if _is_number(v) and 0 <= v <= 100 else f"{v!r} is not a number from 0 to 100",
+          "text": _text}
+
+
+def column_kind(dtype) -> str:
+    return "number" if dtype.is_numeric() else "date" if dtype.is_temporal() else "text"
+
+
+def _total_problems(cell) -> list[str]:
+    found = _map_problems(cell, _TOTAL)
+    if found or ("metric" in cell) == ("text" in cell):
+        return found or ["write a metric or a text, one of them"]
+    if (cell.get("metric") == "percentile") != ("p" in cell):
+        return ["p: Percentile takes a number from 0 to 100, and only Percentile takes one"]
+    return []
+
+
+def _totals_problems(rows) -> list[str]:
+    if not isinstance(rows, list):
+        return [f"{rows!r} is not a list of totals rows"]
+    found = []
+    for k, row in enumerate(rows, 1):
+        if not isinstance(row, dict):
+            found.append(f"row {k}: {row!r} is not a map of the columns' names to their cells")
+            continue
+        found += [f"row {k}: {name!r} is not a column name: write it as a text" for name in row
+                  if not isinstance(name, str)]
+        found += [f"row {k}, {name}: {why}" for name, cell in row.items() for why in _total_problems(cell)]
+    return found
+
+
+def _percentile(xs: list, p) -> Decimal:
+    """As Excel's PERCENTILE.INC of the sorted values `xs`: at place p x (n - 1), between the two nearest values."""
+    h = Decimal(repr(p)) / 100 * (len(xs) - 1)
+    lo = int(h)
+    return xs[lo] if lo + 1 >= len(xs) else xs[lo] + (h - lo) * (xs[lo + 1] - xs[lo])
+
+
+def _metric(cell: dict, values: list, keys: list, empty: int):
+    """A metric of a column's values as shown (empty cells left out: `empty` of them), each showing as its key; None:
+    nothing to show (a metric of no values, but Sum and the counts; standard deviation and variance of one)."""
+    metric, n = cell["metric"], len(values)
+    counts = {"count": n, "count_empty": empty, "count_distinct": len(set(keys))}
+    if metric in counts or not values:
+        return counts.get(metric, Decimal(0) if metric == "sum" else None)
+    if metric == "most_common":  # (a tie: the value first in the table, as Excel's MODE)
+        seen = Counter(keys)
+        return values[keys.index(max(seen, key=seen.get))]
+    if metric in ("minimum", "earliest"):
+        return min(values)
+    if metric in ("maximum", "latest", "range"):
+        return max(values) - min(values) if metric == "range" else max(values)
+    total = sum(values, Decimal(0))
+    if metric in ("sum", "average"):
+        return total if metric == "sum" else total / n
+    if metric in ("median", "percentile"):
+        return _percentile(sorted(values), cell.get("p", 50))
+    if n < 2:  # (of a sample, as Excel's STDEV.S and VAR.S: two values at least)
+        return None
+    mean = total / n
+    variance = sum(((x - mean) ** 2 for x in values), Decimal(0)) / (n - 1)
+    return variance.sqrt() if metric == "standard_deviation" else variance
+
+
+def _as_shown(series: pl.Series, column: dict, kind: str) -> tuple[list, list, int]:
+    """(a column's values as its cells show them, a number as rounded or cut; what each shows; its empty cells: none,
+    or in a text column a text of no or only spaces, as the rules' "is empty")."""
+    values, keys, empty = [], [], 0
+    for v in series.to_list():
+        if v is None or kind == "text" and isinstance(v, str) and not v.strip():
+            empty += 1
+        elif kind == "number":
+            values.append(shown_number(v, column))
+            keys.append(values[-1])
+        else:
+            values.append(v)
+            keys.append(cell_text(v, column))
+    return values, keys, empty
+
+
+def totals_texts(table, settings: dict, shown: list[str]) -> list[list[str]]:
+    """Each totals row's cells' texts, one per column `shown`: a metric of every row of `table` (a Table), from the
+    values as the cells show them; a text typed; or nothing. A count shows as a whole number, any other metric in its
+    column's format (a column of whole numbers with no format set: as a whole number)."""
+    rows = settings["totals_rows"]
+    used = [name for name in shown if any("metric" in row.get(name, {}) for row in rows)]
+    frame = table.scan().select(used).collect() if used else pl.DataFrame()
+    found, texts = {}, []
+    for k, row in enumerate(rows, 1):
+        cells = []
+        for name in shown:
+            cell, column = row.get(name, {}), settings["columns"].get(name, {})
+            if "metric" not in cell:
+                cells.append(cell.get("text", ""))
+                continue
+            kind, number = column_kind(frame.schema[name]), column.get("number", {})
+            if cell["metric"] not in METRICS[kind]:
+                raise Failed(f"Totals rows: row {k}, {name}: {cell['metric']} is not a metric of a {kind} column "
+                             f"(its metrics: {', '.join(METRICS[kind])})")
+            if name not in found:
+                found[name] = _as_shown(frame[name], column, kind)
+            value = _metric(cell, *found[name])
+            if cell["metric"] in COUNTS:
+                column = {"number": {key: number[key] for key in ("thousands", "marks") if key in number}}
+            elif frame.schema[name].is_integer() and "format" not in number:
+                column = {**column, "number": {**number, "decimals": 0}}
+            cells.append(cell_text(value, column))
+        texts.append(cells)
+    return texts
+
+
 def _in_table(where: str, wanted, names: list[str]):
     missing = [name for name in wanted if name not in names]
     if missing:
@@ -347,6 +471,8 @@ def _shown(settings: dict, names: list[str]) -> list[str]:
     _in_table("Order", settings["order"], names)
     for n, rule in enumerate(settings["rules"], 1):
         _in_table(_where(n, rule), rule["columns"], names)
+    for k, row in enumerate(settings["totals_rows"], 1):
+        _in_table(f"Totals rows: row {k}", row, names)
     ordered = settings["order"] + [name for name in names if name not in settings["order"]]
     shown = [name for name in ordered if settings["columns"].get(name, {}).get("show", True)]
     if not shown:
@@ -359,7 +485,8 @@ class TableStylizer(Block):
     title = "Table Stylizer"
     description = ("Gives a table as HTML for an email, styled as you set it: fonts, colours, padding and borders for "
                    "the whole table, the header row, the body, the stripes and each column; number formats; and rules "
-                   "that style cells or rows by their values. HTML Template and Send Email show it as a table.")
+                   "that style cells or rows by their values; totals rows under it. HTML Template and Send Email show "
+                   "it as a table.")
     category = "Reports"
     inputs = {"table": ports.Table()}
     outputs = {"html": ports.Any()}
@@ -385,6 +512,13 @@ class TableStylizer(Block):
             examples=["[{columns: [total], kind: above, a: 100, fill: '#c6efce'}]"]),
         "first_rows": _FIRST_ROWS,
         "empty_text": _EMPTY_TEXT,
+        "totals_rows": fields.Field(default=[], help=(
+            "Rows under the table, as Excel's Total Row: in each, a column's cell shows a metric of every row (sum, "
+            "average, median, a count...), worked out from the values as the cells show them, or a text you type."),
+            examples=["[{region: {text: Total}, total: {metric: sum}}]", "[{total: {metric: percentile, p: 90}}]"]),
+        "totals": fields.Field(default={}, label="Totals rows' look", help=(
+            "The look of the totals rows (empty: bold, with a line above them; line_above: false takes the line "
+            "away)."), examples=["{fill: '#f3f6f9'}", "{bold: false, line_above: false}"]),
     }
 
     @classmethod
@@ -408,7 +542,7 @@ class TableStylizer(Block):
         else:
             found += [f"{_where(n, rule if isinstance(rule, dict) else {})}: {why}"
                       for n, rule in enumerate(config["rules"], 1) for why in _rule_problems(rule)]
-        return found
+        return found + [f"{label('totals_rows')}: {why}" for why in _totals_problems(config["totals_rows"])]
 
     def run(self, ctx, table):
         settings = vars(self.config)
@@ -416,7 +550,8 @@ class TableStylizer(Block):
         first = settings["first_rows"]
         frame = (table.scan().head(first) if first else table.scan()).collect()
         marks = _marks(frame, settings, ctx.new_path("rules")) if settings["rules"] else {}
-        return {"html": Html(styled_table(frame.select(shown), settings, marks, table.num_rows))}
+        totals = totals_texts(table, settings, shown)
+        return {"html": Html(styled_table(frame.select(shown), settings, marks, table.num_rows, totals))}
 
 
 for _field in TableStylizer.config.values():

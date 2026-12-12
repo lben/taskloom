@@ -1,6 +1,7 @@
-"""The Table Stylizer's Properties (TS-2 to TS-4, TS-10, TS-13, TS-14): its live sample, its Table settings, its
-Columns and Rules lists, the open rule's editor and its Rows. Every change writes the block's settings through
-Properties (one step of Undo) and builds Properties again, so the sample and the lists show the flow as it is."""
+"""The Table Stylizer's Properties (TS-2 to TS-4, TS-10, TS-13 to TS-15): its live sample, its Table settings, its
+Columns list, its totals rows, its Rules list, the open rule's editor and its Rows. Every change writes the block's
+settings through Properties (one step of Undo) and builds Properties again, so the sample and the lists show the flow
+as it is."""
 
 from __future__ import annotations
 
@@ -9,6 +10,7 @@ import datetime as dt
 import decimal
 import html
 import math
+import re
 import tempfile
 from pathlib import Path
 
@@ -47,7 +49,14 @@ FORMATS = {None: "Taskloom's own", "general": "General", "number": "Number", "cu
 BORDERS = {"grid": "Grid", "rows": "Lines between rows", "outside": "Outside only", "none": "None"}
 CASES = {"as_typed": "As typed", "upper": "UPPERCASE", "lower": "lowercase", "capitalize": "Capitalize Each Word"}
 LINE_NAMES = {"none": "None", "underline": "Underline", "strikethrough": "Strikethrough"}
-SCOPES = {"header": "The header row", "body": "The body", "stripes": "The stripes", "table": "The whole table"}
+SCOPES = {"header": "The header row", "body": "The body", "stripes": "The stripes", "totals": "The totals rows",
+          "table": "The whole table"}
+NOTHING = "–"  # a totals cell showing nothing
+TOTAL_NAMES = {"sum": "Sum", "average": "Average", "median": "Median", "minimum": "Minimum", "maximum": "Maximum",
+               "range": "Range", "count": "Count", "count_distinct": "Count distinct", "count_empty": "Count empty",
+               "most_common": "Most common", "standard_deviation": "Standard deviation", "variance": "Variance",
+               "percentile": "Percentile…", "earliest": "Earliest", "latest": "Latest"}
+PERCENTILE = 90  # Percentile's number, chosen from the list
 OUTLINE = "#2f6fde"  # the selection's outline, in the sample only
 
 
@@ -162,6 +171,20 @@ def _typed(text: str):
     return text
 
 
+def _total_cell(text: str, names: dict) -> dict | None:
+    """A totals cell as chosen or typed in its list (`names`: its metrics' names): None for nothing; Percentile, with
+    its number ("Percentile 50"); a metric by its name; else the text."""
+    text = text.strip()
+    if text in ("", NOTHING):
+        return None
+    found = re.fullmatch(r"percentile…?\s*(\d+(?:\.\d+)?)?", text, re.IGNORECASE)
+    p = float(found.group(1) or PERCENTILE) if found and "percentile" in names else None
+    if p is not None and p <= 100:
+        return {"metric": "percentile", "p": int(p) if p.is_integer() else p}
+    metric = next((m for m, name in names.items() if name.casefold() == text.casefold()), None)
+    return {"metric": metric} if metric else {"text": text}
+
+
 # --- rules in words ---------------------------------------------------------------------------------------------------
 
 def value_text(value, column: dict) -> str:
@@ -237,8 +260,9 @@ def check_table_lines(rule: dict) -> list[str]:
 class Sample(QTextBrowser):
     """The email's page of the first rows, at its real size (px everywhere: Ctrl + does not zoom it), on white in either
     theme, laid out EMAIL_WIDTH wide; words are not cut, as in a browser. A press on a cell of the Stylizer's table
-    calls picked(its column, the event), elsewhere picked(None, the event); a right-click on a cell opens
-    menu_for(its column). `at` is where it is scrolled to, kept as Properties is built again."""
+    calls picked(its column, the totals row it is in from 1 or None, the event), elsewhere picked(None, None, the
+    event); a right-click on a cell of the header or the body opens menu_for(its column). `at` is where it is
+    scrolled to, kept as Properties is built again."""
 
     def __init__(self, at: list[int]):
         super().__init__()
@@ -272,26 +296,31 @@ class Sample(QTextBrowser):
         self.setFixedHeight(min(math.ceil(high), 460))
         self._go_back()
 
-    def column_at(self, point) -> int | None:
-        """The column of the Stylizer's table under `point` (None: the email's layout around it, or "no rows")."""
+    def cell_at(self, point) -> tuple[int | None, int | None]:
+        """(the column of the Stylizer's table under `point`, None on the email's layout around it or on "no rows"; the
+        totals row it is in, from 1, None in the header and the body: the rows under the body are totals rows)."""
         cursor = self.cursorForPosition(point)
         table = cursor.currentTable()
         if table is None or not isinstance(table.parentFrame(), QTextTable):  # (the layout table, not the data's)
-            return None
-        cell = table.cellAt(cursor)
-        return cell.column() if cell.isValid() and cell.row() <= self.rows else None
+            return None, None
+        cell, body = table.cellAt(cursor), max(self.rows, 1)  # (no rows: the one "no rows" line)
+        if not cell.isValid():
+            return None, None
+        if cell.row() > body:
+            return cell.column(), cell.row() - body
+        return (cell.column() if cell.row() <= self.rows else None), None
 
     def mousePressEvent(self, e):
         if self.picked is None or e.button() not in (Qt.LeftButton, Qt.RightButton):
             return super().mousePressEvent(e)
-        self.picked(self.column_at(e.position().toPoint()), e)
+        self.picked(*self.cell_at(e.position().toPoint()), e)
 
     def mouseDoubleClickEvent(self, e):
         self.mousePressEvent(e)  # (a second click selects, as the first; it never selects a word)
 
     def contextMenuEvent(self, e):
-        at = self.column_at(e.pos())
-        if at is None or self.menu_for is None:
+        at, total = self.cell_at(e.pos())
+        if at is None or total is not None or self.menu_for is None:
             return super().contextMenuEvent(e)
         self.menu_for(at).exec(e.globalPos())
 
@@ -331,7 +360,9 @@ class Sample(QTextBrowser):
             max(end(last_row, c).y() for c in range(table.columns()))]  # (its tallest cell)
         if scope == "columns":
             return [QRectF(QPointF(xs[c], ys[0]), QPointF(xs[c + 1], ys[-1])) for c in columns]
-        top, bottom = {"header": (0, 1), "table": (0, -1)}.get(scope, (min(1, len(ys) - 1), -1))
+        body = min(1 + max(self.rows, 1), len(ys) - 1)  # (where the totals rows start)
+        top, bottom = {"header": (0, 1), "table": (0, -1), "totals": (body, -1)}.get(scope, (min(1, len(ys) - 1),
+                                                                                           body))
         return [QRectF(QPointF(xs[0], ys[top]), QPointF(xs[-1], ys[bottom]))]
 
 
@@ -339,7 +370,8 @@ def _for_table(settings: dict, names: list[str]) -> dict:
     """The settings the sample applies: less what names a column the table lacks (kept in the flow, the lists saying
     "not in this table") and rules Validate refuses (one being set up)."""
     shown = {**settings, "columns": {k: v for k, v in settings["columns"].items() if k in names},
-             "order": [n for n in settings["order"] if n in names]}
+             "order": [n for n in settings["order"] if n in names],
+             "totals_rows": [{n: c for n, c in row.items() if n in names} for row in settings["totals_rows"]]}
     refused = block.TableStylizer.problems
     shown["rules"] = [r for r in settings["rules"] if not refused({**shown, "rules": [r]}, {}, set())
                       and all(c in names for c in r["columns"])]
@@ -378,6 +410,9 @@ def _maps_in(key: str, value):
     if key == "rules":
         return [{k: v for k, v in rule.items() if k not in block._RULE or block._RULE[k](v) is None}
                 if isinstance(rule, dict) else {} for rule in value]
+    if key == "totals_rows":
+        return [{n: c for n, c in row.items() if isinstance(n, str) and isinstance(c, dict)}
+                if isinstance(row, dict) else {} for row in value]
     return value if key != "order" or _texts(value) else []
 
 
@@ -394,7 +429,8 @@ def _refused(settings: dict) -> bool:
 def sample_page(path: str, settings: dict) -> tuple[str, list[str], set[str], str, int]:
     """(the email's page of the table's first rows, as the block's settings style them; the table's columns; those
     holding numbers, which the email puts right; a line to show under it; the rows it shows). Reads only those rows:
-    a rule reading other rows (a subquery) is worked out on them, the line under the sample saying so (OTHER_ROWS)."""
+    a rule reading other rows (a subquery) is worked out on them, the line under the sample saying so (OTHER_ROWS);
+    the totals rows, as the email's, are of every row."""
     table = Table(Path(path))
     names = list(table.schema)
     numbers = {name for name, kind in table.schema.items() if kind.is_numeric()}
@@ -421,7 +457,11 @@ def sample_page(path: str, settings: dict) -> tuple[str, list[str], set[str], st
                 said = f"{said}\n{e}".strip()
     if frame.height < written and any(r["kind"] == "sql" and block._subquery(r["sql"]) for r in settings["rules"]):
         said = f"{said}\n{OTHER_ROWS}"
-    page = styled_table(frame.select(shown), settings, marks, total if cut else frame.height)
+    try:
+        totals = block.totals_texts(table, settings, shown)
+    except Failed as e:  # (a metric the column's kind has not)
+        totals, said = [], f"{said}\n{e}".strip()
+    page = styled_table(frame.select(shown), settings, marks, total if cut else frame.height, totals)
     return email_document(page), names, numbers, said, frame.height
 
 
@@ -465,6 +505,7 @@ class StylizerEditor(QWidget):
                 layout.insertWidget(3, self._more_box())
         layout.addWidget(self._table_box())
         layout.addWidget(self._columns_box())
+        layout.addWidget(self._totals_box())
         layout.addWidget(self._rules_box())
         layout.addWidget(self._rows_box())
 
@@ -543,11 +584,13 @@ class StylizerEditor(QWidget):
             return False
         self.shown = path
         page, names, said, self.sample.rows, above = "", known, NO_RUN, 0, "Sample"
-        self.numbers = set()  # (the table's columns holding numbers: before a run, not known)
+        self.numbers, self.kinds = set(), {}  # (the table's columns holding numbers, each one's kind: before a run,
+        # not known)
         if path is not None:
             try:
                 page, names, self.numbers, said, self.sample.rows = sample_page(path, self.settings)
-                total = Table(Path(path)).num_rows
+                table = Table(Path(path))
+                total, self.kinds = table.num_rows, {n: block.column_kind(k) for n, k in table.schema.items()}
             except Exception as e:  # (a run's files cleaned up as Keep runs says, or a table that cannot be read)
                 page, names, said = "", None, f"Cannot show the sample: {e}"
             if page:
@@ -870,11 +913,14 @@ class StylizerEditor(QWidget):
     def _header(self, name: str) -> str:
         return header(name, self.settings["columns"])
 
-    def _picked(self, at: int | None, event):
+    def _picked(self, at: int | None, total: int | None, event):
         """A press on the sample: on a cell, its column (Ctrl or Meta: one more or one less; Shift: the columns shown
-        from the last plain or Ctrl click to it); elsewhere nothing. A right-click selects a column not selected."""
+        from the last plain or Ctrl click to it); on a totals cell, the totals rows, the bar showing that cell's list;
+        elsewhere nothing. A right-click selects a column not selected."""
         shown = self._shown_names()
         name = shown[at] if at is not None and at < len(shown) else None
+        if total is not None and name is not None:
+            return self._pick([name], "totals", total=(total, name))
         cols = (self.state.get("cols") or []) if self.state.get("scope") == "columns" else []
         keys = event.modifiers()
         if event.button() == Qt.RightButton:
@@ -890,10 +936,11 @@ class StylizerEditor(QWidget):
         else:
             self._pick([name], anchor=name)
 
-    def _pick(self, cols: list[str], scope: str | None = "columns", anchor: str | None = None):
-        """Select the columns `cols`, or a wider scope (None: nothing); the style bar shows what is selected."""
+    def _pick(self, cols: list[str], scope: str | None = "columns", anchor: str | None = None, total=None):
+        """Select the columns `cols`, or a wider scope (None: nothing); the style bar shows what is selected (`total`:
+        (k, a column's name), the totals cell clicked, whose list it shows)."""
         scope = scope if cols or scope not in ("columns", None) else None
-        self.state.update(cols=cols, scope=scope, more=bool(scope and self.state.get("more")))
+        self.state.update(cols=cols, scope=scope, more=bool(scope and self.state.get("more")), total=total)
         if anchor is not None:
             self.state["anchor"] = anchor
         self.rebuild()
@@ -911,6 +958,8 @@ class StylizerEditor(QWidget):
         hide.triggered.connect(lambda: self.put("columns", (name, "show"), False))
         menu.addSeparator()
         for scope, text in SCOPES.items():
+            if scope == "totals" and not self.settings["totals_rows"]:
+                continue
             menu.addAction(f"Select {text.lower()}").triggered.connect(lambda _=False, s=scope: self._pick([name], s))
         menu.addSeparator()
         menu.addAction(f"Clear the look of {head}").triggered.connect(lambda: self._clear(name))
@@ -963,6 +1012,7 @@ class StylizerEditor(QWidget):
         scopes = _combo({**texts, **SCOPES}, scope,
                         lambda s: self._pick(self.state.get("cols") or [], s))
         scopes.setAccessibleName("Scope")
+        scopes.model().item(list({**texts, **SCOPES}).index("totals")).setEnabled(bool(self.settings["totals_rows"]))
         bold = QToolButton(text="B", checkable=True, checked=all(self._values("bold")), accessibleName="Bold",
                            toolTip="Bold")
         bold.toggled.connect(lambda on: self._style({"bold": on}))
@@ -982,6 +1032,9 @@ class StylizerEditor(QWidget):
         layout.addWidget(_line(scopes, self._colour("fill", "Fill", "none"), colour, bold, line, *aligns, more))
         if scope == "columns":
             layout.addWidget(self._number_bar())
+        k, name = self.state.get("total") or (0, None)
+        if scope == "totals" and 0 < k <= len(self.settings["totals_rows"]) and name in self._shown_names():
+            layout.addWidget(self._total_bar(k, name))
         return bar
 
     def _colour(self, key: str, name: str, none: str) -> QToolButton:
@@ -1005,6 +1058,71 @@ class StylizerEditor(QWidget):
                  ".0→.00": {"decimals": min(10, decimals + 1)}, ".00→.0": {"decimals": max(0, decimals - 1)}}
         return _line(box, *[QToolButton(text=t, autoRaise=True, clicked=lambda _=False, n=n: self._quick(n))
                             for t, n in quick.items()])
+
+    # --- Totals rows (TS-15) ------------------------------------------------------------------------------------------
+
+    def _totals_box(self) -> QGroupBox:
+        """Picture 15: a row of lists per totals row, one per column shown; adding and removing them; the line."""
+        box = QGroupBox("Totals rows")
+        layout = QVBoxLayout(box)
+        rows, shown = self.settings["totals_rows"], self._shown_names()
+        view = QTableWidget(len(rows), len(shown), selectionMode=QAbstractItemView.NoSelection)
+        view.setHorizontalHeaderLabels([self._header(n) for n in shown])
+        view.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        for k in range(1, len(rows) + 1):
+            for c, name in enumerate(shown):
+                view.setCellWidget(k - 1, c, self._total_list(k, name))
+        view.resizeRowsToContents()
+        view.setFixedHeight(view.horizontalHeader().sizeHint().height() + 2 * view.frameWidth()
+                            + sum(view.rowHeight(r) for r in range(len(rows))) + 2)
+        view.setVisible(bool(rows and shown))
+        layout.addWidget(view)
+        add = QPushButton("Add a totals row", clicked=lambda: self.change("totals_rows", lambda rows: rows.append(
+            {shown[0]: {"text": "Total"}} if shown else {})))
+        remove = QPushButton("Remove the last", clicked=self._remove_total, enabled=bool(rows))
+        line = _tick("Line above them", self.settings["totals"].get("line_above", True) is not False,
+                     lambda on: self.put("totals", ("line_above",), None if on else False))
+        layout.addWidget(_line(add, remove, line))
+        layout.addWidget(_muted("Each cell shows a metric of every row of the table (not only the rows shown), worked "
+                                "out from the values as the cells show them, or a text you type then Enter. Click a "
+                                "totals cell in the sample to style the totals rows."))
+        return box
+
+    def _total_list(self, k: int, name: str) -> QComboBox:
+        """Totals row k's list under the column `name`: nothing, its kind's metrics (Percentile… with its number), or a
+        text typed then Enter."""
+        names = {m: TOTAL_NAMES[m] for m in block.METRICS.get(self.kinds.get(name), block.ALL_METRICS)}
+        if self.kinds.get(name) == "number":
+            names["count"] = "Count of values"
+        cell = self.settings["totals_rows"][k - 1].get(name, {})
+        box = QComboBox(editable=True)  # (a typed text, then Enter: added at the bottom and activated)
+        box.addItems([NOTHING, *names.values()])
+        p = cell.get("p", PERCENTILE)
+        box.setCurrentText(f"Percentile {p:g}" if cell.get("metric") == "percentile" and block._is_number(p) else
+                           names.get(cell.get("metric")) or str(cell.get("text", NOTHING)))
+        box.setAccessibleName(f"Totals row {k}, {self._header(name)}")
+        box.textActivated.connect(lambda text: self._set_total(k, name, _total_cell(text, names)))
+        return box
+
+    def _total_bar(self, k: int, name: str) -> QWidget:
+        """For a totals cell clicked: its list, and Percentile's number."""
+        widgets = [QLabel(f"Totals row {k}, {self._header(name)}:", textFormat=Qt.PlainText), self._total_list(k, name)]
+        cell = self.settings["totals_rows"][k - 1].get(name, {})
+        if cell.get("metric") == "percentile":
+            p = QDoubleSpinBox(minimum=0, maximum=100, decimals=2, keyboardTracking=False, accessibleName="Percentile")
+            p.setValue(cell["p"] if block._is_number(cell.get("p")) else PERCENTILE)
+            p.valueChanged.connect(lambda v: self._set_total(k, name, {"metric": "percentile",
+                                                                       "p": int(v) if v.is_integer() else v}))
+            widgets.append(p)
+        return _line(*widgets)
+
+    def _set_total(self, k: int, name: str, cell: dict | None):
+        self.change("totals_rows", lambda rows: _place(rows[k - 1], (name,), cell))
+
+    def _remove_total(self):
+        if len(self.settings["totals_rows"]) == 1 and self.state.get("scope") == "totals":
+            self.state.update(scope=None, more=False)  # (the totals rows' scope goes with the last of them)
+        self.change("totals_rows", lambda rows: rows.pop())
 
     # --- Rules (TS-3) -------------------------------------------------------------------------------------------------
 
