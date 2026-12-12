@@ -9,12 +9,23 @@ DuckDB orders it: infinity above every number and minus infinity below, NaN abov
 '"n" > 5' fill nan and inf; "below 5" fills -inf; "between 0 and 100", "equal to" and "is one of" fill none of
 them).
 
-So, treated as those rules treat it: a totals row over such a column ends the run as the rules do, in success (today
-several metrics end it in a raw decimal.InvalidOperation), counting the cell as a value, not an empty one; and a colour
-scale gives each such cell the colour of the typed end the rules put it past (TS-16: a number past a typed end takes
-that end's colour; today such a cell gets no fill). What the other totals should show of such a column (Sum, Average,
-Minimum...) and where a scale with its ends from the data puts its ends are left to the user: these tests do not fix
-them.
+Decided (2026-12-12), staying with what 8a does (the value shown "nan", "inf" or "-inf", not empty, in DuckDB's
+order), for the docs:
+- Totals rows treat such a value as those rules do: the run succeeds (today several metrics end it in a raw
+  decimal.InvalidOperation). Each total is worked out as DuckDB works it out and shows as 8a shows such a value in
+  that column ("nan", "inf", "-inf" in any format; a finite total in the column's format, as before):
+  - Sum, Average, Range, Standard deviation and Variance follow IEEE: any nan gives nan, inf gives inf (Range: the
+    highest less the lowest, so inf and -inf give inf), inf with -inf in a sum gives nan; Standard deviation and
+    Variance of a column holding nan, inf or -inf are nan (DuckDB's own STDDEV_SAMP refuses them: out of range).
+  - Minimum, Maximum, Median, Percentile and Most common take DuckDB's order, nan the greatest (Percentile between a
+    number and nan or inf: nan or inf); two nan cells are one value (DuckDB's count distinct and mode).
+  - Count of values and Count distinct count such a cell; Count empty does not.
+- A colour scale takes its ends and median from the data's finite numbers only. nan and inf lie past every finite
+  number and take the highest colour, -inf the lowest, as a number past a typed end does (TS-16), and as 8a's rules
+  put them past typed ends; with no finite number left, each such cell still takes its end's colour (today such a cell
+  gets no fill).
+The expected totals were worked out by hand and match DuckDB's own sum, avg, median, min, max, max - min, count,
+count(DISTINCT), mode and quantile_cont on the same values.
 
 Through the real entry points: the engine's run of a flow file into Send Email (the test SMTP server), its Html and
 email read with tests/table_stylizer_output.py; `taskloom validate`; the editor window (the `win` fixture), its rule
@@ -22,9 +33,9 @@ editor in Properties. Made-up data from a Python Code block.
 
 What the implementer must give:
 - A totals row of any number metric over a column holding nan, inf or -inf: the run succeeds, the Html and the email
-  agree; Count of values counts that cell, Count empty does not.
-- A colour scale with typed ends: a cell the rules put above the typed highest (inf, nan) takes the highest colour,
-  one they put below the typed lowest (-inf) the lowest colour, 2 colours or 3.
+  agree, each total as decided above.
+- A colour scale: a cell the rules put above the typed highest (inf, nan) takes the highest colour, one they put
+  below the typed lowest (-inf) the lowest colour, 2 colours or 3; with ends from the data, as decided above.
 - Validate refuses a colour scale holding a setting a scale does not use (a, a_in, b, b_in, values, sql, fill, color,
   bold, italic, line), naming the block, the rule by number and kind, and "unknown setting '<key>'" as 8a writes it;
   and a scale of 2 colours holding a typed middle (mid), naming mid.
@@ -60,11 +71,14 @@ def taskloom_home(tmp_path, monkeypatch):
     monkeypatch.setenv("TASKLOOM_HOME", str(tmp_path / "home"))
 
 
-def floats(*values) -> str:
-    """A Python Code block's table: one float column n of `values` (a text: that float, e.g. "nan"; None: empty)."""
+def floats(*values, names=("n",)) -> str:
+    """A Python Code block's table: float columns `names`, each of `values` (a text: that float, e.g. "nan"; None:
+    empty)."""
     items = ", ".join("None" if v is None else f'float("{v}")' if isinstance(v, str) else repr(float(v))
                       for v in values)
-    return f"table = pl.DataFrame({{\"n\": [{items}]}}, schema={{\"n\": pl.Float64}})\n"
+    columns = ", ".join(f'"{name}": [{items}]' for name in names)
+    schema = ", ".join(f'"{name}": pl.Float64' for name in names)
+    return f"table = pl.DataFrame({{{columns}}}, schema={{{schema}}})\n"
 
 
 def fills_of(cells) -> list:
@@ -75,33 +89,52 @@ def fills_of(cells) -> list:
 
 NUMBER_METRICS = ["sum", "average", "median", "minimum", "maximum", "range", "count", "count_distinct", "count_empty",
                   "most_common", "standard_deviation", "variance", "percentile"]
-ODD = {  # id: the values of n, each odd one beside 1, 10 (or one more odd one) and an empty cell
-    "NaN": (1, "nan", 10, None),
-    "infinity": (1, "inf", 10, None),
-    "minus infinity": (1, "-inf", 10, None),
-    "infinity and minus infinity": (1, "inf", "-inf", None),
+ODD_TEXTS = ("nan", "inf", "-inf")  # how 8a shows such a value, in any number format
+ODD = {  # id: (the values of n and c, an empty cell last; each total, in NUMBER_METRICS' order, as n shows it)
+    "NaN": ((1, "nan", 10, None),
+            ["nan", "nan", "10.00", "1.00", "nan", "nan", "3", "3", "1", "1.00", "nan", "nan", "nan"]),
+    "infinity": ((1, "inf", 10, None),
+                 ["inf", "inf", "10.00", "1.00", "inf", "inf", "3", "3", "1", "1.00", "nan", "nan", "inf"]),
+    "minus infinity": ((1, "-inf", 10, None),
+                       ["-inf", "-inf", "1.00", "-inf", "10.00", "inf", "3", "3", "1", "1.00", "nan", "nan", "8.20"]),
+    "infinity and minus infinity": ((1, "inf", "-inf", None),
+                                    ["nan", "nan", "1.00", "-inf", "inf", "inf", "3", "3", "1", "1.00", "nan", "nan",
+                                     "inf"]),
+    "NaN twice": (("nan", 1, "nan", None),
+                  ["nan", "nan", "nan", "1.00", "nan", "nan", "3", "2", "1", "nan", "nan", "nan", "nan"]),
 }
+CURRENCY = {"number": {"format": "currency"}}
+
+
+def in_currency(text: str) -> str:
+    """A total of n as c (the same values, in currency) shows it: a count or a value 8a shows as it is unchanged."""
+    return text if text in ODD_TEXTS or text.isdigit() else "$" + text
 
 
 @pytest.mark.invariant("TS-15")
 @pytest.mark.invariant("TS-3")
 @pytest.mark.parametrize("case", list(ODD))
-def test_totals_of_a_column_holding_nan_or_infinity_end_the_run_as_its_rules_do_and_count_the_cell_as_a_value(
+def test_totals_of_a_column_holding_nan_or_infinity_are_worked_out_as_duckdb_does_and_shown_as_8a_shows_them(
         env, smtp, case):
-    """TS-15 with what TS-3's number rules do with the same value: n holds 1, a NaN or an infinite float (or both
-    infinities), 10 and an empty cell; a totals row per number metric (Percentile at 90). The rules run on such a
-    column without failing and do not see the cell as empty, its cell showing "nan", "inf" or "-inf"; so the run with
-    the totals rows succeeds, Html and email showing the same table (today several metrics end it in a raw
-    decimal.InvalidOperation); Count of values counts the cell (3) and Count empty does not (1)."""
-    values = ODD[case]
-    rows = [{"n": {"metric": m, **({"p": 90} if m == "percentile" else {})}} for m in NUMBER_METRICS]
-    got = styled(env, smtp, floats(*values), {"totals_rows": rows})
+    """TS-15 with what TS-3's number rules do with the same value (the decisions above): n holds 1, a NaN or an
+    infinite float (or both infinities, or NaN twice), 10 and an empty cell; c the same, in currency; a totals row per
+    number metric (Percentile at 90). 8a shows such a cell "nan", "inf" or "-inf" in either column, and its rules run
+    on it without failing; so the run succeeds, Html and email showing the same table (today several metrics end it
+    in a raw decimal.InvalidOperation), and each total is DuckDB's, shown as 8a shows such a value: Sum, Average,
+    Range, Standard deviation and Variance as IEEE; Minimum, Maximum, Median, Percentile and Most common in DuckDB's
+    order, nan the greatest; such a cell counted as a value, two nan cells as one distinct value."""
+    values, expected = ODD[case]
+    rows = [{name: {"metric": m, **({"p": 90} if m == "percentile" else {})} for name in ("n", "c")}
+            for m in NUMBER_METRICS]
+    got = styled(env, smtp, floats(*values, names=("n", "c")), {"columns": {"c": CURRENCY}, "totals_rows": rows})
 
-    body = [cell.text for cell in got.column("n")][:len(values)]
-    assert [text for v, text in zip(values, body) if isinstance(v, str)] == [v for v in values if isinstance(v, str)], (
-        f"8a's cells of n: {body}")
-    totals = dict(zip(NUMBER_METRICS, [r[0] for r in got.texts()[len(values):]]))
-    assert (totals["count"], totals["count_empty"]) == ("3", "1"), totals
+    for name in ("n", "c"):
+        body = [cell.text for cell in got.column(name)][:len(values)]
+        assert [t for v, t in zip(values, body) if isinstance(v, str)] == [v for v in values if isinstance(v, str)], (
+            f"8a's cells of {name}: {body}")
+    totals = got.texts()[len(values):]
+    assert dict(zip(NUMBER_METRICS, [n for n, _ in totals])) == dict(zip(NUMBER_METRICS, expected)), totals
+    assert [c for _, c in totals] == [in_currency(t) for t in expected], totals
 
 
 # --- colour scales (TS-16) --------------------------------------------------------------------------------------------
@@ -134,6 +167,33 @@ def test_a_scale_gives_nan_and_infinity_the_colour_of_the_typed_end_the_rules_pu
     assert past == PAST, f"8a's rules put other rows past the ends than these tests take: {marked}"
 
     got = styled(env, smtp, code, {**NO_STRIPES, "rules": [{"columns": ["n"], "kind": "colour_scale", **rule}]})
+
+    texts = [cell.text for cell in got.column("n")]
+    assert fills_of(got.column("n")) == expected, (
+        f"the fills of n {texts}: {fills_of(got.column('n'))}, not {expected}")
+
+
+FROM_DATA = {  # id: (the values of n, the scale's colours, each cell's fill)
+    "2 colours": ((50, "inf", "-inf", "nan", None, 100, 0), [R, G], ["#ae9473", G, R, G, None, G, R]),
+    "3 colours": ((50, "inf", "-inf", "nan", None, 100, 0), EXCEL, [Y, G, R, G, None, G, R]),
+    "2 colours, no finite number": (("nan", "inf", "-inf", None), [R, G], [G, G, R, None]),
+    "3 colours, no finite number": (("nan", "inf", "-inf", None), EXCEL, [G, G, R, None]),
+}
+
+
+@pytest.mark.invariant("TS-16")
+@pytest.mark.invariant("TS-3")
+@pytest.mark.parametrize("case", list(FROM_DATA))
+def test_a_scale_from_the_data_takes_its_ends_from_the_finite_numbers_and_puts_nan_and_infinity_past_them(
+        env, smtp, case):
+    """TS-16 with its ends and middle from the data (the decisions above): n holds 50, inf, -inf, nan, an empty cell,
+    100 and 0. The ends and the median are of the finite numbers only (0, 50 and 100: 50 is the blend halfway, or the
+    middle colour), nan and inf lie past every finite number and take the highest colour, -inf the lowest; the empty
+    cell none. With no finite number (nan, inf, -inf, empty), each still takes its end's colour (today such a cell
+    gets no fill)."""
+    values, colours, expected = FROM_DATA[case]
+    got = styled(env, smtp, floats(*values), {**NO_STRIPES, "rules": [{"columns": ["n"], "kind": "colour_scale",
+                                                                       "colours": colours}]})
 
     texts = [cell.text for cell in got.column("n")]
     assert fills_of(got.column("n")) == expected, (
