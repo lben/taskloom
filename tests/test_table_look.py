@@ -1108,6 +1108,11 @@ def flow_writing_a_table(env, kind: str):
     if kind == "send-email":
         return write_flow(env.root / "table.yaml", {"data": python_table(BASIC), "mail": mail("Report")},
                           ["data.table -> mail.body"])
+    if kind == "html-template":
+        return write_flow(env.root / "table.yaml", {
+            "data": python_table(BASIC), "body": {"type": "reports.html_template",
+                                                  "config": {"template": "<p>Stores</p>{{data}}"}},
+            "mail": mail("Report")}, ["data.table -> body.data", "body.html -> mail.body"])
     return write_flow(env.root / "table.yaml", {"data": python_table(BASIC), STYLIZE: stylizer({}),
                                                 "mail": mail("Report")},
                       ["data.table -> stylize.table", "stylize.html -> mail.body"])
@@ -1120,13 +1125,13 @@ def names_it(result, setting: str) -> bool:
 
 @pytest.mark.invariant("TS-17")
 @pytest.mark.invariant("TS-6")
-@pytest.mark.parametrize("kind", ["send-email", "stylizer"])
+@pytest.mark.parametrize("kind", ["send-email", "html-template", "stylizer"])
 @pytest.mark.parametrize("refused", list(REFUSED))
 def test_a_refused_value_typed_into_the_look_file_fails_validate_and_the_run_naming_the_setting_and_the_file(
         env, smtp, refused, kind):
     """A value TS-6 refuses typed into the look file (beside a good one): `taskloom validate` and `taskloom run` of
-    a flow writing a table (in Send Email, or through a Table Stylizer) fail, naming the setting and the file; no
-    email is sent."""
+    a flow writing a table (in Send Email, in an HTML Template, or through a Table Stylizer) fail, naming the setting
+    and the file; no email is sent."""
     scope, setting, value = REFUSED[refused]
     write_look(env.home, {scope: {setting: value}, ("table" if scope == "body" else "body"): {"color": "#7f0000"}})
     path = flow_writing_a_table(env, kind)
@@ -1137,6 +1142,81 @@ def test_a_refused_value_typed_into_the_look_file_fails_validate_and_the_run_nam
     assert checked.returncode != 0 and names_it(checked, setting), (checked.returncode, checked.stdout, checked.stderr)
     assert ran.returncode != 0 and names_it(ran, setting), (ran.returncode, ran.stdout, ran.stderr)
     assert smtp.messages == []
+
+
+@pytest.mark.invariant("TS-17")
+@pytest.mark.parametrize("refused", list(REFUSED))
+def test_a_refused_value_in_the_look_file_leaves_send_email_and_html_template_without_a_table_working(
+        env, smtp, refused):
+    """A value TS-6 refuses in the look file fails only the runs that write a table: a Send Email whose message is
+    only its text, and an HTML Template whose message holds a number but no table, pass `taskloom validate`, and
+    `taskloom run` sends both emails, as without the file."""
+    scope, setting, value = REFUSED[refused]
+    write_look(env.home, {scope: {setting: value}})
+    note = mail("Note")
+    note["config"]["message"] = "The load finished."
+    path = write_flow(env.root / "no-table.yaml", {
+        "note": note,
+        "count": {"type": "logic.python", "config": {"inputs": [], "outputs": ["stores"], "code": "stores = 42"}},
+        "body": {"type": "reports.html_template", "config": {"template": "<p>Stores open today: {{count}}</p>"}},
+        "templated": mail("Template")},
+        ["count.stores -> body.data", "body.html -> templated.body"])
+
+    checked = env.taskloom("validate", path)
+    ran = env.taskloom("run", path)
+
+    assert checked.returncode == 0, (checked.stdout, checked.stderr)
+    assert ran.returncode == 0, (ran.stdout, ran.stderr)
+    got = {m["Subject"]: " ".join(document(html_of(m)).text.split()) for m in smtp.messages}
+    assert sorted(got) == ["Note", "Template"], sorted(got)
+    assert "The load finished." in got["Note"], got["Note"]
+    assert "Stores open today: 42" in got["Template"], got["Template"]
+
+
+def template_table(env, smtp, text: str) -> str:
+    """The HTML of the email `taskloom run` sends with BASIC's table, named data, in an HTML Template holding `text`."""
+    path = write_flow(env.root / "template.yaml", {
+        "data": python_table(BASIC), "body": {"type": "reports.html_template", "config": {"template": text}},
+        "mail": mail("Report")}, ["data.table -> body.data", "body.html -> mail.body"])
+    sent = len(smtp.messages)
+    result = env.taskloom("run", path)
+    assert result.returncode == 0, result.stderr
+    assert len(smtp.messages) == sent + 1
+    return html_of(smtp.messages[-1])
+
+
+def as_written(html: str, header_fill_: str | None = None) -> list:
+    """Each element of the email's table (the table, its rows and cells): its tag, text, attributes and style, the
+    header row's fill (its bgcolor and background-color) left out when `header_fill_` says it is that colour."""
+    table = email_element(html)
+    found = []
+    for n, element in enumerate([table] + table.all("tr", "th", "td")):
+        attrs = {k: v for k, v in element.attrs.items() if k != "style"}
+        style = effective(element.attrs.get("style") or "")
+        heading = element.tag == "th" or (element.tag == "tr" and bool(element.all("th")))
+        if header_fill_ and heading:
+            for fill in (attrs.pop("bgcolor", None), style.pop("background-color", None)):
+                assert fill in (None, header_fill_), f"<{element.tag}> {element.text!r} is filled {fill}"
+        found.append((element.tag, element.text, attrs, style))
+    return found
+
+
+@pytest.mark.invariant("TS-17")
+def test_a_look_setting_only_the_header_fill_leaves_an_html_template_s_own_style_on_the_body_cells(env, smtp):
+    """No surprises: the look changes only what it sets. An HTML Template whose own <style> sets the body cells'
+    text colour, with a look that sets only the header row's fill: its email shows the look's header fill and the
+    template's body colour, and every other style and attribute of the table as it was with no look file."""
+    text = "<style>td {color: #7f0000}</style><p>Stores</p>{{data}}"
+    before = template_table(env, smtp, text)
+    assert [c["color"] for row_ in email_cells(before)[0][1:] for c in row_] == ["#7f0000"] * 8  # (as it was)
+    write_look(env.home, {"header": {"fill": "#123456"}})
+
+    after = template_table(env, smtp, text)
+
+    cells, _ = email_cells(after)
+    assert [c["color"] for row_ in cells[1:] for c in row_] == ["#7f0000"] * 8, [c for row_ in cells[1:] for c in row_]
+    assert {c["fill"] for c in cells[0]} == {"#123456"}, cells[0]
+    assert as_written(after, "#123456") == as_written(before, HEADER_BG)
 
 
 @pytest.mark.invariant("TS-17")
