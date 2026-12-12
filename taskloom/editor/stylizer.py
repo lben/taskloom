@@ -12,6 +12,7 @@ import html
 import math
 import re
 import tempfile
+import threading
 from pathlib import Path
 
 import polars as pl
@@ -19,11 +20,12 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import (QColor, QFont, QIcon, QLinearGradient, QPainter, QPalette, QPen, QPixmap, QTextOption,
                            QTextTable)
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QApplication, QCheckBox, QColorDialog, QComboBox,
-                               QDoubleSpinBox, QFormLayout, QFrame, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
-                               QLineEdit, QListWidget, QListWidgetItem, QMenu, QPushButton, QRadioButton, QSpinBox,
-                               QTableWidget, QTableWidgetItem, QTextBrowser, QTextEdit, QToolButton, QVBoxLayout,
-                               QWidget)
+                               QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGroupBox,
+                               QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu,
+                               QPushButton, QRadioButton, QSpinBox, QTableWidget, QTableWidgetItem, QTextBrowser,
+                               QTextEdit, QToolButton, QVBoxLayout, QWidget)
 
+from .. import look_import
 from ..blocks import stylizer as block
 from ..blocks.check_table import _q
 from ..engine import Failed
@@ -516,6 +518,144 @@ def header_page(names: list[str], settings: dict) -> str:
     return email_document(page[:page.index("</tr>") + len("</tr>")] + "</table>")
 
 
+# --- importing a look from a file (TS-12) -----------------------------------------------------------------------------
+
+def _outcome(work):
+    try:
+        return work()
+    except Exception as e:  # (shown as why nothing was imported)
+        return e
+
+
+def _in_background(parent: QWidget, work, then):
+    """work() run off the GUI thread, the editor working on; then(its result, or what it raised) back on it. The timer
+    that waits is the panel's: Properties may be built again meanwhile."""
+    done = []
+    thread = threading.Thread(target=lambda: done.append(_outcome(work)), daemon=True)
+    timer = QTimer(parent)
+
+    def look():
+        if done:
+            timer.stop()
+            timer.deleteLater()
+            then(done[0])
+
+    timer.timeout.connect(look)
+    thread.start()
+    timer.start(50)
+
+
+def _which_table(parent: QWidget, name: str, tables: list[str], then):
+    """Asks which of the file's tables to take the look of: then(its index), or then(None) when cancelled."""
+    dialog = QDialog(parent)
+    dialog.setWindowTitle("Which table?")
+    dialog.setWindowModality(Qt.ApplicationModal)
+    dialog.setAttribute(Qt.WA_DeleteOnClose)
+    layout = QVBoxLayout(dialog)
+    asked = QLabel(f"{name} has {len(tables)} tables. Take the look of:")
+    asked.setTextFormat(Qt.PlainText)
+    layout.addWidget(asked)
+    choices = QListWidget()
+    choices.addItems(tables)
+    choices.setCurrentRow(0)
+    choices.itemDoubleClicked.connect(dialog.accept)
+    layout.addWidget(choices)
+    buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+    buttons.accepted.connect(dialog.accept)
+    buttons.rejected.connect(dialog.reject)
+    layout.addWidget(buttons)
+    dialog.accepted.connect(lambda: then(choices.currentRow()))
+    dialog.rejected.connect(lambda: then(None))
+    dialog.show()
+
+
+def _imported(info: dict, seen) -> QFrame:
+    """What the last import took, or why it took nothing, and each thing it did not take with why; OK (`seen`)."""
+    frame = QFrame()
+    frame.setFrameShape(QFrame.StyledPanel)
+    layout = QVBoxLayout(frame)
+    title = QLabel(f"<b>{html.escape(info['title'])}</b>{html.escape(info['after_title'])}")
+    title.setWordWrap(True)
+    layout.addWidget(title)
+    lines = [info["taken"], *(["Not taken:"] if info["not_taken"] else []),
+             *(f"• {what} – {why}" for what, why in info["not_taken"].items())]
+    for line in filter(None, lines):
+        label = QLabel(line)
+        label.setTextFormat(Qt.PlainText)
+        label.setWordWrap(True)
+        layout.addWidget(label)
+    ok = QPushButton("OK")
+    ok.clicked.connect(seen)
+    layout.addWidget(_line(_muted(info["undo"]), ok, stretch=False))
+    return frame
+
+
+class _Import:
+    """One import, from the file picked to what it gave: the look set as one step of Undo, or why nothing was. It holds
+    the flow and the block it was started for (Properties may show another one meanwhile)."""
+
+    def __init__(self, panel, path: str):
+        self.panel, self.doc, self.block_id, self.path = panel, panel.doc, panel.block_id, Path(path)
+        self.state, self.mine = panel.stylizer_state, (panel.doc, panel.block_id)
+
+    def start(self):
+        self.state.pop("imported", None)
+        self.state["importing"] = self.path.name
+        self._show()
+        _in_background(self.panel, lambda: look_import.read(self.path), self._read)
+
+    def _read(self, reference):
+        if isinstance(reference, Exception):
+            self._end(reference)
+        elif len(reference.tables) == 1:
+            self._take(reference, 0)
+        else:
+            _which_table(self.panel.window(), self.path.name, reference.tables,
+                         lambda which: self._end(None) if which is None else self._take(reference, which))
+
+    def _take(self, reference, which: int):
+        count = len(reference.tables)
+        which_said = " (its only table)" if count == 1 else f" (table {which + 1} of {count})"
+        _in_background(self.panel, lambda: look_import.look(reference, which),
+                       lambda found: self._end(found, which_said))
+
+    def _end(self, found, which: str = ""):
+        """found: the look taken, why nothing was (an exception), or None (no table chosen)."""
+        if self.state.get("for") == self.mine:
+            self.state.pop("importing", None)
+            if found is not None:
+                self.state["imported"] = self._said(found, which)
+        if isinstance(found, look_import.Imported) and self.block_id in self.doc.blocks:
+            values = {scope: copy.deepcopy(found.settings.get(scope)) for scope in look_import.SCOPES}
+            if self._shown():
+                editor = self.panel.stylizer
+                editor.in_place = True  # (Properties is built again below, once: not also as the canvas shows it)
+                try:
+                    self.panel._commit(lambda: self.doc.set_block_values(self.block_id, values))
+                finally:
+                    editor.in_place = False
+            else:
+                self.doc.set_block_values(self.block_id, values)
+        self._show()
+
+    def _said(self, found, which: str) -> dict:
+        if isinstance(found, look_import.Imported):
+            return {"title": f"Imported the look of {self.path.name}", "taken": found.taken,
+                    "after_title": f"{which}. Taken once: the flow never reads the file again.",
+                    "not_taken": found.not_taken, "undo": "Undo (Ctrl+Z) puts the look back as it was."}
+        why = str(found) if isinstance(found, look_import.Refused) else \
+            f"Nothing imported from {self.path.name}: {type(found).__name__}: {found}"
+        return {"title": why, "after_title": "", "taken": "", "not_taken": getattr(found, "not_taken", {}),
+                "undo": "The flow is as it was."}
+
+    def _shown(self) -> bool:
+        return self.panel.stylizer is not None and (self.panel.doc, self.panel.block_id) == self.mine
+
+    def _show(self):
+        if self._shown():
+            self.panel.stylizer.rebuild()
+
+
 # --- the editor -------------------------------------------------------------------------------------------------------
 
 class StylizerEditor(QWidget):
@@ -672,7 +812,12 @@ class StylizerEditor(QWidget):
 
     def _table_box(self) -> QGroupBox:
         box = QGroupBox("Table settings")
-        form = QFormLayout(box)
+        layout = QVBoxLayout(box)
+        layout.addWidget(self._import_line())
+        if self.state.get("imported"):
+            layout.addWidget(_imported(self.state["imported"], self._imported_seen))
+        form = QFormLayout()
+        layout.addLayout(form)
         t = self.settings["table"]
         font = QComboBox(editable=True)
         font.addItems(list(FONTS))
@@ -705,6 +850,27 @@ class StylizerEditor(QWidget):
                    lambda v: self.put("table", ("position",), v))))
         self.cards(form, "table", {"Header row:": "header", "Rows:": "stripes"})
         return box
+
+    def _import_line(self) -> QWidget:
+        """The button that takes the look of a table from a file (TS-12), and, while it does, which file."""
+        button = QPushButton("Import look from file…")
+        button.setToolTip("Take the look of a table from a .css, .html, .eml or Outlook .msg file, once: the flow "
+                          "never reads the file again")
+        importing = self.state.get("importing")
+        button.setEnabled(not importing)
+        button.clicked.connect(self._import)
+        return _line(button, _muted(f"Importing the look of {importing}…" if importing else
+                                    ".css, .html, .eml or .msg: read once, never again"))
+
+    def _import(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Import look from file", "",
+                                              "Looks (*.css *.html *.htm *.eml *.msg);;All files (*)")
+        if path:
+            _Import(self.panel, path).start()
+
+    def _imported_seen(self):
+        self.state.pop("imported", None)
+        self.rebuild()
 
     def _header_rows(self, form: QFormLayout):
         put = lambda key: lambda v: self.put("header", (key,), v)  # noqa: E731

@@ -35,10 +35,12 @@ def main():
     shutil.copytree(ROOT / "examples", folder / "examples", ignore=shutil.ignore_patterns("out"))
     shutil.copy(ROOT / "README.md", folder / "README.md")
     shutil.copy(ROOT / "LICENSE", folder / "LICENSE")
-    if not args.headless:  # the editor's Git (dulwich, with urllib3) and Mermaid engine (mmdr, with novasvg)
-        for name in ("dulwich", "urllib3", "mmdr", "novasvg"):  # their licence texts, and mmdr's component list
+    if not args.headless:  # the editor's Git (dulwich, with urllib3), Mermaid engine (mmdr, with novasvg) and the
+        # .msg reader of Import look from file (olefile, compressed-rtf): their licence texts, mmdr's component list
+        for name in ("dulwich", "urllib3", "mmdr", "novasvg", "olefile", "compressed-rtf"):
             for file in metadata.distribution(name).files:
-                if file.parent.name in ("licenses", "sboms"):
+                if file.parent.name in ("licenses", "sboms") or (
+                        file.parent.name.endswith(".dist-info") and file.name.upper().startswith("LICENSE")):
                     (folder / "licenses" / name).mkdir(parents=True, exist_ok=True)
                     shutil.copy(file.locate(), folder / "licenses" / name / file.name)
         mermaid_notices(folder / "licenses" / "mmdr")

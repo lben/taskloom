@@ -1,0 +1,1042 @@
+"""The Table Stylizer's import (TS-12): the look of one table, taken once from a .css, .html, .eml or Outlook .msg
+file as the Stylizer's look settings (stage-08-schema.md), and everything it did not take, with why.
+
+    reference = read(path)        # its tables (Refused: none, no HTML, not an Outlook message, cannot be read)
+    found = look(reference, 0)    # the first table's settings, and what was not taken (Refused: nothing usable)
+
+Only the picked file is read, and the stylesheets its <link>s name in its own folder; nothing is fetched: css_inline,
+which works out the rules that reach each cell, is given no <link> and loads no stylesheet. A .msg is read with
+olefile, and an HTML body Outlook kept in RTF with compressed_rtf, then rtf_to_html. A big page is read in one pass,
+each part of a table kept to its first MAX_ROWS rows, which show its look. A look is the one most cells have: what
+only some columns have (their alignment, their width) and one row's or cell's look are not guessed but listed, as is
+every value a table here cannot have (TS-6)."""
+
+from __future__ import annotations
+
+import codecs
+import email
+import email.policy
+import html
+import io
+import math
+import re
+from collections import Counter
+from dataclasses import dataclass, field
+from pathlib import Path
+from urllib.parse import unquote
+
+import compressed_rtf
+import css_inline
+import olefile
+
+from .blocks.stylizer import _LEVELS
+from .report import FONTS, SIDES, TABLE_LOOK
+
+MAX_ROWS = 10  # rows kept of each part of a table: its look is in its first rows
+SCOPES = ("table", "header", "body", "stripes")  # what an import sets: the Stylizer's look settings but columns'
+KINDS = (".css", ".html", ".htm", ".eml", ".msg")
+
+# Why a thing is not taken.
+OUTLOOK = "classic Outlook does not show it"
+NOT_A_LOOK = "not one of the looks a table here can have"
+FETCHED = "never fetched: only files beside the reference are read"
+OUTSIDE = "not in the reference's folder: only files in it are read"
+SEE_THROUGH = "Outlook shows no transparency"
+HOVER = "Outlook shows no hover, focus or text added before or after"
+PICTURE = "a picture is not a look a table here can have"
+COLUMN = "a column's {} is not guessed: set it on the column"
+NO_COLUMNS = "it applies to some columns only, and this page has no columns"
+ONE_CELL = "one row's or cell's {} is not guessed"
+
+_NAMED = dict(pair.split(":") for pair in """\
+aliceblue:f0f8ff antiquewhite:faebd7 aqua:00ffff aquamarine:7fffd4 azure:f0ffff beige:f5f5dc bisque:ffe4c4
+black:000000 blanchedalmond:ffebcd blue:0000ff blueviolet:8a2be2 brown:a52a2a burlywood:deb887 cadetblue:5f9ea0
+chartreuse:7fff00 chocolate:d2691e coral:ff7f50 cornflowerblue:6495ed cornsilk:fff8dc crimson:dc143c cyan:00ffff
+darkblue:00008b darkcyan:008b8b darkgoldenrod:b8860b darkgray:a9a9a9 darkgreen:006400 darkgrey:a9a9a9
+darkkhaki:bdb76b darkmagenta:8b008b darkolivegreen:556b2f darkorange:ff8c00 darkorchid:9932cc darkred:8b0000
+darksalmon:e9967a darkseagreen:8fbc8f darkslateblue:483d8b darkslategray:2f4f4f darkslategrey:2f4f4f
+darkturquoise:00ced1 darkviolet:9400d3 deeppink:ff1493 deepskyblue:00bfff dimgray:696969 dimgrey:696969
+dodgerblue:1e90ff firebrick:b22222 floralwhite:fffaf0 forestgreen:228b22 fuchsia:ff00ff gainsboro:dcdcdc
+ghostwhite:f8f8ff gold:ffd700 goldenrod:daa520 gray:808080 green:008000 greenyellow:adff2f grey:808080
+honeydew:f0fff0 hotpink:ff69b4 indianred:cd5c5c indigo:4b0082 ivory:fffff0 khaki:f0e68c lavender:e6e6fa
+lavenderblush:fff0f5 lawngreen:7cfc00 lemonchiffon:fffacd lightblue:add8e6 lightcoral:f08080 lightcyan:e0ffff
+lightgoldenrodyellow:fafad2 lightgray:d3d3d3 lightgreen:90ee90 lightgrey:d3d3d3 lightpink:ffb6c1
+lightsalmon:ffa07a lightseagreen:20b2aa lightskyblue:87cefa lightslategray:778899 lightslategrey:778899
+lightsteelblue:b0c4de lightyellow:ffffe0 lime:00ff00 limegreen:32cd32 linen:faf0e6 magenta:ff00ff maroon:800000
+mediumaquamarine:66cdaa mediumblue:0000cd mediumorchid:ba55d3 mediumpurple:9370db mediumseagreen:3cb371
+mediumslateblue:7b68ee mediumspringgreen:00fa9a mediumturquoise:48d1cc mediumvioletred:c71585 midnightblue:191970
+mintcream:f5fffa mistyrose:ffe4e1 moccasin:ffe4b5 navajowhite:ffdead navy:000080 oldlace:fdf5e6 olive:808000
+olivedrab:6b8e23 orange:ffa500 orangered:ff4500 orchid:da70d6 palegoldenrod:eee8aa palegreen:98fb98
+paleturquoise:afeeee palevioletred:db7093 papayawhip:ffefd5 peachpuff:ffdab9 peru:cd853f pink:ffc0cb plum:dda0dd
+powderblue:b0e0e6 purple:800080 rebeccapurple:663399 red:ff0000 rosybrown:bc8f8f royalblue:4169e1
+saddlebrown:8b4513 salmon:fa8072 sandybrown:f4a460 seagreen:2e8b57 seashell:fff5ee sienna:a0522d silver:c0c0c0
+skyblue:87ceeb slateblue:6a5acd slategray:708090 slategrey:708090 snow:fffafa springgreen:00ff7f steelblue:4682b4
+tan:d2b48c teal:008080 thistle:d8bfd8 tomato:ff6347 turquoise:40e0d0 violet:ee82ee wheat:f5deb3 white:ffffff
+whitesmoke:f5f5f5 yellow:ffff00 yellowgreen:9acd32 windowtext:000000""".split())
+
+
+class Refused(Exception):
+    """Nothing is taken: str(e) says why, naming the file; `not_taken` is what was not taken, {what: why}."""
+
+    def __init__(self, why: str, not_taken: dict | None = None):
+        super().__init__(why)
+        self.not_taken = _cleaned(not_taken or {})
+
+
+class Element:
+    """An element of a page: its tag, attributes, parent and children (elements, and texts)."""
+
+    __slots__ = ("tag", "attrs", "parent", "children")
+
+    def __init__(self, tag: str, attrs: dict, parent: Element | None):
+        self.tag, self.attrs, self.parent, self.children = tag, attrs, parent, []
+        if parent is not None:
+            parent.children.append(self)
+
+    def elements(self) -> list[Element]:
+        return [c for c in self.children if isinstance(c, Element)]
+
+
+@dataclass
+class Reference:
+    """A file read for its look: its name, its tables (as the question "which table?" shows each one), the
+    stylesheets that apply, in order, and what reading it did not take ({what: why})."""
+    name: str
+    tables: list[str]
+    elements: list = field(repr=False)
+    sheets: list = field(repr=False)
+    not_taken: dict = field(default_factory=dict)
+
+
+@dataclass
+class Imported:
+    """What an import takes: each scope's settings (only those set), what it did not take ({what: why}), and the
+    settings in words ("Taken: ...")."""
+    settings: dict
+    not_taken: dict
+    taken: str
+
+
+class _No(str):
+    """Why a value is not taken (in place of the value)."""
+
+
+# --- reading the file ---------------------------------------------------------------------------------------------
+
+def read(path) -> Reference:
+    """The tables of the file at `path` and the stylesheets that style them: a .css's rules on a table made up for
+    them; an .html's own and those its <link>s name in its folder; the HTML body of an .eml or a .msg."""
+    path = Path(path)
+    kind, name = path.suffix.lower(), path.name
+    if kind not in KINDS:
+        raise Refused(f"Nothing imported from {name}: only a .css, .html, .eml or .msg file can be imported.")
+    try:
+        data = path.read_bytes()
+    except OSError as e:
+        raise Refused(f"Nothing imported from {name}: it cannot be read ({e.strerror or e}).") from None
+    if kind == ".css":
+        css = _decoded(data)
+        root, _ = _tree(_made_up(_sheet(css)))
+        return Reference(name, ["Table 1"], _all(root, "table"), [css])
+    page = (_email_html(name, data) if kind == ".eml" else _msg_html(name, data) if kind == ".msg"
+            else _decoded(data))
+    root, sheets = _tree(page)
+    not_taken = {}
+    css = [_stylesheet(path.parent.resolve(), how, text, not_taken) for how, text in sheets]
+    tables = _data_tables(root)
+    if not tables:
+        raise Refused(f"Nothing imported from {name}: it has no table.", not_taken)
+    return Reference(name, [_described(n, t) for n, t in enumerate(tables, 1)], tables, [c for c in css if c],
+                     not_taken)
+
+
+_CHARSET = re.compile(rb"""<meta[^>]*?charset\s*=\s*["']?\s*([\w.:-]+)|@charset\s+["']([\w.:-]+)""", re.I)
+
+
+def _decoded(data: bytes) -> str:
+    """A page's or a stylesheet's text: by its byte-order mark, else as its <meta> or @charset says, else UTF-8, else
+    Windows' cp1252."""
+    for mark, codec in ((codecs.BOM_UTF8, "utf-8-sig"), (codecs.BOM_UTF16_LE, "utf-16"),
+                        (codecs.BOM_UTF16_BE, "utf-16")):
+        if data.startswith(mark):
+            return data.decode(codec, "replace")
+    named = _CHARSET.search(data[:4096])
+    for codec in ([(named.group(1) or named.group(2)).decode("ascii")] if named else []) + ["utf-8"]:
+        try:
+            return data.decode(codec)
+        except (LookupError, UnicodeDecodeError):
+            pass
+    return data.decode("cp1252", "replace")
+
+
+def _email_html(name: str, data: bytes) -> str:
+    body = email.message_from_bytes(data, policy=email.policy.default).get_body(("html",))
+    if body is None:
+        raise Refused(f"Nothing imported from {name}: it has no HTML body, so no table to take a look from.")
+    try:
+        return body.get_content()
+    except LookupError:  # (a charset Python does not know)
+        return _decoded(body.get_payload(decode=True))
+
+
+_HTML_STREAM, _HTML_TEXT, _RTF_STREAM = "__substg1.0_10130102", "__substg1.0_1013001F", "__substg1.0_10090102"
+
+
+def _msg_html(name: str, data: bytes) -> str:
+    """An Outlook message's HTML body: as Outlook kept it, or inside its compressed RTF (\\fromhtml1)."""
+    if not olefile.isOleFile(data=data):
+        raise Refused(f"Nothing imported from {name}: it is not an Outlook message (.msg).")
+    try:
+        with olefile.OleFileIO(io.BytesIO(data)) as ole:
+            if ole.exists(_HTML_STREAM):
+                return _decoded(ole.openstream(_HTML_STREAM).read())
+            if ole.exists(_HTML_TEXT):
+                return ole.openstream(_HTML_TEXT).read().decode("utf-16-le", "replace")
+            rtf = compressed_rtf.decompress(ole.openstream(_RTF_STREAM).read()) if ole.exists(_RTF_STREAM) else b""
+    except Exception as e:  # (olefile and compressed_rtf raise errors of their own on a damaged file)
+        raise Refused(f"Nothing imported from {name}: it cannot be read as an Outlook message ({e}).") from None
+    if b"\\fromhtml1" not in rtf:
+        raise Refused(f"Nothing imported from {name}: its body is {'RTF' if rtf else 'text'} with no HTML in it.")
+    return rtf_to_html(rtf)
+
+
+def _stylesheet(folder: Path, how: str, text: str, not_taken: dict) -> str:
+    """A <style>'s CSS, or the CSS of the file a <link> names in the reference's folder; a link not read is listed."""
+    if how == "style":
+        return text
+    href = text.strip()
+    if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:|//", href):
+        not_taken[href] = FETCHED
+        return ""
+    file = (folder / unquote(re.split(r"[?#]", href)[0])).resolve()
+    if not file.is_relative_to(folder):
+        not_taken[href] = OUTSIDE
+    elif not file.is_file():
+        not_taken[href] = "not found beside the reference"
+    else:
+        try:
+            return _decoded(file.read_bytes())
+        except OSError as e:
+            not_taken[href] = f"it cannot be read ({e.strerror or e})"
+    return ""
+
+
+_RTF = re.compile(r"\\\*\\([a-zA-Z]+)-?\d* ?|\\htmlrtf(\d*) ?|\\ansicpg(\d+) ?|\\uc(\d+) ?|\\u(-?\d+) ?"
+                  r"|\\'([0-9a-fA-F]{2})|\\([a-zA-Z]+|[^a-zA-Z'])(?:(?<=[a-zA-Z])-?\d* ?)?|([{}])|[\r\n]+"
+                  r"|([^\\{}\r\n]+)", re.S)
+_RTF_SKIPPED = {"fonttbl", "colortbl", "stylesheet", "info", "pict", "object", "listtable", "listoverridetable",
+                "header", "footer", "footnote", "themedata", "colorschememapping", "datastore", "latentstyles"}
+_RTF_CHARS = {"par": "\n", "line": "\n", "tab": "\t", "lquote": "\u2018", "rquote": "\u2019", "ldblquote": "\u201c",
+              "rdblquote": "\u201d", "emdash": "\u2014", "endash": "\u2013", "bullet": "\u2022", "~": "\xa0",
+              "_": "\u2011", "\n": "\n", "\r": "\n", "\\": "\\", "{": "{", "}": "}"}
+
+
+def rtf_to_html(rtf: bytes) -> str:
+    """The HTML an RTF body holds (MS-OXRTFEX): the text of its {\\*\\htmltag} groups and its text outside \\htmlrtf;
+    letters as \\'xx in the code page \\ansicpg names and as \\uN, the \\ucN letters after it skipped."""
+    out, raw, saved = [], bytearray(), []
+    skip = hidden = tag = False
+    codec, uc, drop = "cp1252", 1, 0
+    for m in _RTF.finditer(rtf.decode("latin-1")):
+        destination, hide, page, skips, unicode, byte, word, brace, text = m.groups()
+        if raw and byte is None:  # the bytes of the \'xx before: letters of the code page
+            out.append(raw.decode(codec, "replace"))
+            raw.clear()
+        shown = not skip and (tag or not hidden)
+        if brace == "{":
+            saved.append((skip, hidden, tag, uc))
+        elif brace and saved:
+            skip, hidden, tag, uc = saved.pop()
+        elif destination == "htmltag":
+            tag = True
+        elif destination or word in _RTF_SKIPPED:
+            skip = True
+        elif hide is not None:
+            hidden = hide != "0"
+        elif page:
+            try:
+                codec = codecs.lookup(f"cp{page}").name
+            except LookupError:
+                codec = "cp1252"
+        elif skips:
+            uc = int(skips)
+        elif unicode:
+            out.append(chr(int(unicode) % 65536) if shown else "")
+            drop = uc
+        elif byte:
+            if shown and not drop:
+                raw.append(int(byte, 16))
+            drop = max(drop - 1, 0)
+        elif text:
+            out.append(text[drop:] if shown else "")
+            drop = max(drop - len(text), 0)
+        elif shown:
+            out.append(_RTF_CHARS.get(word, ""))
+    out.append(raw.decode(codec, "replace"))
+    return "".join(out).encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
+
+
+# --- the page's elements ------------------------------------------------------------------------------------------
+
+_TAG = re.compile(r"""<(/?)([a-zA-Z][^\s/>]*)((?:[^>"']|"[^"]*"|'[^']*')*)>|<!--.*?(?:-->|\Z)|<[!?][^>]*>?""", re.S)
+_ATTR = re.compile(r"""([^\s=/>"']+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>"']+))?""")
+_RAW = ("style", "script", "title", "textarea", "xmp")
+_VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+_PARTS = ("table", "thead", "tbody", "tfoot")
+_ENDS = {"td": ("td", "th"), "th": ("td", "th"), "tr": ("td", "th", "tr"),
+         **dict.fromkeys(_PARTS[1:], ("td", "th", "tr", *_PARTS[1:]))}
+_PART_TAG = re.compile(r"<(/?)((?i:table|thead|tbody|tfoot))\b")
+
+
+def _tree(page: str) -> tuple[Element, list]:
+    """The elements of an HTML page, and its stylesheets in order: ("style", its CSS) or ("link", the file it names).
+    Each part of a table keeps its first MAX_ROWS rows: the rest is passed over unread."""
+    root = at = Element("#page", {}, None)
+    sheets, pos = [], 0
+    while True:
+        m = _TAG.search(page, pos)
+        text = page[pos:m.start() if m else len(page)].strip()
+        if text:
+            at.children.append(html.unescape(text[:200]))
+        if m is None:
+            return root, sheets
+        pos = m.end()
+        if m.group(2) is None:  # a comment, a doctype
+            continue
+        tag = m.group(2).lower()
+        if m.group(1):
+            at = _closed(at, tag)
+            continue
+        attrs = {k.lower(): html.unescape(v[1:-1] if v[:1] in "\"'" else v) for k, v in _ATTR.findall(m.group(3))}
+        if tag in _RAW:
+            end = re.compile(rf"</{tag}\s*>", re.I).search(page, pos)
+            if tag == "style":
+                sheets.append(("style", page[pos:end.start() if end else len(page)]))
+            pos = end.end() if end else len(page)
+            continue
+        at = _opening(at, tag)
+        if tag == "tr" and at.tag in _PARTS and sum(c.tag == "tr" for c in at.elements()) >= MAX_ROWS:
+            pos = _past_rows(page, pos)
+            continue
+        if tag == "link" and "stylesheet" in attrs.get("rel", "").lower().split():
+            sheets.append(("link", attrs.get("href", "")))
+        element = Element(tag, attrs, at)
+        if tag not in _VOID and not m.group(3).rstrip().endswith("/"):
+            at = element
+
+
+def _opening(at: Element, tag: str) -> Element:
+    """Where a new `tag` goes: a cell, a row or a part of a table ends the open one before it (HTML's implied end
+    tags), within its table."""
+    ends, e = _ENDS.get(tag, ()), at
+    while ends and e.parent is not None and e.tag != "table":
+        if e.tag in ends:
+            at = e.parent
+        e = e.parent
+    return at
+
+
+def _closed(at: Element, tag: str) -> Element:
+    """Where the page goes on after the end tag `tag`: out of the open element it ends; an end tag with none to end
+    in its table is passed over."""
+    e = at
+    while e.parent is not None:
+        if e.tag == tag:
+            return e.parent
+        if e.tag == "table":
+            break
+        e = e.parent
+    return at
+
+
+def _past_rows(page: str, pos: int) -> int:
+    """Where the rows past MAX_ROWS of a table's part end: the next start or end of a part, or of their table."""
+    depth = 0
+    for m in _PART_TAG.finditer(page, pos):
+        tag, end = m.group(2).lower(), m.group(1)
+        if tag == "table" and not end:
+            depth += 1
+        elif tag == "table" and depth:
+            depth -= 1
+        elif not depth:
+            return m.start()
+    return len(page)
+
+
+def _all(element: Element, *tags: str) -> list[Element]:
+    """The elements with one of `tags` in `element` (itself too), in the order they are written."""
+    found, todo = [], [element]
+    while todo:
+        e = todo.pop()
+        if e.tag in tags:
+            found.append(e)
+        todo.extend(reversed(e.elements()))
+    return found
+
+
+def _rows(table: Element) -> list[tuple[Element | None, Element]]:
+    """(its part, or None, and the row) of each of the table's own rows, in order."""
+    rows = []
+    for child in table.elements():
+        if child.tag == "tr":
+            rows.append((None, child))
+        elif child.tag in _PARTS[1:]:
+            rows += [(child, r) for r in child.elements() if r.tag == "tr"]
+    return rows
+
+
+def _cells(row: Element) -> list[Element]:
+    return [c for c in row.elements() if c.tag in ("td", "th")]
+
+
+def _data_tables(root: Element) -> list[Element]:
+    """The tables holding data: with cells and no table in them, and not marked as laying out the page only (role
+    presentation or none) unless all are."""
+    tables = [t for t in _all(root, "table") if any(_cells(r) for _, r in _rows(t))
+              and not any(_all(c, "table") for _, r in _rows(t) for c in _cells(r))]
+    data = [t for t in tables if t.attrs.get("role", "").lower() not in ("presentation", "none")]
+    return data or tables
+
+
+def _text(element: Element) -> str:
+    parts = [c if isinstance(c, str) else _text(c) for c in element.children]
+    return " ".join(" ".join(parts).split())[:40]
+
+
+def _described(n: int, table: Element) -> str:
+    """A table as the question "which table?" shows it: its number and its first row's texts."""
+    rows = _rows(table)
+    texts = [t for t in (_text(c) for c in _cells(rows[0][1])) if t] if rows else []
+    return f"Table {n}: {' · '.join(texts) or 'no texts in its first row'}"
+
+
+_COMBINATOR = re.compile(r"\s*[>+~]\s*(?![^(]*\))|\s+(?![^(]*\))")
+_LIST = re.compile(r",(?![^(]*\))")
+
+
+def _made_up(rules: list) -> str:
+    """A page with one table for a stylesheet alone, so that its rules match as on a page: the classes and ids its
+    selectors name above a cell are on the table and on divs around it; a class they name for a cell gives a column
+    of such cells, one for a row a row of them."""
+    holders, columns, rows = [], [], []
+    for selector in (r[0] for r in rules if r[0] != "@"):
+        for one in _LIST.split(selector):
+            *above, last = _COMBINATOR.split(one.strip())
+            holders += [token for compound in above for token in re.findall(r"[.#][\w-]+", compound)]
+            tag = re.match(r"[a-zA-Z]*", last).group().lower()
+            names = " ".join(re.findall(r"\.([\w-]+)", last))
+            if tag in _PARTS:
+                holders += re.findall(r"[.#][\w-]+", last)
+            elif tag == "tr" and names:
+                rows.append(names)
+            elif tag in ("td", "th", "") and names:
+                columns.append(names)
+    classes = " ".join(dict.fromkeys(h[1:] for h in holders if h[0] == "."))
+    ids = list(dict.fromkeys(h[1:] for h in holders if h[0] == "#"))
+    columns = [c for c in dict.fromkeys(columns) if not set(c.split()) <= set(classes.split())]
+
+    def row(tag: str, cls: str = "") -> str:
+        cells = "".join(f'<{tag} class="{c}">{c or tag}</{tag}>' for c in ["", "", *columns])
+        return f'<tr class="{cls}">{cells}</tr>'
+
+    body = "".join(row("td") for _ in range(4)) + "".join(row("td", r) for r in dict.fromkeys(rows))
+    table = (f'<table class="{classes}" id="{ids[0] if ids else ""}"><thead>{row("th")}</thead>'
+             f"<tbody>{body}</tbody></table>")
+    return "".join(f'<div id="{i}">' for i in ids) + f'<div class="{classes}">{table}</div>' + "</div>" * len(ids)
+
+
+# --- stylesheets --------------------------------------------------------------------------------------------------
+
+_CSS_TOKEN = re.compile(r"""/\*.*?(?:\*/|\Z)|<!--|-->|"(?:\\.|[^"\\])*"?|'(?:\\.|[^'\\])*'?|[{};]|[^"'{};/<-]+|.""",
+                        re.S)
+_PIECE = re.compile(r"""(?:"[^"]*"|'[^']*'|\([^)]*\)|[^;])+""")
+
+
+def _sheet(css: str) -> list[tuple]:
+    """A stylesheet's rules in order: (selector, [(property, value, !important)]) of each style rule, ("@", prelude)
+    of each at-rule (whose rules, as those of @media, are not used)."""
+    rules, head, body, depth = [], [], [], 0
+    for token in (m.group() for m in _CSS_TOKEN.finditer(css)):
+        if token.startswith("/*") or token in ("<!--", "-->"):
+            continue
+        if depth == 0 and token == ";":
+            stated = " ".join("".join(head).split())
+            rules += [("@", stated)] if stated.startswith("@") else []
+            head = []
+        elif token in ("{", "}"):
+            depth += 1 if token == "{" else -1 if depth else 0
+            if depth == 0 and token == "}" and head:
+                prelude = " ".join("".join(head).split())
+                rules.append(("@", prelude) if prelude.startswith("@") else (prelude, _declarations("".join(body))))
+                head, body = [], []
+            elif depth > 1 or (depth == 1 and token == "}"):
+                body.append(token)
+        else:
+            (body if depth else head).append(token)
+    return rules
+
+
+def _declarations(text: str) -> list[tuple[str, str, bool]]:
+    """(property, value, !important) of each declaration of a rule or a style attribute, in order."""
+    found = []
+    for part in _PIECE.findall(text):
+        name, colon, value = part.partition(":")
+        value = " ".join(value.split())
+        important = re.search(r"\s*!\s*important$", value, re.I)
+        value = value[:important.start()] if important else value
+        if colon and name.strip() and value:
+            found.append((name.strip().lower(), value, bool(important)))
+    return found
+
+
+def _at_rule(prelude: str, not_taken: dict):
+    """An at-rule listed: an @import is never followed, the rules of @media and the like never used."""
+    name = re.match(r"@([\w-]*)", prelude).group(1).lower()
+    if name == "import":
+        found = re.match(r"""@import\s*(?:url\(\s*)?["']?([^"')\s;]*)""", prelude, re.I)
+        target = found.group(1) if found else prelude
+        remote = re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:|//", target)
+        not_taken[f"@import {target}"] = FETCHED if remote else "an @import is never followed"
+    elif name == "media":
+        not_taken[prelude] = "a look for some screens only is not taken"
+    elif name == "font-face":
+        not_taken["@font-face"] = "a font's file is never fetched"
+    elif name not in ("charset", "namespace"):
+        not_taken[f"@{name}"] = NOT_A_LOOK
+
+
+# --- which rules reach which element ------------------------------------------------------------------------------
+
+_NOT_SHOWN = re.compile(r"::?(?:hover|focus(?:-within|-visible)?|active|visited|before|after|selection|placeholder|"
+                        r"first-line|first-letter)\b", re.I)
+_MARKED = re.compile(r"""<[a-zA-Z](?:[^>"']|"[^"]*"|'[^']*')*?\sdata-tl="(\d+)"(?:[^>"']|"[^"]*"|'[^']*')*>""")
+_NAME = re.compile(r"[a-zA-Z_:][-\w:.]*")
+_LEFT_OUT = ("link", "base", "meta", "script", "style")  # (what css_inline could load: never in the page it is given)
+
+
+def _probe(table: Element) -> tuple[str, list[Element]]:
+    """The table and what holds it as a page for css_inline, and its elements in order: each marked data-tl="<its
+    place>", with its attributes but not its own style (read apart), and no text."""
+    chain, e = [], table.parent
+    while e is not None and e.parent is not None:
+        chain.insert(0, e)
+        e = e.parent
+    elements, out, todo = [], [], [(e, False) for e in chain] + [(table, False)]
+    while todo:
+        e, closing = todo.pop(0)
+        if closing:
+            out.append(f"</{e.tag}>")
+            continue
+        attrs = "".join(f' {k}="{html.escape(v)}"' for k, v in e.attrs.items()
+                        if k not in ("style", "data-tl") and _NAME.fullmatch(k))
+        out.append(f'<{e.tag}{attrs} data-tl="{len(elements)}">')
+        elements.append(e)
+        held = e in chain
+        inside = [] if held else [(c, False) for c in e.elements() if c.tag not in _LEFT_OUT]
+        todo[:0] = inside + ([] if e.tag in _VOID or held else [(e, True)])
+    out += [f"</{e.tag}>" for e in reversed(chain) if e.tag not in _VOID]
+    return "".join(out), elements
+
+
+def _matched(page: str, rules: list) -> dict[int, list[tuple[str, int]]]:
+    """For each element of the probe page, the rules that reach it in the order of the cascade (by specificity, then
+    as written): ("rule", n), or ("hover", n) for a rule only a hover, a focus or ::before shows."""
+    markers = []
+    for n, (selector, _) in enumerate(rules):
+        balanced = all(selector.count(a) == selector.count(b) for a, b in ("()", "[]"))
+        for one in _LIST.split(selector) if balanced else []:
+            plain = _NOT_SHOWN.sub("", one).strip() or "*"
+            markers.append(f"{plain}{{--t{'r' if plain == one.strip() else 'h'}{n}:1}}")
+    done = css_inline.CSSInliner(load_remote_stylesheets=False, extra_css="\n".join(markers)).inline(page)
+    found = {}
+    for m in _MARKED.finditer(done):
+        style = re.search(r'\sstyle="([^"]*)"', m.group())
+        if style:
+            found[int(m.group(1))] = [("hover" if k == "h" else "rule", int(n))
+                                      for k, n in re.findall(r"--t([hr])(\d+)\s*:", style.group(1))]
+    return found
+
+
+_ATTR_CSS = {"bgcolor": "background-color", "valign": "vertical-align", "width": "width"}
+_TAG_CSS = {"b": ("font-weight", "bold"), "strong": ("font-weight", "bold"), "i": ("font-style", "italic"),
+            "em": ("font-style", "italic"), "u": ("text-decoration", "underline"),
+            "s": ("text-decoration", "line-through"), "strike": ("text-decoration", "line-through"),
+            "center": ("text-align", "center")}
+_FONT_ATTRS = {"color": "color", "face": "font-family", "size": "font-size"}
+_FONT_SIZES = {"1": "10px", "2": "13px", "3": "16px", "4": "18px", "5": "24px", "6": "32px", "7": "48px"}
+
+
+def _presentational(e: Element) -> list[tuple[str, str, tuple]]:
+    """What an element's attributes and tag say of its look, as CSS below every rule: (property, value, source)."""
+    found = [(prop, e.attrs[attr], (attr, e.attrs[attr], e.tag)) for attr, prop in _ATTR_CSS.items() if attr in e.attrs]
+    if "align" in e.attrs:
+        found.append(("margin-left" if e.tag == "table" else "text-align", e.attrs["align"],
+                      ("align", e.attrs["align"], e.tag)))
+    if e.tag in _TAG_CSS:
+        found.append((*_TAG_CSS[e.tag], (*_TAG_CSS[e.tag], e.tag)))
+    if e.tag == "font":
+        found += [(prop, _FONT_SIZES.get(e.attrs[attr].strip(), "") if attr == "size" else e.attrs[attr],
+                   (attr, e.attrs[attr], "font")) for attr, prop in _FONT_ATTRS.items() if attr in e.attrs]
+    table = e.parent.parent if e.tag in ("td", "th") and e.parent is not None else None
+    table = table.parent if table is not None and table.tag in _PARTS[1:] else table
+    if table is not None and "cellpadding" in table.attrs:
+        found.append(("padding", table.attrs["cellpadding"], ("cellpadding", table.attrs["cellpadding"], "table")))
+    return [f for f in found if f[1]]
+
+
+def _cascade(elements: list, rules: list, matched: dict, first: int, not_taken: dict) -> list[dict]:
+    """Each element's declared look, {property: (value, source)}, each shorthand as its parts; source: (property,
+    value, where) as written. From the lowest: its attributes and tag, its rules in the cascade's order, its style
+    attribute, the rules' !important, its style's !important. A rule only a hover or a focus shows is listed."""
+    declared = []
+    for i, e in enumerate(elements):
+        label = e.tag + "".join(f".{c}" for c in e.attrs.get("class", "").split())
+        normal, important = _presentational(e), []
+        for kind, n in matched.get(i, []):
+            selector, found = rules[n]
+            for prop, value, strong in found:
+                if kind == "hover" and i >= first:
+                    not_taken[_what((prop, value, selector))] = HOVER
+                elif kind == "rule":
+                    (important if strong else normal).append((prop, value, (prop, value, selector)))
+        for prop, value, strong in _declarations(e.attrs.get("style", "")):
+            (important if strong else normal).append((prop, value, (prop, value, f"a {label}")))
+        look = {}
+        for prop, value, source in normal + important:
+            look.update({p: (v, source) for p, v in _longhands(prop, value)})
+        declared.append(look)
+    return declared
+
+
+_PARTS_OF = re.compile(r"(?:[^\s(]|\([^)]*\))+")
+_FOUR = ((0, 0, 0, 0), (0, 1, 0, 1), (0, 1, 2, 1), (0, 1, 2, 3))  # which value each side takes, by how many are given
+_WIDTHS = {"thin": "1px", "medium": "3px", "thick": "5px"}
+_STYLES = {"none", "hidden", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset"}
+_FONT = re.compile(r"(.*?)([\d.]+[a-z%]+|(?:xx?-)?(?:small|large)|medium)(?:\s*/\s*(\S+))?\s+(.+)$")
+
+
+def _longhands(prop: str, value: str) -> list[tuple[str, str]]:
+    """A declaration as the properties it sets: a shorthand as each of its parts (those it does not give at their
+    first values)."""
+    if prop in ("padding", "margin", "border-width", "border-style", "border-color"):
+        return _sides(prop, value)
+    if prop == "border" or prop in (f"border-{side}" for side in SIDES):
+        return _border_parts(prop, value)
+    if prop == "background":
+        colours = [p for p in _PARTS_OF.findall(value) if _colour(p) is not None]
+        return [("background-color", colours[-1] if colours else "transparent")] + [
+            ("background-image", image) for image in re.findall(r"url\([^)]*\)", value)]
+    found = _FONT.match(value) if prop == "font" else None
+    if found:
+        return _font_parts(found)
+    return [("text-decoration-line" if prop == "text-decoration" else prop, value)]
+
+
+def _sides(prop: str, value: str) -> list[tuple[str, str]]:
+    """padding, margin, border-width, -style or -color: 1 to 4 values, as CSS gives them to the 4 sides."""
+    kind, _, part = prop.partition("-")
+    parts = _PARTS_OF.findall(value)[:4] or [value]
+    return [(f"{kind}-{side}{'-' + part if part else ''}", parts[i]) for side, i in zip(SIDES, _FOUR[len(parts) - 1])]
+
+
+def _border_parts(prop: str, value: str) -> list[tuple[str, str]]:
+    """border or border-<side>: its style, width and colour, in any order, each side's."""
+    parts = _PARTS_OF.findall(value)
+    style = next((p.lower() for p in parts if p.lower() in _STYLES), "none")
+    width = next((p for p in parts if p.lower() in _WIDTHS or re.match(r"[\d.]", p)), "medium")
+    colour = next((p for p in parts if p.lower() not in _STYLES and p != width), "currentcolor")
+    return [(f"border-{side}-{k}", v) for side in (SIDES if prop == "border" else (prop[7:],))
+            for k, v in (("style", style), ("width", width), ("color", colour))]
+
+
+def _font_parts(found: re.Match) -> list[tuple[str, str]]:
+    """font: [style] [weight] size[/line-height] family."""
+    before = found.group(1).split()
+    return [("font-style", next((p for p in before if p in ("italic", "oblique")), "normal")),
+            ("font-weight", next((p for p in before if p in ("bold", "bolder") or p.isdigit()), "normal")),
+            ("font-size", found.group(2)), ("line-height", found.group(3) or "normal"),
+            ("font-family", found.group(4))]
+
+
+# --- values -------------------------------------------------------------------------------------------------------
+
+def _colour(value: str):
+    """A CSS colour as #rrggbb; "none" for one that cannot be seen (transparent); a _No for one only partly seen;
+    None for what is not a colour."""
+    v = value.strip().lower()
+    if v in ("transparent", "none", "initial", "unset", "revert"):
+        return "none"
+    if v in _NAMED:
+        return f"#{_NAMED[v]}"
+    if re.fullmatch(r"#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})", v):
+        digits = v[1:] if len(v) > 5 else "".join(c * 2 for c in v[1:])
+        return _seen(digits[:6], int(digits[6:] or "ff", 16) / 255)
+    found = re.fullmatch(r"(rgba?|hsla?)\(\s*([^)]*)\)", v)
+    numbers = [n for n in re.split(r"[\s,/]+", found.group(2)) if n] if found else []
+    if len(numbers) not in (3, 4) or not all(re.fullmatch(r"-?\d*\.?\d+(%|deg)?", n) for n in numbers):
+        return None
+    alpha = _fraction(numbers[3]) if len(numbers) == 4 else 1
+    if found.group(1).startswith("hsl"):
+        hue, saturation, lightness = float(numbers[0].removesuffix("deg")), _fraction(numbers[1]), _fraction(numbers[2])
+        a = saturation * min(lightness, 1 - lightness)
+        channels = [lightness - a * max(-1, min((k + hue / 30) % 12 - 3, 9 - (k + hue / 30) % 12, 1))
+                    for k in (0, 8, 4)]
+    else:
+        channels = [_fraction(n) if n.endswith("%") else float(n) / 255 for n in numbers[:3]]
+    return _seen("".join(f"{_half_up(min(max(c, 0), 1) * 255):02x}" for c in channels), alpha)
+
+
+def _seen(digits: str, alpha: float):
+    return f"#{digits}" if alpha >= 1 else "none" if alpha <= 0 else _No(SEE_THROUGH)
+
+
+def _fraction(n: str) -> float:
+    return float(n[:-1]) / 100 if n.endswith("%") else float(n)
+
+
+def _half_up(x: float) -> int:
+    return math.floor(x + 0.5)
+
+
+_UNITS = {"px": 1, "pt": 4 / 3, "pc": 16, "in": 96, "cm": 96 / 2.54, "mm": 96 / 25.4, "": 1}
+_KEYWORD_SIZES = {"xx-small": 9, "x-small": 10, "small": 13, "medium": 16, "large": 18, "x-large": 24,
+                  "xx-large": 32, "smaller": 1 / 1.2, "larger": 1.2}
+
+
+def _px(value: str, size: float, percent_of: float | None = None) -> float | None:
+    """A length in px (em: of `size`; %: of `percent_of`, where a % is one); None for what is not a length."""
+    found = re.fullmatch(r"(-?\d*\.?\d+)([a-z%]*)", value.strip().lower())
+    if not found:
+        return None
+    per = {**_UNITS, "em": size, "rem": 16, "%": percent_of / 100 if percent_of else None}.get(found.group(2))
+    return None if per is None else float(found.group(1)) * per
+
+
+def _font_px(value: str, parent: float) -> float | None:
+    known = _KEYWORD_SIZES.get(value.strip().lower())
+    if known is None:
+        return _px(value, parent, parent)
+    return known * parent if known < 2 else known
+
+
+def _family(value: str) -> tuple[str | None, dict]:
+    """The font a font-family list gives: the first of Taskloom's fonts (that come with Windows and Mac) in it; and
+    the names before it, listed with why."""
+    names = [n.strip().strip("'\"").strip() for n in value.split(",")]
+    names = [n for n in names if n and n.lower() not in ("serif", "sans-serif", "monospace", "cursive", "fantasy",
+                                                           "system-ui", "inherit", "initial", "unset")]
+    fonts = {f.lower(): f for f in FONTS}
+    at = next((i for i, n in enumerate(names) if n.lower() in fonts), len(names))
+    font = fonts[names[at].lower()] if at < len(names) else None
+    why = f"not on every PC; {font} taken" if font else f"not on every PC; {TABLE_LOOK['table']['font']} kept"
+    return font, {f"font-family {n}": why for n in names[:at]}
+
+
+_WORDS = {"font-weight": {"bold": True, "bolder": True, "normal": False, "lighter": False},
+          "font-style": {"italic": True, "oblique": True, "normal": False},
+          "text-transform": {"uppercase": "upper", "lowercase": "lower", "capitalize": "capitalize",
+                             "none": "as_typed"},
+          "text-align": {"left": "left", "center": "center", "right": "right", "start": "left", "end": "right",
+                         "-webkit-center": "center", "-moz-center": "center", "middle": "center"},
+          "text-decoration-line": {"underline": "underline", "line-through": "strikethrough", "none": "none"},
+          "vertical-align": {"top": "top", "middle": "middle", "center": "middle", "bottom": "bottom"}}
+_TEXT_KEYS = {"color": "color", "font-family": "font", "font-weight": "bold", "font-style": "italic",
+              "text-transform": "case", "letter-spacing": "letter_spacing", "line-height": "line_height",
+              "text-align": "align", "text-decoration-line": "line", "vertical-align": "valign"}
+
+
+def _setting(prop: str, value: str, size: float):
+    """A text property's value as its setting's (a _No: why it is not taken; None: as if not set)."""
+    v = value.strip().lower()
+    if v in ("inherit", "initial", "unset", "revert") or (prop == "line-height" and v == "normal"):
+        return None
+    if prop == "font-family":
+        return _family(value)[0]
+    if prop == "color":
+        found = _colour(v)
+        return _No(SEE_THROUGH) if found == "none" else found if found is not None else _No(NOT_A_LOOK)
+    if prop == "font-weight" and v.isdigit():
+        return int(v) >= 600
+    if prop == "line-height" and re.fullmatch(r"\d*\.?\d+", v):
+        return _half_up(float(v) * size)
+    if prop in ("letter-spacing", "line-height"):
+        px = 0 if v == "normal" else _px(v, size, size)
+        if px is None:
+            return _No(NOT_A_LOOK)
+        return math.floor(px * 10 + 0.5) / 10 if prop == "letter-spacing" else _half_up(px)
+    found = _WORDS[prop].get(v.split()[0] if v else v)
+    return _No(NOT_A_LOOK) if found is None else found
+
+
+# --- the look of the table ----------------------------------------------------------------------------------------
+
+def look(reference: Reference, which: int = 0, scopes=SCOPES, no_columns: bool = False) -> Imported:
+    """The look of the reference's table `which` as the settings of `scopes`, and everything not taken, with why.
+    no_columns: what only some columns have is listed as for a page with no columns (the Table look's import)."""
+    table, not_taken, rules = reference.elements[which], dict(reference.not_taken), []
+    for rule in (rule for css in reference.sheets for rule in _sheet(css)):
+        if rule[0] == "@":
+            _at_rule(rule[1], not_taken)
+        else:
+            rules.append(rule)
+    page, elements = _probe(table)
+    first = elements.index(table)
+    declared = _cascade(elements, rules, _matched(page, rules), first, not_taken)
+    why = NO_COLUMNS if no_columns else None
+    _not_looks(elements[first:], declared[first:], not_taken, why)
+    cells = _cell_looks(table, elements, declared, not_taken)
+    header, body = cells["header"], cells["body"]
+    fill, stripes = _fills(body, not_taken, why)
+    settings = _joined({"table": _table_settings(table, declared[first], not_taken),
+                        "header": _scope(header, _keys(header), not_taken, why),
+                        "body": {**_scope(body, [k for k in _keys(body) if k != "fill"], not_taken, why),
+                                 "fill": fill},
+                        "stripes": stripes})
+    for scope in [s for s in settings if s not in scopes]:
+        not_taken.update({f"{_said(key, value)} of the {_SCOPE_NAMES[scope]}": f"the {_SCOPE_NAMES[scope]} is not "
+                          "set here" for key, value in settings.pop(scope).items()})
+    settings = {scope: found for scope, found in settings.items() if found}
+    if not settings:
+        raise Refused(f"Nothing imported from {reference.name}: nothing in it is a look a table here can have.",
+                      not_taken)
+    return Imported(settings, _cleaned(not_taken), _in_words(settings))
+
+
+_HANDLED = {*_TEXT_KEYS, "font-size", "background-color", "width", *(f"margin-{s}" for s in SIDES),
+            *(f"padding-{s}" for s in SIDES), *(f"border-{s}-{p}" for s in SIDES for p in ("style", "width", "color"))}
+_UNSEEN = ("border-collapse", "border-spacing", "mso-", "-")  # (said by most emails' CSS, or another engine's)
+_OUTLOOK = ("box-shadow", "text-shadow", "opacity", "transform", "transition", "animation", "filter", "outline",
+            "cursor")
+
+
+def _not_looks(elements: list, declared: list, not_taken: dict, why: str | None):
+    """What the table's elements say that is not a look a table here can have, listed: a picture, what classic Outlook
+    does not show, a cell's or a column's width, the rest."""
+    for e, found in zip(elements, declared):
+        for prop, (value, source) in found.items():
+            url = re.search(r"url\(\s*['\"]?([^'\")]*)", value)
+            if prop == "width" and e.tag in ("td", "th", "col", "colgroup"):
+                not_taken[_what(source)] = why or COLUMN.format("width")
+            elif prop in _HANDLED or prop.startswith(_UNSEEN):
+                continue
+            elif url and re.match(r"[a-zA-Z][\w+.-]*://|//", url.group(1)):
+                not_taken[_what(source)] = FETCHED
+            elif url:
+                cid = url.group(1).lower().startswith("cid:")
+                not_taken[_what(source)] = "a picture inside the email is not a look" if cid else PICTURE
+            elif prop.startswith(_OUTLOOK) or "radius" in prop or "gradient" in value:
+                not_taken[_what(source)] = OUTLOOK
+            else:
+                not_taken[_what(source)] = NOT_A_LOOK
+
+
+def _cell_looks(table: Element, elements: list, declared: list, not_taken: dict) -> dict:
+    """The header's and the body's cells: (their row, column, look) each, look {setting: (value, source)}. A value
+    a table here cannot have is listed, not kept; so are the fonts named before the one taken."""
+    at = {id(e): i for i, e in enumerate(elements)}
+    rows = [(part, row) for part, row in _rows(table) if part is None or part.tag != "tfoot"]
+    heads = [row for part, row in rows if part is not None and part.tag == "thead"]
+    if not heads and rows and _cells(rows[0][1]) and all(c.tag == "th" for c in _cells(rows[0][1])):
+        heads = [rows[0][1]]
+    cells, count = {"header": [], "body": []}, Counter()
+    for _, row in rows:
+        scope = "header" if any(row is h for h in heads) else "body"
+        for column, cell in enumerate(_cells(row)):
+            found = _cell_look(_line(cell, at), at[id(table)], at[id(cell)], declared)
+            if "font" in found:
+                not_taken.update(_family(found["font"][1][1])[1])
+            for key, (value, source) in list(found.items()):
+                if isinstance(value, _No):
+                    not_taken[_what(source)] = str(value)
+                if value is None or isinstance(value, _No):
+                    del found[key]
+            cells[scope].append((count[scope], column, found))
+        count[scope] += 1
+    return cells
+
+
+def _line(cell: Element, at: dict) -> list[int]:
+    """The elements whose look a cell's text shows: what holds the table, the table, its part, the row, the cell,
+    then inside the cell down to its first text."""
+    line, e = [], cell
+    while e is not None and id(e) in at:
+        line.insert(0, at[id(e)])
+        e = e.parent
+    e = cell
+    while not any(isinstance(c, str) for c in e.children):
+        inside = [c for c in e.elements() if id(c) in at]
+        if not inside:
+            break
+        e = next((c for c in inside if _text(c)), inside[0])
+        line.append(at[id(e)])
+    return line
+
+
+def _cell_look(line: list[int], table: int, cell: int, declared: list) -> dict:
+    """A cell's look as settings, {setting: (value, source)}: its text's (the deepest element of the line saying
+    it), its fill (the deepest from the table to the cell), its padding and borders (the cell's own); a value a table
+    here cannot have as a _No, why; a value as if not set as None."""
+    t, k = line.index(table), line.index(cell)
+    found, size, sizes = {}, 16.0, []
+    for i in line:
+        if "font-size" in declared[i]:
+            value, source = declared[i]["font-size"]
+            px = _font_px(value, size)
+            size = size if px is None else px
+            found["size"] = (_No(NOT_A_LOOK) if px is None else _half_up(px), source)
+        sizes.append(size)
+    for prop, key in _TEXT_KEYS.items():
+        saying = [j for j in (range(t, k + 1) if key == "valign" else range(len(line))) if prop in declared[line[j]]]
+        if saying:
+            value, source = declared[line[saying[-1]]][prop]
+            found[key] = (_setting(prop, value, sizes[saying[-1]]), source)
+    for i in reversed(line[t:k + 1]):
+        fill = _colour(declared[i].get("background-color", ("transparent",))[0])
+        if fill != "none":
+            found["fill"] = (_No(NOT_A_LOOK) if fill is None else fill, declared[i]["background-color"][1])
+            break
+    own = declared[cell]
+    for side in SIDES:
+        if f"padding-{side}" in own:
+            value, source = own[f"padding-{side}"]
+            px = _px(value, sizes[k])
+            found[f"padding_{side}"] = (_No(NOT_A_LOOK) if px is None else _half_up(px), source)
+        if any(f"border-{side}-{p}" in own for p in ("style", "width", "color")):
+            found[f"border_{side}"] = _border(own, side, found.get("color", (None,))[0], sizes[k])
+    return {key: (_checked(key, value), source) for key, (value, source) in found.items()}
+
+
+def _border(own: dict, side: str, colour, size: float) -> tuple:
+    """A cell's border on `side`, (width, style, colour) or "none", and where it is said."""
+    style, width, color = (own.get(f"border-{side}-{p}", (d, None)) for p, d in (
+        ("style", "none"), ("width", "medium"), ("color", "currentcolor")))
+    source = style[1] or width[1] or color[1]
+    if style[0].lower() in ("none", "hidden"):
+        return "none", source
+    px = _px(_WIDTHS.get(width[0].lower(), width[0]), size)
+    current = colour if isinstance(colour, str) and not isinstance(colour, _No) else "#000000"
+    shade = current if color[0].lower() == "currentcolor" else _colour(color[0])
+    if isinstance(shade, _No):
+        return shade, source
+    if px is None or shade in (None, "none"):
+        return _No(NOT_A_LOOK), source
+    return (_half_up(px), style[0].lower(), shade), source
+
+
+def _checked(key: str, value):
+    """The value, or why a table here cannot have it (TS-6)."""
+    if value is None or isinstance(value, _No):
+        return value
+    why = _LEVELS["body"][key](_as_setting(value))
+    return _No(why) if why else value
+
+
+def _as_setting(value):
+    return dict(zip(("width", "style", "color"), value)) if isinstance(value, tuple) else value
+
+
+def _keys(cells: list) -> list[str]:
+    return list(dict.fromkeys(key for *_, found in cells for key in found))
+
+
+def _scope(cells: list, keys: list, not_taken: dict, why: str | None) -> dict:
+    """A scope's settings of `keys`: each the value most of its cells have (none when as many have none); the others
+    are listed, as a column's when they are all of some columns' cells (`why`: what to say of those, if given)."""
+    taken, columns = {}, {column for _, column, _ in cells}
+    for key in keys:
+        values = [(column, *found.get(key, (None, None))) for _, column, found in cells]
+        counts = Counter(value for _, value, _ in values)
+        best = max(counts, key=lambda v: (counts[v], v is None))
+        if best is not None:
+            taken[key] = best
+        for value in [v for v in counts if v is not None and v != best]:
+            holders = [(column, source) for column, v, source in values if v == value]
+            some = {column for column, _ in holders}
+            whole = len(some) < len(columns) and all(v == value for column, v, _ in values if column in some)
+            name = holders[0][1][0]
+            listed = (why or COLUMN.format(name)) if whole else ONE_CELL.format(name)
+            not_taken.update({_what(source): listed for _, source in holders})
+    return taken
+
+
+def _fills(body: list, not_taken: dict, why: str | None) -> tuple:
+    """The body's fill and the stripes' (on every other row, from the second), as most cells of those rows have."""
+    first, second = (_scope([c for c in body if c[0] % 2 == p], ["fill"], not_taken, why).get("fill") for p in (0, 1))
+    if first == second:
+        return first, {"fill": "none"} if first else {}
+    if second is None:
+        not_taken[f"background {first} of the first, third, fifth… rows"] = "stripes here fill the second, fourth… rows"
+        return None, {}
+    return first, {"fill": second}
+
+
+def _joined(settings: dict) -> dict:
+    """The settings with a border most sides of a scope have written once for it, what the header and the body both
+    have set once for the whole table, and no borders when every side has none."""
+    table, header, body = settings["table"], settings["header"], settings["body"]
+    for scope in (header, body):
+        sides = [scope.get(f"border_{side}") for side in SIDES]
+        common = Counter(sides).most_common(1)[0][0]
+        if None not in sides and common != "none":
+            scope["border"] = common
+            scope.update({f"border_{side}": None for side, v in zip(SIDES, sides) if v == common})
+    for key in [k for k, v in header.items() if v is not None and body.get(k) == v]:
+        table[key] = header.pop(key)
+        body.pop(key)
+    if all(table.get(f"border_{side}") == "none" for side in SIDES):
+        table.update(borders="none", **{f"border_{side}": None for side in SIDES})
+    return {scope: {k: _as_setting(v) for k, v in found.items() if v is not None} for scope, found in settings.items()}
+
+
+def _table_settings(table: Element, own: dict, not_taken: dict) -> dict:
+    """The table's own settings: its width (the email's, or as wide as its text) and where it is (centred). Its own
+    border is listed: a table here has its cells' borders."""
+    found = {}
+    if "width" in own:
+        value, source = own["width"]
+        width = {"100%": "full", "auto": "fit"}.get(value.strip().lower())
+        if width:
+            found["width"] = width
+        else:
+            not_taken[_what(source)] = "a table here is as wide as its text or as the email"
+    margins = [own.get(f"margin-{side}", ("",))[0].strip().lower() for side in ("left", "right")]
+    if margins == ["auto", "auto"] or margins[0] == "center":
+        found["position"] = "center"
+    for side in SIDES:
+        style = own.get(f"border-{side}-style")
+        if style and style[0].lower() not in ("none", "hidden"):
+            not_taken[_what(style[1])] = "a border around the table alone is not taken: its cells' borders are"
+    for attr in ("border", "cellspacing"):
+        if table.attrs.get(attr, "0").strip() not in ("", "0"):
+            not_taken[f"{attr}={table.attrs[attr]} on table"] = NOT_A_LOOK
+    return found
+
+
+def _what(source: tuple) -> str:
+    prop, value, where = source
+    return f"{prop} {value}" + (f" on {where}" if where else "")
+
+
+def _cleaned(not_taken: dict) -> dict:
+    """{what: why}, each on one line, with no " – " nor "•" (the editor writes "• what – why")."""
+    def clean(text: str) -> str:
+        return " ".join(text.replace(" – ", " - ").replace("•", "*").split())[:160]
+    return {clean(what): clean(why) for what, why in not_taken.items()}
+
+
+_SCOPE_NAMES = {"table": "whole table", "header": "header row", "body": "body", "stripes": "stripes"}
+
+
+def _said(key: str, value) -> str:
+    """A setting in words: "bold", "padding top 8 px", "border 1 px solid #000000", "fill #f2f2f2"."""
+    name = key.replace("_", " ")
+    if isinstance(value, bool):
+        return name if value else f"not {name}"
+    if isinstance(value, dict):
+        return f"{name} {value['width']} px {value['style']} {value['color']}"
+    return f"{name} {value} px" if isinstance(value, (int, float)) else f"{name} {value}"
+
+
+def _in_words(settings: dict) -> str:
+    return "Taken: " + " · ".join(f"{_SCOPE_NAMES[scope]}: " + ", ".join(_said(k, v) for k, v in found.items())
+                                  for scope, found in settings.items()) + "."
