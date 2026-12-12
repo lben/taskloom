@@ -16,8 +16,9 @@ goes to a local server (the `smtp` fixture); a file picker is patched to give a 
 How a look is read, in an email as a mail program shows it and in the sample as Qt lays it out: a cell's fill, text
 colour, font, size, letter spacing, bold, italic, line, line height, alignment and vertical alignment are its own or
 those of its row and table (a <th> is bold unless it says otherwise); its padding and borders are its own; its case is
-its text. A setting set only for the whole table is not checked on the header row where Taskloom's own look sets it
-there (fill, text colour, bold, top and bottom padding: which of the two wins is not settled); the stripes are Taskloom's
+its text. A setting set only for the whole table is not checked there on the header row where Taskloom's own look sets
+it (fill, text colour, bold, top and bottom padding): the look acts as a Stylizer's settings at the same scope, which
+another test checks email against email, so 8a's Stylizer decides which wins; the stripes are Taskloom's
 own (#f3f6f9) over the body's fill unless the look sets them; alignment and case are checked on the text column.
 
 What the implementer must give (the words are the approved mockup's, notes/stages/stage-08-mockup, pictures 17,
@@ -59,8 +60,8 @@ from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QApplication, 
                                QToolTip, QWidget)
 
 from tests.table_stylizer_output import (CELL_STYLE, MAIL, STYLIZE, assert_on_the_fixed_list,  # noqa: E402
-                                         declarations, document, families, html_of, python_table, run_here, styled,
-                                         stylizer, write_flow)
+                                         declarations, document, families, html_of, outputs, python_table, run_here,
+                                         styled, stylizer, write_flow)
 from tests.test_paths_editor_editing import menu, press, settle, when_dialog_shows  # noqa: E402
 from tests.test_table_stylizer_clicks import choose_like, fields, rect_at  # noqa: E402
 from tests.test_table_stylizer_editor import (AMBER, BLACK, GREEN, MORE, QUICK, RED, choose, click,  # noqa: E402
@@ -1060,6 +1061,38 @@ def test_a_stylizer_follows_the_look_where_it_sets_nothing_and_keeps_its_own_set
         assert {c.style.get("background-color") for c in table.header} == {fill}, table.header
         assert {families(c.style["font-family"])[0] for c in table.header + sum(table.rows, [])} == {font}
         assert {c.style.get("color") for row_ in table.rows for c in row_} == {"#7f0000"}, table.rows
+
+
+SAME_AS_A_STYLIZER = {  # scope: its fill, text colour, bold and padding (each unlike Taskloom's own look there)
+    "table": {"fill": "#445566", "color": "#112233", "bold": False, "padding_top": 9, "padding_right": 12,
+              "padding_bottom": 8, "padding_left": 14},
+    "header": {"fill": "#654321", "color": "#fedcba", "bold": False, "padding_top": 11, "padding_right": 15,
+               "padding_bottom": 10, "padding_left": 16},
+    "body": {"fill": "#abcdef", "color": "#202020", "bold": True, "padding_top": 7, "padding_right": 13,
+             "padding_bottom": 6, "padding_left": 17},
+    "stripes": {"fill": "#e0e0e0"},
+}
+
+
+@pytest.mark.invariant("TS-17")
+@pytest.mark.parametrize("scope", list(SAME_AS_A_STYLIZER))
+def test_the_look_at_a_scope_gives_the_same_email_as_a_stylizer_setting_the_same_at_that_scope(env, smtp, scope):
+    """TS-17 (the look is whatever a Table Stylizer leaves unset): a fill, text colour, bold and padding in the look
+    file at one scope (for the stripes their fill), with a Stylizer set to nothing, sends the same email, byte for
+    byte, as Taskloom's own look with a Stylizer setting the same at the same scope; so the look's whole-table
+    settings meet Taskloom's own header row as a Stylizer's do."""
+    settings = {scope: SAME_AS_A_STYLIZER[scope]}
+    write_look(env.home, settings)
+    _, with_the_look = outputs(env, smtp, BASIC, {})
+    (env.home / LOOK_FILE).unlink()
+    _, with_a_stylizer = outputs(env, smtp, BASIC, settings)
+
+    assert_on_the_fixed_list(with_the_look)
+    assert with_the_look == with_a_stylizer, (
+        f"{LOOK_FILE} {settings} and a Stylizer set to nothing give an email unlike a Stylizer set to {settings}:\n"
+        + "\n".join(f"row {r}: {a!r}\n   not {b!r}" for r, (a, b) in enumerate(zip(email_cells(with_the_look)[0],
+                                                                                  email_cells(with_a_stylizer)[0]))
+                    if a != b)[:4000])
 
 
 # --- a refused value typed into the look file ------------------------------------------------------------------------
