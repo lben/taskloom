@@ -35,6 +35,16 @@ What the implementer must give (names from the mockup, the rest the plain choice
 - In the Rules list, the scale's item holds that sentence and "fill blended: lowest 12, median 512, highest 2,315"
   (the numbers in the column's format).
 
+Decided (2026-12-12), for the docs:
+- A blend is rounded per RGB channel, linear, half up (2.5 is 3).
+- Where every number is the same (a single row too, with its ends from the data), each cell gets the lowest colour.
+- The median of an even count is the mean of the two middle numbers.
+- The ends and the median are of the rows the table shows: every row, or the first N with "only the first N rows".
+  The sample takes them from those same rows, not from the 50 it shows, so it fills as the email does (a scale is not
+  TS-5's one exception, as totals are not).
+- Validate refuses, rather than guess: a scale on more than one column, a scale on the whole row, a typed lowest above
+  a typed highest, a typed middle outside the typed ends.
+
 Totals rows (TS-15) take their names from tests/test_table_stylizer_totals.py: `totals_rows`, a cell
 `{metric: sum}` or `{text: ...}`, the totals rows the table's last rows."""
 
@@ -51,10 +61,11 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QAbstractButton, QAbstractSpinBox, QComboBox, QLineEdit, QRadioButton  # noqa: E402
 
 from taskloom.config import Home  # noqa: E402
-from tests.table_stylizer_output import html_of, python_table, read, styled, stylizer, write_flow  # noqa: E402
+from tests.table_stylizer_output import (MAIL, STYLIZE, html_of, python_table, read, styled, stylizer,  # noqa: E402
+                                         write_flow)
 from tests.test_paths_editor_editing import clean, menu, select_only, settle  # noqa: E402
-from tests.test_table_stylizer_editor import (BLACK, QUICK, RUNS, button, choose, click, config_of,  # noqa: E402
-                                              drag_rule, engine_html, enter, fills, flow, group, in_combo,
+from tests.test_table_stylizer_editor import (BLACK, FIRST, QUICK, RUNS, button, choose, click, config_of,  # noqa: E402
+                                              drag_rule, engine_html, enter, fills, flow, grid, group, in_combo,
                                               in_spin_box, one, opened, pick_colour, reads, row, rule_box,
                                               rule_items, said, select_column, table_code, visible, wait_for)
 from tests.test_table_stylizer_rules import errors_of, refusals  # noqa: E402
@@ -545,3 +556,31 @@ def test_the_sample_of_a_scale_holds_the_emails_page(env, smtp, win, qtbot):
     for name, (_, expected) in STORES.items():
         assert fills_of(sent[name].column("Stores")) == expected, (name, fills_of(sent[name].column("Stores")))
     assert not problems, "\n".join(problems)
+
+
+SIXTY_RUNS = [600 if i == 55 else i for i in range(1, 61)]  # n 1 to 60, row 55 the highest (600)
+
+
+@pytest.mark.invariant("TS-16")
+@pytest.mark.invariant("TS-5")
+def test_with_more_rows_than_the_sample_shows_its_scale_is_of_every_row_as_the_emails(env, smtp, win, qtbot):
+    """TS-5 with TS-16: the last run gave 60 rows, the highest in row 55 (600), out of the 50 the sample shows. A scale
+    of 3 colours from the data, run from the editor into Send Email: the email's lowest (1) is red and row 55 green.
+    The Stylizer selected, its sample's 50 cells take the fills of the same cells of the email: the ends and the median
+    are of every row, not of the 50 shown (were they, row 50 would be green); a scale is not TS-5's one exception."""
+    blocks = {"manual": {"type": "trigger.manual"}, "data": python_table(table_code({"n": SIXTY_RUNS})),
+              STYLIZE: stylizer({**NO_STRIPES, "rules": [scale()]}), "mail": MAIL}
+    edges = ["manual.start -> data.after", f"data.table -> {STYLIZE}.table", f"{STYLIZE}.html -> mail.body"]
+    tab = opened(win, write_flow(env.root / "flow.yaml", blocks, edges), select=None)
+    try:
+        run_now(win, qtbot, tab)
+        assert tab.runs[-1].status == "success", win.log.text.toPlainText()[-3000:]
+        assert len(smtp.messages) == 1, f"{len(smtp.messages)} emails sent"
+        emailed = fills_of(read(html_of(smtp.messages[0])).column("n"))
+        assert len(emailed) == 60 and emailed[0] == R and emailed[54] == G and G not in emailed[:FIRST], emailed
+
+        select_only(tab, STYLIZE)
+        wait_for(lambda: len(grid(win)) == 1 + FIRST and fills(win, "n") == emailed[:FIRST], QUICK,
+                 lambda: f"the sample's n fills {fills(win, 'n')}, not the email's first {FIRST} {emailed[:FIRST]}")
+    finally:
+        clean(win)
