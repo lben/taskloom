@@ -237,6 +237,7 @@ def listed(text: str, *things) -> list[tuple[str, str]]:
 def run_look(env, win, tab):
     """The Stylizer's table as a run of the saved flow gives it (the flow file run as `taskloom run` runs it)."""
     assert win.save(tab), "the flow was not saved"
+    settle()  # the editor shows Properties again after a save
     result, failed = run_here(env, tab.doc.path)
     assert result.status == "success" and failed == {}, failed
     return read(result.outputs[STYLIZE, "html"].html)
@@ -622,16 +623,22 @@ def test_values_a_table_cannot_have_are_not_taken_and_are_listed(env, win, monke
 @pytest.mark.invariant("TS-12")
 def test_a_second_import_replaces_the_look_and_keeps_the_columns_and_rules(env, win, monkeypatch, tmp_path):
     """Importing twice: the look is the second file's alone (as if only it had been imported), and each column's
-    settings, the columns' order, the rules and the line for no rows are as they were."""
-    first = reference(tmp_path, "team-report.html", REPORT)
+    settings, the columns' order, the rules and the line for no rows are as they were. The first file's body padding
+    (13px) and text colour (#123456) are not Taskloom's own (TS-2), so they show only while its look is there."""
+    first = reference(tmp_path, "team-report.html", page(
+        "th { background-color: #000080; color: #ffffff; }\ntd { padding: 13px; color: #123456; }"))
     second = reference(tmp_path, "look.css", "th { background-color: #336699; color: #ffffff; }")
     other = open_flow(win, tmp_path, copy.deepcopy(KEPT), "other.yaml")
     Importing(win, monkeypatch, second).taken()
     alone = copy.deepcopy(config_of(other))
+    assert win.save(other), "other.yaml was not saved"
     tab = open_flow(win, tmp_path, copy.deepcopy(KEPT))
 
     Importing(win, monkeypatch, first).taken()
     after_first = copy.deepcopy(config_of(tab))
+    table = run_look(env, win, tab)
+    all_have(table, "body", "padding-left", "13px")
+    all_have(table, "body", "color", "#123456")
     Importing(win, monkeypatch, second).taken()
 
     config = config_of(tab)
@@ -642,7 +649,9 @@ def test_a_second_import_replaces_the_look_and_keeps_the_columns_and_rules(env, 
     table = run_look(env, win, tab)
     assert table.names == ["Runs this week", "team"]
     all_have(table, "header", "background-color", "#336699")
-    none_has(table, "body", "padding-left", "10px")
+    for side in ("top", "right", "bottom", "left"):
+        none_has(table, "body", f"padding-{side}", "13px")
+    none_has(table, "body", "color", "#123456")
 
 
 @pytest.mark.invariant("TS-12")
@@ -660,6 +669,7 @@ def test_one_undo_puts_the_look_back_as_it_was(env, win, monkeypatch, tmp_path):
     menu(win, "Redo").trigger()
     settle()
     assert tab.doc.data == after
+    assert win.save(tab), "the flow was not saved"
 
 
 @pytest.mark.invariant("TS-12")
