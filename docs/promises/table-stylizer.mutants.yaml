@@ -53,6 +53,14 @@
 # SettingsDialog._edit_look (Settings' Table look: Edit…, clicked) in
 # test_settings_has_a_table_look_row_under_theme_whose_edit_opens_the_table_look_window and every test that opens the
 # Table look window.
+# Mutation testing's copy of the project holds the package, tests/ and docs/ only, with a pyproject.toml of its own,
+# so test_the_packaged_editor_carries_the_licences_of_olefile_and_compressed_rtf, which runs packaging/build.py, is
+# not run here: no bug planted can change what it checks (build.py takes only the package's version from it). Nor is
+# test_a_20_mb_reference_is_imported_while_the_editor_keeps_working, which every test job runs: its bounds are times
+# (the editor's longest wait under 1 s; 0.41 s and 0.44 s in the test jobs on Linux and Windows), and here the tests
+# run 4 at once on 4 processors, which takes the wait past 1 s with no bug planted (run 48981439800: 13 of its 40
+# parts stopped there). It was the only test that reads past a table part's first MAX_ROWS rows: _past_rows, and the
+# line of _tree that calls it, have no test here until one with a part of more rows is added.
 # The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants it explains) or
 # one by one (mutant name: why it changes nothing a user could notice). Only those no user could notice are explained:
 # the others stay without a reason until a test catches them. The kinds' mutants in functions 8b changed are named as
@@ -465,7 +473,7 @@ scope:
         - taskloom/editor/stylizer.py _Import._shown
         - taskloom/editor/stylizer.py StylizerEditor._import_line
       tests:
-        - tests/test_table_stylizer_import.py
+        - tests/test_table_stylizer_import.py -k "not packaged_editor and not 20_mb"
         - tests/test_table_look.py -k import
     # The Table look in Settings: read and checked (a refused value fails Validate only where a table may be written),
     # every table Taskloom writes in it (Send Email's, HTML Template's, the run notices', html_table), the Table look
