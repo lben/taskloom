@@ -71,7 +71,7 @@ CELL_STYLE = {
 }
 NOTE_STYLE = {"font-family": _font_stack, "font-size": lambda v: v == "12px", "color": lambda v: v == "#5f6d7c",
               "margin": lambda v: v == "6px 0 0"}
-NOTE_TEXT = re.compile(r"Showing \d[\d,]* of \d[\d,]* rows\.")
+NOTE_TEXT = re.compile(r"Showing \d[\d,]* of \d[\d,]* rows(?:; totals cover all \d[\d,]*)?\.")  # (TS-15: totals rows)
 
 
 def declarations(style: str) -> list[tuple[str, str]]:
