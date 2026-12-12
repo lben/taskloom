@@ -605,10 +605,10 @@ class FlowDocument(QObject):
         return name
 
     def set_block_values(self, block_id: str, values: dict, top: dict | None = None):
-        """Set several config values of a block in one step (None or "" removes one; a copy's are its Local block's,
-        as `settings` reads them), and in the same step the top-level block keys in `top` (e.g. timeout)."""
+        """Set several config values of a block in one step (None or "" removes one), and in the same step the
+        top-level block keys in `top` (e.g. timeout)."""
         spec = self.blocks[block_id]
-        config = self._settings_to_edit(block_id)
+        config = spec.setdefault("config", {})
         changes = [(config, k, v) for k, v in values.items()] + [(spec, k, v) for k, v in (top or {}).items()]
         if all(target.get(k) == v or (v in (None, "") and k not in target) for target, k, v in changes):
             return

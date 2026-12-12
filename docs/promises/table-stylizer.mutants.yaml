@@ -60,7 +60,7 @@
 # (header_page's 16 and 22 and Sample._outlined's 115 matched by hand, as 8b changed their lines: the look passed on,
 # the totals rows); the line numbers in the whys are 8a's.
 # parts: the CI jobs its mutants run in at once, each job every Nth mutant (packaging/mutants.py --part K/N), the parts
-# scored as one run in one job. With 8b, 15,031 mutants are planted, 3,077 in the functions under not_tested: 11,954 run,
+# scored as one run in one job. With 8b, 15,011 mutants are planted, 3,057 in the functions under not_tested: 11,954 run,
 # 6,631 in 8a's groups and 5,323 in 8b's (2,787 of them the import's). Run 6 (8a alone: 6,293 mutants, 20 parts)
 # measured, per part, about 2 minutes of setup, 15 (a fast runner) to 28 (a slow one) for the runs with no mutant, and
 # 16 to 33 s of a part's time per mutant: parts took 102 to 204 minutes, all 20 at once. A part runs every test line of
@@ -537,7 +537,6 @@ scope:
         - taskloom/cli.py main
         - taskloom/editor/dialogs.py SettingsDialog.__init__
         - taskloom/editor/dialogs.py SettingsDialog._save
-        - taskloom/editor/document.py FlowDocument.set_block_values
         - taskloom/editor/send_dialog.py SendDialog._call
         - taskloom/flow.py validate
         - taskloom/mail.py run_summary
@@ -645,10 +644,6 @@ not_tested:
     3 of test_import_from_a_file_takes_the_look_and_lists_what_applies_only_to_columns_as_not_taken and
     test_reset_to_taskloom_s_look_then_ok_puts_taskloom_s_own_look_back (tests/test_table_look.py), and the six of
     tests/test_table_look_send.py.
-  taskloom/editor/document.py FlowDocument.set_block_values: >-
-    Several settings of a block set in one step, fifteen lines, in which 8b touched one: on a copy of a Local block
-    they are set in the Local block, where its settings are read (as by an import of a look in Properties). Without
-    it, no test fails (tests/test_table_stylizer_import.py and tests/test_local_blocks_editor.py run).
   taskloom/editor/send_dialog.py SendDialog._call: >-
     A job run on the server chosen in Send cards to server…, twenty-five lines, in which 8b replaced two by a call to
     server_cards.where (tested whole), which gives its Taskloom command and folder from the keeper setting, as
