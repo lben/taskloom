@@ -48,8 +48,8 @@ from tests.table_stylizer_msg import html_in_rtf, plain_rtf, write_msg  # noqa: 
 from tests.table_stylizer_output import STYLIZE, families, read, run_here  # noqa: E402
 from tests.test_inspect_mermaid import FAKE_PYINSTALLER, REPO, archive_files, as_text, fake_package, on_path  # noqa: E402
 from tests.test_paths_editor_editing import menu, settle  # noqa: E402
-from tests.test_table_stylizer_editor import (choose, click, config_of, flow, group, opened, plain, said,  # noqa: E402
-                                              table_code, visible, wait_for)
+from tests.test_table_stylizer_editor import (button, choose, click, config_of, flow, group, opened,  # noqa: E402
+                                              plain, said, table_code, visible, wait_for)
 
 DATA = {"team": ["Ingest", "Billing", "Search", "Reports"], "runs": [1240, 860, 2315, 97]}
 IMPORT_WAIT = 90  # seconds a test waits for an import to end
@@ -670,6 +670,23 @@ def test_one_undo_puts_the_look_back_as_it_was(env, win, monkeypatch, tmp_path):
     settle()
     assert tab.doc.data == after
     assert win.save(tab), "the flow was not saved"
+
+
+@pytest.mark.invariant("TS-12")
+def test_ok_under_what_the_import_took_puts_that_list_away_and_keeps_the_look(env, win, monkeypatch, tmp_path):
+    """The OK under what an import took (the mockup's 8-import.png): pressed, Properties no longer shows "Imported the
+    look of ..." nor its Not taken list, and the flow keeps the imported look."""
+    tab = open_flow(win, tmp_path)
+    Importing(win, monkeypatch, reference(tmp_path, "team-report.html", REPORT)).taken()
+    listed(said(win), "border-radius")
+    imported = copy.deepcopy(config_of(tab))
+
+    click(button(group(win, "Table settings"), "OK"))
+
+    shown, kept = said(win), copy.deepcopy(config_of(tab))
+    assert win.save(tab), "the flow was not saved"
+    assert "Imported the look of" not in shown and "Not taken:" not in shown, shown
+    assert kept == imported
 
 
 @pytest.mark.invariant("TS-12")

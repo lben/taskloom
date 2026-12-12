@@ -987,6 +987,41 @@ def test_reset_to_taskloom_s_look_then_ok_puts_taskloom_s_own_look_back(env, smt
     assert "#7f0000" not in plain_html and "georgia" not in plain_html.lower()
 
 
+@pytest.mark.invariant("TS-17")
+def test_with_a_refused_value_in_the_look_file_the_window_opens_on_taskloom_s_look_saying_why(
+        env, smtp, win, look_as_found):
+    """A value TS-6 refuses typed into the look file by hand (the guide's `fill: blue`, beside a good body colour):
+    Tools > Settings… still opens, and Table look: Edit… opens the window on Taskloom's own look (neither value of the
+    file), a line naming the file and the setting. Cancel, then Save, leaves the file as it is, byte for byte; OK,
+    then Save, replaces it with the look the window shows, Taskloom's own (no look set), and a flow sending a table
+    then passes `taskloom validate`."""
+    path = write_look(env.home, {"header": {"fill": "blue"}, "body": {"color": "#7f0000"}})
+    before = path.read_bytes()
+    told = []
+
+    def ending_with(which: str):
+        def do(window):
+            showing(window)
+            wait_for(lambda: header_fill(window) == HEADER_BG, QUICK,
+                     lambda: f"the sample's header row is filled {header_fill(window)}, not Taskloom's own {HEADER_BG}")
+            body = {cell["color"] for cells in sample_cells(window)[0][1:] for cell in cells}
+            assert "#7f0000" not in body, f"the sample's body text is coloured {body}: the file's, not Taskloom's own"
+            told.append(said(window))
+            finish(window, which)
+        return do
+
+    in_look_window(win, ending_with("Cancel"))
+    assert path.read_bytes() == before, path.read_text(encoding="utf-8")
+    in_look_window(win, ending_with("OK"))
+
+    assert len(told) == 2
+    for shown in told:
+        assert any(LOOK_FILE in line and "fill" in line for line in shown.splitlines()), shown
+    assert holds_nothing(env.home), read_look(env.home)
+    checked = env.taskloom("validate", flow_writing_a_table(env, "send-email"))
+    assert checked.returncode == 0, (checked.stdout, checked.stderr)
+
+
 # --- where the look is used ------------------------------------------------------------------------------------------
 
 def shows_the_look(html: str, header_fill_: str = "#123456", font: str = "georgia") -> list[str]:
@@ -1023,6 +1058,17 @@ def test_the_look_is_the_look_of_a_table_in_send_email_and_in_an_html_template(e
     assert sorted(got) == ["Plain", "Template"], sorted(got)
     for subject, html in got.items():
         assert not shows_the_look(html), f"{subject}:\n" + "\n".join(shows_the_look(html))
+
+
+@pytest.mark.invariant("TS-17")
+def test_an_html_template_with_only_a_note_shows_its_table_in_the_look(env, smtp):
+    """An HTML Template whose text is only a note, as a new one's is, shows every input in turn: with a look file,
+    the email `taskloom run` sends through it shows its table in the look."""
+    write_look(env.home, LOOK)
+
+    html = template_table(env, smtp, "<!-- the email body goes here -->")
+
+    assert not shows_the_look(html), "\n".join(shows_the_look(html))
 
 
 def notices(env):

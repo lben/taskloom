@@ -530,6 +530,27 @@ def test_a_scale_is_offered_for_a_number_column_only_and_one_on_text_shows_its_e
         f"Colour scale offered on the text column: {on_text}; on the number column: {on_number}")
 
 
+@pytest.mark.invariant("TS-16")
+def test_a_scale_is_on_one_column_so_its_plus_column_is_greyed_out(win, qtbot, tmp_path):
+    """TS-16 (a colour scale is a rule kind for a number column), as picture 16 of the mockup draws it: after a run
+    gave the table's columns, a rule added on Runs offers "+ column" (Team is there to add); switched to Colour scale,
+    its "+ column" is greyed out, so the scale cannot be given a second column."""
+    tab = opened(win, flow(tmp_path / "flow.yaml", RUNS_TABLE), select=None)
+    run_now(win, qtbot, tab)
+    select_only(tab, "stylize")
+    try:
+        select_column(win, "Runs")
+        click(button(group(win, "Rules"), "Add rule…"))
+        on_the_rule = one(row(rule_box(win), "Column:"), QAbstractButton, "+ column").isEnabled()
+        choose(one(row(rule_box(win), "When it is:"), QComboBox), "Colour scale")
+        on_the_scale = one(row(rule_box(win), "Column:"), QAbstractButton, "+ column").isEnabled()
+    finally:
+        clean(win)
+
+    assert (on_the_rule, on_the_scale) == (True, False), (
+        f'"+ column" can be clicked on the new rule: {on_the_rule}; on the scale: {on_the_scale}')
+
+
 # --- the sample and the email agree -----------------------------------------------------------------------------------
 
 STORES = {  # each Stylizer of the mailing flow (Stores: 1234, -2, 30, 4), and the fills of its Stores cells
