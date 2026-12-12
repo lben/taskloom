@@ -9,21 +9,27 @@ else of the inside). The implementer provides:
 
 Getting there
 - Tools > Settings… opens the window titled "Settings". Its form has a row labelled "Table look" whose field holds the
-  button "Edit…" (17a). It opens the window titled "Table look" over Settings, holding the buttons "Import from a file…",
-  "Send to server…", "OK" and "Cancel" (17, 17c).
+  button "Edit…" (17a). It opens the window titled "Table look" over Settings, holding the buttons
+  "Import from a file…", "Reset to Taskloom's look", "Send to server…", "OK" and "Cancel" (17, 17c).
 - "Import from a file…" asks for the file with QFileDialog.getOpenFileName (patched here to give a made-up .css whose
   only rule fills the header row) and takes its look into the window; "OK" keeps it. The tests then press "Save" in
   Settings, so the look is kept whichever of the two writes it to the Taskloom folder.
+- "Reset to Taskloom's look" takes Taskloom's own look into the window without asking (Cancel would undo it); "OK"
+  keeps it.
 - "Send to server…" opens the window titled "Send to server" (17b) over the Table look window. It sends this computer's
-  table look (the tests open it only when the Table look window holds no change of its own).
+  saved table look: while the Table look window holds a change not kept with OK (an import, a reset, a style), the
+  button is disabled, its tooltip saying to press OK first (it holds the word "OK"), and a click on it opens nothing.
 
 The Send to server window
 - One QTableWidget, its column headers "Server connection" and "Its table look". One row per connection of kind ssh in
   Connections (no other kind): in column 0 an item holding the connection's name and its tick (a checkable item, as
   the mockup has it), in column 1 its state there (the item's text, or a QLabel set as the cell's widget).
-- The states, in these words: "Same as this computer", "Different", "Not sent yet" (no table look sent there yet),
-  "Could not connect: <why>" (the why not empty and never the password), and
-  "Taskloom there is older than 0.47.0: update it first". Each is asked of the server whenever the window opens, not
+- The states, in these words: "Same as this computer" (the server's emails would look as here: the same look, or
+  Taskloom's own look on both, neither having a look of its own), "Different" (its look is not this computer's; also
+  when this computer has Taskloom's own look and the server one sent earlier, and Send then makes it Taskloom's own
+  look there), "Not sent yet" (this computer has a look of its own and the server none), "Could not connect: <why>"
+  (the why not empty and never the password), and "Taskloom there is older than 0.47.0: update it first" (the
+  coordinator settled the first three on 2026-12-12). Each is asked of the server whenever the window opens, not
   remembered on this computer; until a server has answered, its cell may show other words.
 - Ticked at first: "Different" and "Not sent yet". A click on a tick ticks or unticks it, also for "Could not connect"
   (the mockup's row is enabled); a click on the tick of an older Taskloom changes nothing (its item is not enabled).
@@ -396,6 +402,55 @@ def change_look(win, monkeypatch, css: Path):
     in_settings(win, steps)
 
 
+def in_table_look(win, steps):
+    """Settings > Table look: Edit…, steps(window) there; then Cancel in Settings."""
+    def in_settings_(settings):
+        opened(titled(LOOK_TITLE), lambda: edit_button(settings).click(), steps, "Edit… opened no 'Table look' window")
+        press(settings, "Cancel")
+
+    in_settings(win, in_settings_)
+
+
+def reset_look(win):
+    """Settings > Table look: Edit… > Reset to Taskloom's look > OK, then Save in Settings."""
+    def in_look(window):
+        press(window, "Reset to Taskloom's look")
+        press(window, "OK")
+
+    def steps(settings):
+        opened(titled(LOOK_TITLE), lambda: edit_button(settings).click(), in_look,
+               "Edit… opened no 'Table look' window")
+        press(settings, "Save")
+
+    in_settings(win, steps)
+
+
+def button_of(window, text: str) -> QAbstractButton:
+    found = [b for b in window.findChildren(QAbstractButton)
+             if plain(b.text()) == text and b.isVisibleTo(window) and b.window() is window]
+    assert len(found) == 1, f"the {window.windowTitle()!r} window shows {len(found)} buttons {text!r}"
+    return found[0]
+
+
+def opens_nothing(is_it, trigger, seconds: float = 1.5) -> list[str]:
+    """trigger(), then `seconds` of waiting: the titles of the windows of `is_it` it opened (each closed at once)."""
+    shown = []
+
+    def run(window):
+        shown.append(window.windowTitle())
+        window.done(0) if hasattr(window, "done") else window.close()
+
+    entry = [is_it, run, time.monotonic() + 3600, "", []]
+    EXPECTED.append(entry)
+    try:
+        trigger()
+        QTest.qWait(int(seconds * 1000))
+    finally:
+        if entry in EXPECTED:
+            EXPECTED.remove(entry)
+    return shown
+
+
 class Session:
     """What one visit to the Send to server window left: after Send, the rows it showed (None: it closed), and the
     words of the message boxes shown from the press of Send to the end of the visit."""
@@ -701,3 +756,83 @@ def test_a_server_that_could_not_connect_is_left_as_it_was_and_the_others_ticked
         press(dialog, "Cancel")
 
     in_send_window(win, back)
+
+
+@SERVER
+@pytest.mark.invariant("TS-17")
+def test_with_taskloom_s_own_look_here_a_server_with_none_is_the_same_and_one_with_a_look_is_made_the_same_by_send(
+        env, smtp, servers, looks, win, monkeypatch):
+    """Neither has a look of its own: Same. This computer has one, the server none: Not sent yet. This computer is
+    back to Taskloom's own look, the server keeps the one sent earlier: Different, and Send gives it Taskloom's own."""
+    reports, batch = servers("reports-01", "batch-01")
+    own = email_here(env, smtp)
+
+    def both_own(dialog, session):
+        shown = states(dialog)
+        assert said(shown) == {"reports-01": SAME, "batch-01": SAME}, "Taskloom's own look here and there is not Same"
+        assert ticked(shown) == set()
+        press(dialog, "Cancel")
+
+    in_send_window(win, both_own)
+    change_look(win, monkeypatch, looks[0])
+
+    def to_reports(dialog, session):
+        shown = states(dialog)
+        assert said(shown) == {"reports-01": NOT_SENT, "batch-01": NOT_SENT}
+        tick_only(dialog, {"reports-01"})
+        send(win, dialog, session)
+
+    in_send_window(win, to_reports)
+    assert email_there(env, smtp, reports) == email_here(env, smtp) != own
+
+    reset_look(win)
+    assert email_here(env, smtp) == own, "Reset to Taskloom's look did not give Taskloom's own look here"
+
+    def own_again(dialog, session):
+        shown = states(dialog)
+        assert said(shown) == {"reports-01": DIFFERENT, "batch-01": SAME}
+        assert ticked(shown) == {"reports-01"}, "ticked at first: the one that differs"
+        send(win, dialog, session)
+
+    session = in_send_window(win, own_again)
+    if session.rows is not None:
+        assert said(session.rows) == {"reports-01": SAME, "batch-01": SAME}
+    assert email_there(env, smtp, reports) == own, "Send did not give the server Taskloom's own look"
+    assert email_there(env, smtp, batch) == own
+
+
+@SERVER
+@pytest.mark.invariant("TS-17")
+def test_send_to_server_sends_the_saved_look_and_is_disabled_while_the_window_holds_a_change_not_kept_with_ok(
+        env, smtp, servers, looks, win, monkeypatch):
+    (reports,) = servers("reports-01")
+    change_look(win, monkeypatch, looks[0])
+
+    def first(dialog, session):
+        assert said(states(dialog)) == {"reports-01": NOT_SENT}
+        send(win, dialog, session)
+
+    in_send_window(win, first)
+    kept = email_here(env, smtp)
+    assert email_there(env, smtp, reports) == kept
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", staticmethod(lambda *a, **k: (str(looks[1]), "")))
+
+    def with_a_change(window):
+        assert button_of(window, "Send to server…").isEnabled(), "Send to server… is disabled with no change"
+        press(window, "Import from a file…")
+        button = button_of(window, "Send to server…")
+        assert not button.isEnabled(), "Send to server… is offered while the window holds an import not kept with OK"
+        assert "OK" in button.toolTip(), f"its tooltip does not say to press OK first: {button.toolTip()!r}"
+        assert opens_nothing(titled(SEND_TITLE), lambda: QTest.mouseClick(button, Qt.LeftButton)) == []
+        press(window, "Cancel")
+
+    in_table_look(win, with_a_change)
+
+    def still_kept(dialog, session):
+        shown = states(dialog)
+        assert said(shown) == {"reports-01": SAME}, "this computer's look is not the one kept"
+        assert ticked(shown) == set()
+        press(dialog, "Cancel")
+
+    in_send_window(win, still_kept)
+    assert email_here(env, smtp) == kept == email_there(env, smtp, reports)
