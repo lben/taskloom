@@ -154,6 +154,26 @@ class PythonCode(Block):
     def references(cls, config):
         return [("Code", name) for name in _secret_calls(config["code"])[0]]
 
+    @classmethod
+    def may_give_table(cls, config, output):
+        """Not when `output` is not an input's name and the code only sets variables to values written out in it
+        (numbers, texts, True, False, None, and lists or dicts of them), as `stores = 42`."""
+        if output in config["inputs"]:
+            return True
+        try:
+            tree = ast.parse(config["code"] or "")
+        except (SyntaxError, ValueError):
+            return True
+        for statement in tree.body:
+            if not (isinstance(statement, ast.Expr) or isinstance(statement, ast.Assign)
+                    and all(isinstance(target, ast.Name) for target in statement.targets)):
+                return True
+            try:
+                ast.literal_eval(statement.value)
+            except (ValueError, TypeError, RecursionError):
+                return True
+        return False
+
     def run(self, ctx, **inputs):
         values = {name: inputs.get(name) for name in self.config.inputs}
         try:  # each secret("CARD.key") its code names, before it runs
@@ -292,6 +312,10 @@ class ReusableBlock(PythonCode):
     @classmethod
     def references(cls, config):
         return super().references(cls.python_code)
+
+    @classmethod
+    def may_give_table(cls, config, output):
+        return super().may_give_table(cls.python_code, output)
 
     def __init__(self, config):
         super().__init__(self.python_code)

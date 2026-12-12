@@ -640,7 +640,7 @@ class TableStylizer(Block):
                    "that style cells or rows by their values; totals rows under it. HTML Template and Send Email show "
                    "it as a table.")
     category = "Reports"
-    table_look = staticmethod(table_look)
+    table_look, table_inputs = staticmethod(table_look), ("table",)
     inputs = {"table": ports.Table()}
     outputs = {"html": ports.Any()}
     config = {
@@ -697,6 +697,10 @@ class TableStylizer(Block):
             found += [f"{_where(n, rule if isinstance(rule, dict) else {})}: {why}"
                       for n, rule in enumerate(config["rules"], 1) for why in _rule_problems(rule)]
         return found + [f"{label('totals_rows')}: {why}" for why in _totals_problems(config["totals_rows"])]
+
+    @classmethod
+    def may_give_table(cls, config, output):
+        return False  # (its HTML)
 
     def run(self, ctx, table):
         settings = vars(self.config)

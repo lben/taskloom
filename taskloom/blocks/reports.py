@@ -5,6 +5,7 @@ from __future__ import annotations
 import html as html_lib
 import re
 import uuid
+from functools import partial
 from pathlib import Path
 
 import polars as pl
@@ -33,9 +34,9 @@ def _is_picture(text: str) -> bool:
     return text.lower().endswith(".png") and Path(text).exists()
 
 
-def to_html(value, look: dict | None = None) -> Html:
-    """Turn a block output into email HTML: Html, a table (in the Table look in Settings, `look`), a PNG path, text
-    (shown as written), or a list of these."""
+def to_html(value, look=dict) -> Html:
+    """Turn a block output into email HTML: Html, a table (in the Table look in Settings, which `look()` reads only
+    then), a PNG path, text (shown as written), or a list of these."""
     if value is None:
         return Html("")
     if isinstance(value, Html):
@@ -46,7 +47,7 @@ def to_html(value, look: dict | None = None) -> Html:
                     {k: v for p in parts for k, v in p.images.items()})
     if isinstance(value, (Table, pl.DataFrame)):
         df, total = _frame(value, 500)
-        return Html(html_table(df, total_rows=total, look=look))
+        return Html(html_table(df, total_rows=total, look=look()))
     text = str(value)
     if _is_picture(text):
         cid = f"img-{uuid.uuid4().hex[:12]}"
@@ -90,17 +91,17 @@ class Chart(Block):
         return {"image": str(path)}
 
 
-def _shown(value, max_rows: int, look: dict | None = None) -> Html:
+def _shown(value, max_rows: int, look=dict) -> Html:
     """A value where a template says {{name}}: HTML (e.g. from another template) as it is, with its pictures; a table
-    as an Outlook-safe table of at most max_rows rows, in the Table look in Settings (`look`); a picture inline; None
-    as nothing; a list item by item, one per line; anything else as its text, escaped (also its quotes, for an
-    attribute), its line breaks as <br>."""
+    as an Outlook-safe table of at most max_rows rows, in the Table look in Settings (which `look()` reads only then);
+    a picture inline; None as nothing; a list item by item, one per line; anything else as its text, escaped (also
+    its quotes, for an attribute), its line breaks as <br>."""
     if isinstance(value, (list, tuple)):
         parts = [_shown(v, max_rows, look) for v in value]
         return Html("<br>".join(p.html for p in parts), {k: v for p in parts for k, v in p.images.items()})
     if isinstance(value, (Table, pl.DataFrame)):
         df, total = _frame(value, max_rows)
-        return Html(html_table(df, max_rows, total, look))
+        return Html(html_table(df, max_rows, total, look()))
     if value is None or isinstance(value, Html) or isinstance(value, str) and _is_picture(value):
         return to_html(value)
     return _text(str(value))
@@ -110,7 +111,7 @@ def _text(text: str) -> Html:
     return Html(html_lib.escape(text).replace("\n", "<br>"))
 
 
-def _placed(value, name: str, spec: str, max_rows: int, look: dict | None = None) -> Html:
+def _placed(value, name: str, spec: str, max_rows: int, look=dict) -> Html:
     """A value where a template says {{name:spec}} (spec empty: {{name}}; spec html: text as the HTML it holds)."""
     if not spec or value is None:
         return _shown(value, max_rows, look)
@@ -144,7 +145,7 @@ class HtmlTemplate(Block):
     title = "HTML Template"
     description = 'Builds an email body from your own text, mixing in tables, charts and parameters.'
     category = "Reports"
-    table_look = staticmethod(table_look)
+    table_look, table_inputs = staticmethod(table_look), ("data",)
     inputs = {"data": ports.Any(required=False, many=True, by_source=True)}
     outputs = {"html": ports.Any()}
     config = {
@@ -209,12 +210,16 @@ class HtmlTemplate(Block):
     def references(cls, config):
         return [("Template", name) for name in P.references(_without_notes(config["template"]))]
 
+    @classmethod
+    def may_give_table(cls, config, output):
+        return False  # (its HTML)
+
     def run(self, ctx, data=None):
         c, data = self.config, {} if data is None else data
         problems = self.problems(vars(c), {"data": list(data)}, set(ctx.params))
         if problems:  # (run on its own, it may get inputs kept from an earlier run, connected otherwise then)
             raise ValueError(problems[0])
-        template, look = _without_notes(c.template), table_look(ctx.home)
+        template, look = _without_notes(c.template), partial(table_look, ctx.home)  # (read for a table only)
         if not template.strip():
             return {"html": _shown(list(data.values()), c.max_rows, look)}
         names = fields.SourceNames.in_effect(c.names, list(data), ctx.params)
@@ -321,7 +326,7 @@ class SendEmail(Block):
     description = 'Sends an email with a body (text, tables, charts) and attachments, made to look right in Outlook.'
     category = "Email"
     again_verb = "Send"
-    table_look = staticmethod(table_look)
+    table_look, table_inputs = staticmethod(table_look), ("body",)
     inputs = {"body": ports.Any(required=False, many=True), "attachments": ports.Any(required=False, many=True),
               "subject": ports.Any(required=False)}
     outputs = {"sent": ports.Any()}
@@ -350,7 +355,7 @@ class SendEmail(Block):
         subject = str(subject) if subject is not None else c.subject
         if not subject:
             raise ValueError("set a subject, or connect one to the 'subject' input")
-        content = to_html(([c.message] if c.message else []) + list(body or []), table_look(ctx.home))
+        content = to_html(([c.message] if c.message else []) + list(body or []), partial(table_look, ctx.home))
         files = []
         for item in attachments or []:
             for value in item if isinstance(item, (list, tuple)) else [item]:

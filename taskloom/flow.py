@@ -734,7 +734,7 @@ def validate(flow: Flow, registry, home, part: set[str] | None = None,
         copies = [b for b, spec in flow.blocks.items() if spec.type == type_id]
         (errors if part & set(copies) else apart).append(
             f"the Local block {type_id[len(LOCAL):]} (used by {', '.join(copies) or 'no block'}): {problem}")
-    ports = {}
+    ports, configs = {}, {}
     for block_id, spec in flow.blocks.items():
         found = errors if block_id in part else apart
         if spec.type in registry.problems:
@@ -751,7 +751,7 @@ def validate(flow: Flow, registry, home, part: set[str] | None = None,
         except Exception as e:
             found.append(f"{block_id}: {e}")
             continue
-        ports[block_id] = (inputs, outputs)
+        ports[block_id], configs[block_id] = (inputs, outputs), config
         sources = {}
         for edge in flow.edges:
             if edge.dst == block_id:
@@ -828,8 +828,15 @@ def validate(flow: Flow, registry, home, part: set[str] | None = None,
             if port.required and (block_id, name) not in connected:
                 (errors if block_id in part else apart).append(
                     f"blocks.{block_id}: required input '{name}' is not connected")
+
+    def may_bring_table(edge) -> bool:
+        return edge.src not in configs or registry.get(flow.blocks[edge.src].type).may_give_table(configs[edge.src],
+                                                                                                  edge.src_port)
+
+    # The blocks that may write a table, by a line into an input a table comes in by: they read the Table look.
     writers = {b: cls.table_look for b, spec in flow.blocks.items()
-               if getattr(cls := registry.get(spec.type), "table_look", None) is not None}
+               if getattr(cls := registry.get(spec.type), "table_look", None) is not None
+               and any(e.dst == b and e.dst_port in cls.table_inputs and may_bring_table(e) for e in flow.edges)}
     if writers:
         try:
             next(iter(writers.values()))(home)

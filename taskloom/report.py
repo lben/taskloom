@@ -60,26 +60,47 @@ def _cell(value) -> tuple[str, str]:
 
 def html_table(df: pl.DataFrame, max_rows: int = 500, total_rows: int | None = None, look: dict | None = None) -> str:
     """An HTML table (header row, striped rows, numbers right-aligned). Its look is TABLE_CSS, which email_document
-    moves into its style attributes; with a Table look in Settings (`look`: blocks.stylizer.table_look), the table a
-    Table Stylizer set to nothing writes, in that look."""
+    moves into its style attributes after the body's own rules. A Table look in Settings (`look`: {scope: its
+    settings}, blocks.stylizer.table_look) changes only what it sets: each cell gets inline what the look sets there,
+    as a Table Stylizer writes it (no fill: the rows' white)."""
     total = df.height if total_rows is None else total_rows
-    if look:
-        unset = {"table": {}, "header": {}, "body": {}, "stripes": {}, "totals": {}, "columns": {}, "empty_text": None}
-        return styled_table(df.head(max_rows), unset, {}, total, look=look)
-    head = "".join(f'<th align="left" bgcolor="{HEADER_BG}">{html.escape(c)}</th>' for c in df.columns)
+    look, frame = look or {}, df.head(max_rows)
+    whole = look.get("table", {})
+    stripes = {**TABLE_LOOK["stripes"], **look.get("stripes", {})}
+    pattern, last = {**TABLE_LOOK["table"], **whole}["borders"], (frame.height, len(df.columns) - 1)
+
+    def cell(tag: str, text: str, align: str, part: str, r: int, c: int) -> str:
+        striped = part == "body" and r % 2 == 0
+        own = {**whole, **look.get(part, {})}
+        keys = set(own) | ({"fill"} if striped and "fill" in look.get("stripes", {}) else set())
+        css = {}
+        if keys:
+            layers = [TABLE_LOOK["table"], TABLE_LOOK[part], whole, look.get(part, {})]
+            layers += [stripes] if striped and stripes["fill"] != "none" else []
+            css = _css(layers, _drawn(pattern, r == 0, r == last[0], c == 0, c == last[1]))
+            css.setdefault("background-color", "#ffffff")  # (no fill: the rows' white)
+        wanted = {name for key in keys for name in _WRITES.get(key, ())}
+        css = {k: v for k, v in css.items() if k in wanted}
+        attrs = f' align="{css.get("text-align", align)}"'
+        if tag == "th":
+            attrs += f' bgcolor="{css.get("background-color", HEADER_BG)}"'
+        if css:
+            attrs += f' style="{";".join(f"{k}:{v}" for k, v in css.items())}"'
+        return f'<{tag}{attrs}>{html.escape(_cased(text, own.get("case")))}</{tag}>'
+
+    head = "".join(cell("th", name, "left", "header", 0, c) for c, name in enumerate(df.columns))
     rows = []
-    for i, row in enumerate(df.head(max_rows).iter_rows()):
-        bg = STRIPE if i % 2 else "#ffffff"
-        cells = []
-        for value in row:
-            text, align = _cell(value)
-            cells.append(f'<td align="{align}">{html.escape(text)}</td>')
-        rows.append(f'<tr bgcolor="{bg}">{"".join(cells)}</tr>')
+    for r, row in enumerate(frame.iter_rows(), 1):
+        bg = stripes["fill"].lower() if r % 2 == 0 and stripes["fill"] != "none" else "#ffffff"
+        cells = "".join(cell("td", *_cell(value), "body", r, c) for c, value in enumerate(row))
+        rows.append(f'<tr bgcolor="{bg}">{cells}</tr>')
     note = ""
     if total > min(max_rows, df.height):
         note = (f'<p style="font-family:{FONT};font-size:12px;color:{MUTED};margin:6px 0 0;">'
                 f"Showing {min(max_rows, df.height):,} of {total:,} rows.</p>")
-    return (f'<table cellpadding="0" cellspacing="0" border="0" data-taskloom-table><tr>{head}</tr>'
+    attrs = (' width="100%"' if whole.get("width") == "full" else "") + (
+        ' align="center"' if whole.get("position") == "center" else "")
+    return (f'<table cellpadding="0" cellspacing="0" border="0" data-taskloom-table{attrs}><tr>{head}</tr>'
             f'{"".join(rows)}</table>{note}')
 
 
@@ -123,6 +144,14 @@ FONTS = {"Arial": FONT, "Verdana": "Verdana, Geneva, sans-serif", "Tahoma": "Tah
          "Times New Roman": "'Times New Roman', Times, serif", "Courier New": "'Courier New', Courier, monospace"}
 SIDES = ("top", "right", "bottom", "left")
 LINES = {"none": "none", "underline": "underline", "strikethrough": "line-through"}
+# The CSS properties a look setting writes (case, width and position: none; html_table does them).
+_WRITES = {"fill": ("background-color",), "color": ("color",), "font": ("font-family",), "size": ("font-size",),
+           "bold": ("font-weight",), "italic": ("font-style",), "line": ("text-decoration",),
+           "letter_spacing": ("letter-spacing",), "line_height": ("line-height", "mso-line-height-rule"),
+           "align": ("text-align",), "valign": ("vertical-align",),
+           **{f"padding_{side}": (f"padding-{side}",) for side in SIDES},
+           **{f"border_{side}": (f"border-{side}",) for side in SIDES},
+           **dict.fromkeys(("border", "borders"), tuple(f"border-{side}" for side in SIDES))}
 NBSP = "\xa0"
 MARKS = {"1,234.56": str.maketrans({}), "1.234,56": str.maketrans(",.", ".,"),
          "1 234,56": str.maketrans(",.", NBSP + ",")}
@@ -273,13 +302,18 @@ def _negative(value, column: dict) -> bool:
         and shown_number(value, column) < 0
 
 
+def _cased(text: str, case: str | None) -> str:
+    """text in a look's case: UPPERCASE, lowercase, Capitalize Each Word, or as typed."""
+    if case in ("upper", "lower"):
+        return getattr(text, case)()
+    if case == "capitalize":
+        return re.sub(r"\S+", lambda m: m.group().capitalize(), text)
+    return text
+
+
 def _content(text: str, look: dict) -> str:
     """A cell's text in its case, kept on one line or wrapped at its line breaks, escaped."""
-    case = look.get("case")
-    if case in ("upper", "lower"):
-        text = getattr(text, case)()
-    elif case == "capitalize":
-        text = re.sub(r"\S+", lambda m: m.group().capitalize(), text)
+    text = _cased(text, look.get("case"))
     if look.get("wrap") == "one_line":
         text = NBSP.join(text.splitlines()).replace(" ", NBSP)
     return html.escape(text).replace("\r\n", "\n").replace("\n", "<br>").replace(NBSP, "&nbsp;")
@@ -290,8 +324,13 @@ def _border_css(border) -> str:
 
 
 def _style(layers: list[dict], drawn: tuple) -> str:
-    """A cell's style attribute: its layers merged, the weakest first; `drawn`: the sides the borders pattern draws,
-    which a layer's border sets (a layer's border_<side> sets that side, drawn or not)."""
+    """A cell's style attribute: its _css."""
+    return ";".join(f"{k}:{v}" for k, v in _css(layers, drawn).items())
+
+
+def _css(layers: list[dict], drawn: tuple) -> dict:
+    """A cell's CSS, {property: value}: its layers merged, the weakest first; `drawn`: the sides the borders pattern
+    draws, which a layer's border sets (a layer's border_<side> sets that side, drawn or not)."""
     look, sides = {}, dict.fromkeys(SIDES, "none")
     for layer in layers:
         look.update(layer)
@@ -308,7 +347,7 @@ def _style(layers: list[dict], drawn: tuple) -> str:
     css.update({"text-align": look["align"], "vertical-align": look["valign"]})
     css.update({f"padding-{side}": f"{look[f'padding_{side}']}px" for side in SIDES})
     css.update({f"border-{side}": sides[side] for side in SIDES})
-    return ";".join(f"{k}:{v}" for k, v in css.items())
+    return css
 
 
 def _drawn(pattern: str, top: bool, bottom: bool, left: bool, right: bool) -> tuple:
