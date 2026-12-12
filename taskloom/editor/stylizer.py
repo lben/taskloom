@@ -1,7 +1,7 @@
-"""The Table Stylizer's Properties (TS-2 to TS-4, TS-10, TS-13 to TS-15): its live sample, its Table settings, its
-Columns list, its totals rows, its Rules list, the open rule's editor and its Rows. Every change writes the block's
-settings through Properties (one step of Undo) and builds Properties again, so the sample and the lists show the flow
-as it is."""
+"""The Table Stylizer's Properties (TS-2 to TS-4, TS-10, TS-13 to TS-16): its live sample, its Table settings, its
+Columns list, its totals rows, its Rules list, the open rule's editor (a colour scale's too) and its Rows. Every change
+writes the block's settings through Properties (one step of Undo) and builds Properties again, so the sample and the
+lists show the flow as it is."""
 
 from __future__ import annotations
 
@@ -16,7 +16,8 @@ from pathlib import Path
 
 import polars as pl
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPalette, QPen, QPixmap, QTextOption, QTextTable
+from PySide6.QtGui import (QColor, QFont, QIcon, QLinearGradient, QPainter, QPalette, QPen, QPixmap, QTextOption,
+                           QTextTable)
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QApplication, QCheckBox, QColorDialog, QComboBox,
                                QDoubleSpinBox, QFormLayout, QFrame, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
                                QLineEdit, QListWidget, QListWidgetItem, QMenu, QPushButton, QRadioButton, QSpinBox,
@@ -43,7 +44,12 @@ SWATCHES = [("Green", "#c6efce"), ("Amber", "#ffeb9c"), ("Red", "#ffc7ce"), ("Bl
             ("White", "#ffffff"), ("Ink", INK), ("Grey line", LINE), ("Stripe grey", STRIPE),
             ("Header blue", HEADER_BG), ("Dark green", "#006100"), ("Dark amber", "#9c5700"), ("Dark red", "#9c0006")]
 KINDS = {"above": "Above", "below": "Below", "between": "Between", "equal_to": "Equal to", "is_empty": "Is empty",
-         "is_not_empty": "Is not empty", "is_one_of": "Is one of", "sql": "Write the condition yourself"}
+         "is_not_empty": "Is not empty", "is_one_of": "Is one of", "sql": "Write the condition yourself",
+         block.SCALE: "Colour scale"}
+SCALE_NAMES = dict(zip(block.EXCEL_SCALE, ("red", "yellow", "green")))  # (another colour reads its #rrggbb)
+PLACES = {"low": ("Lowest:", "the lowest value", "lowest"), "mid": ("Middle:", "the median", "median"),
+          "high": ("Highest:", "the highest value", "highest")}  # a colour scale's: (row, from the data, in its item)
+TYPED = "a number"
 FORMATS = {None: "Taskloom's own", "general": "General", "number": "Number", "currency": "Currency",
            "percent": "Percent", "date": "Date", "text": "Text", "custom": "Custom"}
 BORDERS = {"grid": "Grid", "rows": "Lines between rows", "outside": "Outside only", "none": "None"}
@@ -66,6 +72,27 @@ def _swatch(colour) -> QIcon:
     pixmap = QPixmap(14, 14)
     pixmap.fill(QColor(colour) if isinstance(colour, str) and colour not in ("", "none") else Qt.transparent)
     return QIcon(pixmap)
+
+
+def _scale_strip(colours: list[str], width: int = 300, height: int = 14) -> QPixmap:
+    """A colour scale as a strip, its colours evenly apart (the cells are blended by their numbers)."""
+    pixmap = QPixmap(width, height)
+    gradient = QLinearGradient(0, 0, width, 0)
+    for k, colour in enumerate(colours):
+        gradient.setColorAt(k / (len(colours) - 1), QColor(colour))
+    painter = QPainter(pixmap)
+    painter.fillRect(pixmap.rect(), gradient)
+    painter.setPen(QPen(QColor("#808080"), 1))
+    painter.drawRect(0, 0, width - 1, height - 1)
+    painter.end()
+    return pixmap
+
+
+def _rule_icon(rule: dict) -> QIcon:
+    """A rule's swatch in the list: its fill, or a colour scale's colours."""
+    if rule.get("kind") == block.SCALE and rule.get("colours"):
+        return QIcon(_scale_strip(rule["colours"], 14, 14))
+    return _swatch(rule.get("fill"))
 
 
 def _align_icon(where: str) -> QIcon:
@@ -217,6 +244,8 @@ def sentence(rule: dict, columns: dict) -> str:
         return f"{col} {KINDS[kind].lower()}"
     if kind == "is_one_of":
         return f"{col} is one of {', '.join(value_text(v, first) for v in rule.get('values') or [])}"
+    if kind == block.SCALE:
+        return f"{col}: colour scale, " + " → ".join(SCALE_NAMES.get(c.lower(), c) for c in rule.get("colours") or [])
     return f"{col}: {rule.get('sql', '')}"
 
 
@@ -245,6 +274,19 @@ def format_summary(number: dict) -> str:
     if form == "custom":
         return f"Custom {number.get('custom', '{:,.2f}')}, {ends}"
     return FORMATS.get(form, str(form))
+
+
+def _of_kind(rule: dict, kind: str) -> dict:
+    """The rule made a rule of `kind`: a colour scale on its first column only, never the whole row, of Excel's three
+    colours unless it has its own; another kind without a scale's colours and numbers."""
+    if kind == block.SCALE:
+        rule.update(columns=(rule.get("columns") or [])[:1], colours=rule.get("colours") or list(block.EXCEL_SCALE))
+        rule.pop("row", None)
+    else:
+        for key in ("colours", *block.SCALE_PLACES):
+            rule.pop(key, None)
+    rule["kind"] = kind
+    return rule
 
 
 def check_table_lines(rule: dict) -> list[str]:
@@ -452,7 +494,8 @@ def sample_page(path: str, settings: dict) -> tuple[str, list[str], set[str], st
     if settings["rules"]:  # (checked on no rows too, as the run checks them)
         with tempfile.TemporaryDirectory() as folder:
             try:
-                marks = block._marks(frame, settings, Path(folder))
+                marks = block._marks(frame, settings, Path(folder),  # (a colour scale's ends: of the email's rows)
+                                     table.scan().head(first) if first else table.scan())
             except Failed as e:
                 said = f"{said}\n{e}".strip()
     if frame.height < written and any(r["kind"] == "sql" and block._subquery(r["sql"]) for r in settings["rules"]):
@@ -1134,9 +1177,9 @@ class StylizerEditor(QWidget):
         view = QListWidget(dragDropMode=QAbstractItemView.InternalMove)
         for i, rule in enumerate(rules):
             missing = [c for c in rule.get("columns") or [] if self.names is not None and c not in self.names]
-            text = f"⋮⋮  {sentence(rule, columns)}\n    → {effect(rule)}"  # (⋮⋮: where to drag it by)
-            item = QListWidgetItem(_swatch(rule.get("fill")), text + (f"\n    {', '.join(missing)}: {NOT_HERE}"
-                                                                      if missing else ""))
+            text = f"⋮⋮  {sentence(rule, columns)}\n    → {self._effect(rule)}"  # (⋮⋮: where to drag it by)
+            item = QListWidgetItem(_rule_icon(rule), text + (f"\n    {', '.join(missing)}: {NOT_HERE}"
+                                                             if missing else ""))
             item.setData(Qt.UserRole, i)
             view.addItem(item)
         opened = self.state.get("rule")
@@ -1151,6 +1194,25 @@ class StylizerEditor(QWidget):
         if opened is not None and opened < len(rules):
             layout.addWidget(RuleEditor(self, opened))
         return box
+
+    def _scale(self, rule: dict) -> list[tuple[decimal.Decimal, str]]:
+        """A colour scale's lowest, (middle,) highest as the email's, of the rows the table shows, each with its text in
+        the column's format; [] before a run, on a column of no numbers, or while Validate refuses the settings."""
+        name = (rule.get("columns") or [None])[0]
+        if self.shown is None or self.kinds.get(name) != "number" or "colours" not in rule or _refused(self.settings):
+            return []
+        table, first = Table(Path(self.shown)), self.settings["first_rows"]
+        points = block.scale_ends(table.scan().head(first) if first else table.scan(), rule, self.settings["columns"])
+        column = block.worked_out_column(self.settings["columns"].get(name, {}), table.schema[name])
+        return [(p, cell_text(p, column)) for p in points]
+
+    def _effect(self, rule: dict) -> str:
+        """What a rule changes, as its item in the list says: a colour scale's numbers as its column shows them."""
+        if rule.get("kind") != block.SCALE or "colours" not in rule:
+            return effect(rule)
+        said = [f"{'typed' if rule.get(key) is not None else PLACES[key][2]} {text}"
+                for key, (_, text) in zip(block.scale_places(rule), self._scale(rule))]
+        return "fill blended" + (f": {', '.join(said)}" if said else "")
 
     def _open_rule(self, i: int):
         self.state["rule"] = i
@@ -1214,12 +1276,20 @@ class RuleEditor(QGroupBox):
         columns = editor.settings["columns"]
         form = QFormLayout(self)
         names = self.rule.get("columns") or []
+        first = names[0] if names else None
         form.addRow("Column:", _line(QLabel(" or ".join(header(n, columns) for n in names), textFormat=Qt.PlainText),
                                      self._plus_column(names)))
-        form.addRow("When it is:", _combo(KINDS, self.rule.get("kind"), self._kind))
+        kinds = _combo(KINDS, self.rule.get("kind"), self._kind)
+        if editor.kinds.get(first, "number") != "number":  # (a colour scale: on a column of numbers only)
+            kinds.model().item(list(KINDS).index(block.SCALE)).setEnabled(False)
+        form.addRow("When it is:", kinds)
+        if self.rule.get("kind") == block.SCALE:
+            self._scale_rows(form, first)
+            editor.cards(form, "rules")
+            return
         self._values(form)
         form.addRow("Reads:", QLabel(f"<b>{html.escape(sentence(self.rule, columns))}</b>", wordWrap=True))
-        lines, first = check_table_lines(self.rule), names[0] if names else None
+        lines = check_table_lines(self.rule)
         if self.rule.get("kind") == "sql":
             condition = QLineEdit(str(self.rule.get("sql", "")))
             condition.editingFinished.connect(lambda: self.put("sql", condition.text().strip() or None))
@@ -1249,7 +1319,8 @@ class RuleEditor(QGroupBox):
         editor, columns = self.editor, self.editor.settings["columns"]
         offered = [n for n in (editor.names if editor.names is not None else editor._listed()) if n not in names]
         button = QToolButton(text="+ column", autoRaise=True, toolTip="A rule can look at more than one column",
-                             popupMode=QToolButton.InstantPopup, enabled=bool(offered))
+                             popupMode=QToolButton.InstantPopup,
+                             enabled=bool(offered) and self.rule.get("kind") != block.SCALE)  # (a scale: one column)
         menu = QMenu(button)
         for n in offered:  # (Qt reads one & in an item's text as a shortcut mark)
             menu.addAction(header(n, columns).replace("&", "&&")).triggered.connect(
@@ -1264,12 +1335,50 @@ class RuleEditor(QGroupBox):
     def _kind(self, kind: str):
         if kind == "sql":
             return self._edit_sql()
-        self.put("kind", kind)
+        self.editor.change("rules", lambda rules: _of_kind(rules[self.i], kind))
 
     def _edit_sql(self):
         """"Write the condition yourself", with the line the rule runs ready to edit."""
         lines = check_table_lines(self.rule)
-        self.editor.change("rules", lambda rules: rules[self.i].update(kind="sql", sql=lines[0] if lines else ""))
+        self.editor.change("rules", lambda rules: _of_kind(rules[self.i], "sql").update(sql=lines[0] if lines else ""))
+
+    def _scale_rows(self, form: QFormLayout, name: str | None):
+        """A colour scale's rows (the mockup's picture 16): 2 or 3 colours, each at the column's lowest, median or
+        highest number as shown, or at a number typed; the sentence; the colours as a strip; what it does."""
+        rule, columns = self.rule, self.editor.settings["columns"]
+        colours = rule.get("colours") or list(block.EXCEL_SCALE)
+        two, three = QRadioButton("2", checked=len(colours) == 2), QRadioButton("3", checked=len(colours) == 3)
+        two.toggled.connect(lambda on: self._colours([colours[0], colours[-1]] if on else
+                                                     [colours[0], block.EXCEL_SCALE[1], colours[-1]]))
+        form.addRow("Colours:", _line(two, three))
+        points = self.editor._scale(rule)
+        for j, key in enumerate(block.scale_places({"colours": colours})):
+            label, auto, _ = PLACES[key]
+            typed, data, colour = rule.get(key), points[j] if points else None, colours[j]
+            pick = colour_button(SCALE_NAMES.get(colour.lower(), colour), colour, lambda c, j=j: c and self._colours(
+                [*colours[:j], c, *colours[j + 1:]]), name=f"{label.removesuffix(':')} colour", none=colour)
+            start = (int(data[0]) if data[0] == data[0].to_integral_value() else float(data[0])) if data else 0
+            at = _combo({False: auto, True: TYPED}, typed is not None,
+                        lambda on, key=key, start=start: self.put(key, start if on else None))
+            box = QLineEdit(str(typed) if typed is not None else data[1] if data else "", enabled=typed is not None)
+            box.editingFinished.connect(lambda key=key, box=box: self._typed_value(key, box.text()))
+            form.addRow(label, _line(pick, at, box))
+        form.addRow("Reads:", QLabel(f"<b>{html.escape(sentence(rule, columns))}</b>", wordWrap=True))
+        strip = QLabel()
+        strip.setPixmap(_scale_strip(colours))
+        form.addRow("", strip)
+        form.addRow("", _muted(f"Each cell of {header(name or '', columns)} gets a fill blended between the colours by "
+                               "its number as shown; below the lowest it takes the lowest colour, above the highest "
+                               "the highest; an empty cell gets none. Lowest, median and highest are of the rows the "
+                               "table shows. A rule lower in the list wins over its fill."))
+
+    def _colours(self, colours: list[str]):
+        """The scale's colours (2: no middle)."""
+        def edit(rules):
+            rules[self.i]["colours"] = colours
+            if len(colours) == 2:
+                rules[self.i].pop("mid", None)
+        self.editor.change("rules", edit)
 
     def _values(self, form: QFormLayout):
         kind = self.rule.get("kind")

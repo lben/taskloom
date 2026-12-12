@@ -2,8 +2,9 @@
 
 Each setting is checked here, key by key, against a fixed list of values, so none becomes HTML or CSS of its own;
 report.styled_table writes the table over Taskloom's own look (report.TABLE_LOOK), every cell's style inline. Rules
-run as SQL conditions through Check Table's code, on the rows shown, with their values as the cells show them. Totals
-rows are worked out here over every row, from the values as the cells show them, in exact decimals."""
+run as SQL conditions through Check Table's code, on the rows shown, with their values as the cells show them; a colour
+scale blends each cell's fill here by its number as shown. Totals rows are worked out here over every row, from the
+values as the cells show them, in exact decimals."""
 
 from __future__ import annotations
 
@@ -14,6 +15,7 @@ import string
 from collections import Counter
 from contextlib import closing
 from decimal import Decimal
+from fractions import Fraction
 from pathlib import Path
 
 import duckdb
@@ -219,12 +221,25 @@ _LINES = {
     "sql": (lambda c, rule: rule["sql"], ("sql",)),
 }
 _CHANGES = ("fill", "color", "bold", "italic", "line")  # what a rule changes on a cell
-_RULE = {"columns": lambda v: _names(v, least=1), "row": _bool, "kind": _one_of(*_LINES),
+SCALE = "colour_scale"  # the kind that is no condition: a colour scale blends its column's fills (TS-16)
+EXCEL_SCALE = ("#f8696b", "#ffeb84", "#63be7b")  # Excel's red, yellow and green
+SCALE_PLACES = ("low", "mid", "high")
+_NEEDS = {**{kind: needs for kind, (_, needs) in _LINES.items()}, SCALE: ("colours",)}  # the values each kind needs
+
+
+def _scale_colours(v):
+    if not (isinstance(v, list) and 2 <= len(v) <= 3):
+        return f"{v!r} is not a list of 2 or 3 colours"
+    return next((why for why in map(_colour, v) if why), None)
+
+
+_RULE = {"columns": lambda v: _names(v, least=1), "row": _bool, "kind": _one_of(*_LINES, SCALE),
          "a": lambda v: None if _is_number(v) or isinstance(v, str) else f"{v!r} is not a number or a text",
          "a_in": _bool, "b": lambda v: None if _is_number(v) else f"{v!r} is not a number", "b_in": _bool,
          "values": lambda v: None if isinstance(v, list) and v and all(_is_number(x) or isinstance(x, str) for x in v)
          else f"{v!r} is not a list of numbers or texts, at least one",
-         "sql": _text, **{key: _LOOK[key] for key in _CHANGES}}
+         "sql": _text, **{key: _LOOK[key] for key in _CHANGES}, "colours": _scale_colours,
+         **{key: lambda v: None if v is None or _is_number(v) else f"{v!r} is not a number" for key in SCALE_PLACES}}
 
 
 def _rule_problems(rule) -> list[str]:
@@ -232,11 +247,13 @@ def _rule_problems(rule) -> list[str]:
     if found:
         return found
     found = [f"{key}: missing" for key in ("columns", "kind") if key not in rule]
-    needs = _LINES[rule["kind"]][1] if "kind" in rule else ()
+    needs = _NEEDS[rule["kind"]] if "kind" in rule else ()
     found += [f"{key}: missing" for key in needs if key not in rule]
     if found:
         return found
     kind = rule["kind"]
+    if kind == SCALE:
+        return _scale_problems(rule)
     if kind in ("above", "below", "between"):
         found = [f"{key}: {rule[key]!r} is not a number" for key in needs if not _is_number(rule[key])]
         if kind == "between" and not found and rule["a"] > rule["b"]:
@@ -251,6 +268,20 @@ def _rule_problems(rule) -> list[str]:
     elif kind == "sql" and _statements(rule["sql"]) > 1:
         found.append("sql: DuckDB reads it as more than one statement: a condition is one expression, with no ; "
                      "ending it")
+    return found
+
+
+def _scale_problems(rule: dict) -> list[str]:
+    """What a colour scale cannot run with, rather than guess: it fills each cell of one column by that cell's number,
+    its typed lowest not above its typed highest, its typed middle between them."""
+    found = ["columns: a colour scale is on one column: write one"] if len(rule["columns"]) > 1 else []
+    if rule.get("row"):
+        found.append("row: a colour scale fills each cell by its own number, never the whole row")
+    low, mid, high = (rule.get(key) for key in SCALE_PLACES)
+    if low is not None and high is not None and low > high:
+        found.append(f"low ({low!r}) is above high ({high!r})")
+    if mid is not None and (low is not None and mid < low or high is not None and mid > high):
+        found.append(f"mid ({mid!r}) is outside the typed low and high")
     return found
 
 
@@ -285,8 +316,9 @@ def _where(n: int, rule: dict) -> str:
 
 def rule_results(shown: pl.DataFrame, rules: list[dict], workdir: Path) -> list[dict]:
     """For each rule, {column: the rows (from 0) whose value there meets it}, as DuckDB works it out on the rows'
-    values (`shown`, written to a Parquet file in `workdir`), with Check Table's conditions. A rule sees only its
-    table: the values loaded, DuckDB reads and writes no file and no network, its configuration locked."""
+    values (`shown`, written to a Parquet file in `workdir`), with Check Table's conditions (a colour scale, no
+    condition: {}). A rule sees only its table: the values loaded, DuckDB reads and writes no file and no network, its
+    configuration locked."""
     if ROW in shown.columns:
         raise Failed(f"the table has a column named {ROW}, the name DuckDB gives a row's number in the table's file, "
                      "by which the rules number the rows: rename it first (e.g. in a DuckDB SQL block)")
@@ -299,7 +331,7 @@ def rule_results(shown: pl.DataFrame, rules: list[dict], workdir: Path) -> list[
         con.execute("SET enable_external_access = false; SET lock_configuration = true")
         for n, rule in enumerate(rules, 1):
             met = {}
-            for column in rule["columns"]:
+            for column in rule["columns"] if rule["kind"] != SCALE else ():
                 line = _LINES[rule["kind"]][0](_q(column), rule)
                 try:
                     found = con.execute(_query(line)).fetchall()
@@ -325,16 +357,89 @@ def shown_values(frame: pl.DataFrame, columns: dict) -> pl.DataFrame:
     return frame.with_columns(shown)
 
 
-def _marks(frame: pl.DataFrame, settings: dict, workdir: Path) -> dict:
-    """{(row, column): what the rules met there change}, the lower rule winning; a whole-row rule's on every cell."""
+def _marks(frame: pl.DataFrame, settings: dict, workdir: Path, every: pl.LazyFrame | None = None) -> dict:
+    """{(row, column): what the rules met there change}, the lower rule winning; a whole-row rule's on every cell; a
+    colour scale's fill on each cell of its column holding a number, its ends and middle of `every`, the rows the table
+    shows (None: `frame`'s)."""
     marks, rules = {}, settings["rules"]
-    for rule, met in zip(rules, rule_results(shown_values(frame, settings["columns"]), rules, workdir)):
+    results = rule_results(shown_values(frame, settings["columns"]), rules, workdir)
+    for n, (rule, met) in enumerate(zip(rules, results), 1):
+        if rule["kind"] == SCALE:
+            for row, fill in _scale_fills(n, rule, frame, settings["columns"], every).items():
+                marks.setdefault((row, rule["columns"][0]), {})["fill"] = fill
+            continue
         look = {key: rule[key] for key in _CHANGES if key in rule}
         for column, rows in met.items():
             for row in rows:
                 for name in frame.columns if rule.get("row") else [column]:
                     marks.setdefault((row, name), {}).update(look)
     return marks
+
+
+# --- colour scales (TS-16) -------------------------------------------------------------------------------------------
+
+def scale_places(rule: dict) -> tuple[str, ...]:
+    """Where a colour scale's colours are: its lowest and highest, and with 3 colours its middle."""
+    return SCALE_PLACES if len(rule["colours"]) == 3 else ("low", "high")
+
+
+def scale_points(rule: dict, values: list[Decimal]) -> list[Decimal]:
+    """A colour scale's lowest, (middle,) highest, in exact decimals: each typed, else of `values` (its column's
+    numbers as shown): their lowest, median (of an even count the mean of the two middle ones) and highest; [] when
+    there are no values."""
+    def point(key):
+        if rule.get(key) is not None:
+            return Decimal(repr(rule[key]))
+        return min(values) if key == "low" else max(values) if key == "high" else _percentile(sorted(values), 50)
+
+    return [point(key) for key in scale_places(rule)] if values else []
+
+
+def scale_ends(rows: pl.LazyFrame, rule: dict, columns: dict) -> list[Decimal]:
+    """A colour scale's points (scale_points) of `rows`, the rows the table shows, by its column's numbers as shown
+    (one not finite, as NaN: not counted)."""
+    name = rule["columns"][0]
+    values = _as_shown(rows.select(name).collect()[name], columns.get(name, {}), "number")[0]
+    return scale_points(rule, [v for v in values if v.is_finite()])
+
+
+def blend(colours: list[str], points: list[Decimal], v: Decimal) -> str:
+    """The fill a colour scale gives the number v: at or below its lowest point the lowest colour, at or above its
+    highest the highest (every number the same: the lowest); else blended in RGB between the colours of the points
+    around it (at or below the middle, the lowest and the middle), each channel rounded half up; #rrggbb."""
+    if v <= points[0] or v >= points[-1]:
+        return (colours[0] if v <= points[0] else colours[-1]).lower()
+    i = 0 if len(points) == 2 or v <= points[1] else 1
+    t = Fraction(v - points[i]) / Fraction(points[i + 1] - points[i])
+    a, b = ([int(c[k:k + 2], 16) for k in (1, 3, 5)] for c in colours[i:i + 2])
+    return "#" + "".join(f"{math.floor(x + (y - x) * t + Fraction(1, 2)):02x}" for x, y in zip(a, b))
+
+
+def _scale_fills(n: int, rule: dict, frame: pl.DataFrame, columns: dict, every: pl.LazyFrame | None) -> dict:
+    """{row: its fill} of a colour scale (rule n) on the cells of `frame` whose number shows (an empty cell, or one not
+    finite: none), its points of `every`, the rows the table shows (None: of `frame`)."""
+    name = rule["columns"][0]
+    kind = column_kind(frame.schema[name])
+    if kind != "number":
+        raise Failed(f"{_where(n, rule)} on {_q(name)}: a colour scale blends numbers, and this column holds {kind}: "
+                     "pick a column of numbers, or make it one first (e.g. in a DuckDB SQL block)")
+    column = columns.get(name, {})
+    points = scale_ends(frame.lazy() if every is None else every, rule, columns)
+    shown = [None if v is None else shown_number(v, column) for v in frame[name].to_list()]
+    return {row: blend(rule["colours"], points, v) for row, v in enumerate(shown)
+            if points and v is not None and v.is_finite()}
+
+
+def worked_out_column(column: dict, dtype, count: bool = False) -> dict:
+    """The settings a number worked out of a column's values shows by (a total; a colour scale's lowest, median and
+    highest): a count's, a whole number (the column's thousands and marks kept); else the column's, a column of whole
+    numbers with no format set showing a whole number."""
+    number = column.get("number", {})
+    if count:
+        return {"number": {key: number[key] for key in ("thousands", "marks") if key in number}}
+    if dtype.is_integer() and "format" not in number:
+        return {**column, "number": {**number, "decimals": 0}}
+    return column
 
 
 # --- totals rows (TS-15) --------------------------------------------------------------------------------------------
@@ -442,18 +547,14 @@ def totals_texts(table, settings: dict, shown: list[str]) -> list[list[str]]:
             if "metric" not in cell:
                 cells.append(cell.get("text", ""))
                 continue
-            kind, number = column_kind(frame.schema[name]), column.get("number", {})
+            kind = column_kind(frame.schema[name])
             if cell["metric"] not in METRICS[kind]:
                 raise Failed(f"Totals rows: row {k}, {name}: {cell['metric']} is not a metric of a {kind} column "
                              f"(its metrics: {', '.join(METRICS[kind])})")
             if name not in found:
                 found[name] = _as_shown(frame[name], column, kind)
             value = _metric(cell, *found[name])
-            if cell["metric"] in COUNTS:
-                column = {"number": {key: number[key] for key in ("thousands", "marks") if key in number}}
-            elif frame.schema[name].is_integer() and "format" not in number:
-                column = {**column, "number": {**number, "decimals": 0}}
-            cells.append(cell_text(value, column))
+            cells.append(cell_text(value, worked_out_column(column, frame.schema[name], cell["metric"] in COUNTS)))
         texts.append(cells)
     return texts
 
@@ -508,7 +609,8 @@ class TableStylizer(Block):
             "The columns' order, by their names in the data; columns left out follow in the table's order."),
             examples=["[region, total]"]),
         "rules": fields.Field(default=[], help=(
-            "Rules that style cells or whole rows whose values meet a condition; the lower rule wins."),
+            "Rules that style cells or whole rows whose values meet a condition, or fill a number column's cells on "
+            "a colour scale of 2 or 3 colours; the lower rule wins."),
             examples=["[{columns: [total], kind: above, a: 100, fill: '#c6efce'}]"]),
         "first_rows": _FIRST_ROWS,
         "empty_text": _EMPTY_TEXT,
