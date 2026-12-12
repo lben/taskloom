@@ -1,13 +1,15 @@
-"""The PC's calls to Taskloom on a server about its cards (stage 6): each runs `env TASKLOOM_HOME=<home> <command>
-<sub-command>` there over SSH with one JSON object on its standard input (the key and the cards go only so, never in
-an argument) and reads the one JSON line it answers. `command` and `home`: the connection's keeper entry, else the
-Settings defaults."""
+"""The PC's calls to Taskloom on a server about its cards (stage 6) and its Table look (TS-17): each runs
+`env TASKLOOM_HOME=<home> <command> <sub-command>` there over SSH with one JSON object on its standard input (the key
+and the cards go only so, never in an argument) and reads the one JSON line it answers. `command` and `home`: the
+connection's keeper entry, else the Settings defaults (where)."""
 
 from __future__ import annotations
 
 import json
 
 from . import ssh
+
+COMMAND, FOLDER = "~/taskloom/taskloom", "~/.taskloom"  # (a server not in the keeper setting: Settings' defaults)
 
 
 class Refused(RuntimeError):
@@ -16,6 +18,32 @@ class Refused(RuntimeError):
     def __init__(self, why: str, message: str):
         super().__init__(message)
         self.why = why
+
+
+def where(home, name: str) -> tuple[str, str]:
+    """(command, folder) of Taskloom on the server of the connection `name`: its keeper entry's in the PC's Settings
+    (`home`), else Settings' defaults."""
+    entry = next((e for e in home.settings()["keeper"] or []
+                  if isinstance(e, dict) and e.get("connection") == name), {})
+    return entry.get("command") or COMMAND, entry.get("home") or FOLDER
+
+
+def version(session, command: str) -> str:
+    """The version Taskloom on the server says it is (`--version`), e.g. 0.46.1; "" when it does not say."""
+    code, out, _ = session.run(f"{command} --version")
+    words = out.split()
+    return words[1] if code == 0 and len(words) == 2 and words[0] == "taskloom" else ""
+
+
+def look_status(session, command: str, home: str) -> dict:
+    """{"ok": true, "look": the Table look kept in the server's Taskloom folder ({}: none of its own; null: one
+    Taskloom refuses)}."""
+    return _call(session, command, home, "look status", {})
+
+
+def send_look(session, command: str, home: str, look: dict) -> dict:
+    """`look` ({}: Taskloom's own) kept in the server's Taskloom folder: its look_status after."""
+    return _call(session, command, home, "look receive", {"look": look})
 
 
 def status(session, command: str, home: str) -> dict:

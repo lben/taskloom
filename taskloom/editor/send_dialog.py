@@ -1,25 +1,30 @@
 """Send to server… in Tools > Credentials (SV-7, SV-11): the cards you tick, with the cards they use, go over a
 server's SSH connection into its encrypted file of cards (taskloom/server_cards.py runs Taskloom there; the key and the
 values go only on its standard input). The PC keeps each server's key (credentials.server_key) once the server has
-taken it. Neither the key nor a value ever shows, unless you open the key's eye."""
+taken it. Neither the key nor a value ever shows, unless you open the key's eye.
+
+Send to server… in Settings > Table look (TS-17) sends this computer's saved table look the same way, into the
+Taskloom folder of each server ticked."""
 
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QFrame,
-                               QHBoxLayout, QLabel, QLineEdit, QMessageBox, QScrollArea, QToolButton, QVBoxLayout,
-                               QWidget)
+from PySide6.QtGui import QColor
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox,
+                               QFormLayout, QFrame, QHBoxLayout, QLabel, QLineEdit, QMessageBox, QScrollArea,
+                               QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
 from .. import credentials as C
 from .. import server_cards, ssh
+from ..scheduler import version_tuple
 from .canvas import STATUS_COLORS
 from .credentials_window import EYE, EYE_OFF, _icon, _muted
 from .dialogs import answered
+from .stylizer import _in_background
 
 NO_CARDS_YET, LOCKED, UNLOCKED, NOT_RUNNING = ("No cards yet: choose its key", "Locked: the key is needed", "Unlocked",
                                                "Scheduler not running")
 SCHEDULER = {"none": NOT_RUNNING, "locked": LOCKED, "unlocked": UNLOCKED}  # (as the server says it)
-COMMAND, FOLDER = "~/taskloom/taskloom", "~/.taskloom"  # (a server not in the keeper setting: Settings' defaults)
 CANNOT_REACH = "Cannot reach {name}: {why}; nothing was sent"
 
 
@@ -364,10 +369,9 @@ class SendDialog(QDialog):
         QApplication.setOverrideCursor(Qt.WaitCursor)
         session = None
         try:
-            entry = next((e for e in self.home.settings()["keeper"] or []
-                          if isinstance(e, dict) and e.get("connection") == name), {})
+            command, folder = server_cards.where(self.home, name)
             session = ssh.Session(self.home.resolve_secrets(self.servers[name]), self.home)
-            return job(session, entry.get("command") or COMMAND, entry.get("home") or FOLDER)
+            return job(session, command, folder)
         except server_cards.Refused as e:
             if e.why == "wrong-key":
                 self.wrong = True
@@ -383,3 +387,131 @@ class SendDialog(QDialog):
                 session.close()
             QApplication.restoreOverrideCursor()
         return None
+
+
+# --- Settings > Table look > Send to server… (TS-17, picture 17b) -----------------------------------------------------
+
+SAME, DIFFERENT, NOT_SENT = "Same as this computer", "Different", "Not sent yet"
+COULD_NOT, OLDER = "Could not connect: ", "Taskloom there is older than 0.47.0: update it first"
+LOOK_SINCE = (0, 47, 0)  # the first Taskloom with `taskloom look`
+LOOK_INTRO = ("Send this computer's table look to Taskloom on these servers, so the tables their runs write look the "
+              "same. Ticked at first: the ones whose look differs or that have none yet.")
+LOOK_NOTE = ("Sent over each server connection into Taskloom's folder there; its next run uses it. A Table Stylizer's "
+             "own settings still win over it.")
+
+
+def send_look(home, here: dict, parent):
+    """The Send to server window for this computer's saved table look `here`, over the SSH connections in
+    Connections; with none, or Connections refused, it says so."""
+    try:
+        servers = {name: c for name, c in home.connections().items() if c.get("kind") == "ssh"}
+    except (ValueError, OSError) as e:  # (a file of yours with a mistake)
+        QMessageBox.warning(parent, "Send to server", f"{e}\n\nIt is in {home.root}: put it right, then try again.")
+        return
+    if not servers:
+        QMessageBox.warning(parent, "Send to server", "No server in Connections: add an SSH connection to the server "
+                            "first")
+        return
+    answered(LookSendDialog(home, servers, here, parent))
+
+
+def look_state(home, name: str, connection: dict, here: dict, send: bool) -> str:
+    """The state of the table look on the server of the connection `name` against this computer's `here`, asked over
+    it as the cards are sent; when `send`, after keeping `here` there. Raises what connecting or Taskloom there
+    raised."""
+    command, folder = server_cards.where(home, name)
+    session = ssh.Session(home.resolve_secrets(connection), home)
+    try:
+        reply = (server_cards.send_look(session, command, folder, here) if send
+                 else server_cards.look_status(session, command, folder))
+    except server_cards.Refused as e:  # (a Taskloom with no `look` does not answer: its version says why)
+        if e.why == "no-answer" and () < version_tuple(server_cards.version(session, command)) < LOOK_SINCE:
+            return OLDER
+        raise
+    finally:
+        session.close()
+    there = reply.get("look")
+    return SAME if there == here else NOT_SENT if here and there == {} else DIFFERENT
+
+
+class LookSendDialog(QDialog):
+    """Each server connection of `servers` ({name: connection}) with the state of its table look, asked whenever the
+    window opens, ticked at first when it differs or has none yet; Send keeps this computer's saved look `here` on the
+    ticked ones. The servers are asked one after another off the GUI thread (one at a time: a server new to this PC
+    has its host key written to its known_hosts), each row showing its answer as it comes."""
+
+    def __init__(self, home, servers: dict, here: dict, parent=None):
+        super().__init__(parent)
+        self.home, self.servers, self.here, self.busy = home, servers, here, False
+        self.setWindowTitle("Send to server")
+        layout = QVBoxLayout(self)
+        layout.addWidget(QLabel(LOOK_INTRO, wordWrap=True))
+        self.table = QTableWidget(len(servers), 2)
+        self.table.setHorizontalHeaderLabels(["Server connection", "Its table look"])
+        self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.verticalHeader().hide()
+        self.table.setSelectionMode(QAbstractItemView.NoSelection)
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.setFocusPolicy(Qt.NoFocus)
+        for r, name in enumerate(servers):
+            tick = QTableWidgetItem(name)
+            tick.setCheckState(Qt.Unchecked)
+            self.table.setItem(r, 0, tick)
+            self.table.setItem(r, 1, QTableWidgetItem())
+        self.table.setColumnWidth(0, 160)
+        layout.addWidget(self.table)
+        layout.addWidget(_muted(QLabel(LOOK_NOTE, wordWrap=True)))
+        buttons = QDialogButtonBox(QDialogButtonBox.Cancel)
+        self.send = buttons.addButton("Send", QDialogButtonBox.ActionRole)
+        self.send.clicked.connect(self._send)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+        self.send.setDefault(True)
+        self.table.itemChanged.connect(lambda _: self._can_send())
+        self.resize(600, 380)
+        rows = list(range(len(servers)))
+        for r in rows:
+            self._waiting(r, "Asking…")
+        self._each(rows, False)
+
+    def _ticked(self) -> list[int]:
+        return [r for r in range(self.table.rowCount()) if self.table.item(r, 0).checkState() == Qt.Checked]
+
+    def _can_send(self):
+        self.send.setEnabled(not self.busy and bool(self._ticked()))
+
+    def _waiting(self, r: int, text: str):
+        """Row r while its server is asked: its tick cannot be clicked."""
+        self.table.item(r, 0).setFlags(Qt.ItemIsUserCheckable)
+        said = self.table.item(r, 1)
+        said.setText(text)
+        said.setData(Qt.ForegroundRole, None)
+
+    def _show(self, r: int, state: str):
+        """Row r says `state`, ticked when its look differs or it has none yet; an older Taskloom cannot be ticked."""
+        can = state != OLDER
+        tick, said = self.table.item(r, 0), self.table.item(r, 1)
+        tick.setFlags((Qt.ItemIsUserCheckable | Qt.ItemIsEnabled) if can else Qt.ItemIsUserCheckable)
+        tick.setCheckState(Qt.Checked if state in (DIFFERENT, NOT_SENT) else Qt.Unchecked)
+        said.setText(state)
+        said.setFlags(Qt.ItemIsEnabled if can else Qt.NoItemFlags)
+        said.setData(Qt.ForegroundRole, QColor(STATUS_COLORS["failed"]) if state.startswith(COULD_NOT) else None)
+
+    def _each(self, rows: list[int], send: bool):
+        """The servers of `rows` asked (`send`: sent the look), one after another; Send waits until all answered."""
+        self.busy = bool(rows)
+        self._can_send()
+        if rows:
+            r, name = rows[0], self.table.item(rows[0], 0).text()
+            _in_background(self, lambda: look_state(self.home, name, self.servers[name], self.here, send),
+                           lambda state: self._answered(r, state, rows[1:], send))
+
+    def _answered(self, r: int, state, rest: list[int], send: bool):
+        self._show(r, state if isinstance(state, str) else COULD_NOT + _why(state))
+        self._each(rest, send)
+
+    def _send(self):
+        rows = self._ticked()
+        for r in rows:
+            self._waiting(r, "Sending…")
+        self._each(rows, True)

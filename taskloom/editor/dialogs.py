@@ -858,8 +858,8 @@ class SettingsDialog(QDialog):
 
     def _edit_look(self):
         """Table look: Edit…: the window on the look as it is here; what its OK leaves, Save writes."""
-        window = LookWindow(self.table_look, self.look_problem, self.parentWidget())  # (not among Settings' own
-        # widgets while it waits to be deleted)
+        window = LookWindow(self.home, self.table_look, self.look_problem,
+                            self.parentWidget())  # (not among Settings' own widgets while it waits to be deleted)
         if answered(window):
             self.table_look, self.look_problem, self.look_edited = window.look(), "", True
 

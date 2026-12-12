@@ -601,6 +601,45 @@ def _scheduler_state(home: Home) -> str:
     return "locked" if beat.strip().endswith(" locked") else "unlocked"
 
 
+def cmd_look_server(args, home: Home) -> int:
+    """taskloom look status | receive, run on a server by the PC over SSH (Table look → Send to server…, TS-17): one
+    JSON object on stdin, one JSON line on stdout: {"ok": true, "look": the Table look kept in this Taskloom folder ({}:
+    none of its own; null: one this Taskloom refuses)}. receive first keeps the look given ({"look": {...}}; {}:
+    Taskloom's own). Exit 0: done; 2: bad input, also said as `error: <message>` on stderr."""
+    import yaml
+
+    from .blocks.stylizer import LOOK_FILE, look_problems, table_look
+    from .config import _write_whole
+
+    try:
+        try:
+            given = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+        except ValueError:
+            raise ValueError("what came on standard input is not one JSON object") from None
+        if args.look_command == "receive":
+            look = given.get("look") if isinstance(given, dict) else None
+            if not isinstance(look, dict):
+                raise ValueError("what came on standard input has no look")
+            problems = look_problems(look)
+            if problems:
+                raise ValueError("the look sent: " + "; ".join(problems))
+            if look:
+                home.root.mkdir(parents=True, exist_ok=True)
+                _write_whole(home.root / LOOK_FILE, yaml.safe_dump(look, sort_keys=False, allow_unicode=True))
+            else:  # (Taskloom's own look)
+                (home.root / LOOK_FILE).unlink(missing_ok=True)
+    except ValueError as e:
+        print(json.dumps({"ok": False, "why": "bad-input", "message": str(e)}))
+        print(f"error: {e}", file=sys.stderr)
+        return EXIT_INVALID
+    try:
+        kept = table_look(home)
+    except ValueError:  # (not a look of this computer's: Send replaces it)
+        kept = None
+    print(json.dumps({"ok": True, "look": kept}))
+    return EXIT_OK
+
+
 def cmd_scheduler(args, home: Home) -> int:
     from . import scheduler
 
@@ -784,6 +823,12 @@ def main(argv=None) -> int:
         s = secret_sub.add_parser(name, help=f"on a server, run by the PC (Send to server…): {what}; reads one JSON "
                                              "object on standard input")
         s.set_defaults(func=cmd_secret_server, server_command=name)
+    p = sub.add_parser("look", help="the Table look kept in the Taskloom folder")
+    look_sub = p.add_subparsers(dest="look_command", required=True)
+    for name, what in (("status", "the table look kept here, if any"), ("receive", "keep the table look sent")):
+        look_sub.add_parser(name, help=f"on a server, run by the PC (Table look → Send to server…): {what}; reads one "
+                                       "JSON object on standard input")
+    p.set_defaults(func=cmd_look_server)
 
     args = parser.parse_args(argv)
     if args.home:  # (as TASKLOOM_HOME: also for the runs and services this process starts)

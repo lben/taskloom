@@ -16,7 +16,7 @@ import threading
 from pathlib import Path
 
 import polars as pl
-from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QEvent, QEventLoop, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import (QColor, QFont, QIcon, QLinearGradient, QPainter, QPalette, QPen, QPixmap, QTextOption,
                            QTextTable)
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QApplication, QCheckBox, QColorDialog, QComboBox,
@@ -1638,17 +1638,25 @@ def look_page(look: dict) -> str:
 
 
 class LookEditor(StylizerEditor):
-    """The Table look window's content (pictures 17 and 17c): what the look is for, Import from a file… and Reset to
-    Taskloom's look, the Stylizer's sample on the made-up table, and its style bar and More… for the whole table, the
-    header row, the body and the stripes; no columns, rules or number formats. `settings` is the look as set here,
-    in the place of a Stylizer's settings; `state`, as the Stylizer's, what the sample's clicks selected."""
+    """The Table look window's content (pictures 17 and 17c): what the look is for, Import from a file…, Reset to
+    Taskloom's look and Send to server…, the Stylizer's sample on the made-up table, and its style bar and More… for
+    the whole table, the header row, the body and the stripes; no columns, rules or number formats. `settings` is the
+    look as set here, in the place of a Stylizer's settings; `state`, as the Stylizer's, what the sample's clicks
+    selected; `saved`, the look saved in the Taskloom folder of `home` (None: one Taskloom refuses), which Send to
+    server… sends."""
     has_columns = False
 
-    def __init__(self, look: dict, problem: str = ""):
+    def __init__(self, home, look: dict, problem: str = ""):
         QWidget.__init__(self)  # (not the Stylizer's: no flow, no Properties)
+        self.home = home
+        try:
+            self.saved = block.table_look(home)
+        except (ValueError, OSError):  # (nothing to send until OK and Save in Settings replace it)
+            self.saved = None
         self.settings = {scope: copy.deepcopy(look.get(scope, {})) for scope in block.LOOK_SCOPES}
         self.look, self.numbers, self.state, self.problem = {}, set(), {"scroll": [0, 0]}, problem
         self.importing = self.imported = self.content = None
+        self.ok_after = None  # (OK pressed while importing: told, once the import ends, whether a look was taken)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         self.rebuild()
@@ -1668,8 +1676,9 @@ class LookEditor(StylizerEditor):
                            toolTip="Take the look of a table from a .css, .html, .eml or Outlook .msg file, once: "
                                    "Taskloom never reads the file again")
         reset = QPushButton("Reset to Taskloom's look", enabled=not self.importing, clicked=self._reset)
-        layout.addWidget(_line(take, reset, *([_muted(f"Importing the look of {self.importing}…")]
-                                              if self.importing else [])))
+        self.send = QPushButton("Send to server…", clicked=self._send_to_server)
+        layout.addWidget(_line(take, reset, self.send, *([_muted(f"Importing the look of {self.importing}…")]
+                                                         if self.importing else [])))
         if self.imported:
             layout.addWidget(_imported(self.imported))
         layout.addWidget(_muted(SAMPLE_NOTE))
@@ -1699,7 +1708,12 @@ class LookEditor(StylizerEditor):
         """(None here: they are Properties'.)"""
 
     def show_sample(self, only_new: bool = False) -> bool:
-        """The made-up table in the look as set; what the Stylizer refuses in it (a font typed) said in its place."""
+        """The made-up table in the look as set; what the Stylizer refuses in it (a font typed) said in its place. Send
+        to server… is offered only while the look here is the one saved."""
+        saved = not self.importing and {scope: v for scope, v in self.settings.items() if v} == self.saved
+        self.send.setEnabled(saved)
+        self.send.setToolTip("Send the table look saved on this computer to Taskloom on your servers" if saved else
+                             "It sends the table look saved on this computer: press OK, then Save in Settings, first")
         problems = block.look_problems(self.settings)
         self.said.setText(f"{NOT_RIGHT}: {'; '.join(problems)}" if problems else "")
         self.said.setVisible(bool(problems))
@@ -1723,6 +1737,11 @@ class LookEditor(StylizerEditor):
     def _reset(self):
         self.settings, self.imported = {scope: {} for scope in block.LOOK_SCOPES}, None
         self.rebuild()
+
+    def _send_to_server(self):
+        from .send_dialog import send_look  # (it imports the Settings dialog's module, which imports this one)
+
+        send_look(self.home, self.saved, self.window())
 
     def _import(self):
         """Import from a file…: the look of a table of the file picked, every scope's, as Properties' import takes it
@@ -1760,16 +1779,19 @@ class LookEditor(StylizerEditor):
             self.imported = _import_said(found, path.name, which, "Taskloom", "Cancel keeps the table look as it was.",
                                          "The table look is as it was.")
         self.rebuild()
+        if self.ok_after:
+            self.ok_after(isinstance(found, look_import.Imported))
 
 
 class LookWindow(QDialog):
     """The Table look window (picture 17), from Settings, on `look` ({scope: its settings}); look() is what its OK
-    leaves. `problem`: why the look file cannot be used (the window starts from Taskloom's own look, saying so)."""
+    leaves. `problem`: why the look file cannot be used (the window starts from Taskloom's own look, saying so).
+    `home`: the Taskloom folder, whose saved look Send to server… sends."""
 
-    def __init__(self, look: dict, problem: str = "", parent=None):
+    def __init__(self, home, look: dict, problem: str = "", parent=None):
         super().__init__(parent)
         self.setWindowTitle("Table look")
-        self.editor = LookEditor(look, problem)
+        self.editor = LookEditor(home, look, problem)
         scroll = QScrollArea(widgetResizable=True, frameShape=QFrame.NoFrame)
         scroll.setWidget(self.editor)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
@@ -1781,6 +1803,15 @@ class LookWindow(QDialog):
         self.resize(780, 720)
 
     def _ok(self):
+        if self.editor.importing:  # (OK keeps the look being imported: it waits until it is taken, the window working)
+            if self.editor.ok_after:  # (pressed again: the first press waits)
+                return
+            taken = QEventLoop()
+            self.editor.ok_after = lambda took: taken.exit(int(took))
+            took = taken.exec()
+            self.editor.ok_after = None
+            if not took or not self.isVisible():  # (nothing taken, the window saying why; or Cancel meanwhile)
+                return
         if not block.look_problems(self.editor.settings):  # (else the window says what is refused, and stays)
             self.accept()
 
