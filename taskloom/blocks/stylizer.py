@@ -14,7 +14,7 @@ import re
 import string
 from collections import Counter
 from contextlib import closing
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation, localcontext
 from fractions import Fraction
 from pathlib import Path
 
@@ -225,6 +225,7 @@ SCALE = "colour_scale"  # the kind that is no condition: a colour scale blends i
 EXCEL_SCALE = ("#f8696b", "#ffeb84", "#63be7b")  # Excel's red, yellow and green
 SCALE_PLACES = ("low", "mid", "high")
 _NEEDS = {**{kind: needs for kind, (_, needs) in _LINES.items()}, SCALE: ("colours",)}  # the values each kind needs
+_SCALE_KEYS = ("columns", "row", "kind", "colours", *SCALE_PLACES)  # what a colour scale holds (row: never true)
 
 
 def _scale_colours(v):
@@ -273,8 +274,11 @@ def _rule_problems(rule) -> list[str]:
 
 def _scale_problems(rule: dict) -> list[str]:
     """What a colour scale cannot run with, rather than guess: it fills each cell of one column by that cell's number,
-    its typed lowest not above its typed highest, its typed middle between them."""
-    found = ["columns: a colour scale is on one column: write one"] if len(rule["columns"]) > 1 else []
+    its typed lowest not above its typed highest, its typed middle between them; and what it would ignore: another
+    kind's setting, or a typed middle with 2 colours."""
+    found = [f"unknown setting {key!r}" for key in rule if key not in _SCALE_KEYS]
+    if len(rule["columns"]) > 1:
+        found.append("columns: a colour scale is on one column: write one")
     if rule.get("row"):
         found.append("row: a colour scale fills each cell by its own number, never the whole row")
     low, mid, high = (rule.get(key) for key in SCALE_PLACES)
@@ -282,6 +286,8 @@ def _scale_problems(rule: dict) -> list[str]:
         found.append(f"low ({low!r}) is above high ({high!r})")
     if mid is not None and (low is not None and mid < low or high is not None and mid > high):
         found.append(f"mid ({mid!r}) is outside the typed low and high")
+    if mid is not None and len(rule["colours"]) == 2:
+        found.append("mid: a scale of 2 colours has no middle: take mid away, or give it 3 colours")
     return found
 
 
@@ -405,8 +411,11 @@ def scale_ends(rows: pl.LazyFrame, rule: dict, columns: dict) -> list[Decimal]:
 
 def blend(colours: list[str], points: list[Decimal], v: Decimal) -> str:
     """The fill a colour scale gives the number v: at or below its lowest point the lowest colour, at or above its
-    highest the highest (every number the same: the lowest); else blended in RGB between the colours of the points
+    highest the highest (every number the same: the lowest); -inf the lowest colour, inf and nan the highest (past
+    every number, as DuckDB orders them), with no points too; else blended in RGB between the colours of the points
     around it (at or below the middle, the lowest and the middle), each channel rounded half up; #rrggbb."""
+    if not v.is_finite():
+        return (colours[0] if v == Decimal("-Infinity") else colours[-1]).lower()
     if v <= points[0] or v >= points[-1]:
         return (colours[0] if v <= points[0] else colours[-1]).lower()
     i = 0 if len(points) == 2 or v <= points[1] else 1
@@ -416,8 +425,9 @@ def blend(colours: list[str], points: list[Decimal], v: Decimal) -> str:
 
 
 def _scale_fills(n: int, rule: dict, frame: pl.DataFrame, columns: dict, every: pl.LazyFrame | None) -> dict:
-    """{row: its fill} of a colour scale (rule n) on the cells of `frame` whose number shows (an empty cell, or one not
-    finite: none), its points of `every`, the rows the table shows (None: of `frame`)."""
+    """{row: its fill} of a colour scale (rule n) on the cells of `frame` holding a number (an empty cell: none; nan,
+    inf and -inf their ends' colours, with no finite number too), its points of `every`, the rows the table shows
+    (None: of `frame`)."""
     name = rule["columns"][0]
     kind = column_kind(frame.schema[name])
     if kind != "number":
@@ -427,7 +437,7 @@ def _scale_fills(n: int, rule: dict, frame: pl.DataFrame, columns: dict, every: 
     points = scale_ends(frame.lazy() if every is None else every, rule, columns)
     shown = [None if v is None else shown_number(v, column) for v in frame[name].to_list()]
     return {row: blend(rule["colours"], points, v) for row, v in enumerate(shown)
-            if points and v is not None and v.is_finite()}
+            if v is not None and (points or not v.is_finite())}
 
 
 def worked_out_column(column: dict, dtype, count: bool = False) -> dict:
@@ -483,11 +493,20 @@ def _totals_problems(rows) -> list[str]:
     return found
 
 
+def _order(x):
+    """A value's place in DuckDB's order (a number's or a date's): -inf below every number, inf above, nan above them
+    all, every nan one value."""
+    nan = x != x
+    return nan, 0 if nan else x
+
+
 def _percentile(xs: list, p) -> Decimal:
-    """As Excel's PERCENTILE.INC of the sorted values `xs`: at place p x (n - 1), between the two nearest values."""
+    """As Excel's PERCENTILE.INC of the values `xs`, sorted in DuckDB's order: at place p x (n - 1), on a value that
+    value, else between the two nearest ones as DuckDB's quantile_cont (low x (1 - f) + high x f: inf and nan as
+    IEEE)."""
     h = Decimal(repr(p)) / 100 * (len(xs) - 1)
-    lo = int(h)
-    return xs[lo] if lo + 1 >= len(xs) else xs[lo] + (h - lo) * (xs[lo + 1] - xs[lo])
+    lo, f = int(h), h - int(h)
+    return xs[lo] if f == 0 else xs[lo] * (1 - f) + xs[lo + 1] * f
 
 
 def _metric(cell: dict, values: list, keys: list, empty: int):
@@ -501,14 +520,15 @@ def _metric(cell: dict, values: list, keys: list, empty: int):
         seen = Counter(keys)
         return values[keys.index(max(seen, key=seen.get))]
     if metric in ("minimum", "earliest"):
-        return min(values)
+        return min(values, key=_order)
     if metric in ("maximum", "latest", "range"):
-        return max(values) - min(values) if metric == "range" else max(values)
+        highest = max(values, key=_order)
+        return highest - min(values, key=_order) if metric == "range" else highest
     total = sum(values, Decimal(0))
     if metric in ("sum", "average"):
         return total if metric == "sum" else total / n
     if metric in ("median", "percentile"):
-        return _percentile(sorted(values), cell.get("p", 50))
+        return _percentile(sorted(values, key=_order), cell.get("p", 50))
     if n < 2:  # (of a sample, as Excel's STDEV.S and VAR.S: two values at least)
         return None
     mean = total / n
@@ -517,15 +537,16 @@ def _metric(cell: dict, values: list, keys: list, empty: int):
 
 
 def _as_shown(series: pl.Series, column: dict, kind: str) -> tuple[list, list, int]:
-    """(a column's values as its cells show them, a number as rounded or cut; what each shows; its empty cells: none,
-    or in a text column a text of no or only spaces, as the rules' "is empty")."""
+    """(a column's values as its cells show them, a number as rounded or cut; what each shows, a number by its place
+    in DuckDB's order, every nan one value; its empty cells: none, or in a text column a text of no or only spaces, as
+    the rules' "is empty")."""
     values, keys, empty = [], [], 0
     for v in series.to_list():
         if v is None or kind == "text" and isinstance(v, str) and not v.strip():
             empty += 1
         elif kind == "number":
             values.append(shown_number(v, column))
-            keys.append(values[-1])
+            keys.append(_order(values[-1]))
         else:
             values.append(v)
             keys.append(cell_text(v, column))
@@ -553,7 +574,11 @@ def totals_texts(table, settings: dict, shown: list[str]) -> list[list[str]]:
                              f"(its metrics: {', '.join(METRICS[kind])})")
             if name not in found:
                 found[name] = _as_shown(frame[name], column, kind)
-            value = _metric(cell, *found[name])
+            with localcontext() as ieee:  # (inf less inf: nan, as IEEE and DuckDB, not an error)
+                ieee.traps[InvalidOperation] = False
+                value = _metric(cell, *found[name])
+            if isinstance(value, Decimal) and not value.is_finite():  # (shown as 8a shows such a float: nan, inf)
+                value = float(value)
             cells.append(cell_text(value, worked_out_column(column, frame.schema[name], cell["metric"] in COUNTS)))
         texts.append(cells)
     return texts

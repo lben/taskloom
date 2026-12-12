@@ -280,10 +280,12 @@ def format_summary(number: dict) -> str:
 
 def _of_kind(rule: dict, kind: str) -> dict:
     """The rule made a rule of `kind`: a colour scale on its first column only, never the whole row, of Excel's three
-    colours unless it has its own; another kind without a scale's colours and numbers."""
+    colours unless it has its own, keeping nothing else (Validate refuses another kind's values or look on a scale);
+    another kind without a scale's colours and numbers."""
     if kind == block.SCALE:
-        rule.update(columns=(rule.get("columns") or [])[:1], colours=rule.get("colours") or list(block.EXCEL_SCALE))
-        rule.pop("row", None)
+        kept = {"columns": (rule.get("columns") or [])[:1], "colours": rule.get("colours") or list(block.EXCEL_SCALE)}
+        rule.clear()
+        rule.update(kept)
     else:
         for key in ("colours", *block.SCALE_PLACES):
             rule.pop(key, None)
