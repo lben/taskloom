@@ -25,6 +25,7 @@ EXAMPLES = 5  # the example rows (or values) a failing check shows
 NUMBER = r"[+-]?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?"  # as Python and SQL write numbers
 DATE, TIME = "[0-9]{4}-[0-9]{2}-[0-9]{2}", "[0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]+)?)?"
 ROW = "file_row_number"  # (DuckDB's: a row's place in the Parquet file, from 0)
+RESULTS = {"check": pl.String, "outcome": pl.String, "rows": pl.Int64, "details": pl.String}  # the results table
 # The table's summary in the run history, e.g. "table: 1,234 rows × 5 columns; results: ...": the row count this block
 # passed on in an earlier run, as Run history shows it (engine._summary, Table.summary).
 PASSED_ON = re.compile(r"(?:^|; )table: ([\d,]+) rows ×")
@@ -135,6 +136,35 @@ def _duckdb_message(error: Exception) -> str:
     return " ".join(str(error).split("\n\nLINE")[0].split())
 
 
+def condition(rule: str, met: bool) -> str:
+    """A WHERE clause true for the rows that meet `rule` (an SQL condition), or else for those that break it (false,
+    or unknown: a missing value). Check Table's conditions and the Table Stylizer's rules."""
+    return f"({rule}\n) IS {'TRUE' if met else 'NOT TRUE'}"
+
+
+def not_checkable(rule: str, error: Exception) -> str:
+    return f"{rule!r} is not a condition DuckDB can check on this table: {_duckdb_message(error)}"
+
+
+# SQL true where a value (a quoted column, or SQL reading one) is what Check Table's checks and the Table Stylizer's
+# rules look for: missing, one of a list, within a range.
+
+def missing(value: str, empty_text: bool) -> str:
+    """Null, or (empty_text) a text that is blank or only spaces; a value of another type is never blank."""
+    return f"{value} IS NULL" + (f" OR trim(CAST({value} AS VARCHAR)) = ''" if empty_text else "")
+
+
+def one_of(value: str, literals: list[str]) -> str:
+    return f"{value} IN ({', '.join(literals)})"
+
+
+def in_range(value: str, low: str | None, high: str | None, low_in: bool = True, high_in: bool = True) -> str:
+    """Above `low` and below `high` (None: no such end), or at an end included."""
+    ends = [f"{value} >{'=' * low_in} {low}"] * (low is not None) + [f"{value} <{'=' * high_in} {high}"] * (
+        high is not None)
+    return " AND ".join(ends)
+
+
 class CheckTable(Block):
     type_id = "checks.check_table"
     title = "Check Table"
@@ -146,7 +176,7 @@ class CheckTable(Block):
                    "table's file, so tables of millions of rows are fine.")
     category = "Checks"
     inputs = {"table": ports.Table()}
-    outputs = {"table": ports.Table(), "results": ports.Table()}
+    outputs = {"table": ports.Table(), "results": ports.Table(columns=tuple(RESULTS))}
     config = {
         "row_count": fields.Bool(default=False, label="Row count", help=(
             "Ticked: the table has at least At least rows and/or at most At most rows.")),
@@ -307,8 +337,7 @@ class CheckTable(Block):
                     ctx.log(f"{name}: failed: {details}", "ERROR")
                     failures.append(f"{name}: {details}")
                 rows.append((name, outcome, broken, details))
-        results = Table.from_frame(pl.DataFrame(rows, schema={"check": pl.String, "outcome": pl.String,
-                                                              "rows": pl.Int64, "details": pl.String}, orient="row"),
+        results = Table.from_frame(pl.DataFrame(rows, schema=RESULTS, orient="row"),
                                    ctx.new_path("results.parquet"))
         if failures:
             raise Failed("\n".join(failures), results=results)
@@ -379,20 +408,19 @@ class CheckTable(Block):
         most = limit * n / 100 if percent else limit
         allowed = f"at most {limit:g}% of {_rows(n)} allowed" if percent else f"at most {limit:g} allowed"
 
-        def missing(column):
-            empty = c.empty_text and _kind(self.schema[column]) == "text"
-            return f"{_q(column)} IS NULL" + (f" OR trim({_q(column)}) = ''" if empty else "")
+        def missing_in(column):
+            return missing(_q(column), c.empty_text and _kind(self.schema[column]) == "text")
 
-        counts = self._one("SELECT " + ", ".join(f"count(*) FILTER (WHERE {missing(col)})" for col in columns)
+        counts = self._one("SELECT " + ", ".join(f"count(*) FILTER (WHERE {missing_in(col)})" for col in columns)
                            + f" FROM {self.source}")
         over = [(col, k) for col, k in zip(columns, counts) if k > most]
         if not over:
             some = ", ".join(f"{col} {k:,}" for col, k in zip(columns, counts) if k)
             return True, 0, f"no column has more missing values than allowed ({allowed})" + (
                 f"; missing: {some}" if some else "")
-        details = "; ".join(f"{col}: {k:,} missing ({allowed}): {self._examples(missing(col), [col])}"
+        details = "; ".join(f"{col}: {k:,} missing ({allowed}): {self._examples(missing_in(col), [col])}"
                             for col, k in over)
-        return False, self._count([missing(col) for col, _ in over]), details
+        return False, self._count([missing_in(col) for col, _ in over]), details
 
     def _unique(self):
         columns = self.config.unique_columns
@@ -461,7 +489,7 @@ class CheckTable(Block):
         if ".." not in allowed:
             items = [item.strip() for item in allowed.split(",") if item.strip()]
             literals = [_literal(item) if has == "text" else self._bound(column, has, item) for item in items]
-            return f"{q} IN ({', '.join(literals)})", f"one of {', '.join(items)}"
+            return one_of(q, literals), f"one of {', '.join(items)}"
         ends = [end.strip() for end in allowed.split("..", 1)]
         given = [end for end in ends if end]
         if not given:
@@ -476,8 +504,7 @@ class CheckTable(Block):
         value = q if has != "text" else (f"(CASE WHEN {_reads(kind, q)} THEN TRY_CAST(trim({q}) AS "
                                          f"{'DOUBLE' if kind == 'float' else 'DATE'}) END)")  # (else not within)
         low, high = (self._bound(column, kind, end) if end else None for end in ends)
-        sql = [f"{value} >= {low}"] * bool(low) + [f"{value} <= {high}"] * bool(high)
-        return " AND ".join(sql), f"within {allowed}"
+        return in_range(value, low, high), f"within {allowed}"
 
     @staticmethod
     def _bound(column: str, kind: str, text: str) -> str:
@@ -540,11 +567,11 @@ class CheckTable(Block):
     def _conditions(self):
         wrong, right, broken, invalid = [], [], [], False
         for rule in self.config.rules:
-            where = f"({rule}\n) IS NOT TRUE"  # (false, or unknown: a missing value)
+            where = condition(rule, False)
             try:
                 n = self._count([where])
             except duckdb.Error as e:
-                wrong.append(f"{rule!r} is not a condition DuckDB can check on this table: {_duckdb_message(e)}")
+                wrong.append(not_checkable(rule, e))
                 invalid = True
                 continue
             if n:

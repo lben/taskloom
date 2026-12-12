@@ -50,6 +50,10 @@ class ports:
     class Table(Port):
         kind = "table"
 
+        def __init__(self, *args, columns: tuple[str, ...] = (), **kwargs):
+            super().__init__(*args, **kwargs)
+            self.columns = tuple(columns)  # an output's columns when the block knows them before it runs
+
 
 class fields:
     """Config field types. The editor builds the properties panel from these."""
@@ -61,6 +65,8 @@ class fields:
         template = False
         # Emptying its box in Properties is refused, coerce("") saying why, instead of setting it back to its default.
         never_empty = False
+        # Set in its block's own form in Properties (e.g. the Table Stylizer's), not on a row of its own.
+        own_panel = False
 
         def __init__(self, default=None, required: bool | None = None, help: str = "", label: str = "",
                      examples=(), only_if: dict | None = None, writes: bool = False):
@@ -89,18 +95,21 @@ class fields:
     class Int(Field):
         template = True
 
-        def __init__(self, default=None, minimum: int | None = None, **kw):
+        def __init__(self, default=None, minimum: int | None = None, maximum: int | None = None, **kw):
             super().__init__(default=default, **kw)
             self.minimum = minimum
+            self.maximum = maximum
 
         def coerce(self, value):
             if has_placeholders(value):
-                return value  # read as a whole number once its placeholders are filled in, as the block runs
+                return _placeholders_in(self, value, "whole number")
             if isinstance(value, bool) or not isinstance(value, (int, str)):
                 raise ValueError(f"expected an integer, got {value!r}")
             value = int(value)
             if self.minimum is not None and value < self.minimum:
                 raise ValueError(f"expected {self.minimum} or more, got {value}")
+            if self.maximum is not None and value > self.maximum:
+                raise ValueError(f"expected {self.maximum} or less, got {value}")
             return value
 
     class Float(Field):
@@ -108,7 +117,7 @@ class fields:
 
         def coerce(self, value):
             if has_placeholders(value):
-                return value  # read as a number once its placeholders are filled in, as the block runs
+                return _placeholders_in(self, value, "number")
             if isinstance(value, bool) or not isinstance(value, (int, float, str)):
                 raise ValueError(f"expected a number, got {value!r}")
             return float(value)
@@ -264,6 +273,14 @@ class fields:
                 result[source] = next(c for c in candidates if c not in taken)
                 taken.add(result[source])
             return result
+
+
+def _placeholders_in(field: fields.Field, value, what: str):
+    """A number setting written with placeholders: kept as written, read as a number once they are filled in as the
+    block runs; refused for a setting that takes none (template False: nothing fills them in)."""
+    if not field.template:
+        raise ValueError(f"write a {what}, not a {{{{placeholder}}}}: this setting takes none, got {value!r}")
+    return value
 
 
 def has_placeholders(value) -> bool:

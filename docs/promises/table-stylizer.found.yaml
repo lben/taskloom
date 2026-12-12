@@ -1,0 +1,154 @@
+# The bugs proving the Table Stylizer block found after its first tests, each fixed and guarded by a test since (the
+# proof PDF counts and lists them before the details; tests/test_promises_found.py checks each test exists), and where
+# it is checked more lightly.
+found:
+  - what: "A flow file holding a setting Validate refuses, written by hand (e.g. first_rows of -3, a colour that is not #rrggbb, a list where columns takes a map, or a value of a type its setting does not take: a text for a number or for true or false, a list for a choice or a colour, a text for a map), made Properties raise as the Stylizer was selected, as More… opened or as a rule opened, and it showed no form; now the form shows each setting as Validate reads it, or as written where Validate refuses it (a value of another type as unset), and the error line names it. The first fix left the wrong types raising, which the reviewer found; tests/test_table_stylizer_invalid.py::test_a_value_of_the_wrong_type_shows_in_the_form_unchanged_and_the_error_line_names_it guards them."
+    found_by: the test writer (the wrong types, the reviewer)
+    fixed_in: b4209c2 (the wrong types, 8b6fa2f)
+    guarded_by: tests/test_table_stylizer_invalid.py::test_a_setting_validate_refuses_shows_in_the_form_unchanged_and_changed_there_the_flow_is_valid
+  - what: The rows of the Stylizer's own form (Table settings, More, the open rule, Rows) showed no help card when the mouse rested on them, unlike every other row of Properties; now each shows its label, what its setting is for, and Learn more.
+    found_by: the test writer
+    fixed_in: b4209c2
+    guarded_by: tests/test_docs_help.py::test_every_row_of_every_built_in_block_shows_a_card_with_what_it_is_for_examples_and_learn_more
+  - what: A rule Equal to an empty or spaces-only text, or Is one of a list holding one, was accepted and matched empty cells, though TS-3 says an empty cell matches only "is empty"; and a cell of only spaces did not count as empty, as Check Table counts it. Now Validate and the rule form refuse such a value and say to use "is empty", which matches null, blank and spaces-only text.
+    found_by: the evidence writer
+    fixed_in: 45a827c
+    guarded_by: tests/test_table_stylizer_rules.py::test_a_run_of_a_rule_whose_value_is_an_empty_text_is_refused_and_styles_no_empty_cell
+  - what: More… took letter spacing in whole px only, though the setting takes one decimal, so 0.5 px could not be set from the sample (TS-11); now it takes one decimal.
+    found_by: the evidence writer
+    fixed_in: 45a827c
+    guarded_by: tests/test_table_stylizer_clicks.py::test_more_sets_a_letter_spacing_with_one_decimal_and_the_email_shows_it
+  - what: "A name in the order that the table lacks was left out of the Columns list, and moving a column with ▲ or ▼ dropped it from the order, though a setting for a column the table lacks is kept (TS-10, TS-14); now the list shows it as not in this table and moving keeps it."
+    found_by: the reviewer
+    fixed_in: 8b6fa2f
+    guarded_by: tests/test_table_stylizer_editor.py::test_moving_a_column_keeps_in_the_order_a_name_the_table_lacks
+  - what: "Validate accepted Only the first N rows \"{{n}}\", though the setting takes no placeholder and nothing fills one in, so the run met a text where a number goes; now a number setting that takes none refuses a placeholder, the Splitter's At most at once too (whose own check this replaces)."
+    found_by: the reviewer
+    fixed_in: 8b6fa2f
+    guarded_by: tests/test_table_stylizer_safety.py::test_validate_refuses_a_placeholder_in_only_the_first_n_rows_which_takes_none
+  - what: "Validate accepted a column's settings under a name that is not a text (e.g. 1 written unquoted); now it refuses it, naming Columns and the name."
+    found_by: the reviewer
+    fixed_in: 8b6fa2f
+    guarded_by: tests/test_table_stylizer_safety.py::test_validate_refuses_a_value_off_its_list_naming_the_setting
+  - what: "Validate accepted a custom number format Python refuses, such as {:zd} (z with d), so the run failed on Python's error; now Validate formats a sample number with it and refuses it with Python's reason."
+    found_by: the reviewer
+    fixed_in: 8b6fa2f
+    guarded_by: tests/test_table_stylizer_numbers.py::test_validate_refuses_a_custom_number_format_saying_why
+  - what: "A custom number format of f, e, g or % with no precision wrote every digit the number has ({:f} kg on 2.5 gave 2.5 kg), not Python's 6 (2.500000 kg); now it has Python's 6, still rounded half up on the number as written."
+    found_by: the reviewer
+    fixed_in: 8b6fa2f
+    guarded_by: tests/test_table_stylizer_numbers.py::test_a_custom_number_format_without_a_precision_is_written_as_in_python
+  - what: "A currency's negatives in red followed the raw value, so -0.004 at 2 decimals, shown as $0.00, was red; now red follows the number shown."
+    found_by: the reviewer
+    fixed_in: 8b6fa2f
+    guarded_by: tests/test_table_stylizer_numbers.py::test_a_currency_negative_that_shows_as_zero_is_neither_in_brackets_nor_red
+  - what: "Properties' error line read its text as markup, so a column named <b>x</b> showed x in bold (TS-6); now it shows its text as written."
+    found_by: the reviewer
+    fixed_in: 8b6fa2f
+    guarded_by: tests/test_table_stylizer_invalid.py::test_the_error_line_shows_a_column_name_like_markup_as_written
+  - what: "A letter spacing of -0.0 was written -0px, off the fixed list of values the email takes; now it is written 0px."
+    found_by: the reviewer
+    fixed_in: 8b6fa2f
+    guarded_by: tests/test_table_stylizer_look.py::test_each_look_setting_alone_styles_the_cells_of_its_scope_and_leaves_the_rest_as_taskloom_has_them
+  - what: "A column name holding & lost it in the sample's right-click menu and on the rule's \"the cells of\" button (R&D showed RD), as Qt reads one & in such a text as a shortcut mark (TS-6); now each writes it as &&, which Qt shows as &."
+    found_by: the reviewer
+    fixed_in: 3b12f28
+    guarded_by: tests/test_table_stylizer_clicks.py::test_a_column_name_holding_an_ampersand_shows_as_written_in_the_menu_and_on_the_buttons
+  - what: "A rule's condition written by hand could read files (read_text, read_csv, a file named in FROM) and, as a second statement, write one, in the run and in the sample shown as the block was selected, though a rule sees only its table (TS-3); now rule_results loads the values, turns DuckDB's external access off and locks its configuration, and Validate refuses a condition DuckDB reads as more than one statement, naming the rule (tests/test_table_stylizer_rules.py::test_validate_refuses_a_condition_of_more_than_one_statement_naming_the_rule_and_writes_no_file guards that)."
+    found_by: the reviewer
+    fixed_in: 3b12f28
+    guarded_by: tests/test_table_stylizer_rules.py::test_a_condition_that_reads_a_file_fails_the_run_naming_the_rule
+  - what: "A custom number format of e, g or no type was written as Decimal writes it, not as Python (TS-13): {:.2e} on 0 gave 0.00e+02, {:g} on 100.0 gave 100.0, {} on 1e20 gave 1E+20, and {:>10.1e} was one character wider; now each is written as Python writes it, still rounded half up on the number as written."
+    found_by: the reviewer
+    fixed_in: 3b12f28
+    guarded_by: tests/test_table_stylizer_numbers.py::test_a_custom_number_format_gives_pythons_own_text_where_no_rounding_tie_is_in_question
+  - what: "A rule written by hand whose is one of values was a number or true (values 5) made Properties raise as the rule opened; now the form reads each of a rule's keys through Validate's checks, shows one it refuses as unset, the flow left as written, and the error line names it."
+    found_by: the reviewer
+    fixed_in: 3b12f28
+    guarded_by: tests/test_table_stylizer_invalid.py::test_a_value_of_the_wrong_type_shows_in_the_form_unchanged_and_the_error_line_names_it
+  - what: "With every column hidden, before a run, the block before knowing its columns (a Check Table's results), Properties raised Failed as the Stylizer was selected and showed no form (TS-4); now it shows the form and, in place of the sample, the run's reason: every column is hidden."
+    found_by: the reviewer
+    fixed_in: 3b12f28
+    guarded_by: tests/test_table_stylizer_editor.py::test_before_the_first_run_every_column_hidden_shows_the_form_and_says_why_there_is_no_sample
+  - what: "The quick buttons read the number format of the first column clicked only, so with two columns selected, one in Number and one in none, .0→.00 gave the second decimals but no format, or both Number, by the order they were clicked (TS-13); now each selected column of no such format becomes Number."
+    found_by: mutation testing
+    fixed_in: 3b12f28
+    guarded_by: tests/test_table_stylizer_mut_a.py::test_quick_buttons_give_two_selected_columns_the_same_result_in_either_order
+  - what: "The rule form's Style row named the columns by their data names (the cells of success_pct), where the approved picture 7-rules.png and the Column row show their header texts (the cells of Success %) (TS-3); now it shows the header texts."
+    found_by: mutation testing
+    fixed_in: 3b12f28
+    guarded_by: tests/test_table_stylizer_mut_b.py::test_the_style_row_names_the_columns_by_their_header_texts
+  - what: "A number column with no alignment set showed Align left checked in the style bar, while the sample and the email put its numbers right (TS-2); now the bar shows Align right, as they do."
+    found_by: mutation testing
+    fixed_in: a09575a
+    guarded_by: tests/test_table_stylizer_mut_d.py::test_a_number_column_with_no_alignment_set_shows_align_right_in_the_bar
+  - what: "A change in the form that builds Properties again (a format chosen in More…, Add rule…) sent Properties back to the top (TS-11): the canvas, showing the change, built it again before the form read where it was scrolled, and the place was set back before the new form's boxes were laid out; now Properties stays where it was."
+    found_by: mutation testing
+    fixed_in: a09575a
+    guarded_by: tests/test_table_stylizer_mut_f.py::test_choosing_a_format_in_more_or_add_rule_leaves_properties_where_it_was_scrolled
+  - what: "Only the first N rows written by hand as a text, a decimal, true or a list showed in the Rows row as set (Only the first, the count box on), where the form's widgets show a value of another type as unset (TS-7); now it shows as when it is unset (All rows, the count box off), the flow left as written and the error line naming it."
+    found_by: mutation testing
+    fixed_in: a09575a
+    guarded_by: tests/test_table_stylizer_invalid.py::test_only_the_first_n_rows_of_the_wrong_type_shows_in_the_form_as_unset
+  - what: "Rules were not checked on a table with no rows, in the run or in the sample, so a number rule on a text column of an empty table let the run succeed and Properties showed nothing of it, where with rows the run fails naming the rule and the column, as Check Table fails on the same empty table (TS-3); now a rule is checked on an empty table as on any other: such a rule fails the run and shows in Properties naming the rule, and rules valid on the table's columns still let the run succeed, showing \"no rows\" (tests/test_table_stylizer_sample.py::test_a_number_rule_on_a_text_column_shows_its_error_with_an_empty_table_as_with_rows and tests/test_table_stylizer_rules.py::test_rules_that_are_valid_on_the_columns_of_an_empty_table_let_the_run_succeed_showing_no_rows guard those)."
+    found_by: the third reviewer
+    fixed_in: b8f0f2a
+    guarded_by: tests/test_table_stylizer_rules.py::test_a_number_rule_on_a_text_column_of_an_empty_table_fails_the_run_as_on_a_table_with_rows
+  - what: "The sample worked the rules out on its 50 rows only, so a condition that reads the whole table (\"n\" = (SELECT max(\"n\") FROM shown), n holding 1 to 60) filled row 50 in the sample where the email fills row 60, with nothing saying so (TS-5). Reading every row for the sample's rules (b8f0f2a) broke TS-4 (seconds per change on a million rows), so the user chose: the sample keeps to its first 50 rows; a condition that reads other rows (a subquery, found through DuckDB's own parse) is worked out on the rows shown, and a note under the sample says so, as the email may mark other rows (TS-5's one exception)."
+    found_by: the third reviewer
+    fixed_in: 0e20fa3
+    guarded_by: tests/test_table_stylizer_sample.py::test_a_subquery_written_by_hand_is_worked_out_on_the_rows_the_sample_shows_and_a_note_says_so
+  - what: "A custom number format with Python's # and no type wrote a whole number with a point ({:#} on 5 gave 5., {:#,} on 1234 gave 1,234.), where Python writes 5 and 1,234, as # adds an int nothing (TS-13); now a whole number is written as Python writes an int, with # or without it."
+    found_by: the third reviewer
+    fixed_in: 1736b94
+    guarded_by: tests/test_table_stylizer_numbers.py::test_a_custom_number_format_with_pythons_hash_gives_pythons_own_text_on_whole_numbers_and_floats
+  - what: "The Columns list's Align said auto for a column with no alignment set, where the form shows Taskloom's own value and the sample and the style bar put text left and numbers right (TS-2); now the list shows left for a text column and right for a number column, as they do."
+    found_by: mutation testing
+    fixed_in: 16dfba9
+    guarded_by: tests/test_table_stylizer_mut_h.py::test_the_columns_list_shows_taskloom_s_own_alignment_for_a_column_with_none_set
+  - what: "Validate accepted Only the first N rows of any whole number from 1 (e.g. 20000000), though the Rows row's count box stops at 10,000,000, so the form could not show the value written (TS-7); now Validate refuses a value above 10,000,000 as it refuses -3, naming the setting and the value (the first_rows 20000000 case)."
+    found_by: mutation testing
+    fixed_in: 16dfba9
+    guarded_by: tests/test_table_stylizer_invalid.py::test_a_setting_validate_refuses_shows_in_the_form_unchanged_and_changed_there_the_flow_is_valid
+  - what: "Pointing at a colour button that shows no colour said \"as set below\", which the approved mockup does not say and nothing below explains (TS-2, TS-3); now it says the mockup's words: the Header row's and Rows' Fill no fill, the Header row's Text as the table, an open rule's Fill no fill and Text as it is, the style bar's Fill none and Text colour as the table (tests/test_table_stylizer_mut_k.py::test_a_new_rules_fill_and_text_say_no_fill_and_as_it_is guards the rule's)."
+    found_by: mutation testing
+    fixed_in: 16dfba9
+    guarded_by: tests/test_table_stylizer_mut_k.py::test_the_header_rows_and_rows_colour_buttons_with_no_colour_say_no_fill_and_as_the_table
+  - what: "Properties showed no line above the sample, where the approved mockup (pictures 1 and 9) says what it shows: after a run, the block the table comes from, its rows, when its last run gave it, the width it is laid out at and how to click; before the first run, that the block before names its columns, or only Sample (TS-4). Now the line is there in each case; tests/test_table_stylizer_mockup.py::test_before_the_first_run_the_line_above_the_sample_says_what_it_shows_and_how_to_click guards the second."
+    found_by: the proof on screen beside the approved mockup
+    fixed_in: a6334c7
+    guarded_by: tests/test_table_stylizer_mockup.py::test_after_a_run_the_line_above_the_sample_names_the_block_before_its_rows_its_run_time_and_how_to_click
+  - what: "The open rule's Column row had no + column, so a rule could look at only the columns it was written with, though the approved mockup (picture 7) shows the button and a rule may have several columns (TS-3); now + column lists the table's other columns and the one picked is added to the rule."
+    found_by: the proof on screen beside the approved mockup
+    fixed_in: 292aa20
+    guarded_by: tests/test_table_stylizer_mockup.py::test_plus_column_adds_a_column_to_the_open_rule_and_the_sample_styles_its_cells_too
+  - what: "The rule editor did not say, as the approved mockup does (picture 7), that a rule on a number column tests the number as its format shows it, nor that an empty cell matches only is empty (TS-3); now a line under the sentence names the column's number format and a line under the Check Table line speaks of empty cells."
+    found_by: the proof on screen beside the approved mockup
+    fixed_in: a6334c7
+    guarded_by: tests/test_table_stylizer_mockup.py::test_the_rule_editor_says_under_its_sentence_and_its_check_table_line_how_the_rule_reads_numbers_and_empty_cells
+  - what: "After Edit SQL the rule editor showed the Condition box with no word on what the line does or how to go back to picking, which the approved mockup (picture 7c) says under it (TS-3); now the note is there."
+    found_by: the proof on screen beside the approved mockup
+    fixed_in: a6334c7
+    guarded_by: tests/test_table_stylizer_mockup.py::test_after_edit_sql_a_note_under_the_condition_says_what_the_line_does_and_how_to_go_back_to_picking
+  - what: "The Rules list's items had no ⋮⋮ to drag them by and the line above the list said to drag a rule, where the approved mockup (picture 7) shows ⋮⋮ on each item and says to drag it (TS-3); now each item starts with ⋮⋮ and the line says drag ⋮⋮."
+    found_by: the proof on screen beside the approved mockup
+    fixed_in: a6334c7 (the items' ⋮⋮, fb1429c)
+    guarded_by: tests/test_table_stylizer_mockup.py::test_a_rule_dragged_by_its_handle_moves_and_the_lower_rule_then_wins_in_the_sample
+  - what: "A press on a rule that was not open opened it at once, building Properties again, so the Rules list the drag started in was gone and the rule could not be dragged (TS-3); now a rule opens on the click's release, and a drag goes on."
+    found_by: the proof on screen beside the approved mockup
+    fixed_in: a6334c7
+    guarded_by: tests/test_table_stylizer_mockup.py::test_a_drag_started_on_a_rule_that_is_not_open_goes_on_and_moves_it
+  - what: "The selection's outline ran past the table's right and bottom edges by about the cells' padding (19 px below a table of padding 15), where the approved mockup (pictures 2 and 4) draws it on the table's own edges (TS-11); now it ends at them."
+    found_by: the proof on screen beside the approved mockup
+    fixed_in: a6334c7
+    guarded_by: tests/test_table_stylizer_mockup.py::test_the_outline_ends_at_the_tables_own_edges_not_below_or_right_of_it
+  - what: "On a grid of thick borders the selection's outline stopped short of the table's right and bottom edges by the border's width (7 px on an 8 px grid, the widest TS-2 allows), inside the last cells' borders, where the approved mockup (pictures 2 and 4) draws it on the table's own edges (TS-11); now it reaches them, whatever the border's width."
+    found_by: mutation testing (a test written for a surviving mutant)
+    fixed_in: ee7a7ba
+    guarded_by: tests/test_table_stylizer_mut_m.py::test_on_an_8_px_grid_a_columns_outline_hugs_the_column_and_reaches_the_tables_own_edges
+lighter:
+  - "Nobody opens real Outlook before the release: what the email shows there rests on caniemail's published tables for classic Outlook and Outlook.com, and dashed, dotted and double borders have no entry there."
+  - "The sample is read as pixels, offscreen, as Qt draws it on the test's system; what it cannot show (mso-line-height-rule, the tr, th and td tags, cellpadding) is checked in the HTML only."
+  - "Clicks, keys and wheel turns on the sample are sent offscreen as the system sends them; a real mouse and keyboard were not used."
+  - "Validate is tried with each value on its lists and some values off them; no check tries every value a flow file could hold."
+  - "A setting read from a reference (TS-6) comes with release 8b's import (TS-12); none is tried in 8a."

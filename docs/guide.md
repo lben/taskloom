@@ -588,8 +588,8 @@ edges:
   SQL code takes flow
   parameters only; other code (Python, Polars, If, Check File's Since and Check Table's Latest
   at least, and an HTML Template, which fills in its own `{{name}}`), yes/no and choice
-  settings, and a Splitter's At most at once (Validate checks the lines with it before the
-  run) take none. Validate
+  settings, a Splitter's At most at once (Validate checks the lines with it before the
+  run) and a Table Stylizer's Only the first N rows take none. Validate
   (F7, `taskloom check`, `taskloom validate`) refuses a name that is neither a parameter
   nor an input of the block, and one that is both (`{{value}} could be the parameter value or
   the input value: rename one`). Nothing is filled in silently: the
@@ -730,7 +730,8 @@ Built-in blocks: `logic.python`, `logic.if`, `logic.wait`, `logic.ask_user`,
 `db.run_query`, `files.copy`, `files.move`, `files.delete`,
 `servers.ssh_command`, `servers.start_process`, `servers.stop_process`,
 `servers.health_check`, `servers.remote_extract`, `servers.api_request`, `servers.api_session`,
-`reports.html_template`, `reports.chart`, `reports.excel`, `email.send`.
+`reports.html_template`, `reports.table_stylizer`, `reports.chart`, `reports.excel`,
+`email.send`.
 
 ### Splitter and Merger: lines that run at the same time
 
@@ -1412,6 +1413,267 @@ can override this:
 
 ```yaml
 notify: {when: [failure, success], to: [team@example.com]}
+```
+
+### Table Stylizer: a table styled for email
+
+**Table Stylizer** (`reports.table_stylizer`) takes one table (its `table` input) and gives
+it as HTML (its `html` output), styled as you set it: the font, colours, padding and borders
+of the whole table, the header row, the body, the stripes and each column; number and date
+formats; and rules that colour cells or whole rows by their values. Send Email and HTML
+Template show it as a table. You set it up in Properties, over a sample of your own data,
+without code.
+
+**The sample.** Properties shows the first 50 rows of the table from the block before (from
+the last run, or from the run you loaded), styled as the email shows them, and it changes as
+soon as you change a setting. It reads only those rows, so a table of millions of rows is
+fine; "Showing the first 50 rows" under it says when there are more. Then a condition you
+write that reads other rows (a subquery, such as the highest value) is worked out on the rows
+shown, and a note under the sample says so, as the email may mark other rows. Before the first
+run it shows the column names when the block before knows them, and otherwise says "Run the
+flow once to see your data here". Ctrl + does not zoom it: it shows the table at the email's
+real size. A line above it says what it shows: after a run, `Sample: the table from {{block}}
+({{rows}} rows), as its last run gave it ({{date}}, {{time}}), laid out 900 px wide as in a
+reading pane: scroll sideways for the rest.`, then how to click it; before the first run,
+that the block before names its columns before it runs, or only `Sample`.
+
+**Clicking the sample.** Click a cell or a header to select its column; Ctrl+click adds or
+takes away a column, and Shift+click selects the columns between. A style bar shows beside
+the selection. Its **Scope** says what you are styling (`Column: Success %`,
+`The header row`, `The body`, `The stripes` or `The whole table`); change it to widen the
+selection. The bar has Fill, Text colour, Bold, Line (underline or strikethrough) and Align
+left, centre and right; on a number or date column also the number format and Excel's quick
+buttons: $, %, 1,000 (thousands separator), .0→.00 (one more decimal) and .00→.0 (one
+fewer). Pointing at Fill or Text colour names the colour the selection shows, Taskloom's own
+look included: `none` for no fill, `as the table` for no text colour, `mixed` when the
+selected columns differ. **More…** opens every other setting for the same selection.
+Right-click the sample for **Add a rule for this column…**, **Hide this column**, **Clear
+the look of** the column (its header text and Show stay), or to select the header row, the
+body, the stripes or the whole table. The bar, More… and the menu change the same settings
+as the form (its Table settings, Columns, Rules and Rows); each change is one step of Undo
+(Ctrl+Z), and the email carries no mark of what was selected.
+
+**What you can set**, for the whole table, the header row, the body or a column (a colour is
+written `#rrggbb`):
+
+- **Text**: a font from the list (Arial, Verdana, Tahoma, Trebuchet MS, Georgia, Times New
+  Roman, Courier New, each written with fallbacks) or a name you type, of letters, digits,
+  spaces and hyphens (e.g. Calibri or Segoe UI, which not every Mac has; a reader without
+  it sees Arial); size (6 to 72 px); text colour and fill; bold and italic; one line: none,
+  underline or strikethrough; case: as typed, UPPERCASE, lowercase or Capitalize Each Word
+  (the text itself is changed, so every email program shows it the same); letter spacing
+  (0 to 20 px) and line height (8 to 100 px).
+- **Alignment**: left, centre or right (numbers go right unless you change it); top, middle
+  (the default) or bottom.
+- **Padding** (0 to 50 px): top and bottom for the whole table, the header row and the body;
+  left and right also per column.
+- **Borders**: a pattern (grid, lines between rows, outside only, or none), then width (0 to
+  8 px), colour and style (solid, dashed, dotted or double) for each side.
+- **Sizes**: a column's width (1 to 2000 px); the table's width (fit the text, or full
+  width) and its position (left or centre).
+- **Stripes**: the fill of the 2nd, 4th, 6th... rows, or none.
+- **Wrap**, per column: Wrap text (the default; a line break in a value starts a new line) or
+  Keep on one line (spaces and line breaks become non-breaking spaces; a hyphen stays as
+  typed, so a reader copies the same text, and the line can still break there).
+
+Where two settings meet, the narrower one wins, in this order (weakest first): the whole
+table, the header row or the body, the stripes, a column, a rule. On a header cell the header
+row keeps its fill, text colour and bold (a coloured column does not recolour its header),
+and the column gives its alignment and width. A setting made for the whole table reaches the
+header row too, unless the header row sets it. A setting left unset starts from Taskloom's
+own table look (a dark header, grid lines, striped rows, numbers to the right), and the form
+shows its value.
+
+**Columns.** The **Columns** list has a row per column of the table: **Show** (untick it to
+hide the column; at least one stays shown), **Column** (its name in the data) and **Header
+text** (what its header shows; the name in the data stays the same, and settings and rules
+go on using it). ▲ and ▼ move the selected column; **More…** opens its look and its format.
+Columns are matched by name: a setting or a rule naming a column the table does not have
+fails the run, naming the setting or rule and the column. Properties keeps that setting and
+marks it "not in this table".
+
+**Number and date formats**, per column (the bar's format list, or More…). With none set,
+whole numbers show as `1,234`, other numbers with 2 decimals and a thousands separator, dates
+as `2026-12-08` (with `HH:MM` when there is a time) and true or false as yes or no. A text
+value in a number column shows as it is.
+
+- **General**: the number as it is. **Text**: the value as text.
+- **Number**: decimals (0 to 10), rounded (as Excel does, the default) or cut; thousands
+  separator on or off; marks `1,234.56`, `1.234,56` or `1 234,56`.
+- **Currency**: as Number, with a symbol ($, €, £, ¥, or up to 8 characters you type) before
+  or after the number; negatives as `-1,234.10` or `(1,234.10)`, with an "in red" tick.
+- **Percent**: for values from 0 to 1 (0.955), or, with "already 0 to 100" picked, for values
+  like 95.5; decimals as Number. Both show as `95.5 %`, with a space before the % sign.
+- **Date**: `2026-12-08`, `08/12/2026`, `12/08/2026`, `8 Dec 2026` or `Dec 8, 2026`, with or
+  without the time.
+- **Custom**: a number format written as in Python: one `{:...}` field with text around it,
+  e.g. `{:,.2f} kg`, `USD {:,.0f}`, `{:+.1%}` or `{:.2e}`; for a date, Python's date codes,
+  e.g. `{:%d %b %Y, %H:%M}`. Write a brace of the text twice: `{{` or `}}`.
+
+Rounding works on the number as written, as Excel does: 2.675 with 2 decimals shows 2.68 and
+`{:.2f}` shows 0.125 as 0.13 (Python itself shows 2.67 and 0.12); cut, 1.13 stays 1.13.
+Validate checks a custom format before the run and refuses, saying why: no field or more
+than one; a field with an index or a name (`{0}`, or a name such as x between the braces),
+or with `!r` or `!s`; a type other than `f`, `F`, `e`, `E`, `g`, `G`, `%` or `d` (`d` first
+rounds to a whole number) or none, such as `n`, `x` or `s`; more than 10 decimals, or a
+width over 40. A custom date takes only the codes that give the same text on Windows, Linux
+and macOS: `%Y %y %m %d %H %I %M %S %p %B %b %A %a %j %%`, with names in English; others,
+such as `%-d`, `%c`, `%x`, `%X` and `%Z`, are refused, saying why.
+
+Validate refuses any other value typed into the flow file too, naming the setting: a colour
+that is not `#rrggbb` (`red`, `#fff`), a size outside its range, a font name with anything
+but letters, digits, spaces and hyphens (or `system-ui`), a choice that is not offered. Text
+is never refused: cell values, column names, header texts, currency symbols and the
+empty-table text always show as typed, so a `<b>` or a script in them shows as typed and
+does nothing.
+
+**Rules.** The **Rules** list styles cells by their values: **Add rule…** adds one on the
+column selected in Columns (or right-click the sample: Add a rule for this column…), and a
+click on a rule opens it. A rule has one or more columns and styles their cells, or the whole
+row when the condition is met in any of them (also in a hidden column); it changes the fill,
+text colour, bold, italic or line. **Column:** shows its columns; **+ column** lists the
+table's other columns, and the one you pick is added to the rule. **When it is:** Above,
+Below, Between, Equal to, Is empty, Is not empty, Is one of, or Write the condition
+yourself; Above's and Below's value, and each end of Between, has an "included" tick; Is one
+of takes its values separated by commas (its empty box shows `a, b, c`). **Reads:** says the
+rule as a sentence, with its values in the column's format, e.g.
+`Success % from 80.00 up to and including 95.00`; on a number column a line under it names
+the column's number format (`Number, 2 decimals, rounded`), the number the rule tests. Under
+it, **Check Table line:** shows the line of SQL it runs, as a Check Table condition is
+written: `"success_pct" >= 80 AND "success_pct" <= 95`, and a line says an empty cell
+matches only Is empty, so the rule leaves it as it is. **Edit SQL** switches the rule to
+Write the condition yourself, with that line ready to edit, for what the list does not have
+(dates, two columns at once: `"status" = 'FAILED' AND "retries" > 2`); a note under the
+**Condition:** box says the rule styles the cells (or rows) where the line is true, and that
+picking another kind goes back to picking. A condition is one expression: Validate refuses
+one that DuckDB reads as more than one statement, saying
+`a condition is one expression, with no ; ending it`.
+
+The line runs through Check Table's own code (DuckDB), so it gives the same answer as Check
+Table for the same data. It tests each number as the cell shows it, rounded or cut: 79.9999
+shown as 80.00 meets "from 80" (pasted into a Check Table, the same line tests the stored
+values). An empty cell matches only Is empty. A number rule on a column whose values are text
+fails the run, naming the rule and the column, as Check Table does. When two rules match the
+same cell, the lower one in the list wins for what both change, and each keeps what only it
+changes; drag a rule by its ⋮⋮ in the list to put them in order.
+
+**Rows.**
+
+- **Rows:** All rows (the default), or **Only the first** N rows (`first_rows`): a note under
+  the table then says "Showing N of M rows". HTML Template's Max table rows (500) does not cut
+  the Stylizer's table: it has all its rows unless you set this.
+- **If the table is empty, show:** (`empty_text`) a table with no rows shows its header and
+  one line, "no rows" unless you type another text here, e.g. `Nothing to report today`. An
+  empty cell shows empty.
+
+**Where the HTML goes.** Connect `html` to Send Email's `body` to send the table as the
+email, or to HTML Template's `data` to put it in a message, where `{{success}}` shows it
+(the input's name: at first the block's name, changed under Inputs in Properties, as in the
+example below). Every style is written on each cell,
+so a template's own `<style>` rules do not change the Stylizer's table (only one marked
+`!important` does). The output is the same in the editor's light and dark themes.
+
+**What email programs show.** The block writes only styles from a short fixed list, on each
+cell (`style=""`), and the table's width and position as the HTML attributes Outlook prefers.
+The published support tables of caniemail.com give every item of the list as shown by
+classic Outlook on Windows and by Outlook.com, which stands in for the new Outlook. Nobody has
+opened real Outlook to check them yet: send yourself the test flow below and look. Dashed,
+dotted and double borders have no entry in those tables; they are kept, and the test flow
+shows them. Rounded corners, shadows, background pictures and transparency are left out:
+classic Outlook does not show them.
+
+**The example**: a success rate per team, green above 95, amber from 80 to 95 (both ends
+included) and red below 80, with padding 15 px, font 15 px and 1 px black borders. In
+Properties: in Table settings, Font 15, Padding 15, Borders 1 and Border colour black; in
+Columns, Header text `Success %` for `success_pct`, then its More…: Format Number, Decimals 2
+and the thousands separator unticked; in Rules, Add rule… three times: Above 95 with Fill
+green (`Success % above 95.00`), Between 80 and 95 with both ends included and Fill amber
+(`Success % from 80.00 up to and including 95.00`), and Below 80 with Fill red
+(`Success % below 80.00`). So 99.2 is green; 95, 80 and 79.9999 (shown as 80.00) are amber;
+72.5 is red; an empty cell has no colour. The flow file then holds:
+
+```yaml
+blocks:
+  load:
+    type: data.read_file
+    config: {path: data/success.csv}    # columns team and success_pct
+  stylize:
+    type: reports.table_stylizer
+    config:
+      table: {size: 15, padding_top: 15, padding_bottom: 15, padding_left: 15, padding_right: 15,
+              borders: grid, border: {width: 1, style: solid, color: "#000000"}}
+      columns: {success_pct: {header: Success %, number: {format: number, decimals: 2, thousands: false}}}
+      rules:
+        - {columns: [success_pct], kind: above, a: 95, fill: "#c6efce"}
+        - {columns: [success_pct], kind: between, a: 80, a_in: true, b: 95, b_in: true, fill: "#ffeb9c"}
+        - {columns: [success_pct], kind: below, a: 80, fill: "#ffc7ce"}
+  body:
+    type: reports.html_template
+    config:
+      names: {stylize.html: success}
+      template: "<h2>Success rates</h2>{{success}}"
+  mail:
+    type: email.send
+    config: {connection: mailer, to: [team@example.com], subject: Success rates}
+edges:
+  - load.table -> stylize.table
+  - stylize.html -> body.data
+  - body.html -> mail.body
+```
+
+**The test flow**: one made-up table using every setting, sent to you, to see what your email
+programs show (set your own Send Email connection and address).
+
+```yaml
+blocks:
+  data:
+    type: logic.python
+    config:
+      inputs: []
+      outputs: [table]
+      code: |
+        import datetime
+        table = pl.DataFrame({
+            "id": [1, 2, 3, 4],
+            "team": ["data platform ingest", "billing", "search", "reports"],
+            "note": ["on time", "two\nlines", "", "late"],
+            "share": [0.955, 0.81, 0.795, 0.5],
+            "cost": [1234.5, -20.1, 0.125, 99.0],
+            "day": [datetime.date(2026, 12, 8)] * 4,
+        })
+  stylize:
+    type: reports.table_stylizer
+    config:
+      table: {font: Georgia, size: 14, color: "#1f2933", fill: "#ffffff", letter_spacing: 0.5,
+              line_height: 20, align: left, valign: middle, padding_top: 8, padding_bottom: 8,
+              padding_left: 12, padding_right: 12, borders: grid,
+              border: {width: 1, style: solid, color: "#9aa5b1"}, width: full, position: center}
+      header: {font: Segoe UI, size: 13, fill: "#2c5d8f", color: "#ffffff", bold: true, case: upper,
+               letter_spacing: 1, border_bottom: {width: 3, style: double, color: "#1f2933"}}
+      body: {valign: top, border_left: {width: 2, style: dashed, color: "#c00000"}}
+      stripes: {fill: "#f3f6f9"}
+      columns:
+        id: {show: false}
+        team: {header: Team, case: capitalize, wrap: one_line, padding_left: 20}
+        note: {header: Note, width: 120, italic: true, case: lower, line: underline,
+               border_right: {width: 2, style: dotted, color: "#2c5d8f"}}
+        share: {header: Success, align: center, number: {format: percent, decimals: 1}}
+        cost: {header: Cost, font: Courier New, number: {format: currency, symbol: €, symbol_at: after,
+               marks: "1.234,56", negatives: brackets, negatives_red: true}}
+        day: {header: Day, valign: bottom, number: {format: date, date: 8 Dec 2026}}
+      order: [team, day, share, cost, note]
+      rules:    # the lower rule wins: row 3's Success cell is red on its amber row
+        - {columns: [id], row: true, kind: sql, sql: '"id" = 1', fill: "#c6efce"}
+        - {columns: [note], row: true, kind: is_empty, fill: "#ffeb9c", italic: true, line: strikethrough}
+        - {columns: [share], kind: below, a: 0.8, fill: "#ffc7ce", color: "#9c0006", bold: true}
+      first_rows: 3
+      empty_text: Nothing to report today
+  mail:
+    type: email.send
+    config: {connection: mailer, to: [me@example.com], subject: Table Stylizer test}
+edges:
+  - data.table -> stylize.table
+  - stylize.html -> mail.body
 ```
 
 ## Schedules

@@ -1,0 +1,182 @@
+# How each agreed row of docs/promises/table-stylizer.yaml is kept, and why a row is not green (read by
+# packaging/ledger.py; the reviewer checks these words against the code). A new block has no model to check: its rows
+# are amber, checked by tests only, and not_green says what the tests leave out.
+TS-1:
+  enforced: >-
+    TableStylizer (taskloom/blocks/stylizer.py) takes one input, table, and gives html as an Html, which run builds with
+    report.styled_table; reports.to_html (taskloom/blocks/reports.py) returns an Html as it is, the module's _shown and _placed
+    (which HtmlTemplate fills its page with) put it there as it is (only a Table or a DataFrame goes through
+    html_table), SendEmail.run sends it
+    through to_html, and mail.build_message (taskloom/mail.py) wraps it with report.email_document, whose
+    css_inline pass keeps each cell's own style over a template's rules unless they are marked !important.
+  not_green: >-
+    Tested through HTML Template between words, straight into Send Email with its saved copy, and with a template's own
+    style sheet; the email is read as the test's SMTP server receives it, not in a mail program.
+TS-2:
+  enforced: >-
+    report.styled_table (taskloom/report.py) layers each cell, the weakest first, through its under() (TABLE_LOOK's
+    table, numbers right, TABLE_LOOK's part, the whole table's settings, the header row's or the body's), then the
+    stripes and the column on a body cell, or _header_part (the column less fill, text colour and bold) on a header
+    cell, then a rule's mark in _body_rows; report._style writes the merged look (FONTS' stacks with fallbacks, a typed
+    name before Arial's, sizes in px, the borders pattern of _drawn, then each side's border), _content changes the
+    case and keeps a value on one line, and _styled_cell writes a column's width. Validate's tables _LOOK, _LEVELS and
+    _COLUMN (taskloom/blocks/stylizer.py) take exactly these settings and ranges. In the form,
+    StylizerEditor._look (taskloom/editor/stylizer.py) shows TABLE_LOOK's value where a setting is unset;
+    form_settings and _maps_in read a map or list written as something else, and a rule's value Validate's _RULE
+    refuses, as unset, and _spin, _tick, _combo and
+    colour_button show a value of another type as unset, the flow left as written and its error line naming it.
+  not_green: >-
+    Each setting is tried alone and against the scope over it, with values the tests pick; not every value of each
+    range nor every pair of settings. How Outlook draws the cells rests on TS-5.
+TS-3:
+  enforced: >-
+    _marks (taskloom/blocks/stylizer.py) runs rule_results on shown_values (each number column as report.shown_number
+    shows it) and lets a later rule update an earlier one's mark, so the lower rule wins; rule_results runs each
+    rule's line from _LINES through check_table.condition (taskloom/blocks/check_table.py), the code CheckTable's
+    _conditions runs, with DuckDB on the values written to a Parquet file, and turns a DuckDB error into a failure
+    naming the rule (_where) and the column through check_table.not_checkable. A rule sees only its table, in the run
+    and in the sample alike (sample_page in taskloom/editor/stylizer.py runs the same _marks): rule_results loads the
+    values into a table, then turns DuckDB's external access off and locks its configuration, so a condition reads
+    and writes no file and no network; _rule_problems refuses a condition DuckDB reads as more than one statement in
+    the query the run runs (_statements, _query), naming the rule. _LINES builds its lines with Check
+    Table's own builders, check_table.missing, one_of and in_range, which its missing values and values checks use
+    too, so there is one copy of each; missing is the only line meeting an empty cell among the picked kinds' lines,
+    as a comparison with an empty cell is not true. In the editor,
+    StylizerEditor._rules_box and _reorder (taskloom/editor/stylizer.py) drag rules into order, sentence and
+    check_table_lines write the sentence and the line under it, and RuleEditor._edit_sql turns the rule into a sql
+    one holding that line.
+  not_green: >-
+    The lines are compared with Check Table's on 10 rows (empty numbers, an empty and a missing text, a quote) and the
+    example's edges; not every value. "An empty cell matches only is empty" holds for the picked kinds: Validate
+    refuses an Equal to or an Is one of with a blank or spaces-only value, and is empty counts null, blank and
+    spaces-only text as Check Table does with "Count empty text as missing". A line written by hand is the user's own
+    and can still meet an empty cell, as it would in Check Table. A condition reaching outside its table is tried with
+    read_text, read_csv, read_blob, glob, a file named in FROM and a second statement writing a file; not every
+    function DuckDB has.
+TS-4:
+  enforced: >-
+    StylizerEditor.show_sample (taskloom/editor/stylizer.py) shows the table of the block before, as _source finds it
+    in the canvas's block_info (the last run or the loaded one; the table shown last while that block runs again; its
+    columns from ports.Table(columns=...) before a run), with sample_page, which reads only head(SAMPLE_ROWS) of the
+    table's file and its row count, or header_page (with every column hidden, no sample and the run's reason under
+    it), or NO_RUN; StylizerEditor.change shows it again after each change.
+    The Sample is not a zoom pane, so Zoom.eventFilter (taskloom/editor/zoom.py) swallows Ctrl + over it, and Qt's own
+    Ctrl wheel zoom changes only a default font the page, written in px, does not use.
+  not_green: >-
+    Run offscreen, keys and wheel turns sent as Qt sends them. Reading only the first rows is shown with a table of a
+    million rows whose row groups after the first are spoilt, and a 3 s bound on the test machine.
+TS-5:
+  enforced: >-
+    report._style (taskloom/report.py) writes only the CSS properties on the contract's list, colours in lower case,
+    and report.styled_table and _styled_cell only its tags and attributes (table cellpadding, cellspacing, border,
+    width, align; th and td with style, width, colspan); email_document, the page the email holds, is the page the
+    Sample shows (sample_page in taskloom/editor/stylizer.py). The tests check outputs with assert_on_the_fixed_list
+    (tests/table_stylizer_output.py).
+  not_green: >-
+    Amber by the row itself. Nobody opens real Outlook before the release; the list rests on caniemail's published
+    tables, which have no entry for dashed, dotted and double borders. The sample is read as pixels, which cannot show
+    mso-line-height-rule, the tags themselves or cellpadding, and the editor, click and sample tests do not run the
+    fixed-list checker on their pages.
+TS-6:
+  enforced: >-
+    TableStylizer.problems (taskloom/blocks/stylizer.py) runs _map_problems, which refuses an unknown key, over
+    _LEVELS, _COLUMN and _NUMBER, and _rule_problems over each rule: _colour (#rrggbb), _whole ranges, _font (FONTS or
+    letters, digits, spaces and hyphens, not system-ui), _one_of for the offered formats, _custom_check with
+    _number_spec and _date_spec for custom formats, and a column named by something other than a text; flow.validate
+    calls it, before every run too. Properties' error line (PropertiesPanel.__init__, taskloom/editor/panels.py) shows
+    its text as written, never as markup. report._content and
+    report.cell_text (taskloom/report.py) escape every text written (cells, header texts, the empty-table text, a
+    currency symbol, the text around a custom field); a column's name goes in as a header text. In the form,
+    StylizerEditor._menu and RuleEditor._changes (taskloom/editor/stylizer.py) write a column's & as && in a menu
+    item's or a button's text, which Qt would read as a shortcut mark.
+  not_green: >-
+    Validate is tried with each value on its lists and the values off them the tests name (a colour ending in a style
+    sheet, a font with a quote, system-ui, sizes off their ranges, a date format holding <b>, a custom field reaching
+    an attribute); not every value. A setting read from a reference comes with 8b (TS-12) and is not tried.
+TS-7:
+  enforced: >-
+    report.cell_text (taskloom/report.py) gives an empty text for a missing value; report.styled_table writes one cell
+    across the shown columns with empty_text when there are no rows, and the note "Showing N of M rows." when the
+    table has more rows than written; TableStylizer.run (taskloom/blocks/stylizer.py) writes every row unless
+    first_rows is set (off by default, _FIRST_ROWS, which takes no placeholder: fields.Int.coerce in
+    taskloom/block.py refuses one in a setting that takes none); _shown and _placed in taskloom/blocks/reports.py,
+    which HTML Template uses, leave an Html as it is, so their 500-row cut applies to tables only.
+  not_green: >-
+    Empty cells are tried in the column types the tests name; 10,000 rows and 50 columns are written in bounded time
+    and size, larger tables are not tried.
+TS-8:
+  enforced: >-
+    report.styled_table and email_document (taskloom/report.py) take the table, the settings and the marks only, no
+    theme; the Sample (taskloom/editor/stylizer.py) sets its own white Base and INK text, so the page shows the same
+    in either theme.
+  not_green: >-
+    The email's HTML is compared byte for byte after runs in Taskloom's Dark and Light themes, and the sample by the
+    HTML Qt holds; the sample's pixels are not compared across themes.
+TS-9:
+  enforced: >-
+    The form's rule kinds Above, Between (both ends ticked, a_in and b_in) and Below (RuleEditor in
+    taskloom/editor/stylizer.py) and StylizerEditor._table_box's font size, padding on every side, border width and
+    border colour set the example without code; _LINES' lines in taskloom/blocks/stylizer.py meet the edges as set, and _marks lets the lower
+    rule win; report._style writes 15px, the padding and 1px solid #000000.
+  not_green: >-
+    Tested with the example's edges (95, 95.0001, 94.9999, 80, 79.9999, empty, negative, 0 and 100) rounded, cut, in
+    General and unset; not every number.
+TS-10:
+  enforced: >-
+    _shown and _in_table (taskloom/blocks/stylizer.py) fail the run naming Columns, Order or the rule (Rules, rule n
+    and its kind) with the missing columns and the table's own; settings are keyed by the data's column name. In the
+    editor, _for_table (taskloom/editor/stylizer.py) leaves such settings out of the sample only, and
+    StylizerEditor._listed, _column_row and _rules_box show them, kept, as "not in this table" (an order's name too,
+    which _move keeps).
+  not_green: >-
+    Tried with a missing column in a header text, a column's look, the order and a rule, and with columns renamed and
+    reordered between runs; not every setting a column can hold.
+TS-11:
+  enforced: >-
+    Sample.column_at (taskloom/editor/stylizer.py) finds the column of a click through Qt's table of the page, and
+    StylizerEditor._picked (Ctrl or Meta: one more or less; Shift: the columns between) and _pick select; _style_bar
+    (Scope, Fill, Text colour, Bold, Line, Align, More…), _number_bar and _quick, _more_box with _text_rows,
+    _cell_rows, _border_rows and _number_rows, and _menu (Add a rule for this column, Style this column, Hide this column, Select a scope, Clear the look)
+    change the settings through change, which calls PropertiesPanel._set (taskloom/editor/panels.py), one step of
+    Undo; Sample.paintEvent draws the selection's outline on its viewport only, never in the page.
+  not_green: >-
+    Clicks and keys are sent offscreen as Qt sends them. More… sets each side's border, not the scope's border key
+    for all four sides at once (every border look can still be made side by side).
+TS-13:
+  enforced: >-
+    report._number (taskloom/report.py) works on Decimal(repr(value)), rounding half up or cutting in a local context
+    (_figure, _fixed), with _currency, _custom_number, the MARKS and the PERCENT forms; _dated and DATE_FORMATS write
+    dates with DATE_CODES' English names; _custom_number writes a custom field as Python's format does, f and % by
+    Decimal and e, g and no type by Python's float of the figure rounded half up as written (a custom f, e, g or %
+    with no precision has Python's 6);
+    shown_number gives the rules the number the text shows (shown_values in taskloom/blocks/stylizer.py), and
+    _negative the red of a negative shown (-0.004 at 2 decimals shows $0.00, not red). Validate's _NUMBER,
+    _number_spec (NUMBER_SPEC; types f, e, g, %, d and capitals; d with no decimals; then Python's own format of a
+    sample number, which refuses z with d) and _date_spec (only DATE_CODES), through _custom_check (one field, no
+    name, no conversion), refuse the rest saying why. In the editor, _number_bar and _quick
+    (taskloom/editor/stylizer.py) give the quick buttons, _number_rows the More… rows, and value_text shows a rule's
+    values in the column's format.
+  not_green: >-
+    Formats are tried with the values the tests pick (2.675, 1.13, 0.125, 79.9999, negatives, the date forms and
+    codes); not every number or date. Custom formats are compared with Python's own format on the specs and values
+    test_a_custom_number_format_gives_pythons_own_text_where_no_rounding_tie_is_in_question picks, where no rounding
+    tie is in question. CI runs the tests on Linux and Windows; the same text on macOS is not
+    checked there.
+TS-14:
+  enforced: >-
+    styled_table (taskloom/report.py) writes a column's header text, the data's name staying its key; _shown
+    (taskloom/blocks/stylizer.py) puts the order's columns first, leaves out the hidden, and fails a run with every
+    column hidden; _marks marks a whole-row rule's cells across every column before the hidden ones are left out.
+    In the editor, StylizerEditor._columns_box, _column_changed and _move (taskloom/editor/stylizer.py) set the header
+    text, the Show tick and the order, and _menu's Hide this column; both are disabled for the last column shown.
+  not_green: >-
+    At least one column stays shown through the editor and the run's failure, not Validate, which accepts every
+    column hidden in a flow written by hand.
+# The checker of this feature: mutation testing of the functions the change touched, which are the scope in
+# table-stylizer.mutants.yaml. CI runs it in parts (parts: there), each a job of the mutation job, scored as one run in
+# the score job (.github/workflows/build.yml).
+checkers:
+  - name: Mutation testing
+    kind: mutation
+    command: python packaging/mutants.py . --run --explained docs/promises/table-stylizer.mutants.yaml --out {out}/mutants.json
+    key: '^(PASSED|FAILED): mutation score'

@@ -51,6 +51,7 @@ from . import docs
 from .canvas import (BLOCK_ICONS, BLOCK_MIME, CATEGORY_COLORS, NOTE_SIZES, NOTE_STYLES, STATUS_COLORS, TEXT_ICON,
                      TEXT_ITEM, USER_COLOR, USER_ICON, block_ports, is_dark, paint_icon, set_typed_value,
                      takes_no_value, typed_text)
+from .stylizer import StylizerEditor
 from .zoom import mark
 
 # A fixed-width font, so a table's columns line up. "monospace" names no font on Windows or macOS, and it is also what
@@ -732,7 +733,7 @@ class RowHelp(QObject):
     def __init__(self, card: HelpCard, widgets: list, label: str, what: str, values: str, href: str):
         super().__init__(widgets[0])  # it goes with the row
         self.card, self.widgets = card, widgets
-        self.text = (f"<b>{html.escape(label)}</b><br>{html.escape(what)}<br>{values}<br>"
+        self.text = (f"<b>{html.escape(label)}</b><br>{html.escape(what)}<br>{f'{values}<br>' if values else ''}"
                      f'<a href="{html.escape(href)}">Learn more ›</a>')
         for widget in widgets:
             widget.setToolTip(_as_written(what))
@@ -836,6 +837,9 @@ class PropertiesPanel(QScrollArea):
         self.safe = None  # the Safe to repeat box (_retry_box)
         self._committing = False
         self._custom_when = None  # (flow, block) whose schedule you chose to write as a cron line
+        self.block_info = {}  # the runs' results the canvas shows, by block (window.FlowTab.block_info)
+        self.stylizer = None  # the Table Stylizer's editor shown (None: none)
+        self.stylizer_state = {}  # what is open in it, kept as Properties is built again (StylizerEditor)
         self.card = HelpCard(self)
         self.refresh()
 
@@ -870,11 +874,14 @@ class PropertiesPanel(QScrollArea):
         """The block types of the flow shown (its own Local blocks too)."""
         return self.doc.registry
 
-    def show_block(self, doc, block_id):
+    def show_block(self, doc, block_id, block_info: dict | None = None):
+        self.block_info = block_info if block_info is not None else {}
         shown = (self.doc, self.block_id)
-        if self._committing and (doc, block_id) == shown and any(bar.isVisible() for bar in self.findChildren(FindBar)):
+        if self._committing and (doc, block_id) == shown and (
+                any(bar.isVisible() for bar in self.findChildren(FindBar)) or getattr(self.stylizer, "in_place", 0)):
             # The canvas drawn again after an edit here, e.g. a code box saved as the focus went into its find bar:
-            # this shows it already, and building it again would take the open bar away from under the focus.
+            # this shows it already, and building it again would take the open bar away from under the focus (or
+            # the Table Stylizer's boxes, as one of them is changed in place).
             return
         self._finish_editing()
         if (doc, block_id) == shown and self.block_id != block_id:
@@ -887,6 +894,12 @@ class PropertiesPanel(QScrollArea):
         self._finish_editing()
         self.doc, self.block_id, self.note_id = doc, None, note_id
         self.refresh()
+
+    def show_results(self, block_info: dict):
+        """A block's result shows on the canvas: the Table Stylizer's sample shows the table it gets."""
+        self.block_info = block_info
+        if self.stylizer is not None and self.stylizer.show_sample(only_new=True):
+            self.refresh()  # (the table's columns changed: its Columns and Rules lists too)
 
     def on_doc_changed(self):
         if not self._committing:
@@ -910,7 +923,7 @@ class PropertiesPanel(QScrollArea):
 
     def refresh(self):
         self.card.dismiss()  # its row is going
-        self.worst = self.safe = None  # (going with its block's fields)
+        self.worst = self.safe = self.stylizer = None  # (going with its block's fields)
         body = QWidget()
         layout = QVBoxLayout(body)
         layout.setAlignment(Qt.AlignTop)
@@ -943,7 +956,7 @@ class PropertiesPanel(QScrollArea):
                       f"<br><span style='color: gray'>{html.escape(spec.get('type'))}{note}</span>",
                       wordWrap=bool(note))
         layout.addWidget(head)
-        self.error = QLabel()
+        self.error = QLabel(textFormat=Qt.PlainText)  # (as written: a value like <b>x</b> is no markup)
         self.error.setWordWrap(True)
         self.error.setStyleSheet(f"color: {STATUS_COLORS['failed']};")
         self.error.hide()
@@ -974,9 +987,12 @@ class PropertiesPanel(QScrollArea):
         if when:
             layout.addWidget(self._when_box(config))
         values = self._input_values_box(spec)  # (before the code, if any)
+        if cls.type_id == StylizerEditor.type_id:
+            self.stylizer = StylizerEditor(self)
+            layout.addWidget(self.stylizer)
         for key, f in cls.config.items():
-            if when and key in ("cron", "every", "at") or keeps and key in ("keep", "keep_failed"):
-                continue  # in the When box, or the Keep runs box
+            if when and key in ("cron", "every", "at") or keeps and key in ("keep", "keep_failed") or f.own_panel:
+                continue  # in the When box, the Keep runs box or the block's own form
             if not applies(cls, key, config):
                 continue  # not for the value chosen in another setting (e.g. Ask User's Options, but for kind choice)
             if isinstance(f, fields.SourceNames):

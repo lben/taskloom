@@ -1,0 +1,114 @@
+# What must always be true of the Table Stylizer block, as agreed with the maintainer in chat on 2026-12-09 (release
+# 8a of stage 8; TS-12 and TS-15 to TS-17 come with release 8b). Each row is checked by the tests marked
+# @pytest.mark.invariant("TS-<n>"); the proof's ledger is built from their results. Changing a row's words needs the
+# maintainer's approval first.
+#
+# Words used in the rows: the sample is the styled table the block's Properties show; a scope is what a look setting
+# applies to (the whole table, the header row, the body, the stripes, a column); the shown value is a cell's number
+# after its column's format rounded or cut it.
+feature: Table Stylizer
+agreed: 2026-12-09
+# The maintainer's own words that led to these rows, with the date they were said.
+asked:
+  - date: 2026-11-11
+    # A new block: styles set graphically over a sample of the input table, fixed styles and rule styles; the example
+    # is a percent column green above 95, amber 80 to 95, red below, cell padding 15px, font 15px, 1px black borders.
+    words: "The outcome matters, not their code."
+  - date: 2026-12-09
+    words: "add the uppercase header setting too and all settings that outlook may support, ideally -all the settings- as part of the WYSIWYG editor"
+  - date: 2026-12-09
+    words: "I think supporting column text wrap is important, there should be a way to offer that"
+  - date: 2026-12-09
+    words: "Can we also add the option to specify if a column is money $ or percentage % and the number of decimals and number formatting? Like how Excel does? as part of the WYSIWYG editor?"
+  - date: 2026-12-09
+    # Asked whether 79.9999 with 2 decimals shows as 80.00 (rounded) or 79.99 (cut) and which colour it gets (TS-13).
+    words: "let the user decide on this, probably within \"More..\" Probably they want rounding, probably they don't in any case the rule should be applied over the decided value (rounded or not)"
+  - date: 2026-12-09
+    words: "TS-13: Lets allow for a user defined number format as well like how python allows"
+  - date: 2026-12-09
+    # Mockup rounds 3 and 4, TS-1 to TS-17 and both tables of combinations.
+    words: "Yes, approved"
+# The proofs on screen of this feature: the modules in tests/proofs whose names start so.
+proofs: [test_proof_table_stylizer]
+rows:
+  TS-1: >-
+    The Table Stylizer block takes one table and gives HTML. HTML Template and Send Email show it as a table, not as
+    text.
+  TS-2: >-
+    Look settings for the whole table, the header row, the body, the stripes and each column. Where two meet, the
+    weakest first: the whole table, the header row or the body, the stripes, a column, a rule. On a header cell, the
+    header row keeps its fill, text colour and bold, and the column gives alignment and width. Text: a font from a list
+    of fonts that come with Windows and Mac (with fallbacks) or a name you type; size, text colour and fill; bold and
+    italic; one line (none, underline or strikethrough); case (as typed, UPPERCASE, lowercase or Capitalize Each Word,
+    done by changing the text); letter spacing and line height in px. Alignment: left, centre or right (numbers go
+    right unless you change it); top, middle or bottom. Padding: top and bottom for the table, the header row and the
+    body; left and right, also per column. Borders: a pattern (grid, lines between rows, outside only, or none), then
+    width (0 to 8 px), colour and style (solid, dashed, dotted, double) for each side. Sizes: a column's width; the
+    table's width (fit or full) and position (left or centre). Stripes: their fill. Wrap, per column: Wrap text (the
+    default; a line break in a value starts a new line) or Keep on one line. A look left unset starts from Taskloom's
+    own table look, and its values show in the form.
+  TS-3: >-
+    Rules, in a list where the lower rule wins and rules are dragged into order. Each rule styles the cells of one or
+    more columns, or the whole row, and changes fill, text colour, bold, italic or line. The condition is picked and
+    reads as a sentence; the Check Table line it writes shows underneath, and "Edit SQL" switches to "Write the
+    condition yourself" with that line ready to edit. The line runs through Check Table's own code, so it gives the
+    same answer as Check Table for the same data, empty cells included; an empty cell matches only "is empty". A rule
+    tests a number as shown, rounded or cut. A number rule on a column whose values are text fails the run, as Check
+    Table does, naming the rule and the column.
+  TS-4: >-
+    The sample in Properties shows the first rows of the table from the block before (from the last run, or from the
+    loaded run) with the settings and rules applied, and changes as soon as a setting changes. It reads only those
+    first rows, never the whole table. Before the first run it shows the column names when the block before knows
+    them, and otherwise "Run the flow once to see your data here". Ctrl + does not zoom it: it shows the email's real
+    size.
+  TS-5: >-
+    The sample and the email agree. One exception: a condition written by hand that reads other rows (a subquery,
+    such as the highest value) is worked out in the sample on the rows it shows, and a note under the sample says so,
+    as the email may mark other rows. The block writes only styles from a fixed list. The editor's sample shows every
+    item on the list; caniemail's published tables show every item for classic Outlook and for Outlook.com, which
+    stands in for new Outlook; a test checks every output against the list. Nobody opens real Outlook before the
+    release, so this row is amber in the proof and says why. Dashed, dotted and double borders have no published
+    entry: they are kept, and the docs' test flow shows them.
+  TS-6: >-
+    Text always shows as text: cell text, column names, header texts, currency symbols, the empty-table text, and the
+    text around a custom format's field; a <b> or a script shows as typed and does nothing. A setting's value never
+    becomes HTML or extra CSS: a colour is #rrggbb; a size is a number within its range; a font is from the list, or a
+    name of letters, digits, spaces and hyphens (not system-ui); a date or number format is one offered, or a custom
+    one TS-13 accepts. Validate refuses any other value and names the setting, whether it was typed into the flow file
+    or read from a reference.
+  TS-7: >-
+    Empty cells show empty. A table with no rows shows its header and one line, "no rows", whose text is changed in
+    "If the table is empty, show:". All rows are written unless "only the first N rows" is on (off by default); then a
+    note says "Showing N of M rows". A template's own 500-row cut does not apply to the Stylizer's table.
+  TS-8: >-
+    The output does not depend on the editor's light or dark theme.
+  TS-9: >-
+    The maintainer's example can be set up without code and gives exactly: above 95 green, 80 to 95 (both ends
+    included) amber, below 80 red; padding 15px, font 15px and 1px black borders.
+  TS-10: >-
+    Columns are matched by name. A setting or rule naming a column the table does not have fails the run, naming the
+    setting or rule and the column. In the editor that setting is kept and shown as "not in this table".
+  TS-11: >-
+    Clicking a cell or a header of the sample selects its column; Ctrl or Shift selects more. The style bar's scope
+    widens the selection to the header row, the body, the stripes or the whole table. Every look setting can be
+    changed from the bar or its "More…". The right-click menu adds rules and hides a column. All of it changes the
+    same settings as the form, each change is one step of Undo, and the email carries no mark of the selection.
+  TS-13: >-
+    Number formats per column, from the style bar (a format list and Excel's quick buttons: $, %, thousands, add a
+    decimal, remove a decimal) and "More…": General (the number as it is), Number, Currency, Percent, Date, Text,
+    Custom. Number: decimals, rounded (as Excel, the default) or cut; thousands separator on or off; marks 1,234.56,
+    1.234,56 or 1 234,56. Currency: a symbol ($, €, £, ¥, or typed) before or after the number; negatives as -1,234.10
+    or (1,234.10), with an "in red" tick. Percent: from 0 to 1 (0.955 shows 95.5 %), or values already 0 to 100.
+    Dates: 2026-12-08, 08/12/2026, 12/08/2026, 8 Dec 2026 or Dec 8, 2026, with or without the time. Custom: a number
+    format written as in Python, one {:...} field with text around it ({:,.2f} kg, USD {:,.0f}, {:+.1%}, {:.2e});
+    Validate accepts one field with no name and no ! conversion, of type f, e, g, % or d (capitals too; d first rounds
+    to a whole number) or none, and refuses the rest, saying why. A custom date format the same way with Python's date
+    codes ({:%d %b %Y, %H:%M}), only those that give the same text on Windows, Linux and macOS: %Y %y %m %d %H %I %M %S
+    %p %B %b %A %a %j %%, with names in English; others (%-d, %c, %x, %X, %Z) are refused, saying why. A rule's
+    sentence shows its values in the column's format. Rounding and cutting work on the number as written, so 2.675
+    rounds to 2.68, 1.13 cut stays 1.13, and {:.2f} shows 0.125 as 0.13 (Python itself shows 2.67 and 0.12). Rules use
+    the number the text shows.
+  TS-14: >-
+    Columns: each has a header text (the data's name stays the same), a Show tick, and an order set with up and down
+    in the Columns list; "Hide this column" is in the right-click menu. A hidden column can still drive a whole-row
+    rule. At least one column stays shown.
