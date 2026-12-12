@@ -51,15 +51,15 @@ from PySide6.QtWidgets import QAbstractButton, QAbstractSpinBox, QCheckBox, QCom
 
 from tests.table_stylizer_output import (MAIL, STYLIZE, assert_on_the_fixed_list, html_of, python_table,  # noqa: E402
                                          read, run_here, styled, stylizer, stylizer_flow, write_flow)
-from tests.test_paths_editor_editing import clean, settle  # noqa: E402
+from tests.test_paths_editor_editing import clean, select_only, settle  # noqa: E402
 from tests.test_table_stylizer_clicks import (bar, bar_colour, bar_press, click_sample, in_bar,  # noqa: E402
                                               more_title, on_text, ran, scope_box, selection_of, selects, set_scope)
-from tests.test_table_stylizer_editor import (AMBER, BLACK, GREEN, PERCENT, QUICK, RED, button, choose,  # noqa: E402
-                                              click, config_of, data_table, enter, fill_of, group, one,
+from tests.test_table_stylizer_editor import (AMBER, BLACK, FIRST, GREEN, PERCENT, QUICK, RED, button,  # noqa: E402
+                                              choose, click, config_of, data_table, enter, fill_of, grid, group, one,
                                               opened, plain, run_now, table_code, untick_show, visible, wait_for,
                                               wait_for_grid)
 from tests.test_table_stylizer_rules import refusals  # noqa: E402
-from tests.test_table_stylizer_sample import difference, show  # noqa: E402
+from tests.test_table_stylizer_sample import SIXTY, difference, show  # noqa: E402
 
 NBSP = " "
 NOTHING = "–"  # a totals cell's "nothing", first in its list (the mockup's)
@@ -186,8 +186,8 @@ def test_every_date_metric_shows_in_the_columns_date_format_and_a_tied_most_comm
 def test_text_metrics_count_skip_empty_and_blank_cells_and_a_tied_most_common_is_the_first_in_the_table(env, smtp):
     """Metrics for text (Count, Count distinct, Count empty, Most common) on b, a, "", a, an empty cell, b, "   " and
     c: the empty cell and the texts of no or only spaces are empty (3, as the rules' "is empty" counts them); b and a
-    are both there twice, and Most common is b, the first in the table. Beside it a whole-number column with 3, 1 and 5 each twice: Most common is 3, the first
-    in the table."""
+    are both there twice, and Most common is b, the first in the table. Beside it a whole-number column with 3, 1 and
+    5 each twice: Most common is 3, the first in the table."""
     code = ("table = pl.DataFrame({'status': ['b', 'a', '', 'a', None, 'b', '   ', 'c'], "
             "'score': [3, 1, None, 1, 3, 5, 5, 7]})\n")
     rows = [("count", "5", "7"), ("count_distinct", "3", "4"), ("count_empty", "3", "1"), ("most_common", "b", "3")]
@@ -680,4 +680,31 @@ def test_the_sample_holds_the_emails_page_with_totals_rows(env, smtp, win, qtbot
     assert read(sent["totals_styled"]).note == "Showing 2 of 3 rows; totals cover all 3."
     clean(win)
     assert not problems, "\n".join(problems)
+
+
+@pytest.mark.invariant("TS-15")
+@pytest.mark.invariant("TS-5")
+def test_with_more_rows_than_the_sample_shows_its_totals_cover_every_row_as_the_emails_do(
+        env, smtp, win, qtbot, monkeypatch):
+    """n holds 1 to 60 and a totals row sums it. Run from the editor into Send Email: the email's Sum is 1,830. The
+    Stylizer selected, its sample shows its first 50 rows, n 1 to 50, and under them the same Sum, 1,830, of every row
+    of the table (not 1,275, the sum of the 50 shown): totals are not TS-5's one exception."""
+    monkeypatch.setenv("TASKLOOM_HOME", str(env.home))  # (the `win` fixture's Taskloom folder)
+    blocks = {"manual": {"type": "trigger.manual"}, "data": python_table(SIXTY),
+              STYLIZE: stylizer({"totals_rows": [{"n": m("sum")}]}), "mail": MAIL}
+    edges = ["manual.start -> data.after", f"data.table -> {STYLIZE}.table", f"{STYLIZE}.html -> mail.body"]
+    tab = opened(win, write_flow(env.root / "flow.yaml", blocks, edges), select=None)
+    run_now(win, qtbot, tab)
+    assert tab.runs[-1].status == "success", win.log.text.toPlainText()[-3000:]
+    assert len(smtp.messages) == 1, f"{len(smtp.messages)} emails sent"
+    email = read(html_of(smtp.messages[0]))
+    assert len(email.rows) == 60 + 1 and email.texts()[-1] == ["1,830"], email.texts()[-3:]
+
+    select_only(tab, STYLIZE)
+    wait_for_grid(win, lambda g: len(g) == 1 + FIRST + 1 and [r[0] for r in g[:FIRST + 1]] == [
+        "n", *map(str, range(1, FIRST + 1))], f"the sample does not show n 1 to {FIRST} and a totals row")
+    in_sample = grid(win)[-1]
+    clean(win)
+
+    assert in_sample == email.texts()[-1], f"the sample's Sum is {in_sample}, the email's {email.texts()[-1]}"
 
