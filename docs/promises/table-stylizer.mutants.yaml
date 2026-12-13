@@ -72,10 +72,15 @@
 # 27 to 29, as those fixes changed their lines); the line numbers in their whys are those their explainers read. Of
 # 8a6354d's, _presentational's 32 and 34 and _imported's 53 are gone (their lines taken out), _made_up's 81 is 80's
 # (the plain cells are one list), and _made_up's 78, 79, 85, 92, 111 and 113 are left without a reason: their why,
-# that _probe writes no text, is no longer true (e27d662 writes an x for one, for :empty).
+# that _probe writes no text, is no longer true (e27d662 writes an x for one, for :empty). After d14014e and 7b49c18
+# (the made-up table's size, its empty cell and body, _unmatched), the import's names, 2719d26's with them, are
+# matched again the same way: 24 renumbered (by hand: _made_up's 81, 94, 105, 111, 123, 125 and 126 and read's 30 to
+# 32, as those commits changed their lines), and _made_up's 85 and 97 (the plain cells' class, the plain rows' tag)
+# dropped: the empty cell is a plain one found by its class and tag, so with them no cell is empty and td:empty is
+# listed as a column's.
 # parts: the CI jobs its mutants run in at once, each job every Nth mutant (packaging/mutants.py --part K/N), the parts
-# scored as one run in one job. With 8b, 15,184 mutants are planted, 3,057 in the functions under not_tested: 12,127 run,
-# 6,630 in 8a's groups and 5,497 in 8b's (2,960 of them the import's). Run 6 (8a alone: 6,293 mutants, 20 parts)
+# scored as one run in one job. With 8b, 15,314 mutants are planted, 3,057 in the functions under not_tested: 12,257
+# run, 6,630 in 8a's groups and 5,627 in 8b's (3,090 of them the import's). Run 6 (8a alone: 6,293 mutants, 20 parts)
 # measured, per part, about 2 minutes of setup, 15 (a fast runner) to 28 (a slow one) for the runs with no mutant, and
 # 16 to 33 s of a part's time per mutant: parts took 102 to 204 minutes, all 20 at once. A part runs every test line of
 # every group once with no mutant first, whatever its share of the mutants, so 8b's test lines add about 7 to 12
@@ -440,12 +445,14 @@ scope:
         - taskloom/look_import.py _text
         - taskloom/look_import.py _described
         - taskloom/look_import.py _made_up
+        - taskloom/look_import.py _places
         - taskloom/look_import.py _ids_alone
         - taskloom/look_import.py _sheet
         - taskloom/look_import.py _declarations
         - taskloom/look_import.py _at_rule
         - taskloom/look_import.py _probe
         - taskloom/look_import.py _matched
+        - taskloom/look_import.py _balanced
         - taskloom/look_import.py _presentational
         - taskloom/look_import.py _font_size
         - taskloom/look_import.py _cascade
@@ -463,6 +470,7 @@ scope:
         - taskloom/look_import.py _setting
         - taskloom/look_import.py look
         - taskloom/look_import.py _not_looks
+        - taskloom/look_import.py _unmatched
         - taskloom/look_import.py _in_cell
         - taskloom/look_import.py _cell_looks
         - taskloom/look_import.py _line
@@ -1313,9 +1321,9 @@ kinds:
       <link> or a <style> (_LEFT_OUT, look_import.py:519-541), and extra_css holds only the selector markers. So
       load_remote_stylesheets False, None, left out or True fetch nothing, and the matched rules are the same.
     mutants:
-      - taskloom.look_import.x__matched__mutmut_31
-      - taskloom.look_import.x__matched__mutmut_33
-      - taskloom.look_import.x__matched__mutmut_35
+      - taskloom.look_import.x__matched__mutmut_25
+      - taskloom.look_import.x__matched__mutmut_27
+      - taskloom.look_import.x__matched__mutmut_29
   - kind: A table's cellpadding given to elements other than its cells
     why: >-
       With the cell test made always true, or an or, a row, a column or what a caption holds also gets the table's
@@ -1432,23 +1440,21 @@ kinds:
       - taskloom.look_import.x__made_up__mutmut_3
       - taskloom.look_import.x__made_up__mutmut_5
       - taskloom.look_import.x__ids_alone__mutmut_4
-  - kind: The made-up table's plain rows, plain cells or table given the class or id XXXX
+  - kind: The made-up table's plain rows or table given the class or id XXXX
     why: >-
       Only a stylesheet naming the class or the id XXXX, mutmut's own mark, would reach them; their texts are never read
       (_probe writes an x for any text, look_import.py:536-558; a .css's table is "Table 1", 142).
     mutants:
-      - taskloom.look_import.x__made_up__mutmut_78
-      - taskloom.look_import.x__made_up__mutmut_85
-      - taskloom.look_import.x__made_up__mutmut_116
+      - taskloom.look_import.x__made_up__mutmut_80
+      - taskloom.look_import.x__made_up__mutmut_135
   - kind: The made-up page's tags in capitals
     why: >-
       _tree lowercases every tag's name (look_import.py:308), so <TD>, <TH> and </DIV> are read as <td>, <th> and
       </div>.
     mutants:
-      - taskloom.look_import.x__made_up__mutmut_97
-      - taskloom.look_import.x__made_up__mutmut_111
-      - taskloom.look_import.x__made_up__mutmut_119
-      - taskloom.look_import.x__made_up__mutmut_126
+      - taskloom.look_import.x__made_up__mutmut_118
+      - taskloom.look_import.x__made_up__mutmut_138
+      - taskloom.look_import.x__made_up__mutmut_149
   - kind: XXXX written between an element's attributes in the probe page
     why: >-
       It makes one more attribute, xxxx with no value, on an element with two or more (look_import.py:532-534); only a
@@ -1465,16 +1471,15 @@ kinds:
       - taskloom.look_import.x__probe__mutmut_35
   - kind: XXXX written between the made-up table's rows or cells, between the divs around it, or after them
     why: >-
-      That text is held by the tbody, a row or an id's div, each of which holds elements and so is never :empty, or by
-      the page itself, which the probe never writes (look_import.py:540-542 in d554046); the probe writes an x for it
-      (552), and no line reads what it says: _line and _text read a cell's text (411-412, 921-925), and a .css's one
-      table is "Table 1" (146).
+      That text is held by the tbody, a row, an id's div or the body (around them since d14014e), each of which holds
+      elements and so is never :empty; the probe writes an x for it (look_import.py:552 in d554046), and no line reads
+      what it says: _line and _text read a cell's text (411-412, 921-925), and a .css's one table is "Table 1" (146).
     mutants:
-      - taskloom.look_import.x__made_up__mutmut_81
-      - taskloom.look_import.x__made_up__mutmut_94
-      - taskloom.look_import.x__made_up__mutmut_105
-      - taskloom.look_import.x__made_up__mutmut_123
-      - taskloom.look_import.x__made_up__mutmut_125
+      - taskloom.look_import.x__made_up__mutmut_93
+      - taskloom.look_import.x__made_up__mutmut_99
+      - taskloom.look_import.x__made_up__mutmut_112
+      - taskloom.look_import.x__made_up__mutmut_146
+      - taskloom.look_import.x__made_up__mutmut_148
   - kind: A page's text kept to 201 letters instead of 200
     why: >-
       A text is read only as there or not (look_import.py:552, 921 in d554046) and through _text, cut to its first 40
@@ -1492,9 +1497,9 @@ kinds:
       A .css has one table, and the list of tables is shown only by the "Which table?" question, asked only when there
       are two or more (stylizer.py:629-633, 1761-1765); the import says "(its only table)" from the count (637, 1768).
     mutants:
-      - taskloom.look_import.x_read__mutmut_30
-      - taskloom.look_import.x_read__mutmut_31
-      - taskloom.look_import.x_read__mutmut_32
+      - taskloom.look_import.x_read__mutmut_35
+      - taskloom.look_import.x_read__mutmut_36
+      - taskloom.look_import.x_read__mutmut_37
   - kind: look's table by default the second instead of the first
     why: >-
       Every caller names the table: the Stylizer's import (stylizer.py:638) and the Table look's (stylizer.py:1770).
@@ -1505,14 +1510,14 @@ kinds:
       No caller passes scopes (stylizer.py:638, 1770), so it is SCOPES, which holds all four scopes the settings have
       (look_import.py:36, 805-810): the loop listing a scope not asked for never runs.
     mutants:
-      - taskloom.look_import.x_look__mutmut_127
-      - taskloom.look_import.x_look__mutmut_128
-      - taskloom.look_import.x_look__mutmut_129
-      - taskloom.look_import.x_look__mutmut_130
-      - taskloom.look_import.x_look__mutmut_131
-      - taskloom.look_import.x_look__mutmut_132
-      - taskloom.look_import.x_look__mutmut_133
-      - taskloom.look_import.x_look__mutmut_134
+      - taskloom.look_import.x_look__mutmut_135
+      - taskloom.look_import.x_look__mutmut_136
+      - taskloom.look_import.x_look__mutmut_137
+      - taskloom.look_import.x_look__mutmut_138
+      - taskloom.look_import.x_look__mutmut_139
+      - taskloom.look_import.x_look__mutmut_140
+      - taskloom.look_import.x_look__mutmut_141
+      - taskloom.look_import.x_look__mutmut_142
   - kind: A parameter's default that no call uses
     why: >-
       Only LookWindow makes a LookEditor, passing its problem, and only Settings opens a LookWindow, passing its
