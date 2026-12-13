@@ -66,6 +66,7 @@ from taskloom.config import Home  # noqa: E402
 from test_table_look_send import (COULD_NOT, INTRO, NOT_SENT, NOTE, OLDER, SAME, SERVER,  # noqa: E402, F401
                                   button_of, change_look, click_tick, final, in_send_window, in_table_look, looks,
                                   press, rows, said, servers, states, table_of, tick_only, ticked, wait_for, watch)
+assert looks and servers and watch  # (fixtures these tests use)
 
 LOOK_FILE = "table-look.yaml"
 LINE = "#d5dce4"  # Taskloom's own border colour (its table look)
