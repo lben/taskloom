@@ -156,14 +156,13 @@ def _tick(text: str, on: bool, chosen) -> QCheckBox:
     return box
 
 
-def _line(*widgets, stretch: bool = True) -> QWidget:
+def _line(*widgets) -> QWidget:
     holder = QWidget()
     row = QHBoxLayout(holder)
     row.setContentsMargins(0, 0, 0, 0)
     for w in widgets:
         row.addWidget(QLabel(w) if isinstance(w, str) else w)
-    if stretch:
-        row.addStretch()
+    row.addStretch()
     return holder
 
 
@@ -605,7 +604,7 @@ def _imported(info: dict, seen=None) -> QFrame:
     else:
         ok = QPushButton("OK")
         ok.clicked.connect(seen)
-        layout.addWidget(_line(_muted(info["undo"]), ok, stretch=False))
+        layout.addWidget(_line(_muted(info["undo"]), ok))
     return frame
 
 
