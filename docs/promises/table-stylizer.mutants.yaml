@@ -242,7 +242,7 @@ scope:
         - tests/test_table_stylizer_totals.py
         - tests/test_table_stylizer_import.py -k "second_import or one_undo"
         - tests/test_table_look.py
-        - tests/test_table_stylizer_editor_8b.py -k "leaves_unset or typed_by_hand or says_which_file_it_imports or ok_under"
+        - tests/test_table_stylizer_editor_8b.py -k "leaves_unset or typed_by_hand or says_which_file_it_imports or ok_under or wraps_in_properties"
     # The Columns list: header texts, order, show, More… for a column (TS-2, TS-10, TS-13).
     - mutate:
         - taskloom/editor/stylizer.py StylizerEditor._listed
@@ -495,7 +495,7 @@ scope:
         - tests/test_table_look.py -k import
         - tests/test_look_import_css.py
         - tests/test_look_import_reading.py
-        - tests/test_table_stylizer_editor_8b.py -k "import_in_properties or import_in_the_table_look_window or says_which_file_it_imports or still_reading or cancel_while or scrolled_down or ok_under"
+        - tests/test_table_stylizer_editor_8b.py -k "import_in_properties or import_in_the_table_look_window or says_which_file_it_imports or still_reading or cancel_while or scrolled_down or ok_under or wraps_in_properties"
     # The Table look in Settings: read and checked (a refused value fails Validate only where a table may be written),
     # every table Taskloom writes in it (Send Email's, HTML Template's, the run notices', html_table), the Table look
     # window and its OK (TS-17).
@@ -1290,13 +1290,14 @@ kinds:
     why: >-
       A tag with no implied end tags gets None in place of (): the loop's `while ends` stops on both
       (look_import.py:334). An element with no style attribute reads "XXXX" in place of "": a text with no colon is no
-      declaration (look_import.py:485-489). A link not read, or one on the web, gives "XXXX" in place of "" as its CSS:
-      look() parses each sheet alone (look_import.py:779), and "XXXX" holds no rule; no other line reads a reference's
-      sheets.
+      declaration (look_import.py:485-489). A link not read (one with no href too, look_import.py:214-216 in d554046),
+      or one on the web, gives "XXXX" in place of "" as its CSS: look() parses each sheet alone (look_import.py:779; 811
+      in d554046), and "XXXX" holds no rule; no other line reads a reference's sheets.
     mutants:
       - taskloom.look_import.x__opening__mutmut_3
       - taskloom.look_import.x__opening__mutmut_5
       - taskloom.look_import.x__cascade__mutmut_41
+      - taskloom.look_import.x__stylesheet__mutmut_9
       - taskloom.look_import.x__stylesheet__mutmut_18
       - taskloom.look_import.x__stylesheet__mutmut_39
   - kind: An @import's address when the pattern always matches
@@ -1425,10 +1426,12 @@ kinds:
   - kind: An at-rule's "@" read as a selector by the made-up table
     why: >-
       The made-up table takes from a selector its classes and ids, a part, a row's or a cell's class; "@" has no letter,
-      no . and no # (look_import.py:426-435), so reading it adds nothing.
+      no . and no # (look_import.py:426-435), so reading it adds nothing. Nor is "@" an id alone, listed only when each
+      part of a selector is a #name (look_import.py:463-464 in d554046).
     mutants:
       - taskloom.look_import.x__made_up__mutmut_3
       - taskloom.look_import.x__made_up__mutmut_5
+      - taskloom.look_import.x__ids_alone__mutmut_4
   - kind: The made-up table's plain rows, plain cells or table given the class or id XXXX
     why: >-
       Only a stylesheet naming the class or the id XXXX, mutmut's own mark, would reach them; their texts are never read
@@ -1452,6 +1455,32 @@ kinds:
       selector naming [xxxx] would reach it, and the probe's attributes are read for matching only.
     mutants:
       - taskloom.look_import.x__probe__mutmut_22
+  - kind: The x the probe page writes for a text written otherwise
+    why: >-
+      The x is there only so that :empty does not match an element with a text (look_import.py:537-538, 552 in
+      d554046); "X" or "XXxXX" do that as well, no selector reads what a text says, and _matched reads back only the
+      marked elements' style (571-579).
+    mutants:
+      - taskloom.look_import.x__probe__mutmut_34
+      - taskloom.look_import.x__probe__mutmut_35
+  - kind: XXXX written between the made-up table's rows or cells, between the divs around it, or after them
+    why: >-
+      That text is held by the tbody, a row or an id's div, each of which holds elements and so is never :empty, or by
+      the page itself, which the probe never writes (look_import.py:540-542 in d554046); the probe writes an x for it
+      (552), and no line reads what it says: _line and _text read a cell's text (411-412, 921-925), and a .css's one
+      table is "Table 1" (146).
+    mutants:
+      - taskloom.look_import.x__made_up__mutmut_81
+      - taskloom.look_import.x__made_up__mutmut_94
+      - taskloom.look_import.x__made_up__mutmut_105
+      - taskloom.look_import.x__made_up__mutmut_123
+      - taskloom.look_import.x__made_up__mutmut_125
+  - kind: A page's text kept to 201 letters instead of 200
+    why: >-
+      A text is read only as there or not (look_import.py:552, 921 in d554046) and through _text, cut to its first 40
+      letters (411-412), so a 201st letter is never read.
+    mutants:
+      - taskloom.look_import.x__tree__mutmut_24
   - kind: The end tags of what holds the table left out of the probe page
     why: >-
       What holds the table is never a void element (_tree opens none, look_import.py:326), so no end tag is written for

@@ -164,6 +164,9 @@ OFFERED = [
                                                      "</table>"), ["Table 1: no texts in its first row"]),
     ("bare-tags.html", "<table><tr><th>Team<th>Runs<tr><td>Ingest<td>1240<tr><td>Billing<td>860</table>",
      ["Table 1: Team · Runs"]),
+    ("bare-tags-then-a-table.html", "<table><tr><th>Team<th>Runs<tr><td>Ingest<td>1240<tr><td>Billing<td>860</table>"
+                                    f"<p>And by region:</p>{SALES}",
+     ["Table 1: Team · Runs", "Table 2: Region · Sales"]),
     ("layout.html", page("th { color: #ffffff }", LAYOUT), ["Table 1: Team · Runs"]),
     ("presentation-only.html", page("td { color: #333333 }", '<table role="presentation"><tr><td>Logo</td>'
                                                               "<td>Week 49</td></tr></table>"),
@@ -200,8 +203,9 @@ def test_the_tables_a_file_offers_are_its_data_tables_by_their_first_rows_texts(
     """"Which table?" lists each data table by its first row's texts, letters read as the file says (its byte-order
     mark, <meta> charset, else UTF-8, else Windows' own), a letter that cannot be read shown as �: not a table that
     lays out the page around another one, an empty one or one marked role presentation or none (unless all are);
-    from pages HTML allows: end tags left out, attributes not in quotes, <STYLE>, a <style> left open, <col> and
-    <colgroup/>, a stylesheet <link> with no href; past a part's first 10 rows, a page still read to its end."""
+    from pages HTML allows: end tags left out (a table ending at its </table>, the next table its own), attributes
+    not in quotes, <STYLE>, a <style> left open, <col> and <colgroup/>, a stylesheet <link> with no href; past a
+    part's first 10 rows, a page still read to its end."""
     assert look_import.read(reference(tmp_path, name, content)).tables == tables
 
 
@@ -251,6 +255,8 @@ LONG = ('<table class="report"><thead><tr><th>Team</th><th>Runs</th></tr></thead
         + "".join(f"<tr><td>{a}</td><td>{b}</td></tr>" for a, b in rows(10)) + NESTED_ROW
         + '<tr><td>Team 12</td><td>120</td></tr></tbody><tbody><tr><td class="late">Late</td><td>1</td></tr></tbody>'
         "</table>")
+FOOTER_FIRST = ("<table><tfoot><tr><td>Total</td><td>4512</td></tr></tfoot><tbody><tr><th>Team</th><th>Runs</th></tr>"
+                + "".join(f"<tr><td>{a}</td><td>{b}</td></tr>" for a, b in ROWS) + "</tbody></table>")  # (as HTML 4)
 MAIL = ('<div class="mail"><div class="content"><p>Hi</p>'
         + table(' class="report" id="main"', th='<th data-tl="0">{}</th>', td='<td data-tl="0">{}</td>')
         + '<p style="box-shadow: 0 0 2px #999999">Thanks</p></div></div>')
@@ -297,6 +303,8 @@ LOOK = [
     ("hover.html", page("td:hover { background-color: #eeeeee }\nth { color: #ffffff }", table()), 0, False),
     *((f"heads-{n}.html", page("th { color: #ffffff; background-color: #1f4e79 }\ntd { color: #333333 }",
                                "".join(HEADS)), n, False) for n in range(4)),
+    ("footer-first.html", page("th { color: #ffffff }\ntd { padding: 4px }\ntfoot td { font-weight: bold }",
+                               FOOTER_FIRST), 0, False),
     ("holders.html", page(".mail .content th { color: #ffffff; background-color: #1f4e79 }\n"
                           "#main td { padding: 6px }", MAIL), 0, False),
     ("rows-past-ten.html", page("th { color: #ffffff }\ntd.late { box-shadow: 0 0 2px #999999 }", LONG), 0, False),
@@ -315,6 +323,7 @@ LOOK = [
     ("lists.css", ".report { width: 100% }\n.report th { color: #ffffff }\ntd.qty, td.price { text-align: right }\n"
                   "p.note { color: #555555 }", 0, False),
     ("capitals.css", ".mail TH { color: #ffffff }\nTABLE.report { width: 100% }\n#main TD { padding: 4px }", 0, False),
+    ("hues.css", "th { color: hsl(400, 100%, 50%) }\ntd { color: hsl(-100deg 80% 40%) }", 0, False),
     ("cyrillic.css",
      '@charset "windows-1251";\nth { font-family: "Шрифт", Arial; color: #ffffff }'.encode("cp1251"), 0, False),
     ("late-charset.html", late_charset(), 0, False),
@@ -405,6 +414,12 @@ TAKEN = {  # (the settings, what is not taken and why, the settings in words)
         {"header": {"color": "#ffffff", "fill": "#1f4e79"}, "body": {"color": "#333333"}},
         {},
         "Taken: header row: color #ffffff, fill #1f4e79 · body: color #333333."),
+    "footer-first.html": (
+        {"header": {"color": "#ffffff"},
+         "body": {"padding_top": 4, "padding_right": 4, "padding_bottom": 4, "padding_left": 4}},
+        {"font-weight bold on tfoot td": one_cell("font-weight")},
+        "Taken: header row: color #ffffff · body: padding top 4 px, padding right 4 px, padding bottom 4 px, "
+        "padding left 4 px."),
     "holders.html": (
         {"header": {"color": "#ffffff", "fill": "#1f4e79"},
          "body": {"padding_top": 6, "padding_right": 6, "padding_bottom": 6, "padding_left": 6}},
@@ -445,6 +460,10 @@ TAKEN = {  # (the settings, what is not taken and why, the settings in words)
         {},
         "Taken: whole table: width full · header row: color #ffffff · body: padding top 4 px, padding right 4 px, "
         "padding bottom 4 px, padding left 4 px."),
+    "hues.css": (  # (as hsl(40, 100%, 50%) and hsl(260, 80%, 40%): colorsys.hls_to_rgb gives the same)
+        {"header": {"color": "#ffaa00"}, "body": {"color": "#4b14b8"}},
+        {},
+        "Taken: header row: color #ffaa00 · body: color #4b14b8."),
     "cyrillic.css": (
         {"header": {"color": "#ffffff", "font": "Arial"}},
         {"font-family Шрифт": "not on every PC; Arial taken"},
@@ -467,13 +486,14 @@ def test_a_tables_look_is_what_most_of_its_cells_have_and_the_rest_is_listed_wit
     show, hover, and a column's width, listed; a size in em of the size around it (one that is not a size listed), a
     line height of the text's size; the text's look from what holds the table down to the first text in a cell, its
     vertical alignment from the table to the cell only; borders side by side, in the text's colour for currentcolor,
-    one border for all four sides only when all four have it; the header as the thead, else a first row of th only;
-    stripes from the body's rows, not a tfoot's; what only some columns or one row have, listed (as for a page with
-    no columns in the Table look); rules reaching the table through what holds it, and past a part's first 10 rows;
-    a .css's rules on a table made up for them (classes and ids above a cell on what holds it, a cell's class a
-    column, a row's class a row); a font not on every PC listed, the next one taken; a header row alone, its body and
-    stripes listed; tags and selectors in capitals; a style attribute with a stray brace; CSS written in a page's
-    text, and a charset its text names past the page's first 4096 bytes, not read."""
+    one border for all four sides only when all four have it; the header as the thead, else a first row of th only
+    (not a tfoot's row, written before the body as HTML 4 had it); stripes from the body's rows, not a tfoot's; what
+    only some columns or one row have, listed (as for a page with no columns in the Table look); rules reaching the
+    table through what holds it, and past a part's first 10 rows; a .css's rules on a table made up for them (classes
+    and ids above a cell on what holds it, a cell's class a column, a row's class a row); a font not on every PC
+    listed, the next one taken; a header row alone, its body and stripes listed; tags and selectors in capitals; a
+    style attribute with a stray brace; CSS written in a page's text, and a charset its text names past the page's
+    first 4096 bytes, not read; an hsl() hue past 360 or below 0 turned round, as a page turns it."""
     found = look_import.look(look_import.read(reference(tmp_path, name, content)), which,
                              **({"no_columns": True} if no_columns else {}))
     settings, not_taken, taken = TAKEN[name]
@@ -506,6 +526,15 @@ UNTAKEN = [
      {"background-color #1f4e79 on th div": NOT_A_LOOK, "background-color #ffff00 on td span": NOT_A_LOOK,
       "padding 2px on td span": NOT_A_LOOK, "border 1px solid #000000 on td span": NOT_A_LOOK},
      HEADER),
+    ("inside-cells-font.html", page("th { color: #ffffff }",
+                                    table(td='<td><font bgcolor="#ffff00" color="#333333">{}</font></td>')), False,
+     {"header": {"color": "#ffffff"}, "body": {"color": "#333333"}},
+     {"bgcolor #ffff00 on font": NOT_A_LOOK},
+     "Taken: header row: color #ffffff · body: color #333333."),
+    ("cells-with-text.css", "th { color: #ffffff }\ntd:not(:empty) { background-color: #f2f2f2 }", False,
+     {"header": {"color": "#ffffff"}, "body": {"fill": "#f2f2f2"}, "stripes": {"fill": "none"}},
+     {},
+     "Taken: header row: color #ffffff · body: fill #f2f2f2 · stripes: fill none."),
     ("some-cells.css", SOME_CELLS, False,
      {"header": {"color": "#ffffff"}},
      {"font-style italic on th.qty, th.price, th.amount": column("font-style"),
@@ -535,6 +564,13 @@ UNTAKEN = [
      {"header": {"color": "#ffffff"}},
      {"width 100% on #totals": AN_ID, "background-color #eeeeee on #totals": AN_ID},
      HEADER),
+    ("an-id-above-cells.css", "th { color: #ffffff }\n#report td { padding: 4px }\n#report { font-family: Arial }",
+     False,
+     {"table": {"font": "Arial"}, "header": {"color": "#ffffff"},
+      "body": {"padding_top": 4, "padding_right": 4, "padding_bottom": 4, "padding_left": 4}},
+     {},
+     "Taken: whole table: font Arial · header row: color #ffffff · body: padding top 4 px, padding right 4 px, "
+     "padding bottom 4 px, padding left 4 px."),
 ]
 
 
@@ -545,9 +581,10 @@ def test_what_only_some_cells_the_inside_of_a_cell_the_footer_or_nothing_has_is_
         tmp_path, name, content, no_columns, settings, not_taken, taken):
     """What a plain cell, a header cell or the table shows is taken; whatever else the file styles the table with is
     listed with why, by a name the user knows: a rule only an empty cell (or only a cell with text) shows, as on a
-    page; a fill, padding or border inside a cell; a .css's rules for some cells' classes (a column's, a row's), which
-    do not outvote its plain th and td rules; a <link> naming no file; a rule with no selector; the footer's look; a
-    .css's rule naming an id alone."""
+    page (a .css's cells have text); a fill, padding or border inside a cell (a bgcolor too, on a <font> as on any
+    tag); a .css's rules for some cells' classes (a column's, a row's), which do not outvote its plain th and td
+    rules; a <link> naming no file; a rule with no selector; the footer's look; a .css's rule naming an id alone (not
+    an id it names above a cell: the table's)."""
     found = look_import.look(look_import.read(reference(tmp_path, name, content)), 0,
                              **({"no_columns": True} if no_columns else {}))
     assert found.settings == settings

@@ -428,6 +428,29 @@ def test_the_ok_under_what_an_import_took_in_properties_is_at_its_own_width_besi
         clean(win)
 
 
+@pytest.mark.invariant("TS-12")
+def test_what_an_import_took_wraps_in_properties_each_line_starting_under_its_title(win, monkeypatch, tmp_path):
+    """TS-12, the mockup's picture 8: what an import took and did not take, a Taken: line longer than Properties is
+    wide too, wraps within Properties, which never scrolls sideways; and each line of it, the undo note beside OK too,
+    starts where its title starts."""
+    open_flow(win, tmp_path)
+    one_table = short_reference(tmp_path, "one-body-row")
+    try:
+        picking(monkeypatch, one_table)
+        click(import_button(win))
+        wait_for(lambda: ended(said(win), one_table.name), IMPORT_WAIT, lambda: said(win))
+        settle()
+        not_sideways(win.properties, "Properties")
+        at, labels = win.properties.widget(), [w for w in win.properties.findChildren(QLabel) if visible(w)]
+        title = one([w for w in labels if plain(w).startswith(f"Imported the look of {one_table.name}")], QLabel)
+        lines = [w for w in labels if plain(w).startswith(("Taken: ", "Not taken:", "• ")) or w.text() == FLOW_UNDO]
+        assert len(lines) == 4, [plain(w) for w in lines]
+        left = title.mapTo(at, QPoint(0, 0)).x()
+        assert {plain(w): w.mapTo(at, QPoint(0, 0)).x() for w in lines} == {plain(w): left for w in lines}
+    finally:
+        clean(win)
+
+
 # --- TS-17 with TS-12 in the Table look window: its buttons, its question, what it says, OK while it imports ---------
 
 SEND = "Send to server…"
