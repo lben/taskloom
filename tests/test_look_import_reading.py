@@ -324,6 +324,7 @@ LOOK = [
                   "p.note { color: #555555 }", 0, False),
     ("capitals.css", ".mail TH { color: #ffffff }\nTABLE.report { width: 100% }\n#main TD { padding: 4px }", 0, False),
     ("hues.css", "th { color: hsl(400, 100%, 50%) }\ntd { color: hsl(-100deg 80% 40%) }", 0, False),
+    ("body-font.css", "th { color: #ffffff }\nbody { font-family: Georgia }", 0, False),
     ("cyrillic.css",
      '@charset "windows-1251";\nth { font-family: "Шрифт", Arial; color: #ffffff }'.encode("cp1251"), 0, False),
     ("late-charset.html", late_charset(), 0, False),
@@ -464,6 +465,10 @@ TAKEN = {  # (the settings, what is not taken and why, the settings in words)
         {"header": {"color": "#ffaa00"}, "body": {"color": "#4b14b8"}},
         {},
         "Taken: header row: color #ffaa00 · body: color #4b14b8."),
+    "body-font.css": (  # (as a page with the same <style> gives it)
+        {"table": {"font": "Georgia"}, "header": {"color": "#ffffff"}},
+        {},
+        "Taken: whole table: font Georgia · header row: color #ffffff."),
     "cyrillic.css": (
         {"header": {"color": "#ffffff", "font": "Arial"}},
         {"font-family Шрифт": "not on every PC; Arial taken"},
@@ -490,10 +495,11 @@ def test_a_tables_look_is_what_most_of_its_cells_have_and_the_rest_is_listed_wit
     (not a tfoot's row, written before the body as HTML 4 had it); stripes from the body's rows, not a tfoot's; what
     only some columns or one row have, listed (as for a page with no columns in the Table look); rules reaching the
     table through what holds it, and past a part's first 10 rows; a .css's rules on a table made up for them (classes
-    and ids above a cell on what holds it, a cell's class a column, a row's class a row); a font not on every PC
-    listed, the next one taken; a header row alone, its body and stripes listed; tags and selectors in capitals; a
-    style attribute with a stray brace; CSS written in a page's text, and a charset its text names past the page's
-    first 4096 bytes, not read; an hsl() hue past 360 or below 0 turned round, as a page turns it."""
+    and ids above a cell on what holds it, a cell's class a column, a row's class a row, body's look what the cells
+    show, as on a page); a font not on every PC listed, the next one taken; a header row alone, its body and stripes
+    listed; tags and selectors in capitals; a style attribute with a stray brace; CSS written in a page's text, and a
+    charset its text names past the page's first 4096 bytes, not read; an hsl() hue past 360 or below 0 turned round,
+    as a page turns it."""
     found = look_import.look(look_import.read(reference(tmp_path, name, content)), which,
                              **({"no_columns": True} if no_columns else {}))
     settings, not_taken, taken = TAKEN[name]
@@ -531,6 +537,11 @@ UNTAKEN = [
      {"header": {"color": "#ffffff"}, "body": {"color": "#333333"}},
      {"bgcolor #ffff00 on font": NOT_A_LOOK},
      "Taken: header row: color #ffffff · body: color #333333."),
+    ("font-size-word.html", page("th { color: #ffffff }\nfont { size: 3 }",
+                                 table(td='<td><font size="big">{}</font></td>')), False,
+     {"header": {"color": "#ffffff"}},
+     {"size big on font": NOT_A_LOOK, "size 3 on font": NOT_A_LOOK},
+     HEADER),
     ("cells-with-text.css", "th { color: #ffffff }\ntd:not(:empty) { background-color: #f2f2f2 }", False,
      {"header": {"color": "#ffffff"}, "body": {"fill": "#f2f2f2"}, "stripes": {"fill": "none"}},
      {},
@@ -547,6 +558,23 @@ UNTAKEN = [
       "text-align right on td.qty, td.price, td.amount": NO_COLUMNS,
       "font-weight bold on tr.sub, tr.grand, tr.carry, tr.note, tr.spare": one_cell("font-weight")},
      HEADER),
+    ("third-column.css", "th { color: #ffffff }\ntd:nth-child(3) { text-align: right }", False,
+     {"header": {"color": "#ffffff"}},
+     {"text-align right on td:nth-child(3)": column("text-align")},
+     HEADER),
+    ("fifth-row.css", "th { color: #ffffff }\ntr:nth-child(5) td { color: #ff0000 }", False,
+     {"header": {"color": "#ffffff"}},
+     {"color #ff0000 on tr:nth-child(5) td": one_cell("color")},
+     HEADER),
+    ("empty-cells.css", "th { color: #ffffff }\ntd:empty { background-color: #eeeeee }", False,
+     {"header": {"color": "#ffffff"}},
+     {"background-color #eeeeee on td:empty": one_cell("background-color")},
+     HEADER),
+    ("first-column.css", "th { color: #ffffff }\ntd { text-align: right }\ntd:first-child { text-align: left }",
+     False,
+     {"header": {"color": "#ffffff"}, "body": {"align": "right"}},
+     {"text-align left on td:first-child": column("text-align")},
+     "Taken: header row: color #ffffff · body: align right."),
     ("no-href.html", page("th { color: #ffffff }", table(), head='<meta charset="utf-8"><link rel="stylesheet">'),
      False, {"header": {"color": "#ffffff"}}, {'<link rel="stylesheet">': NO_FILE}, HEADER),
     ("no-selector.html", page("th { color: #ffffff }\n{ color: #ff0000 }", table()), False,
@@ -582,9 +610,10 @@ def test_what_only_some_cells_the_inside_of_a_cell_the_footer_or_nothing_has_is_
     """What a plain cell, a header cell or the table shows is taken; whatever else the file styles the table with is
     listed with why, by a name the user knows: a rule only an empty cell (or only a cell with text) shows, as on a
     page (a .css's cells have text); a fill, padding or border inside a cell (a bgcolor too, on a <font> as on any
-    tag); a .css's rules for some cells' classes (a column's, a row's), which do not outvote its plain th and td
-    rules; a <link> naming no file; a rule with no selector; the footer's look; a .css's rule naming an id alone (not
-    an id it names above a cell: the table's)."""
+    tag); a <font> size that is no size, a CSS size on the <font> too; a .css's rules for some cells (a column's, a
+    row's, by their classes or by their places, however far, or for an empty cell), which do not outvote its plain th
+    and td rules; a <link> naming no file; a rule with no selector; the footer's look; a .css's rule naming an id
+    alone (not an id it names above a cell: the table's)."""
     found = look_import.look(look_import.read(reference(tmp_path, name, content)), 0,
                              **({"no_columns": True} if no_columns else {}))
     assert found.settings == settings
