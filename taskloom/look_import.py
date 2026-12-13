@@ -1076,7 +1076,8 @@ def _scope(cells: list, keys: list, not_taken: dict, why: str | None, unvoted: t
         for value in dict.fromkeys(v for _, v, _ in values if v is not None and v != best):
             holders = [(column, source) for column, v, source in values if v == value]
             some = {column for column, _ in holders}
-            whole = len(some) < len(columns) and all(v == value for column, v, _ in values if column in some)
+            by_place = all(isinstance(source, _ByColumn) for _, source in holders)  # (a column's, however many)
+            whole = (len(some) < len(columns) or by_place) and all(v == value for c, v, _ in values if c in some)
             name = holders[0][1][0]
             listed = (why or COLUMN.format(name)) if whole else ONE_CELL.format(name)
             not_taken.update({_what(source): listed for _, source in holders})
