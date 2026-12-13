@@ -480,3 +480,87 @@ def test_a_tables_look_is_what_most_of_its_cells_have_and_the_rest_is_listed_wit
     assert found.settings == settings
     assert found.not_taken == not_taken
     assert found.taken == taken
+
+
+# --- what only some cells, the inside of a cell, the footer or nothing has --------------------------------------------
+
+ONE_EMPTY = (("Ingest", "1240"), ("Billing", ""), ("Search", "2315"), ("Reports", "97"))  # (one cell with no text)
+NO_FILE = "it names no file"
+NO_SELECTOR = "its rule has no selector, so it styles nothing"
+AN_ID = "what an id alone styles is not guessed: name the table, row or cell"
+SOME_CELLS = ("th { color: #ffffff }\nth.qty, th.price, th.amount { font-style: italic }\n"
+              "td.qty, td.price, td.amount { text-align: right }\n"
+              "tr.sub, tr.grand, tr.carry, tr.note, tr.spare { font-weight: bold }")
+HEADER = "Taken: header row: color #ffffff."
+
+UNTAKEN = [
+    ("empty-cells.html", page("th { color: #ffffff }\ntd:empty { background-color: #eeeeee }\n"
+                              "td:not(:empty) { color: #333333 }", table(rows=ONE_EMPTY)), False,
+     {"header": {"color": "#ffffff"}, "body": {"color": "#333333"}},
+     {"background-color #eeeeee on td:empty": one_cell("background-color")},
+     "Taken: header row: color #ffffff · body: color #333333."),
+    ("inside-cells.html", page("th { color: #ffffff }\nth div { background-color: #1f4e79 }\n"
+                               "td span { background-color: #ffff00; padding: 2px; border: 1px solid #000000 }",
+                               table(th="<th><div>{}</div></th>", td="<td><span>{}</span></td>")), False,
+     {"header": {"color": "#ffffff"}},
+     {"background-color #1f4e79 on th div": NOT_A_LOOK, "background-color #ffff00 on td span": NOT_A_LOOK,
+      "padding 2px on td span": NOT_A_LOOK, "border 1px solid #000000 on td span": NOT_A_LOOK},
+     HEADER),
+    ("some-cells.css", SOME_CELLS, False,
+     {"header": {"color": "#ffffff"}},
+     {"font-style italic on th.qty, th.price, th.amount": column("font-style"),
+      "text-align right on td.qty, td.price, td.amount": column("text-align"),
+      "font-weight bold on tr.sub, tr.grand, tr.carry, tr.note, tr.spare": one_cell("font-weight")},
+     HEADER),
+    ("some-cells-look.css", SOME_CELLS, True,
+     {"header": {"color": "#ffffff"}},
+     {"font-style italic on th.qty, th.price, th.amount": NO_COLUMNS,
+      "text-align right on td.qty, td.price, td.amount": NO_COLUMNS,
+      "font-weight bold on tr.sub, tr.grand, tr.carry, tr.note, tr.spare": one_cell("font-weight")},
+     HEADER),
+    ("no-href.html", page("th { color: #ffffff }", table(), head='<meta charset="utf-8"><link rel="stylesheet">'),
+     False, {"header": {"color": "#ffffff"}}, {'<link rel="stylesheet">': NO_FILE}, HEADER),
+    ("no-selector.html", page("th { color: #ffffff }\n{ color: #ff0000 }", table()), False,
+     {"header": {"color": "#ffffff"}}, {"color #ff0000": NO_SELECTOR}, HEADER),
+    ("footer.html", page("th { color: #ffffff }\ntd { padding: 4px }\n"
+                         "tfoot td { font-weight: bold; background-color: #eeeeee }",
+                         table(after="<tfoot><tr><td>Total</td><td>4512</td></tr></tfoot>")), False,
+     {"header": {"color": "#ffffff"},
+      "body": {"padding_top": 4, "padding_right": 4, "padding_bottom": 4, "padding_left": 4}},
+     {"font-weight bold on tfoot td": one_cell("font-weight"),
+      "background-color #eeeeee on tfoot td": one_cell("background-color")},
+     "Taken: header row: color #ffffff · body: padding top 4 px, padding right 4 px, padding bottom 4 px, "
+     "padding left 4 px."),
+    ("an-id.css", "th { color: #ffffff }\n#totals { width: 100%; background-color: #eeeeee }", False,
+     {"header": {"color": "#ffffff"}},
+     {"width 100% on #totals": AN_ID, "background-color #eeeeee on #totals": AN_ID},
+     HEADER),
+]
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("name, content, no_columns, settings, not_taken, taken", UNTAKEN,
+                         ids=[case[0] for case in UNTAKEN])
+def test_what_only_some_cells_the_inside_of_a_cell_the_footer_or_nothing_has_is_listed_not_taken(
+        tmp_path, name, content, no_columns, settings, not_taken, taken):
+    """What a plain cell, a header cell or the table shows is taken; whatever else the file styles the table with is
+    listed with why, by a name the user knows: a rule only an empty cell (or only a cell with text) shows, as on a
+    page; a fill, padding or border inside a cell; a .css's rules for some cells' classes (a column's, a row's), which
+    do not outvote its plain th and td rules; a <link> naming no file; a rule with no selector; the footer's look; a
+    .css's rule naming an id alone."""
+    found = look_import.look(look_import.read(reference(tmp_path, name, content)), 0,
+                             **({"no_columns": True} if no_columns else {}))
+    assert found.settings == settings
+    assert found.not_taken == not_taken
+    assert found.taken == taken
+
+
+@pytest.mark.invariant("TS-12")
+def test_which_table_shows_a_first_rows_texts_as_a_page_shows_them_however_much_space_comes_first(tmp_path):
+    """'Which table?' shows each table's first row's texts as a page shows them: &nbsp; and runs of spaces are one
+    space, read before a long text is cut."""
+    tables = ("<table><tr><th>" + "&nbsp;" * 34 + "Team</th><th>Runs</th></tr><tr><td>Ingest</td><td>1240</td></tr>"
+              "</table><table><tr><td>Ingest" + " " * 200 + "team</td><td>1240</td></tr>"
+              "<tr><td>Billing</td><td>860</td></tr></table>")
+    found = look_import.read(reference(tmp_path, "spaces.html", page("th { color: #ffffff }", tables)))
+    assert found.tables == ["Table 1: Team · Runs", "Table 2: Ingest team · 1240"]
