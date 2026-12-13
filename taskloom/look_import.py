@@ -49,6 +49,9 @@ NO_COLUMNS = "it applies to some columns only, and this page has no columns"
 ONE_CELL = "one row's or cell's {} is not guessed"
 ONE_ROW = "the table has one body row: stripes fill the second, fourth… rows"
 NO_ROWS = "the table has no body rows"
+NO_FILE = "it names no file"
+NO_SELECTOR = "its rule has no selector, so it styles nothing"
+AN_ID = "what an id alone styles is not guessed: name the table, row or cell"
 
 _NAMED = dict(pair.split(":") for pair in """\
 aliceblue:f0f8ff antiquewhite:faebd7 aqua:00ffff aquamarine:7fffd4 azure:f0ffff beige:f5f5dc bisque:ffe4c4
@@ -138,8 +141,9 @@ def read(path) -> Reference:
         raise Refused(f"Nothing imported from {name}: it cannot be read ({e.strerror or e}).") from None
     if kind == ".css":
         css = _decoded(data)
-        root, _ = _tree(_made_up(_sheet(css)))
-        return Reference(name, ["Table 1"], _all(root, "table"), [css])
+        made_up, not_taken = _made_up(_sheet(css))
+        root, _ = _tree(made_up)
+        return Reference(name, ["Table 1"], _all(root, "table"), [css], not_taken)
     page = (_email_html(name, data) if kind == ".eml" else _msg_html(name, data) if kind == ".msg"
             else _decoded(data))
     root, sheets = _tree(page)
@@ -207,6 +211,9 @@ def _stylesheet(folder: Path, how: str, text: str, not_taken: dict) -> str:
     if how == "style":
         return text
     href = text.strip()
+    if not href:
+        not_taken['<link rel="stylesheet">'] = NO_FILE
+        return ""
     if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:|//", href):
         not_taken[href] = FETCHED
         return ""
@@ -298,8 +305,8 @@ def _tree(page: str) -> tuple[Element, list]:
     while True:
         m = _TAG.search(page, pos)
         text = page[pos:m.start() if m else len(page)].strip()
-        if text:
-            at.children.append(html.unescape(text[:200]))
+        if text:  # (as a page shows it, its spaces one space: "" for one of &nbsp; alone, still a text)
+            at.children.append(" ".join(html.unescape(text).split())[:200])
         if m is None:
             return root, sheets
         pos = m.end()
@@ -416,10 +423,11 @@ _COMBINATOR = re.compile(r"\s*[>+~]\s*(?![^(]*\))|\s+(?![^(]*\))")
 _LIST = re.compile(r",(?![^(]*\))")
 
 
-def _made_up(rules: list) -> str:
+def _made_up(rules: list) -> tuple[str, dict]:
     """A page with one table for a stylesheet alone, so that its rules match as on a page: the classes and ids its
     selectors name above a cell are on the table and on divs around it; a class they name for a cell gives a column
-    of such cells, one for a row a row of them."""
+    of such cells, one for a row a row of them, never more than the plain ones (they do not outvote the plain th and
+    td rules). And what it does not guess, listed: a rule naming an id alone (a table's, a row's or a cell's?)."""
     holders, columns, rows = [], [], []
     for selector in (r[0] for r in rules if r[0] != "@"):
         for one in _LIST.split(selector):
@@ -436,15 +444,25 @@ def _made_up(rules: list) -> str:
     classes = " ".join(dict.fromkeys(h[1:] for h in holders if h[0] == "."))
     ids = list(dict.fromkeys(h[1:] for h in holders if h[0] == "#"))
     columns = [c for c in dict.fromkeys(columns) if not set(c.split()) <= set(classes.split())]
+    rows = list(dict.fromkeys(rows))
 
     def row(tag: str, cls: str = "") -> str:
-        cells = "".join(f'<{tag} class="{c}">{c or tag}</{tag}>' for c in ["", "", *columns])
+        cells = "".join(f'<{tag} class="{c}">{c or tag}</{tag}>' for c in [""] * max(2, len(columns)) + columns)
         return f'<tr class="{cls}">{cells}</tr>'
 
-    body = "".join(row("td") for _ in range(4)) + "".join(row("td", r) for r in dict.fromkeys(rows))
+    body = "".join(row("td") for _ in range(max(4, len(rows)))) + "".join(row("td", r) for r in rows)
     table = (f'<table class="{classes}" id="{ids[0] if ids else ""}"><thead>{row("th")}</thead>'
              f"<tbody>{body}</tbody></table>")
-    return "".join(f'<div id="{i}">' for i in ids) + f'<div class="{classes}">{table}</div>' + "</div>" * len(ids)
+    return ("".join(f'<div id="{i}">' for i in ids) + f'<div class="{classes}">{table}</div>' + "</div>" * len(ids),
+            _ids_alone(rules, ids))
+
+
+def _ids_alone(rules: list, ids: list) -> dict:
+    """A stylesheet's rules naming an id alone, not one of `ids` (those it names above a cell), listed: what they
+    style, a table, a row or a cell, is not guessed."""
+    return {_what((prop, value, selector)): AN_ID for selector, found in rules if selector != "@" and all(
+        re.fullmatch(r"#[\w-]+", one.strip()) and one.strip()[1:] not in ids for one in _LIST.split(selector))
+        for prop, value, _ in found}
 
 
 # --- stylesheets --------------------------------------------------------------------------------------------------
@@ -518,7 +536,7 @@ _LEFT_OUT = ("link", "base", "meta", "script", "style")  # (what css_inline coul
 
 def _probe(table: Element) -> tuple[str, list[Element]]:
     """The table and what holds it as a page for css_inline, and its elements in order: each marked data-tl="<its
-    place>", with its attributes but not its own style (read apart), and no text."""
+    place>", with its attributes but not its own style (read apart), and an x for its text (:empty)."""
     chain, e = [], table.parent
     while e is not None and e.parent is not None:
         chain.insert(0, e)
@@ -531,7 +549,8 @@ def _probe(table: Element) -> tuple[str, list[Element]]:
             continue
         attrs = "".join(f' {k}="{html.escape(v)}"' for k, v in e.attrs.items()
                         if k not in ("style", "data-tl") and _NAME.fullmatch(k))
-        out.append(f'<{e.tag}{attrs} data-tl="{len(elements)}">')
+        text = "x" if any(isinstance(c, str) for c in e.children) else ""
+        out.append(f'<{e.tag}{attrs} data-tl="{len(elements)}">{text}')
         elements.append(e)
         held = e in chain
         inside = [] if held else [(c, False) for c in e.elements() if c.tag not in _LEFT_OUT]
@@ -792,6 +811,8 @@ def look(reference: Reference, which: int = 0, scopes=SCOPES, no_columns: bool =
     for rule in (rule for css in reference.sheets for rule in _sheet(css)):
         if rule[0] == "@":
             _at_rule(rule[1], not_taken)
+        elif not rule[0]:
+            not_taken.update({_what((prop, value, "")): NO_SELECTOR for prop, value, _ in rule[1]})
         else:
             rules.append(rule)
     page, elements = _probe(table)
@@ -802,11 +823,15 @@ def look(reference: Reference, which: int = 0, scopes=SCOPES, no_columns: bool =
     cells = _cell_looks(table, elements, declared, not_taken)
     header, body = cells["header"], cells["body"]
     fill, stripes = _fills(body, not_taken, why)
-    settings = _joined({"table": _table_settings(table, declared[first], not_taken),
-                        "header": _scope(header, _keys(header), not_taken, why),
-                        "body": {**_scope(body, [k for k in _keys(body) if k != "fill"], not_taken, why),
-                                 "fill": fill},
-                        "stripes": stripes})
+    settings = {"table": _table_settings(table, declared[first], not_taken),
+                "header": _scope(header, _keys(header), not_taken, why),
+                "body": {**_scope(body, [k for k in _keys(body) if k != "fill"], not_taken, why), "fill": fill},
+                "stripes": stripes}
+    for _, _, found in cells["footer"]:  # (the footer's own look: what its cells show that the body's do not)
+        for key, (value, source) in found.items():
+            if value != settings["body"].get(key):
+                not_taken.setdefault(_what(source), ONE_CELL.format(source[0]))
+    settings = _joined(settings)
     for scope in [s for s in settings if s not in scopes]:
         not_taken.update({f"{_said(key, value)} of the {_SCOPE_NAMES[scope]}": f"the {_SCOPE_NAMES[scope]} is not "
                           "set here" for key, value in settings.pop(scope).items()})
@@ -817,8 +842,9 @@ def look(reference: Reference, which: int = 0, scopes=SCOPES, no_columns: bool =
     return Imported(settings, _cleaned(not_taken), _in_words(settings))
 
 
-_HANDLED = {*_TEXT_KEYS, "font-size", "background-color", "width", *(f"margin-{s}" for s in SIDES),
-            *(f"padding-{s}" for s in SIDES), *(f"border-{s}-{p}" for s in SIDES for p in ("style", "width", "color"))}
+_BOX = {"background-color", *(f"padding-{s}" for s in SIDES),
+        *(f"border-{s}-{p}" for s in SIDES for p in ("style", "width", "color"))}  # (a cell's, not taken inside it)
+_HANDLED = {*_TEXT_KEYS, "font-size", "width", *(f"margin-{s}" for s in SIDES), *_BOX}
 _UNSEEN = ("border-collapse", "border-spacing", "mso-", "-")  # (said by most emails' CSS, or another engine's)
 _OUTLOOK = ("box-shadow", "text-shadow", "opacity", "transform", "transition", "animation", "filter", "outline",
             "cursor")
@@ -826,12 +852,15 @@ _OUTLOOK = ("box-shadow", "text-shadow", "opacity", "transform", "transition", "
 
 def _not_looks(elements: list, declared: list, not_taken: dict, why: str | None):
     """What the table's elements say that is not a look a table here can have, listed: a picture, what classic Outlook
-    does not show, a cell's or a column's width, the rest."""
+    does not show, a cell's or a column's width, a fill, padding or border inside a cell, the rest."""
     for e, found in zip(elements, declared):
+        inside = _in_cell(e)
         for prop, (value, source) in found.items():
             url = re.search(r"url\(\s*['\"]?([^'\")]*)", value)
             if prop == "width" and e.tag in ("td", "th", "col", "colgroup"):
                 not_taken[_what(source)] = why or COLUMN.format("width")
+            elif prop in _BOX and inside:
+                not_taken[_what(source)] = NOT_A_LOOK
             elif prop in _HANDLED or prop.startswith(_UNSEEN):
                 continue
             elif url and re.match(r"[a-zA-Z][\w+.-]*://|//", url.group(1)):
@@ -845,17 +874,27 @@ def _not_looks(elements: list, declared: list, not_taken: dict, why: str | None)
                 not_taken[_what(source)] = NOT_A_LOOK
 
 
+def _in_cell(e: Element) -> bool:
+    """Whether an element of a table (or the table) is inside one of its cells."""
+    while e.tag != "table":
+        e = e.parent
+        if e.tag in ("td", "th"):
+            return True
+    return False
+
+
 def _cell_looks(table: Element, elements: list, declared: list, not_taken: dict) -> dict:
-    """The header's and the body's cells: (their row, column, look) each, look {setting: (value, source)}. A value
-    a table here cannot have is listed, not kept; so are the fonts named before the one taken."""
+    """The header's, the body's and the footer's cells: (their row, column, look) each, look {setting: (value,
+    source)}. A value a table here cannot have is listed, not kept; so are the fonts named before the one taken."""
     at = {id(e): i for i, e in enumerate(elements)}
     rows = [(part, row) for part, row in _rows(table) if part is None or part.tag != "tfoot"]
     heads = [row for part, row in rows if part is not None and part.tag == "thead"]
     if not heads and rows and _cells(rows[0][1]) and all(c.tag == "th" for c in _cells(rows[0][1])):
         heads = [rows[0][1]]
-    cells, count = {"header": [], "body": []}, Counter()
-    for _, row in rows:
-        scope = "header" if any(row is h for h in heads) else "body"
+    cells, count = {"header": [], "body": [], "footer": []}, Counter()
+    for part, row in _rows(table):
+        scope = ("footer" if part is not None and part.tag == "tfoot" else
+                 "header" if any(row is h for h in heads) else "body")
         for column, cell in enumerate(_cells(row)):
             found = _cell_look(_line(cell, at), at[id(table)], at[id(cell)], declared)
             if "font" in found:
