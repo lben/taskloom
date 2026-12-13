@@ -1508,6 +1508,9 @@ why:
 - pictures, a background picture too, and a look for some screens only (`@media`);
 - what only one column, row or cell has (`a column's text-align is not guessed: set it on
   the column`): set it on the column yourself;
+- the footer's own look, an empty cell's (`td:empty`), a fill, padding or border inside a cell,
+  a `.css` rule naming an id alone (`#totals`), a table on the right, and the stripes of a table
+  with one body row (with none, its body too);
 - a font not on every PC: the first one in its font list that the Text list above offers is
   taken (`Calibri, Arial` gives Arial), else Arial stays;
 - a value a setting does not take (a 12 px border, a 100 px font, 80 px padding), and a border
