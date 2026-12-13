@@ -1328,6 +1328,13 @@ kinds:
       - taskloom.look_import.x__matched__mutmut_39
       - taskloom.look_import.x__matched__mutmut_41
       - taskloom.look_import.x__matched__mutmut_43
+  - kind: A capital looked for in a tag name already in small letters
+    why: >-
+      _by_place reads only the selector _matched makes, whose tag names _TYPE.sub has put in small letters
+      (look_import.py:599 in 9dd1be7), and a part with no tag name starts with no letter, so [a-za-z] for [a-zA-Z] finds
+      the same tag at the start of each part (look_import.py:619).
+    mutants:
+      - taskloom.look_import.x__by_place__mutmut_8
   - kind: A table's cellpadding given to elements other than its cells
     why: >-
       With the cell test made always true, or an or, a row, a column or what a caption holds also gets the table's
