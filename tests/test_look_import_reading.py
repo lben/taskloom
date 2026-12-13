@@ -587,6 +587,55 @@ UNTAKEN = [
      {"header": {"color": "#ffffff"}},
      {"color #ff0000 on tr.sub td": one_cell("color")},
      HEADER),
+    ("rows-it-has-none-of.css", "th { color: #ffffff }\ntr.group th { background-color: #dddddd }\n"
+                                "tr:nth-child(150) { color: #ff0000 }", False,
+     {"header": {"color": "#ffffff"}},
+     {"background-color #dddddd on tr.group th": one_cell("background-color"),
+      "color #ff0000 on tr:nth-child(150)": one_cell("color")},
+     HEADER),
+    ("column-101-look.css", "th { color: #ffffff }\ntd:nth-child(101) { text-align: right }", True,
+     {"header": {"color": "#ffffff"}},
+     {"text-align right on td:nth-child(101)": NO_COLUMNS},
+     HEADER),
+    ("header-and-total-row.css", "th, tr.total { font-weight: bold }", False,
+     {"header": {"bold": True}},
+     {"font-weight bold on th, tr.total": one_cell("font-weight")},
+     "Taken: header row: bold."),
+    ("header-and-fifth-column.css", "th, td:nth-child(5) { font-weight: bold }", False,
+     {"header": {"bold": True}},
+     {"font-weight bold on th, td:nth-child(5)": column("font-weight")},
+     "Taken: header row: bold."),
+    ("header-and-eleventh-row.css", "th, tr:nth-child(11) td { font-weight: bold }", False,
+     {"header": {"bold": True}},
+     {"font-weight bold on th, tr:nth-child(11) td": one_cell("font-weight")},
+     "Taken: header row: bold."),
+    ("body-and-number-headers.css", "th { color: #ffffff }\ntd, th.num { text-align: right }", False,
+     {"header": {"color": "#ffffff"}, "body": {"align": "right"}},
+     {"text-align right on td, th.num": column("text-align")},
+     "Taken: header row: color #ffffff · body: align right."),
+    ("four-number-columns.css", "th { color: #ffffff }\ntd { text-align: left }\n"
+                                "td.qty, td.price, td.amount, td.tax { text-align: right }", False,
+     {"header": {"color": "#ffffff"}, "body": {"align": "left"}},
+     {"text-align right on td.qty, td.price, td.amount, td.tax": column("text-align")},
+     "Taken: header row: color #ffffff · body: align left."),
+    ("amount-negative.css", "th { color: #ffffff }\n.amount.negative { color: #c00000 }", False,
+     {"header": {"color": "#ffffff"}},
+     {"color #c00000 on .amount.negative": column("color")},
+     HEADER),
+    ("odd-rows.css", "th { color: #ffffff }\ntr:nth-child(odd) td { color: #ff0000 }", False,
+     {"header": {"color": "#ffffff"}},
+     {"color #ff0000 on tr:nth-child(odd) td": one_cell("color")},
+     HEADER),
+    ("second-column-with-text.css", "th { color: #ffffff }\ntd:nth-child(2):not(:empty) { font-weight: bold }", False,
+     {"header": {"color": "#ffffff"}},
+     {"font-weight bold on td:nth-child(2):not(:empty)": column("font-weight")},
+     HEADER),
+    ("capitals.css", "TH { COLOR: #ffffff }\nTR.total TD { FONT-WEIGHT: bold }\n"
+                     "TH, TR:nth-child(5) TD { FONT-STYLE: italic }", False,
+     {"header": {"color": "#ffffff", "italic": True}},
+     {"font-weight bold on TR.total TD": one_cell("font-weight"),
+      "font-style italic on TH, TR:nth-child(5) TD": one_cell("font-style")},
+     "Taken: header row: color #ffffff, italic."),
     ("no-href.html", page("th { color: #ffffff }", table(), head='<meta charset="utf-8"><link rel="stylesheet">'),
      False, {"header": {"color": "#ffffff"}}, {'<link rel="stylesheet">': NO_FILE}, HEADER),
     ("no-selector.html", page("th { color: #ffffff }\n{ color: #ff0000 }", table()), False,
@@ -623,9 +672,11 @@ def test_what_only_some_cells_the_inside_of_a_cell_the_footer_or_nothing_has_is_
     listed with why, by a name the user knows: a rule only an empty cell (or only a cell with text) shows, as on a
     page (a .css's cells have text); a fill, padding or border inside a cell (a bgcolor too, on a <font> as on any
     tag); a <font> size that is no size, a CSS size on the <font> too; a .css's rules for some cells (a column's, a
-    row's, by their classes or by their places, however far, or for an empty cell), which do not outvote its plain th
-    and td rules; a <link> naming no file; a rule with no selector; the footer's look; a .css's rule naming an id
-    alone (not an id it names above a cell: the table's)."""
+    row's, by their classes, one or more, or by their places, however far, every other row, for an empty cell or for a
+    column's cells with text, a header row's, its tags in capitals or not), which do not outvote its plain th and td
+    rules, however many; what a rule for the header and some cells gives those cells; a <link> naming no file; a rule
+    with no selector; the footer's look; a .css's rule naming an id alone (not an id it names above a cell: the
+    table's)."""
     found = look_import.look(look_import.read(reference(tmp_path, name, content)), 0,
                              **({"no_columns": True} if no_columns else {}))
     assert found.settings == settings

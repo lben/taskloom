@@ -1333,6 +1333,15 @@ kinds:
     mutants:
       - taskloom.look_import.x__presentational__mutmut_51
       - taskloom.look_import.x__presentational__mutmut_52
+  - kind: A <font size> that is no size kept under another name with a colon than "font:size"
+    why: >-
+      No declaration has a name with a colon, nor one in capitals: _declarations cuts a name at its first colon and
+      lowercases it (look_import.py:522, 527 in a9e7e9b), so a CSS size on the font still does not hide the word; and
+      no line reads that name: _not_looks lists every name it does not know as not a look, by its source (size big on
+      font; 879-900).
+    mutants:
+      - taskloom.look_import.x__font_size__mutmut_8
+      - taskloom.look_import.x__font_size__mutmut_9
   - kind: A value in every column, as a column's
     why: >-
       < and <= differ only when a value is held in every column; `whole` then needs every cell of those columns to hold
@@ -1435,11 +1444,27 @@ kinds:
     why: >-
       The made-up table takes from a selector its classes and ids, a part, a row's or a cell's class; "@" has no letter,
       no . and no # (look_import.py:426-435), so reading it adds nothing. Nor is "@" an id alone, listed only when each
-      part of a selector is a #name (look_import.py:463-464 in d554046).
+      part of a selector is a #name (look_import.py:463-464 in d554046). Nor has it a place: _places reads only the
+      numbers in a :nth-…() (look_import.py:474 in a9e7e9b), so whichever rules it reads, an at-rule adds none.
     mutants:
       - taskloom.look_import.x__made_up__mutmut_3
       - taskloom.look_import.x__made_up__mutmut_5
       - taskloom.look_import.x__ids_alone__mutmut_4
+      - taskloom.look_import.x__places__mutmut_5
+      - taskloom.look_import.x__places__mutmut_7
+  - kind: The made-up table's furthest column or row counted from 1 instead of 0
+    why: >-
+      The made-up table has at least 3 plain columns and 4 plain rows (look_import.py:455, 459 in a9e7e9b), so a
+      furthest place of 1 adds none.
+    mutants:
+      - taskloom.look_import.x__places__mutmut_2
+      - taskloom.look_import.x__places__mutmut_3
+  - kind: The arguments of a compound's :nth-…() joined by XX XX instead of a space
+    why: >-
+      _places takes each run of digits in them (look_import.py:474 in a9e7e9b), and X is no digit: "2XX XX5" gives 2
+      and 5, as "2 5" does.
+    mutants:
+      - taskloom.look_import.x__places__mutmut_28
   - kind: The made-up table's plain rows or table given the class or id XXXX
     why: >-
       Only a stylesheet naming the class or the id XXXX, mutmut's own mark, would reach them; their texts are never read
@@ -1449,12 +1474,16 @@ kinds:
       - taskloom.look_import.x__made_up__mutmut_135
   - kind: The made-up page's tags in capitals
     why: >-
-      _tree lowercases every tag's name (look_import.py:308), so <TD>, <TH> and </DIV> are read as <td>, <th> and
-      </div>.
+      _tree lowercases every tag's name and every attribute's (look_import.py:317, 321 in a9e7e9b), so <TD>, <TH>,
+      </DIV>, <TD CLASS="">, <HTML><BODY> and </BODY></HTML> are read as <td>, <th>, </div>, <td class="">,
+      <html><body> and </body></html>.
     mutants:
       - taskloom.look_import.x__made_up__mutmut_118
       - taskloom.look_import.x__made_up__mutmut_138
       - taskloom.look_import.x__made_up__mutmut_149
+      - taskloom.look_import.x__made_up__mutmut_129
+      - taskloom.look_import.x__made_up__mutmut_144
+      - taskloom.look_import.x__made_up__mutmut_151
   - kind: XXXX written between an element's attributes in the probe page
     why: >-
       It makes one more attribute, xxxx with no value, on an element with two or more (look_import.py:532-534); only a
@@ -1469,17 +1498,21 @@ kinds:
     mutants:
       - taskloom.look_import.x__probe__mutmut_34
       - taskloom.look_import.x__probe__mutmut_35
-  - kind: XXXX written between the made-up table's rows or cells, between the divs around it, or after them
+  - kind: XXXX written between the made-up table's rows or cells, between the divs around it, or before or after them
     why: >-
       That text is held by the tbody, a row, an id's div or the body (around them since d14014e), each of which holds
-      elements and so is never :empty; the probe writes an x for it (look_import.py:552 in d554046), and no line reads
-      what it says: _line and _text read a cell's text (411-412, 921-925), and a .css's one table is "Table 1" (146).
+      elements and so is never :empty, or, before <html> and after </html>, by the page itself, which the probe page
+      leaves out (look_import.py:559-560 in a9e7e9b); the probe writes an x for it (look_import.py:552 in d554046), and
+      no line reads what it says: _line and _text read a cell's text (411-412, 921-925), and a .css's one table is
+      "Table 1" (146).
     mutants:
       - taskloom.look_import.x__made_up__mutmut_93
       - taskloom.look_import.x__made_up__mutmut_99
       - taskloom.look_import.x__made_up__mutmut_112
       - taskloom.look_import.x__made_up__mutmut_146
       - taskloom.look_import.x__made_up__mutmut_148
+      - taskloom.look_import.x__made_up__mutmut_143
+      - taskloom.look_import.x__made_up__mutmut_150
   - kind: A page's text kept to 201 letters instead of 200
     why: >-
       A text is read only as there or not (look_import.py:552, 921 in d554046) and through _text, cut to its first 40
