@@ -673,6 +673,10 @@ UNTAKEN = [
      {"header": {"color": "#ffffff"}},
      {"text-align right on td:nth-child(-n+2)": column("text-align")},
      HEADER),
+    ("first-three-columns.css", "th { color: #ffffff }\ntd:nth-child(-n+3) { font-weight: bold }", False,
+     {"header": {"color": "#ffffff"}},
+     {"font-weight bold on td:nth-child(-n+3)": column("font-weight")},
+     HEADER),
     ("number-column-headers.css", "th { color: #ffffff }\nth:nth-child(n+2) { text-align: right }", False,
      {"header": {"color": "#ffffff"}},
      {"text-align right on th:nth-child(n+2)": column("text-align")},
@@ -727,13 +731,13 @@ def test_what_only_some_cells_the_inside_of_a_cell_the_footer_or_nothing_has_is_
     listed with why, by a name the user knows: a rule only an empty cell (or only a cell with text) shows, as on a
     page (a .css's cells have text); a fill, padding or border inside a cell (a bgcolor too, on a <font> as on any
     tag); a <font> size that is no size, a CSS size on the <font> too; a .css's rules for some cells (a column's, a
-    row's, by their classes, one or more, or by their places, however far, every other row, the header's cells or any
-    cell past the first, for an empty cell or for a column's cells with text, a header row's, its tags in capitals or
-    not, however far), which do not outvote its plain th and td rules, however many, and are never the body's, the
-    header's or the table's look, whatever other rules it holds; a picture in a column by its place, listed as a
-    picture; what a rule for the header and some cells gives those cells, each selector of its list on its own; a
-    <link> naming no file; a rule with no selector; the footer's look; a .css's rule naming an id alone (not an id it
-    names above a cell: the table's)."""
+    row's, by their classes, one or more, or by their places, however far, every other row, the first three columns
+    alone, the header's cells or any cell past the first, for an empty cell or for a column's cells with text, a
+    header row's, its tags in capitals or not, however far), which do not outvote its plain th and td rules, however
+    many, and are never the body's, the header's or the table's look, whatever other rules it holds; a picture in a
+    column by its place, listed as a picture; what a rule for the header and some cells gives those cells, each
+    selector of its list on its own; a <link> naming no file; a rule with no selector; the footer's look; a .css's rule
+    naming an id alone (not an id it names above a cell: the table's)."""
     found = look_import.look(look_import.read(reference(tmp_path, name, content)), 0,
                              **({"no_columns": True} if no_columns else {}))
     assert found.settings == settings
