@@ -452,7 +452,7 @@ class LookSendDialog(QDialog):
         self.table.verticalHeader().hide()
         self.table.setSelectionMode(QAbstractItemView.NoSelection)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.setFocusPolicy(Qt.NoFocus)
+        self.table.setTabKeyNavigation(False)
         for r, name in enumerate(servers):
             tick = QTableWidgetItem(name)
             tick.setCheckState(Qt.Unchecked)
