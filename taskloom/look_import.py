@@ -564,26 +564,39 @@ _TAG_CSS = {"b": ("font-weight", "bold"), "strong": ("font-weight", "bold"), "i"
             "em": ("font-style", "italic"), "u": ("text-decoration", "underline"),
             "s": ("text-decoration", "line-through"), "strike": ("text-decoration", "line-through"),
             "center": ("text-align", "center")}
-_FONT_ATTRS = {"color": "color", "face": "font-family", "size": "font-size"}
-_FONT_SIZES = {"1": "10px", "2": "13px", "3": "16px", "4": "18px", "5": "24px", "6": "32px", "7": "48px"}
+_FONT_ATTRS = {"color": "color", "face": "font-family"}
+_FONT_PX = (10, 13, 16, 18, 24, 32, 48)  # <font size> 1 to 7
 
 
 def _presentational(e: Element) -> list[tuple[str, str, tuple]]:
     """What an element's attributes and tag say of its look, as CSS below every rule: (property, value, source)."""
     found = [(prop, e.attrs[attr], (attr, e.attrs[attr], e.tag)) for attr, prop in _ATTR_CSS.items() if attr in e.attrs]
-    if "align" in e.attrs:
+    if "align" in e.attrs and e.tag != "font":
         found.append(("margin-left" if e.tag == "table" else "text-align", e.attrs["align"],
                       ("align", e.attrs["align"], e.tag)))
     if e.tag in _TAG_CSS:
         found.append((*_TAG_CSS[e.tag], (*_TAG_CSS[e.tag], e.tag)))
     if e.tag == "font":
-        found += [(prop, _FONT_SIZES.get(e.attrs[attr].strip(), "") if attr == "size" else e.attrs[attr],
-                   (attr, e.attrs[attr], "font")) for attr, prop in _FONT_ATTRS.items() if attr in e.attrs]
+        found += [(prop, e.attrs[attr], (attr, e.attrs[attr], "font")) for attr, prop in _FONT_ATTRS.items()
+                  if attr in e.attrs]
+        if "size" in e.attrs:
+            found.append((*_font_size(e.attrs["size"]), ("size", e.attrs["size"], "font")))
     table = e.parent.parent if e.tag in ("td", "th") and e.parent is not None else None
     table = table.parent if table is not None and table.tag in _PARTS[1:] else table
     if table is not None and "cellpadding" in table.attrs:
         found.append(("padding", table.attrs["cellpadding"], ("cellpadding", table.attrs["cellpadding"], "table")))
     return [f for f in found if f[1]]
+
+
+def _font_size(size: str) -> tuple[str, str]:
+    """<font size> as browsers show it: 1 to 7, +n and -n counted from 3, a size past them kept within them. What is
+    not a number browsers ignore: kept as "size", no look, so it is listed."""
+    found = re.match(r"\s*([+-]?)(\d+)", size)
+    if not found:
+        return "size", size
+    sign, digits = found.groups()
+    n = int(sign + digits) + (3 if sign else 0)
+    return "font-size", f"{_FONT_PX[min(max(n, 1), 7) - 1]}px"
 
 
 def _cascade(elements: list, rules: list, matched: dict, first: int, not_taken: dict) -> list[dict]:
@@ -846,7 +859,8 @@ def _cell_looks(table: Element, elements: list, declared: list, not_taken: dict)
         for column, cell in enumerate(_cells(row)):
             found = _cell_look(_line(cell, at), at[id(table)], at[id(cell)], declared)
             if "font" in found:
-                not_taken.update(_family(found["font"][1][1])[1])
+                prop, value, _ = found["font"][1]
+                not_taken.update(_family(_FONT.match(value).group(4) if prop == "font" else value)[1])
             for key, (value, source) in list(found.items()):
                 if isinstance(value, _No):
                     not_taken[_what(source)] = str(value)
@@ -1009,6 +1023,10 @@ def _table_settings(table: Element, own: dict, not_taken: dict) -> dict:
     margins = [own.get(f"margin-{side}", ("",))[0].strip().lower() for side in ("left", "right")]
     if margins == ["auto", "auto"] or margins[0] == "center":
         found["position"] = "center"
+    elif margins[0] == "left":
+        found["position"] = "left"
+    elif margins[0] == "right":
+        not_taken[_what(own["margin-left"][1])] = "a table here is on the left or in the centre"
     for side in SIDES:
         style = own.get(f"border-{side}-style")
         if style and style[0].lower() not in ("none", "hidden"):
