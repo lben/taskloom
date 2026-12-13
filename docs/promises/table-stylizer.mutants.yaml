@@ -77,10 +77,13 @@
 # matched again the same way: 24 renumbered (by hand: _made_up's 81, 94, 105, 111, 123, 125 and 126 and read's 30 to
 # 32, as those commits changed their lines), and _made_up's 85 and 97 (the plain cells' class, the plain rows' tag)
 # dropped: the empty cell is a plain one found by its class and tag, so with them no cell is empty and td:empty is
-# listed as a column's.
+# listed as a column's. After 78082dc (a .css's selectors each on its own, by place), 50e0446's with them, 12 are
+# renumbered (_matched's, _cascade's and look's, the same change on the same line), and _scope's 27 (< as <=) is
+# dropped: a value said by place in every column is not counted, so it is listed, and <= lists it as a column's in
+# place of one cell's.
 # parts: the CI jobs its mutants run in at once, each job every Nth mutant (packaging/mutants.py --part K/N), the parts
-# scored as one run in one job. With 8b, 15,314 mutants are planted, 3,057 in the functions under not_tested: 12,257
-# run, 6,630 in 8a's groups and 5,627 in 8b's (3,090 of them the import's). Run 6 (8a alone: 6,293 mutants, 20 parts)
+# scored as one run in one job. With 8b, 15,381 mutants are planted, 3,057 in the functions under not_tested: 12,324
+# run, 6,630 in 8a's groups and 5,694 in 8b's (3,157 of them the import's). Run 6 (8a alone: 6,293 mutants, 20 parts)
 # measured, per part, about 2 minutes of setup, 15 (a fast runner) to 28 (a slow one) for the runs with no mutant, and
 # 16 to 33 s of a part's time per mutant: parts took 102 to 204 minutes, all 20 at once. A part runs every test line of
 # every group once with no mutant first, whatever its share of the mutants, so 8b's test lines add about 7 to 12
@@ -452,6 +455,7 @@ scope:
         - taskloom/look_import.py _at_rule
         - taskloom/look_import.py _probe
         - taskloom/look_import.py _matched
+        - taskloom/look_import.py _by_place
         - taskloom/look_import.py _balanced
         - taskloom/look_import.py _presentational
         - taskloom/look_import.py _font_size
@@ -1304,7 +1308,7 @@ kinds:
     mutants:
       - taskloom.look_import.x__opening__mutmut_3
       - taskloom.look_import.x__opening__mutmut_5
-      - taskloom.look_import.x__cascade__mutmut_41
+      - taskloom.look_import.x__cascade__mutmut_49
       - taskloom.look_import.x__stylesheet__mutmut_9
       - taskloom.look_import.x__stylesheet__mutmut_18
       - taskloom.look_import.x__stylesheet__mutmut_39
@@ -1321,9 +1325,9 @@ kinds:
       <link> or a <style> (_LEFT_OUT, look_import.py:519-541), and extra_css holds only the selector markers. So
       load_remote_stylesheets False, None, left out or True fetch nothing, and the matched rules are the same.
     mutants:
-      - taskloom.look_import.x__matched__mutmut_25
-      - taskloom.look_import.x__matched__mutmut_27
-      - taskloom.look_import.x__matched__mutmut_29
+      - taskloom.look_import.x__matched__mutmut_39
+      - taskloom.look_import.x__matched__mutmut_41
+      - taskloom.look_import.x__matched__mutmut_43
   - kind: A table's cellpadding given to elements other than its cells
     why: >-
       With the cell test made always true, or an or, a row, a column or what a caption holds also gets the table's
@@ -1342,13 +1346,6 @@ kinds:
     mutants:
       - taskloom.look_import.x__font_size__mutmut_8
       - taskloom.look_import.x__font_size__mutmut_9
-  - kind: A value in every column, as a column's
-    why: >-
-      < and <= differ only when a value is held in every column; `whole` then needs every cell of those columns to hold
-      it, so every cell holds it, it is the only value counted and it is taken (best), never listed
-      (look_import.py:951-957).
-    mutants:
-      - taskloom.look_import.x__scope__mutmut_27
   - kind: A codec named in other capitals
     why: >-
       Python finds a codec whatever the capitals of its name (codecs.lookup("UTF-8-SIG") is utf-8-sig), so "UTF-8-SIG",
@@ -1543,14 +1540,14 @@ kinds:
       No caller passes scopes (stylizer.py:638, 1770), so it is SCOPES, which holds all four scopes the settings have
       (look_import.py:36, 805-810): the loop listing a scope not asked for never runs.
     mutants:
-      - taskloom.look_import.x_look__mutmut_135
-      - taskloom.look_import.x_look__mutmut_136
-      - taskloom.look_import.x_look__mutmut_137
-      - taskloom.look_import.x_look__mutmut_138
       - taskloom.look_import.x_look__mutmut_139
       - taskloom.look_import.x_look__mutmut_140
       - taskloom.look_import.x_look__mutmut_141
       - taskloom.look_import.x_look__mutmut_142
+      - taskloom.look_import.x_look__mutmut_143
+      - taskloom.look_import.x_look__mutmut_144
+      - taskloom.look_import.x_look__mutmut_145
+      - taskloom.look_import.x_look__mutmut_146
   - kind: A parameter's default that no call uses
     why: >-
       Only LookWindow makes a LookEditor, passing its problem, and only Settings opens a LookWindow, passing its
