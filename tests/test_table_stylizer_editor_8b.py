@@ -400,6 +400,34 @@ def test_an_import_from_properties_scrolled_down_leaves_it_scrolled_as_it_was(wi
         clean(win)
 
 
+@pytest.mark.invariant("TS-12")
+def test_the_ok_under_what_an_import_took_in_properties_is_at_its_own_width_beside_the_undo_note(
+        win, monkeypatch, tmp_path):
+    """TS-12, the mockup's picture 8: once the import has taken the look, what Properties says ends with "Undo (Ctrl+Z)
+    puts the look back as it was." and OK on its right, on the same line, at OK's own width: OK does not stretch over
+    the line."""
+    open_flow(win, tmp_path)
+    one_table = short_reference(tmp_path, "one-body-row")
+    try:
+        picking(monkeypatch, one_table)
+        click(import_button(win))
+        wait_for(lambda: ended(said(win), one_table.name), IMPORT_WAIT, lambda: said(win))
+        settle()
+        ok = one([b for b in win.properties.findChildren(QAbstractButton) if b.text() == "OK" and visible(b)],
+                 QAbstractButton)
+        note = one([w for w in win.properties.findChildren(QLabel) if w.text() == FLOW_UNDO and visible(w)], QLabel)
+        at = win.properties.widget()
+        ok_left, note_left = ok.mapTo(at, QPoint(0, 0)), note.mapTo(at, QPoint(0, 0))
+        assert ok_left.x() >= note_left.x() + note.width(), "OK is not on the right of the note"
+        assert ok_left.y() < note_left.y() + note.height() and note_left.y() < ok_left.y() + ok.height(), \
+            "OK is not on the note's line"
+        assert ok.width() == ok.sizeHint().width(), \
+            f"OK is {ok.width()} px wide, its own width {ok.sizeHint().width()} px, on a line " \
+            f"{ok.parentWidget().width()} px wide"
+    finally:
+        clean(win)
+
+
 # --- TS-17 with TS-12 in the Table look window: its buttons, its question, what it says, OK while it imports ---------
 
 SEND = "Send to server…"
