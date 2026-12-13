@@ -142,7 +142,7 @@ def read(path) -> Reference:
     if kind == ".css":
         css = _decoded(data)
         made_up, not_taken = _made_up(_sheet(css))
-        root, _ = _tree(made_up)
+        root, _ = _tree(made_up, math.inf)  # (every row of it: as many as its rules need)
         return Reference(name, ["Table 1"], _all(root, "table"), [css], not_taken)
     page = (_email_html(name, data) if kind == ".eml" else _msg_html(name, data) if kind == ".msg"
             else _decoded(data))
@@ -297,9 +297,9 @@ _ENDS = {"td": ("td", "th"), "th": ("td", "th"), "tr": ("td", "th", "tr"),
 _PART_TAG = re.compile(r"<(/?)((?i:table|thead|tbody|tfoot))\b")
 
 
-def _tree(page: str) -> tuple[Element, list]:
+def _tree(page: str, most: float = MAX_ROWS) -> tuple[Element, list]:
     """The elements of an HTML page, and its stylesheets in order: ("style", its CSS) or ("link", the file it names).
-    Each part of a table keeps its first MAX_ROWS rows: the rest is passed over unread."""
+    Each part of a table keeps its first `most` rows: the rest is passed over unread."""
     root = at = Element("#page", {}, None)
     sheets, pos = [], 0
     while True:
@@ -324,7 +324,7 @@ def _tree(page: str) -> tuple[Element, list]:
             pos = end.end() if end else len(page)
             continue
         at = _opening(at, tag)
-        if tag == "tr" and at.tag in _PARTS and sum(c.tag == "tr" for c in at.elements()) >= MAX_ROWS:
+        if tag == "tr" and at.tag in _PARTS and sum(c.tag == "tr" for c in at.elements()) >= most:
             pos = _past_rows(page, pos)
             continue
         if tag == "link" and "stylesheet" in attrs.get("rel", "").lower().split():
@@ -424,10 +424,12 @@ _LIST = re.compile(r",(?![^(]*\))")
 
 
 def _made_up(rules: list) -> tuple[str, dict]:
-    """A page with one table for a stylesheet alone, so that its rules match as on a page: the classes and ids its
-    selectors name above a cell are on the table and on divs around it; a class they name for a cell gives a column
-    of such cells, one for a row a row of them, never more than the plain ones (they do not outvote the plain th and
-    td rules). And what it does not guess, listed: a rule naming an id alone (a table's, a row's or a cell's?)."""
+    """A page with one table for a stylesheet alone, so that its rules match as on a page: in its body (what body
+    says, its cells show); the classes and ids its selectors name above a cell are on the table and on divs around
+    it; a class they name for a cell gives a column of such cells, one for a row a row of them, never more than the
+    plain ones (they do not outvote the plain th and td rules); at least 3 plain columns and 4 plain rows, and as many
+    as the rules name by place (a first column does not outvote the others either); one plain cell empty, as on a
+    page (td:empty). And what it does not guess, listed: a rule naming an id alone (a table's, a row's or a cell's?)."""
     holders, columns, rows = [], [], []
     for selector in (r[0] for r in rules if r[0] != "@"):
         for one in _LIST.split(selector):
@@ -445,16 +447,31 @@ def _made_up(rules: list) -> tuple[str, dict]:
     ids = list(dict.fromkeys(h[1:] for h in holders if h[0] == "#"))
     columns = [c for c in dict.fromkeys(columns) if not set(c.split()) <= set(classes.split())]
     rows = list(dict.fromkeys(rows))
+    far_column, far_row = _places(rules)
 
     def row(tag: str, cls: str = "") -> str:
-        cells = "".join(f'<{tag} class="{c}">{c or tag}</{tag}>' for c in [""] * max(2, len(columns)) + columns)
+        plain = [""] * max(3, len(columns), far_column)
+        cells = "".join(f'<{tag} class="{c}">{c or tag}</{tag}>' for c in plain + columns)
         return f'<tr class="{cls}">{cells}</tr>'
 
-    body = "".join(row("td") for _ in range(max(4, len(rows)))) + "".join(row("td", r) for r in rows)
+    body = "".join(row("td") for _ in range(max(4, len(rows), far_row))) + "".join(row("td", r) for r in rows)
+    body = body.replace('<td class="">td<', '<td class=""><', 1)  # (the first plain cell: empty)
     table = (f'<table class="{classes}" id="{ids[0] if ids else ""}"><thead>{row("th")}</thead>'
              f"<tbody>{body}</tbody></table>")
-    return ("".join(f'<div id="{i}">' for i in ids) + f'<div class="{classes}">{table}</div>' + "</div>" * len(ids),
-            _ids_alone(rules, ids))
+    return ("<html><body>" + "".join(f'<div id="{i}">' for i in ids) + f'<div class="{classes}">{table}</div>'
+            + "</div>" * len(ids) + "</body></html>", _ids_alone(rules, ids))
+
+
+def _places(rules: list) -> tuple[int, int]:
+    """The furthest column and row a stylesheet's rules name by place (td:nth-child(5), tr:nth-of-type(2n+7)…), the
+    100th at most (a made-up table no bigger than a page's look needs)."""
+    furthest = [0, 0]
+    for selector in (r[0] for r in rules if r[0] != "@"):
+        for compound in (c for one in _LIST.split(selector) for c in _COMBINATOR.split(one.strip())):
+            row = re.match(r"[a-zA-Z]*", compound).group().lower() == "tr"
+            for n in re.findall(r"\d+", " ".join(re.findall(r":nth-[\w-]+\(([^)]*)\)", compound))):
+                furthest[row] = max(furthest[row], min(int(n), 100))
+    return furthest[0], furthest[1]
 
 
 def _ids_alone(rules: list, ids: list) -> dict:
@@ -609,10 +626,11 @@ def _presentational(e: Element) -> list[tuple[str, str, tuple]]:
 
 def _font_size(size: str) -> tuple[str, str]:
     """<font size> as browsers show it: 1 to 7, +n and -n counted from 3, a size past them kept within them. What is
-    not a number browsers ignore: kept as "size", no look, so it is listed."""
+    not a number browsers ignore: kept as "font:size" (no CSS property, so a CSS size on the font too does not hide
+    it), no look, so it is listed."""
     found = re.match(r"\s*([+-]?)(\d+)", size)
     if not found:
-        return "size", size
+        return "font:size", size
     sign, digits = found.groups()
     n = int(sign + digits) + (3 if sign else 0)
     return "font-size", f"{_FONT_PX[min(max(n, 1), 7) - 1]}px"
