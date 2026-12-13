@@ -313,6 +313,13 @@ LOOK = [
                               table(td='<td style="color: #333333; {{">{}</td>')), 0, False),
     ("style-in-capitals.html", "<HTML><HEAD><STYLE>\nth { color: #ffffff }\n</STYLE></HEAD><BODY>" + table()
      + "</BODY></HTML>", 0, False),
+    ("rules-in-capitals.html", page("TH { COLOR: #ffffff }\nTD { COLOR: #333333 }",
+                                    table(head=("Team", "Runs", "Week"), rows=tuple(r + ("49",) for r in rows(9)))),
+     0, False),
+    ("table-in-capitals.html", page("TH { COLOR: #ffffff }\nTD { COLOR: #333333 }",
+                                    table(head=("Team", "Runs", "Week", "Owner", "Site"), th="<TH>{}</TH>",
+                                          td="<TD>{}</TD>", rows=tuple(r + ("49", "Ana", "North") for r in rows(10)))),
+     0, False),
     ("css-as-text.html", "<html><head><style>th { color: #ffffff }</style></head><body><p>Tip; "
                          "td { color: #ff0000 } in a stylesheet colours every cell.</p>" + table() + "</body></html>",
      0, False),
@@ -442,6 +449,9 @@ TAKEN = {  # (the settings, what is not taken and why, the settings in words)
         "Taken: header row: color #ffffff · body: color #333333, padding top 4 px, padding right 4 px, "
         "padding bottom 4 px, padding left 4 px."),
     "style-in-capitals.html": ({"header": {"color": "#ffffff"}}, {}, "Taken: header row: color #ffffff."),
+    **dict.fromkeys(("rules-in-capitals.html", "table-in-capitals.html"), (
+        {"header": {"color": "#ffffff"}, "body": {"color": "#333333"}}, {},
+        "Taken: header row: color #ffffff · body: color #333333.")),
     "css-as-text.html": ({"header": {"color": "#ffffff"}}, {}, "Taken: header row: color #ffffff."),
     "mail.css": (
         {"table": {"width": "full"}, "header": {"size": 14, "color": "#ffffff", "fill": "#1f4e79"},
@@ -497,9 +507,9 @@ def test_a_tables_look_is_what_most_of_its_cells_have_and_the_rest_is_listed_wit
     table through what holds it, and past a part's first 10 rows; a .css's rules on a table made up for them (classes
     and ids above a cell on what holds it, a cell's class a column, a row's class a row, body's look what the cells
     show, as on a page); a font not on every PC listed, the next one taken; a header row alone, its body and stripes
-    listed; tags and selectors in capitals; a style attribute with a stray brace; CSS written in a page's text, and a
-    charset its text names past the page's first 4096 bytes, not read; an hsl() hue past 360 or below 0 turned round,
-    as a page turns it."""
+    listed; tags and selectors in capitals, on a table of any size; a style attribute with a stray brace; CSS written
+    in a page's text, and a charset its text names past the page's first 4096 bytes, not read; an hsl() hue past 360
+    or below 0 turned round, as a page turns it."""
     found = look_import.look(look_import.read(reference(tmp_path, name, content)), which,
                              **({"no_columns": True} if no_columns else {}))
     settings, not_taken, taken = TAKEN[name]
@@ -636,6 +646,32 @@ UNTAKEN = [
      {"font-weight bold on TR.total TD": one_cell("font-weight"),
       "font-style italic on TH, TR:nth-child(5) TD": one_cell("font-style")},
      "Taken: header row: color #ffffff, italic."),
+    ("capitals-thirtieth-column.css", "TH { COLOR: #ffffff }\ntd:nth-child(30) { text-align: right }", False,
+     {"header": {"color": "#ffffff"}},
+     {"text-align right on td:nth-child(30)": column("text-align")},
+     HEADER),
+    ("header-and-total-row-cells.css", "th, tr.total td { font-weight: bold }", False,
+     {"header": {"bold": True}},
+     {"font-weight bold on th, tr.total td": one_cell("font-weight")},
+     "Taken: header row: bold."),
+    ("header-and-column-101.css", "th, td:nth-child(101) { font-weight: bold }", False,
+     {"header": {"bold": True}},
+     {"font-weight bold on th, td:nth-child(101)": column("font-weight")},
+     "Taken: header row: bold."),
+    ("odd-columns.css", "th { color: #ffffff }\ntd:nth-child(odd) { background-color: #f2f2f2 }", False,
+     {"header": {"color": "#ffffff"}},
+     {"background-color #f2f2f2 on td:nth-child(odd)": column("background-color")},
+     HEADER),
+    ("first-two-columns.css", "th { color: #ffffff }\ntd:nth-child(-n+2) { text-align: right }", False,
+     {"header": {"color": "#ffffff"}},
+     {"text-align right on td:nth-child(-n+2)": column("text-align")},
+     HEADER),
+    ("odd-rows-and-total.css", "th { color: #ffffff }\ntr.total { font-weight: bold }\n"
+                               "tr:nth-child(odd) td { color: #ff0000 }", False,
+     {"header": {"color": "#ffffff"}},
+     {"color #ff0000 on tr:nth-child(odd) td": one_cell("color"),
+      "font-weight bold on tr.total": one_cell("font-weight")},
+     HEADER),
     ("no-href.html", page("th { color: #ffffff }", table(), head='<meta charset="utf-8"><link rel="stylesheet">'),
      False, {"header": {"color": "#ffffff"}}, {'<link rel="stylesheet">': NO_FILE}, HEADER),
     ("no-selector.html", page("th { color: #ffffff }\n{ color: #ff0000 }", table()), False,
@@ -673,8 +709,9 @@ def test_what_only_some_cells_the_inside_of_a_cell_the_footer_or_nothing_has_is_
     page (a .css's cells have text); a fill, padding or border inside a cell (a bgcolor too, on a <font> as on any
     tag); a <font> size that is no size, a CSS size on the <font> too; a .css's rules for some cells (a column's, a
     row's, by their classes, one or more, or by their places, however far, every other row, for an empty cell or for a
-    column's cells with text, a header row's, its tags in capitals or not), which do not outvote its plain th and td
-    rules, however many; what a rule for the header and some cells gives those cells; a <link> naming no file; a rule
+    column's cells with text, a header row's, its tags in capitals or not, however far), which do not outvote its plain
+    th and td rules, however many, and are never the body's look, whatever other rules it holds; what a rule for the
+    header and some cells gives those cells, each selector of its list on its own; a <link> naming no file; a rule
     with no selector; the footer's look; a .css's rule naming an id alone (not an id it names above a cell: the
     table's)."""
     found = look_import.look(look_import.read(reference(tmp_path, name, content)), 0,
