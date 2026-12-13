@@ -211,6 +211,22 @@ def test_the_font_shorthand_gives_each_of_its_parts(tmp_path, font, taken):
     assert not [what for what in not_taken if what.startswith("font ")]
 
 
+# The font shorthand -> the font taken from its family part, and what is listed: as for a font-family declaration.
+SHORTHAND_FAMILIES = [
+    ("12px Georgia", "Georgia", {}),
+    ("bold 12px Calibri, Verdana", "Verdana", {"font-family Calibri": "not on every PC; Verdana taken"}),
+    ("12px/1.5 'Segoe UI', sans-serif", None, {"font-family Segoe UI": "not on every PC; Arial kept"}),
+]
+
+
+@pytest.mark.parametrize("font, family, listed", SHORTHAND_FAMILIES)
+def test_the_font_shorthand_s_family_is_read_as_a_font_family_is(tmp_path, font, family, listed):
+    """The shorthand's family part (after its size) is read exactly as a font-family declaration: the first of
+    Taskloom's fonts taken, the names before it listed; nothing is listed of the shorthand's whole value."""
+    settings, not_taken = imported(tmp_path, f"td {{ padding: 2px; font: {font} }}")
+    assert (body_of(settings).get("font"), not_taken) == (family, listed)
+
+
 # --- borders ----------------------------------------------------------------------------------------------------------
 
 NONE = {f"border_{side}": "none" for side in ("top", "right", "bottom", "left")}
@@ -291,6 +307,42 @@ def test_old_html_attributes_and_tags_give_their_look(tmp_path, html, taken, lis
     <em>, <u>, <s>, <strike>, <center> and <font color face size> give the look CSS would; an empty attribute says
     nothing; an align or a cellpadding no setting takes is listed as written."""
     assert imported(tmp_path, html, "reference.html") == (taken, listed)
+
+
+# <font size> -> the body's size (px) and what is listed. As browsers show it: 1 to 7 are 10, 13, 16, 18, 24, 32 and
+# 48 px; +n and -n count from 3; a size past 1 to 7, written or counted, is kept within them.
+FONT_SIZES = [
+    *[(str(n), {"size": px}, {}) for n, px in zip(range(1, 8), (10, 13, 16, 18, 24, 32, 48))],
+    ("+1", {"size": 18}, {}), ("-1", {"size": 13}, {}), ("+4", {"size": 48}, {}), ("-2", {"size": 10}, {}),
+    ("+5", {"size": 48}, {}), ("-3", {"size": 10}, {}), ("9", {"size": 48}, {}), ("0", {"size": 10}, {}),
+    ("big", {}, {"size big on font": NOT_A_LOOK}),
+]
+
+
+@pytest.mark.parametrize("size, body, listed", FONT_SIZES)
+def test_a_font_tag_s_size_is_taken_as_browsers_show_it(tmp_path, size, body, listed):
+    """<font size> gives the size browsers show; a size that is not a number is listed as written."""
+    html = table([TWO.format(a="", o=f'<font size="{size}">', c="</font>")] * 2, attrs=' cellpadding="2"')
+    assert imported(tmp_path, html, "reference.html") == ({"table": PAD, **({"body": body} if body else {})}, listed)
+
+
+TABLE_ALIGN = [("left", {"position": "left"}, {}), ("center", {"position": "center"}, {}),
+               ("right", {}, {"align right on table": "a table here is on the left or in the centre"})]
+
+
+@pytest.mark.parametrize("align, position, listed", TABLE_ALIGN)
+def test_a_table_s_align_is_its_position_on_the_left_or_in_the_centre(tmp_path, align, position, listed):
+    """A table here is on the left or in the centre (TS-2): <table align> left or center is taken as its position,
+    right is listed."""
+    html = table([TWO.format(a="", o="", c="")] * 2, attrs=f' align="{align}" cellpadding="2"')
+    assert imported(tmp_path, html, "reference.html") == ({"table": {**PAD, **position}}, listed)
+
+
+@pytest.mark.parametrize("align", ["center", "justify"])
+def test_a_font_tag_s_align_is_ignored_as_browsers_ignore_it(tmp_path, align):
+    """HTML gives <font> no align: browsers show its text as without it, so it is neither taken nor listed."""
+    html = table([TWO.format(a="", o=f'<font align="{align}">', c="</font>")] * 2, attrs=' cellpadding="2"')
+    assert imported(tmp_path, html, "reference.html") == ({"table": PAD}, {})
 
 
 # --- the stylesheet's rules -------------------------------------------------------------------------------------------
