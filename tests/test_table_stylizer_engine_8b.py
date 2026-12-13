@@ -38,7 +38,8 @@ What the tests take as given:
   only when it ended before the PC sent its input); an older Taskloom's row is greyed and cannot be ticked; the
   window opens over the Table look window, its two sentences wrapped in it, its column headers whole and its state
   column filling the table; with no SSH connection, or Connections refused, Send to server… says so over the Table
-  look window."""
+  look window. Its keys are any dialog's, as in Send to server… in the Credentials window: Enter does what Send, the
+  default button, does, but on a button Tab gives the focus, which it presses."""
 
 import json
 import os
@@ -54,16 +55,17 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QFontMetrics  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QLabel, QMessageBox  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QMessageBox  # noqa: E402
+from shiboken6 import isValid  # noqa: E402
 
 from table_stylizer_output import (MAIL, STYLIZE, declarations, document, html_of, python_table,  # noqa: E402
                                    run_here, styled, stylizer, write_flow)
 from taskloom.blocks.logic import write_reusable_block  # noqa: E402
 from taskloom.config import Home  # noqa: E402
 # (the Send to server window's tests' helpers, their SSH servers and their watch on message boxes, autouse here too)
-from test_table_look_send import (COULD_NOT, INTRO, NOT_SENT, NOTE, OLDER, SERVER, button_of,  # noqa: E402, F401
-                                  change_look, click_tick, final, in_send_window, in_table_look, looks, press, rows,
-                                  said, servers, states, table_of, wait_for, watch)
+from test_table_look_send import (COULD_NOT, INTRO, NOT_SENT, NOTE, OLDER, SAME, SERVER,  # noqa: E402, F401
+                                  button_of, change_look, click_tick, final, in_send_window, in_table_look, looks,
+                                  press, rows, said, servers, states, table_of, tick_only, ticked, wait_for, watch)
 
 LOOK_FILE = "table-look.yaml"
 LINE = "#d5dce4"  # Taskloom's own border colour (its table look)
@@ -535,6 +537,72 @@ def test_a_connection_lost_before_the_look_goes_says_so_not_that_taskloom_did_no
 
     in_send_window(win, steps)
     assert not (lost.folder / LOOK_FILE).exists()
+
+
+def shown(dialog) -> bool:
+    return isValid(dialog) and dialog.isVisible()
+
+
+def enter(dialog):
+    """Enter pressed, as a person presses it, where the focus is in the window."""
+    focus = QApplication.focusWidget()
+    assert focus is not None and focus.window() is dialog, f"nothing in the window has the focus: {focus!r}"
+    QTest.keyClick(focus, Qt.Key_Return)
+
+
+def tab_to(widget):
+    """Tab pressed, as a person presses it, until `widget` has the focus."""
+    for _ in range(20):
+        if widget.hasFocus():
+            return
+        QTest.keyClick(QApplication.focusWidget() or widget.window(), Qt.Key_Tab)
+        QTest.qWait(10)
+    raise AssertionError(f"Tab never gives {widget.text()} the focus")
+
+
+@SERVER
+@pytest.mark.invariant("TS-17")
+def test_enter_sends_the_look_to_the_ticked_server_and_on_cancel_given_the_focus_by_tab_closes_the_window(
+        env, smtp, servers, looks, win, monkeypatch):
+    """Once the servers have answered and send-01 is ticked, Enter does what Send does: send-01 gets the look and its
+    row says so, keep-01, not ticked, gets nothing, and the window stays open. In the window opened again, keep-01
+    ticked, Tab to Cancel and Enter close the window, sending nothing."""
+    sent, kept = servers("send-01", "keep-01")
+    change_look(win, monkeypatch, looks[0])
+    here = yaml.safe_load((env.home / LOOK_FILE).read_text(encoding="utf-8"))
+
+    def enter_sends(dialog, session):
+        assert said(states(dialog)) == {"send-01": NOT_SENT, "keep-01": NOT_SENT}
+        tick_only(dialog, ["send-01"])
+        assert button_of(dialog, "Send").isEnabled()
+        enter(dialog)
+
+        def over() -> bool:
+            if not shown(dialog):
+                return True
+            state = rows(dialog)["send-01"].state
+            return final(state) and state != NOT_SENT
+
+        wait_for(over, 90, "after Enter the window neither closed nor showed send-01's new state")
+        assert shown(dialog), (f"Enter closed the window; send-01 "
+                               f"{'got' if (sent.folder / LOOK_FILE).exists() else 'did not get'} the look")
+        assert said(rows(dialog)) == {"send-01": SAME, "keep-01": NOT_SENT}
+        press(dialog, "Cancel")
+
+    in_send_window(win, enter_sends)
+    assert yaml.safe_load((sent.folder / LOOK_FILE).read_text(encoding="utf-8")) == here
+    assert not (kept.folder / LOOK_FILE).exists()
+
+    def tab_to_cancel(dialog, session):
+        shown_ = states(dialog)
+        assert said(shown_) == {"send-01": SAME, "keep-01": NOT_SENT} and ticked(shown_) == {"keep-01"}, shown_
+        assert button_of(dialog, "Send").isEnabled()
+        tab_to(button_of(dialog, "Cancel"))
+        enter(dialog)
+        wait_for(lambda: not shown(dialog), 30, "Enter on Cancel left the window open")
+
+    in_send_window(win, tab_to_cancel)
+    assert not (kept.folder / LOOK_FILE).exists(), "Enter on Cancel sent the look"
 
 
 @pytest.mark.invariant("TS-17")
