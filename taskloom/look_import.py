@@ -128,6 +128,16 @@ class _No(str):
     """Why a value is not taken (in place of the value)."""
 
 
+class _ByColumn(tuple):
+    """Where a value is said, when a .css's rule names its cells' column by place (td:nth-child(odd), td:first-child…):
+    a column's look, never a scope's."""
+
+
+class _ByRow(tuple):
+    """Where a value is said, when a .css's rule names its cells' row by place (tr:nth-child(even) td…): a row's look,
+    never the body's text; its fill may be the stripes'."""
+
+
 # --- reading the file ---------------------------------------------------------------------------------------------
 
 def read(path) -> Reference:
@@ -578,22 +588,36 @@ def _probe(table: Element) -> tuple[str, list[Element]]:
     return "".join(out), elements
 
 
-def _matched(page: str, rules: list) -> dict[int, list[tuple[str, int]]]:
+def _matched(page: str, rules: list, places: bool) -> dict[int, list[tuple[str, int, int]]]:
     """For each element of the probe page, the rules that reach it in the order of the cascade (by specificity, then
-    as written): ("rule", n), or ("hover", n) for a rule only a hover, a focus or ::before shows."""
+    as written), each with the selector k of its list that does: (kind, n, k), kind "rule", or "hover" for a rule only
+    a hover, a focus or ::before shows; with `places` (a .css's made-up table), "column" or "row" for one naming its
+    cells' column or row by place. Tag names are matched in small letters (css_inline misses TH past ~100 elements)."""
     markers = []
     for n, (selector, _) in enumerate(rules):
-        for one in _LIST.split(selector) if _balanced(selector) else []:
-            plain = _NOT_SHOWN.sub("", one).strip() or "*"
-            markers.append(f"{plain}{{--t{'r' if plain == one.strip() else 'h'}{n}:1}}")
+        for k, one in enumerate(_LIST.split(selector) if _balanced(selector) else []):
+            plain = _TYPE.sub(lambda m: m.group(1) or m.group().lower(), _NOT_SHOWN.sub("", one).strip()) or "*"
+            kind = "h" if _NOT_SHOWN.search(one) else _by_place(plain) if places else "r"
+            markers.append(f"{plain}{{--t{kind}{n}-{k}:1}}")
     done = css_inline.CSSInliner(load_remote_stylesheets=False, extra_css="\n".join(markers)).inline(page)
-    found = {}
+    found, kinds = {}, {"h": "hover", "r": "rule", "c": "column", "w": "row"}
     for m in _MARKED.finditer(done):
         style = re.search(r'\sstyle="([^"]*)"', m.group())
         if style:
-            found[int(m.group(1))] = [("hover" if k == "h" else "rule", int(n))
-                                      for k, n in re.findall(r"--t([hr])(\d+)\s*:", style.group(1))]
+            found[int(m.group(1))] = [(kinds[kind], int(n), int(k))
+                                      for kind, n, k in re.findall(r"--t([hrcw])(\d+)-(\d+)\s*:", style.group(1))]
     return found
+
+
+_TYPE = re.compile(r"""("[^"]*"|'[^']*'|\[[^\]]*\])|(?<![\w.#:-])[a-zA-Z][\w-]*""")  # (a name, not a class's or id's)
+_PLACE = re.compile(r":(?:nth-|(?:first|last|only)-(?:child|of-type))", re.I)
+
+
+def _by_place(one: str) -> str:
+    """A selector's kind: "c" when it names its cells' column by place (td:nth-child(odd), td:first-child…), "w" when
+    it names their row by place (tr:nth-child(even) td…), else "r"."""
+    placed = {re.match(r"[a-zA-Z]*", c).group().lower() for c in _COMBINATOR.split(one) if _PLACE.search(c)}
+    return "c" if placed & {"td", "th", ""} else "w" if "tr" in placed else "r"
 
 
 def _balanced(selector: str) -> bool:
@@ -650,13 +674,14 @@ def _cascade(elements: list, rules: list, matched: dict, first: int, not_taken: 
     for i, e in enumerate(elements):
         label = e.tag + "".join(f".{c}" for c in e.attrs.get("class", "").split())
         normal, important = _presentational(e), []
-        for kind, n in matched.get(i, []):
+        for kind, n, _ in matched.get(i, []):
             selector, found = rules[n]
             for prop, value, strong in found:
                 if kind == "hover" and i >= first:
                     not_taken[_what((prop, value, selector))] = HOVER
-                elif kind == "rule":
-                    (important if strong else normal).append((prop, value, (prop, value, selector)))
+                elif kind != "hover":
+                    source = {"rule": tuple, "column": _ByColumn, "row": _ByRow}[kind]((prop, value, selector))
+                    (important if strong else normal).append((prop, value, source))
         for prop, value, strong in _declarations(e.attrs.get("style", "")):
             (important if strong else normal).append((prop, value, (prop, value, f"a {label}")))
         look = {}
@@ -840,7 +865,7 @@ def look(reference: Reference, which: int = 0, scopes=SCOPES, no_columns: bool =
         else:
             rules.append(rule)
     page, elements = _probe(table)
-    first, matched = elements.index(table), _matched(page, rules)
+    first, matched = elements.index(table), _matched(page, rules, reference.made_up)
     declared = _cascade(elements, rules, matched, first, not_taken)
     why = NO_COLUMNS if no_columns else None
     _not_looks(elements[first:], declared[first:], not_taken, why)
@@ -851,7 +876,8 @@ def look(reference: Reference, which: int = 0, scopes=SCOPES, no_columns: bool =
     fill, stripes = _fills(body, not_taken, why)
     settings = {"table": _table_settings(table, declared[first], not_taken),
                 "header": _scope(header, _keys(header), not_taken, why),
-                "body": {**_scope(body, [k for k in _keys(body) if k != "fill"], not_taken, why), "fill": fill},
+                "body": {**_scope(body, [k for k in _keys(body) if k != "fill"], not_taken, why, (_ByColumn, _ByRow)),
+                         "fill": fill},
                 "stripes": stripes}
     for _, _, found in cells["footer"]:  # (the footer's own look: what its cells show that the body's do not)
         for key, (value, source) in found.items():
@@ -902,14 +928,14 @@ def _not_looks(elements: list, declared: list, not_taken: dict, why: str | None)
 
 def _unmatched(rules: list, matched: dict, not_taken: dict, why: str | None):
     """A stylesheet's rules (those browsers read) for cells or rows its made-up table has none of (a column or a row
-    past the 100th, a row's class above its cells…), listed as what some cells have: a row's (one naming a tr), else a
-    column's."""
-    seen = {n for found in matched.values() for _, n in found}
+    past the 100th, a row's class above its cells…; each selector of a list on its own), listed as what some cells
+    have: a row's (one naming a tr), else a column's."""
+    seen = {(n, k) for found in matched.values() for _, n, k in found}
     for n, (selector, found) in enumerate(rules):
         tags = [[re.match(r"[a-zA-Z]*", c).group().lower() for c in _COMBINATOR.split(one.strip())]
                 for one in _LIST.split(selector)]
-        for_cells = [t for t in tags if t[-1] in ("td", "th", "tr")]
-        if n in seen or not for_cells or not _balanced(selector):
+        for_cells = [t for k, t in enumerate(tags) if t[-1] in ("td", "th", "tr") and (n, k) not in seen]
+        if not for_cells or not _balanced(selector):
             continue
         row = any("tr" in t for t in for_cells)
         not_taken.update({_what((prop, value, selector)): ONE_CELL.format(prop) if row else why or COLUMN.format(prop)
@@ -1036,17 +1062,18 @@ def _keys(cells: list) -> list[str]:
     return list(dict.fromkeys(key for *_, found in cells for key in found))
 
 
-def _scope(cells: list, keys: list, not_taken: dict, why: str | None) -> dict:
-    """A scope's settings of `keys`: each the value most of its cells have (none when as many have none); the others
-    are listed, as a column's when they are all of some columns' cells (`why`: what to say of those, if given)."""
+def _scope(cells: list, keys: list, not_taken: dict, why: str | None, unvoted: tuple = (_ByColumn,)) -> dict:
+    """A scope's settings of `keys`: each the value most of its cells have (none when as many have none), a value said
+    `unvoted` (by place, for some columns or rows) not counted; the others are listed, as a column's when they are all
+    of some columns' cells (`why`: what to say of those, if given)."""
     taken, columns = {}, {column for _, column, _ in cells}
     for key in keys:
         values = [(column, *found.get(key, (None, None))) for _, column, found in cells]
-        counts = Counter(value for _, value, _ in values)
+        counts = Counter(value for _, value, source in values if not isinstance(source, unvoted))
         best = max(counts, key=lambda v: (counts[v], v is None), default=None)
         if best is not None:
             taken[key] = best
-        for value in [v for v in counts if v is not None and v != best]:
+        for value in dict.fromkeys(v for _, v, _ in values if v is not None and v != best):
             holders = [(column, source) for column, v, source in values if v == value]
             some = {column for column, _ in holders}
             whole = len(some) < len(columns) and all(v == value for column, v, _ in values if column in some)
