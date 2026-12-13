@@ -1,0 +1,482 @@
+"""TS-12, the look import (stage 8b, release 0.47.0): how it reads a .css, .html, .eml or .msg file, which tables it
+offers, and what it takes of a table's look and lists as not taken, word for word as Properties and the Table look
+window show them.
+
+Driven through look_import.read, look and rtf_to_html, the calls the Stylizer's import makes (look(reference, which))
+and the Table look's (look(reference, which, no_columns=True)) (taskloom/editor/stylizer.py); the editor's own tests
+drive those by clicks (tests/test_table_stylizer_import.py, tests/test_table_look.py). Each table below holds
+made-up references and the exact result a user reads: a refusal's message and its list, the "Which table?" list (each
+table by its first row's texts), the settings the import writes, "Taken: …" and each line of "Not taken:"
+(what – why).
+The .msg files are made by tests/table_stylizer_msg.py."""
+
+import codecs
+from pathlib import Path
+
+import pytest
+
+from taskloom import look_import
+from tests.table_stylizer_msg import compound_file, plain_rtf, write_msg
+
+# The words of "Not taken:" a user reads.
+OUTLOOK = "classic Outlook does not show it"
+NOT_A_LOOK = "not one of the looks a table here can have"
+FETCHED = "never fetched: only files beside the reference are read"
+PICTURE = "a picture is not a look a table here can have"
+CID = "a picture inside the email is not a look"
+HOVER = "Outlook shows no hover, focus or text added before or after"
+NO_COLUMNS = "it applies to some columns only, and this page has no columns"
+WIDE = "a table here is as wide as its text or as the email"
+AROUND = "a border around the table alone is not taken: its cells' borders are"
+NO_ROWS = "the table has no body rows"
+
+
+def column(what: str) -> str:
+    return f"a column's {what} is not guessed: set it on the column"
+
+
+def one_cell(what: str) -> str:
+    return f"one row's or cell's {what} is not guessed"
+
+
+ROWS = (("Ingest", "1240"), ("Billing", "860"), ("Search", "2315"), ("Reports", "97"))
+
+
+def table(attrs: str = ' class="report"', head=("Team", "Runs"), rows=ROWS, th="<th>{}</th>", td="<td>{}</td>",
+          before: str = "", after: str = "") -> str:
+    """A table: a header row of `head` in a thead, the rows in a tbody, each cell written as `th` or `td` says (one
+    for all, or one per column); `before` and `after` the thead and the tbody."""
+    th, td = ((t,) * len(head) if isinstance(t, str) else t for t in (th, td))  # (or one per column)
+    header = "".join(t.format(h) for t, h in zip(th, head))
+    body = "".join("<tr>" + "".join(t.format(v) for t, v in zip(td, row)) + "</tr>" for row in rows)
+    return f"<table{attrs}>{before}<thead><tr>{header}</tr></thead><tbody>{body}</tbody>{after}</table>"
+
+
+def page(style: str, body: str, head: str = '<meta charset="utf-8">') -> str:
+    return (f"<!DOCTYPE html>\n<html><head>{head}<title>Weekly numbers</title><style>\n{style}\n</style></head>\n"
+            f"<body><p>Hello team, this week's numbers:</p>\n{body}\n</body></html>\n")
+
+
+def late_charset() -> bytes:
+    """A UTF-8 page naming no charset at its start, whose text names cp1251 too late to be read: the name's last
+    letter is its 4097th byte, and only a page's first 4096 bytes are looked at for its charset."""
+    before, after = page('th { font-family: "Шрифт", Arial; color: #ffffff }', table() + "<p>@</p>",
+                         head="").split("@")
+    named = '@charset "cp1251"'
+    notes = ("Notes " * 1000)[:4096 - len(before.encode("utf-8")) - named.index("1\"")]
+    return (before + notes + named + after).encode("utf-8")
+
+
+def reference(tmp_path: Path, name: str, content) -> Path:
+    """A made-up reference in its own folder: `content` text (UTF-8), bytes, or a function writing the file."""
+    path = tmp_path / "refs" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if callable(content):
+        content(path)
+    else:
+        path.write_bytes(content.encode("utf-8") if isinstance(content, str) else content)
+    return path
+
+
+# --- a file nothing is imported from ----------------------------------------------------------------------------------
+
+def folder(path: Path):
+    path.mkdir()
+
+
+def broken_msg(path: Path):
+    path.write_bytes(b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + bytes(2040))  # an Outlook message's first bytes, then none
+
+
+REMOTE = ('<link rel="stylesheet" href="https://example.com/mail.css">'
+          '<link rel="icon" href="https://example.com/i.ico"><link href="//example.com/print.css">')
+
+REFUSED = [
+    ("notes.txt", "Hello team", "only a .css, .html, .eml or .msg file can be imported.", {}),
+    ("folder.html", folder, "it cannot be read ({strerror}).", {}),
+    ("letter.html", page("p { color: #333333 }", "<p>No numbers this week.</p>", head=REMOTE), "it has no table.",
+     {"https://example.com/mail.css": FETCHED}),
+    ("bare.html", page("p { color: #333333 }", table(' border="1"')),
+     "nothing in it is a look a table here can have.", {"border=1 on table": NOT_A_LOOK}),
+    ("broken.msg", broken_msg, "it cannot be read as an Outlook message ({olefile}).", {}),
+    ("rtf.msg", lambda p: write_msg(p, rtf=plain_rtf("Hello team, the numbers are attached.")),
+     "its body is RTF with no HTML in it.", {}),
+    ("text.msg", lambda p: write_msg(p, text="Hello team, the numbers are attached."),
+     "its body is text with no HTML in it.", {}),
+]
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("name, content, why, not_taken", REFUSED, ids=[r[0] for r in REFUSED])
+def test_a_file_nothing_is_imported_from_says_why_naming_it(tmp_path, name, content, why, not_taken):
+    """A file of another kind, one that cannot be read, a page with no table or nothing a table here can have, and an
+    Outlook message that is damaged or has no HTML body: the import says why, naming the file, and lists what it did
+    not take (a stylesheet on the web; a table's border attribute)."""
+    path = reference(tmp_path, name, content)
+    with pytest.raises(look_import.Refused) as refused:
+        look_import.look(look_import.read(path), 0)
+    message = str(refused.value)
+    if "{strerror}" in why:  # (the system's own words: "Is a directory", or "Permission denied" on Windows)
+        with pytest.raises(OSError) as error:
+            path.read_bytes()
+        why = why.format(strerror=error.value.strerror)
+    if "{olefile}" in why:  # (olefile's own words for the damage, between the brackets)
+        start, end = why.split("{olefile}")
+        assert message.startswith(f"Nothing imported from {name}: {start}") and message.endswith(end), message
+        assert len(message) > len(f"Nothing imported from {name}: {start}{end}"), message
+    else:
+        assert message == f"Nothing imported from {name}: {why}"
+    assert refused.value.not_taken == not_taken
+
+
+# --- the tables a file offers -----------------------------------------------------------------------------------------
+
+def html_text_msg(path: Path):
+    """An Outlook message whose HTML body is kept as text (PR_HTML as Unicode), a letter of it damaged."""
+    html = page("th { color: #ffffff }", table(head=("Caf\ud800", "Runs")))
+    path.write_bytes(compound_file({"__substg1.0_1013001F": html.encode("utf-16-le", "surrogatepass")}))
+
+
+def eml_unknown_charset(path: Path):
+    """An email whose HTML part names a charset no one knows; its page says UTF-8."""
+    html = page("th { color: #ffffff }", table(head=("Café", "Runs")))
+    path.write_bytes(b"From: reports@example.com\nTo: team@example.com\nSubject: Weekly numbers\nMIME-Version: 1.0\n"
+                     b'Content-Type: text/html; charset="x-made-up"\nContent-Transfer-Encoding: 8bit\n\n'
+                     + html.encode("utf-8"))
+
+
+def rows(n: int, first: int = 1) -> tuple:
+    return tuple((f"Team {i}", str(i * 10)) for i in range(first, first + n))
+
+
+NESTED_ROW = ("<tr><td>Team 11<table><tbody><tr><td>inner<table><tbody><tr><td>deeper</td></tr></tbody></table>"
+              "</td></tr></tbody></table></td><td>110</td></tr>")
+SALES = table(' class="sales"', head=("Region", "Sales"), rows=(("North", "12"), ("South", "7")))
+CAFE = page("th { color: #ffffff }", table(head=("Café", "Runs")))
+NO_META = page("th { color: #ffffff }", table(head=("Café", "Runs")), head="")
+LAYOUT = ('<table role=presentation><tr><td>Logo</td></tr></table><table role="none"><tr><td>Week 49</td></tr></table>'
+          '<table ROLE="Presentation"><tr><td>Banner</td></tr></table><table></table>'
+          f'<table width=600><tr><td>{table(" class=report")}</td></tr></table>')
+
+OFFERED = [
+    ("two.html", page("th { color: #ffffff }", table() + SALES), ["Table 1: Team · Runs", "Table 2: Region · Sales"]),
+    ("no-texts.html", page("td { color: #333333 }", "<table><tr><td></td><td> </td></tr><tr><td>a</td><td>b</td></tr>"
+                                                     "</table>"), ["Table 1: no texts in its first row"]),
+    ("bare-tags.html", "<table><tr><th>Team<th>Runs<tr><td>Ingest<td>1240<tr><td>Billing<td>860</table>",
+     ["Table 1: Team · Runs"]),
+    ("layout.html", page("th { color: #ffffff }", LAYOUT), ["Table 1: Team · Runs"]),
+    ("presentation-only.html", page("td { color: #333333 }", '<table role="presentation"><tr><td>Logo</td>'
+                                                              "<td>Week 49</td></tr></table>"),
+     ["Table 1: Logo · Week 49"]),
+    ("styles.html", '<html><head><STYLE>th { color: #ffffff }</STYLE><style>td { color: #333333 }</style></head>'
+                    f'<body>{table()}<style>td {{ padding: 4px }}', ["Table 1: Team · Runs"]),
+    ("columns.html", page("th { color: #ffffff }", table(before='<colgroup span="2" width="80"/><col width="80">'
+                                                               '<colgroup width="120" / >')),
+     ["Table 1: Team · Runs"]),
+    ("link-no-href.html", page("th { color: #ffffff }", table(), head='<link rel="stylesheet">'),
+     ["Table 1: Team · Runs"]),
+    ("long-tbody.html", page("th { color: #ffffff }", table(rows=rows(12)) + SALES),
+     ["Table 1: Team · Runs", "Table 2: Region · Sales"]),
+    ("long-table.html", page("th { color: #ffffff }", "<table><tr><th>Team</th><th>Runs</th></tr>"
+                             + "".join(f"<tr><td>{a}</td><td>{b}</td></tr>" for a, b in rows(12)) + "</table>"
+                             + SALES), ["Table 1: Team · Runs", "Table 2: Region · Sales"]),
+    ("utf-16-le.html", codecs.BOM_UTF16_LE + CAFE.encode("utf-16-le"), ["Table 1: Café · Runs"]),
+    ("utf-16-be.html", codecs.BOM_UTF16_BE + CAFE.encode("utf-16-be"), ["Table 1: Café · Runs"]),
+    ("utf-8-bom.html", codecs.BOM_UTF8 + CAFE.replace("Café", "Caf#").encode("utf-8").replace(b"#", b"\xff"),
+     ["Table 1: Caf� · Runs"]),
+    ("cyrillic.html", page("th { color: #ffffff }", table(head=("Итог", "Runs")),
+                           head='<meta charset="windows-1251">').encode("cp1251"), ["Table 1: Итог · Runs"]),
+    ("no-meta.html", NO_META.encode("utf-8"), ["Table 1: Café · Runs"]),
+    ("windows.html", NO_META.replace("Runs", "Runs#").encode("cp1252").replace(b"#", b"\x81"),
+     ["Table 1: Café · Runs�"]),
+    ("unknown-charset.eml", eml_unknown_charset, ["Table 1: Café · Runs"]),
+    ("html-text.msg", html_text_msg, ["Table 1: Caf� · Runs"]),
+]
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("name, content, tables", OFFERED, ids=[o[0] for o in OFFERED])
+def test_the_tables_a_file_offers_are_its_data_tables_by_their_first_rows_texts(tmp_path, name, content, tables):
+    """"Which table?" lists each data table by its first row's texts, letters read as the file says (its byte-order
+    mark, <meta> charset, else UTF-8, else Windows' own), a letter that cannot be read shown as �: not a table that
+    lays out the page around another one, an empty one or one marked role presentation or none (unless all are);
+    from pages HTML allows: end tags left out, attributes not in quotes, <STYLE>, a <style> left open, <col> and
+    <colgroup/>, a stylesheet <link> with no href; past a part's first 10 rows, a page still read to its end."""
+    assert look_import.read(reference(tmp_path, name, content)).tables == tables
+
+
+# --- an Outlook message's RTF -----------------------------------------------------------------------------------------
+
+RTF = [
+    (rb"{\rtf1\ansi\fromhtml1 Caf\'e9}", "Café"),
+    (rb"{\rtf1 \u8364?abc}", "€abc"),
+    (rb"{\rtf1\ansi\ansicpg932 \'82\'a0}", "あ"),
+    (rb"{\rtf1 \'81abc}", "�abc"),
+    (rb"{\rtf1 \'e9\'81", "é�"),
+    (rb"{\rtf1\ansi\fromhtml1 \htmlrtf {\*\htmltag84 <p>}hidden\'e9\u8364?\htmlrtf0 shown}", "<p>shown"),
+    (rb"{\rtf1{\fonttbl{\f0 Arial;}}{\*\generator Made up;}Text}", "Text"),
+    (rb"{\rtf1\ansi\ansicpg99999 Caf\'e9}", "Café"),
+    (rb"{\rtf1 \uc2\u12354\'41\'42\'43}", "あC"),
+    (rb"{\rtf1 \u-10179?\u-8704?}", "\U0001f600"),
+    (rb"{\rtf1 \u-10240?x}", "�x"),
+]
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("rtf, html", RTF, ids=[r[1].encode("ascii", "backslashreplace").decode() for r in RTF])
+def test_the_html_an_outlook_message_keeps_in_rtf_is_read_letter_for_letter(rtf, html):
+    """The HTML a .msg keeps inside RTF: the text of its {\\*\\htmltag} groups, also within \\htmlrtf, and its text
+    outside \\htmlrtf; no font table or other RTF destination; letters as \\'xx in the code page \\ansicpg names
+    (Windows' own when none or one not known), as \\uN with the \\ucN letters after it skipped (1 unless said), and
+    as two \\uN halves of one letter; a letter that cannot be read shown as �, never an error."""
+    assert look_import.rtf_to_html(rtf) == html
+
+
+# --- the look of a table ----------------------------------------------------------------------------------------------
+
+NUMBERS = ("<td>{}</td>", '<td class="amount">{}</td>')  # (a column of amounts)
+FOOT = ('<tfoot><tr><td style="background-image: url(logo.png)">Total</td>'
+        '<td style="background: url(HTTP://EXAMPLE.COM/B.PNG)">4512</td></tr></tfoot>')
+SPANS = ('<td valign="top"><span class="code"></span><span class="name">{}</span></td>',
+         "<td><b>{}</b></td>")
+HEADS = ("<table><tr><th>Team</th><th>Runs</th></tr><tr><td>Ingest</td><td>1240</td></tr>"
+         "<tr><td>Billing</td><td>860</td></tr></table>",
+         "<table><tr><td>Team</td><td>Runs</td></tr><tr><td>Ingest</td><td>1240</td></tr>"
+         "<tr><td>Billing</td><td>860</td></tr></table>",
+         "<table><thead><tr><td>Team</td><td>Runs</td></tr></thead><tbody><tr><td>Ingest</td><td>1240</td></tr>"
+         "<tr><td>Billing</td><td>860</td></tr></tbody></table>",
+         "<table><thead><tr><th>Team</th><th>Runs</th></tr><tr><th>Week</th><th>49</th></tr></thead>"
+         "<tbody><tr><td>Ingest</td><td>1240</td></tr><tr><td>Billing</td><td>860</td></tr></tbody></table>")
+LONG = ('<table class="report"><thead><tr><th>Team</th><th>Runs</th></tr></thead><tbody>'
+        + "".join(f"<tr><td>{a}</td><td>{b}</td></tr>" for a, b in rows(10)) + NESTED_ROW
+        + '<tr><td>Team 12</td><td>120</td></tr></tbody><tbody><tr><td class="late">Late</td><td>1</td></tr></tbody>'
+        "</table>")
+MAIL = ('<div class="mail"><div class="content"><p>Hi</p>'
+        + table(' class="report" id="main"', th='<th data-tl="0">{}</th>', td='<td data-tl="0">{}</td>')
+        + '<p style="box-shadow: 0 0 2px #999999">Thanks</p></div></div>')
+
+LOOK = [
+    ("fit-centred.html", page("table.report { width: auto; margin: 0 auto; border: 1px solid #000000; "
+                              "border-collapse: collapse }\nth { color: #fff; background: #1f4e79; "
+                              "font-weight: normal }\nth, td { border: none }\ntd { padding: 4px }", table()),
+     0, False),
+    ("attributes.html", page("table.Xreport { width: 600px; border: none }\nth { color: #ffffff }",
+                             table(' class=Xreport align=center border=1 cellspacing="2"')), 0, False),
+    ("not-looks.html", page("table.report { border-style: hidden }\nth { background-image: url(cid:logo@example.com); "
+                            "box-shadow: 0 0 2px #999999; width: 120px; color: #ffffff }\n"
+                            "td { white-space: nowrap; border-radius: 4px; "
+                            "background-image: linear-gradient(#ffffff, #eeeeee); width: 80px }\n"
+                            "td.amount { background-image: url(https://example.com/a.png) }",
+                            table(' class="report" border cellspacing="0"', td=NUMBERS, after=FOOT,
+                                  before='<colgroup width="120"><col width="80"></colgroup>')), 0, False),
+    ("font-sizes.html", page("table.report { font-size: big }\ntbody { font-size: 20px }\n"
+                             "th { font-size: 1.25em; background-color: rainbow }\n"
+                             "td { font-size: 1.5em; line-height: 1.5 }", table()), 0, False),
+    ("inside-cells.html", page("td > span.name { font-weight: bold }\nth { color: #ffffff }",
+                               '<div style="vertical-align: bottom; color: #444444">' + table(td=SPANS) + "</div>"),
+     0, False),
+    ("borders.html", page("th { color: #1f4e79; border: 1px solid currentcolor }\n"
+                          "td { font-size: 20px; border-bottom: 0.05em solid #000000; border-top-style: solid; "
+                          "border-right-width: 2px; border-left-color: #ff0000 }", table()), 0, False),
+    ("three-sides.html", page("td { border-top: 1px solid #000000; border-right: 1px solid #000000; "
+                              "border-bottom: 1px solid #000000 }\nth { color: #ffffff }", table()), 0, False),
+    ("stripes.html", page("th { background-color: #1f4e79; font-size: huge }\n"
+                          "tbody tr:nth-child(odd) td { background-color: #ffffff }\n"
+                          "tbody tr:nth-child(even) td { background-color: #f2f2f2 }\n"
+                          "td { color: inherit; padding: big }\ntd.amount { color: #c00000 }",
+                          table(td=NUMBERS, rows=ROWS[:3], after='<tfoot><tr><td>Total</td><td class="amount">4415'
+                                                                 "</td></tr></tfoot>")), 0, False),
+    ("columns.html", page("th.num, td.amount { text-align: right }\nth.num { font-style: italic }\n"
+                          "td.amount { background-color: #ffff00 }\nth { color: #ffffff }",
+                          table(th=("<th>{}</th>", '<th class="num">{}</th>'), td=NUMBERS)),
+     0, False),
+    ("columns-page.html", page("th.num, td.amount { text-align: right }\nth.num { font-style: italic }\n"
+                               "td.amount { background-color: #ffff00 }\n"
+                               "th { color: #ffffff }",
+                               table(th=("<th>{}</th>", '<th class="num">{}</th>'), td=NUMBERS)), 0, True),
+    ("hover.html", page("td:hover { background-color: #eeeeee }\nth { color: #ffffff }", table()), 0, False),
+    *((f"heads-{n}.html", page("th { color: #ffffff; background-color: #1f4e79 }\ntd { color: #333333 }",
+                               "".join(HEADS)), n, False) for n in range(4)),
+    ("holders.html", page(".mail .content th { color: #ffffff; background-color: #1f4e79 }\n"
+                          "#main td { padding: 6px }", MAIL), 0, False),
+    ("rows-past-ten.html", page("th { color: #ffffff }\ntd.late { box-shadow: 0 0 2px #999999 }", LONG), 0, False),
+    ("header-only.html", page("th { color: #ffffff }", "<table><tr><th>Team</th><th>Runs</th></tr></table>"), 0, False),
+    ("stray-brace.html", page("th { color: #ffffff }\ntd { padding: 4px }",
+                              table(td='<td style="color: #333333; {{">{}</td>')), 0, False),
+    ("style-in-capitals.html", "<HTML><HEAD><STYLE>\nth { color: #ffffff }\n</STYLE></HEAD><BODY>" + table()
+     + "</BODY></HTML>", 0, False),
+    ("css-as-text.html", "<html><head><style>th { color: #ffffff }</style></head><body><p>Tip; "
+                         "td { color: #ff0000 } in a stylesheet colours every cell.</p>" + table() + "</body></html>",
+     0, False),
+    ("mail.css", ".mail th { color: #ffffff; background-color: #1f4e79 }\ntable.report { width: 100% }\n"
+                 "tr.total { font-weight: bold }\ntd.num.total { color: #c00000 }\n"
+                 "th.sortable { text-decoration: underline }\n.amount { text-align: right }\n"
+                 "#main td { padding: 4px }\ntable#main th { font-size: 14px }", 0, False),
+    ("lists.css", ".report { width: 100% }\n.report th { color: #ffffff }\ntd.qty, td.price { text-align: right }\n"
+                  "p.note { color: #555555 }", 0, False),
+    ("capitals.css", ".mail TH { color: #ffffff }\nTABLE.report { width: 100% }\n#main TD { padding: 4px }", 0, False),
+    ("cyrillic.css",
+     '@charset "windows-1251";\nth { font-family: "Шрифт", Arial; color: #ffffff }'.encode("cp1251"), 0, False),
+    ("late-charset.html", late_charset(), 0, False),
+]
+
+
+def solid(width: int, colour: str = "#000000") -> dict:
+    return {"width": width, "style": "solid", "color": colour}
+
+
+TAKEN = {  # (the settings, what is not taken and why, the settings in words)
+    "fit-centred.html": (
+        {"table": {"width": "fit", "position": "center", "borders": "none"},
+         "header": {"color": "#ffffff", "bold": False, "fill": "#1f4e79"},
+         "body": {"padding_top": 4, "padding_right": 4, "padding_bottom": 4, "padding_left": 4}},
+        {"border 1px solid #000000 on table.report": AROUND},
+        "Taken: whole table: width fit, position center, borders none · header row: color #ffffff, not bold, "
+        "fill #1f4e79 · body: padding top 4 px, padding right 4 px, padding bottom 4 px, padding left 4 px."),
+    "attributes.html": (
+        {"table": {"position": "center"}, "header": {"color": "#ffffff"}},
+        {"width 600px on table.Xreport": WIDE, "border=1 on table": NOT_A_LOOK, "cellspacing=2 on table": NOT_A_LOOK},
+        "Taken: whole table: position center · header row: color #ffffff."),
+    "not-looks.html": (
+        {"header": {"color": "#ffffff"}},
+        {"width 120 on colgroup": column("width"), "width 80 on col": column("width"),
+         "background-image url(cid:logo@example.com) on th": CID, "box-shadow 0 0 2px #999999 on th": OUTLOOK,
+         "width 120px on th": column("width"), "white-space nowrap on td": NOT_A_LOOK,
+         "border-radius 4px on td": OUTLOOK, "background-image linear-gradient(#ffffff, #eeeeee) on td": OUTLOOK,
+         "width 80px on td": column("width"),
+         "background-image url(https://example.com/a.png) on td.amount": FETCHED,
+         "background-image url(logo.png) on a td": PICTURE,
+         "background url(HTTP://EXAMPLE.COM/B.PNG) on a td": FETCHED},
+        "Taken: header row: color #ffffff."),
+    "font-sizes.html": (
+        {"header": {"size": 20}, "body": {"size": 30, "line_height": 45}},
+        {"background-color rainbow on th": NOT_A_LOOK},
+        "Taken: header row: size 20 px · body: size 30 px, line height 45 px."),
+    "inside-cells.html": (
+        {"header": {"color": "#ffffff"}, "body": {"color": "#444444", "bold": True}},
+        {"valign top on td": column("valign")},
+        "Taken: header row: color #ffffff · body: color #444444, bold."),
+    "borders.html": (
+        {"header": {"color": "#1f4e79", "border": solid(1, "#1f4e79")},
+         "body": {"size": 20, "border_top": solid(3), "border_right": "none", "border_bottom": solid(1),
+                  "border_left": "none"}},
+        {},
+        "Taken: header row: color #1f4e79, border 1 px solid #1f4e79 · body: size 20 px, "
+        "border top 3 px solid #000000, border right none, border bottom 1 px solid #000000, border left none."),
+    "three-sides.html": (
+        {"header": {"color": "#ffffff"},
+         "body": {"border_top": solid(1), "border_right": solid(1), "border_bottom": solid(1)}},
+        {},
+        "Taken: header row: color #ffffff · body: border top 1 px solid #000000, border right 1 px solid #000000, "
+        "border bottom 1 px solid #000000."),
+    "stripes.html": (
+        {"header": {"fill": "#1f4e79"}, "body": {"fill": "#ffffff"}, "stripes": {"fill": "#f2f2f2"}},
+        {"font-size huge on th": NOT_A_LOOK, "padding big on td": NOT_A_LOOK,
+         "color #c00000 on td.amount": column("color")},
+        "Taken: header row: fill #1f4e79 · body: fill #ffffff · stripes: fill #f2f2f2."),
+    "columns.html": (
+        {"header": {"color": "#ffffff"}},
+        {"background-color #ffff00 on td.amount": column("background-color"),
+         "text-align right on th.num, td.amount": column("text-align"),
+         "font-style italic on th.num": column("font-style")},
+        "Taken: header row: color #ffffff."),
+    "columns-page.html": (
+        {"header": {"color": "#ffffff"}},
+        {"background-color #ffff00 on td.amount": NO_COLUMNS, "text-align right on th.num, td.amount": NO_COLUMNS,
+         "font-style italic on th.num": NO_COLUMNS},
+        "Taken: header row: color #ffffff."),
+    "hover.html": (
+        {"header": {"color": "#ffffff"}},
+        {"background-color #eeeeee on td:hover": HOVER},
+        "Taken: header row: color #ffffff."),
+    "heads-0.html": (
+        {"header": {"color": "#ffffff", "fill": "#1f4e79"}, "body": {"color": "#333333"}},
+        {},
+        "Taken: header row: color #ffffff, fill #1f4e79 · body: color #333333."),
+    "heads-1.html": (
+        {"body": {"color": "#333333"}},
+        {},
+        "Taken: body: color #333333."),
+    "heads-2.html": (
+        {"table": {"color": "#333333"}},
+        {},
+        "Taken: whole table: color #333333."),
+    "heads-3.html": (
+        {"header": {"color": "#ffffff", "fill": "#1f4e79"}, "body": {"color": "#333333"}},
+        {},
+        "Taken: header row: color #ffffff, fill #1f4e79 · body: color #333333."),
+    "holders.html": (
+        {"header": {"color": "#ffffff", "fill": "#1f4e79"},
+         "body": {"padding_top": 6, "padding_right": 6, "padding_bottom": 6, "padding_left": 6}},
+        {},
+        "Taken: header row: color #ffffff, fill #1f4e79 · body: padding top 6 px, padding right 6 px, "
+        "padding bottom 6 px, padding left 6 px."),
+    "rows-past-ten.html": (
+        {"header": {"color": "#ffffff"}},
+        {"box-shadow 0 0 2px #999999 on td.late": OUTLOOK},
+        "Taken: header row: color #ffffff."),
+    "header-only.html": (
+        {"header": {"color": "#ffffff"}},
+        {"body": NO_ROWS, "stripes": NO_ROWS},
+        "Taken: header row: color #ffffff."),
+    "stray-brace.html": (
+        {"header": {"color": "#ffffff"},
+         "body": {"color": "#333333", "padding_top": 4, "padding_right": 4, "padding_bottom": 4, "padding_left": 4}},
+        {},
+        "Taken: header row: color #ffffff · body: color #333333, padding top 4 px, padding right 4 px, "
+        "padding bottom 4 px, padding left 4 px."),
+    "style-in-capitals.html": ({"header": {"color": "#ffffff"}}, {}, "Taken: header row: color #ffffff."),
+    "css-as-text.html": ({"header": {"color": "#ffffff"}}, {}, "Taken: header row: color #ffffff."),
+    "mail.css": (
+        {"table": {"width": "full"}, "header": {"size": 14, "color": "#ffffff", "fill": "#1f4e79"},
+         "body": {"padding_top": 4, "padding_right": 4, "padding_bottom": 4, "padding_left": 4}},
+        {"text-decoration underline on th.sortable": column("text-decoration"),
+         "text-align right on .amount": column("text-align"), "color #c00000 on td.num.total": column("color"),
+         "font-weight bold on tr.total": one_cell("font-weight")},
+        "Taken: whole table: width full · header row: size 14 px, color #ffffff, fill #1f4e79 · "
+        "body: padding top 4 px, padding right 4 px, padding bottom 4 px, padding left 4 px."),
+    "lists.css": (
+        {"table": {"width": "full"}, "header": {"color": "#ffffff"}},
+        {"text-align right on td.qty, td.price": column("text-align")},
+        "Taken: whole table: width full · header row: color #ffffff."),
+    "capitals.css": (
+        {"table": {"width": "full"}, "header": {"color": "#ffffff"},
+         "body": {"padding_top": 4, "padding_right": 4, "padding_bottom": 4, "padding_left": 4}},
+        {},
+        "Taken: whole table: width full · header row: color #ffffff · body: padding top 4 px, padding right 4 px, "
+        "padding bottom 4 px, padding left 4 px."),
+    "cyrillic.css": (
+        {"header": {"color": "#ffffff", "font": "Arial"}},
+        {"font-family Шрифт": "not on every PC; Arial taken"},
+        "Taken: header row: color #ffffff, font Arial."),
+    "late-charset.html": (
+        {"header": {"color": "#ffffff", "font": "Arial"}},
+        {"font-family Шрифт": "not on every PC; Arial taken"},
+        "Taken: header row: color #ffffff, font Arial."),
+}
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("name, content, which, no_columns", LOOK, ids=[case[0] for case in LOOK])
+def test_a_tables_look_is_what_most_of_its_cells_have_and_the_rest_is_listed_with_why(tmp_path, name, content, which,
+                                                                                       no_columns):
+    """The table's settings as the Stylizer's import (look(reference, which)) and the Table look's (no_columns) take
+    them, what they list as not taken, word for word, and "Taken: …": the table's width (fit, full) and place
+    (centred by its margins or align=center); a border around the table alone, its border and cellspacing attributes
+    and a width it cannot have, listed; pictures (in the email, beside it, on the web), what classic Outlook does not
+    show, hover, and a column's width, listed; a size in em of the size around it (one that is not a size listed), a
+    line height of the text's size; the text's look from what holds the table down to the first text in a cell, its
+    vertical alignment from the table to the cell only; borders side by side, in the text's colour for currentcolor,
+    one border for all four sides only when all four have it; the header as the thead, else a first row of th only;
+    stripes from the body's rows, not a tfoot's; what only some columns or one row have, listed (as for a page with
+    no columns in the Table look); rules reaching the table through what holds it, and past a part's first 10 rows;
+    a .css's rules on a table made up for them (classes and ids above a cell on what holds it, a cell's class a
+    column, a row's class a row); a font not on every PC listed, the next one taken; a header row alone, its body and
+    stripes listed; tags and selectors in capitals; a style attribute with a stray brace; CSS written in a page's
+    text, and a charset its text names past the page's first 4096 bytes, not read."""
+    found = look_import.look(look_import.read(reference(tmp_path, name, content)), which,
+                             **({"no_columns": True} if no_columns else {}))
+    settings, not_taken, taken = TAKEN[name]
+    assert found.settings == settings
+    assert found.not_taken == not_taken
+    assert found.taken == taken
