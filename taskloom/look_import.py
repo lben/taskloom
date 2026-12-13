@@ -105,12 +105,14 @@ class Element:
 @dataclass
 class Reference:
     """A file read for its look: its name, its tables (as the question "which table?" shows each one), the
-    stylesheets that apply, in order, and what reading it did not take ({what: why})."""
+    stylesheets that apply, in order, what reading it did not take ({what: why}), and whether its table is made up
+    (a .css's)."""
     name: str
     tables: list[str]
     elements: list = field(repr=False)
     sheets: list = field(repr=False)
     not_taken: dict = field(default_factory=dict)
+    made_up: bool = False
 
 
 @dataclass
@@ -143,7 +145,7 @@ def read(path) -> Reference:
         css = _decoded(data)
         made_up, not_taken = _made_up(_sheet(css))
         root, _ = _tree(made_up, math.inf)  # (every row of it: as many as its rules need)
-        return Reference(name, ["Table 1"], _all(root, "table"), [css], not_taken)
+        return Reference(name, ["Table 1"], _all(root, "table"), [css], not_taken, made_up=True)
     page = (_email_html(name, data) if kind == ".eml" else _msg_html(name, data) if kind == ".msg"
             else _decoded(data))
     root, sheets = _tree(page)
@@ -464,7 +466,7 @@ def _made_up(rules: list) -> tuple[str, dict]:
 
 def _places(rules: list) -> tuple[int, int]:
     """The furthest column and row a stylesheet's rules name by place (td:nth-child(5), tr:nth-of-type(2n+7)…), the
-    100th at most (a made-up table no bigger than a page's look needs)."""
+    100th at most (a made-up table no bigger than a page's look needs; the rules past it are listed)."""
     furthest = [0, 0]
     for selector in (r[0] for r in rules if r[0] != "@"):
         for compound in (c for one in _LIST.split(selector) for c in _COMBINATOR.split(one.strip())):
@@ -581,8 +583,7 @@ def _matched(page: str, rules: list) -> dict[int, list[tuple[str, int]]]:
     as written): ("rule", n), or ("hover", n) for a rule only a hover, a focus or ::before shows."""
     markers = []
     for n, (selector, _) in enumerate(rules):
-        balanced = all(selector.count(a) == selector.count(b) for a, b in ("()", "[]"))
-        for one in _LIST.split(selector) if balanced else []:
+        for one in _LIST.split(selector) if _balanced(selector) else []:
             plain = _NOT_SHOWN.sub("", one).strip() or "*"
             markers.append(f"{plain}{{--t{'r' if plain == one.strip() else 'h'}{n}:1}}")
     done = css_inline.CSSInliner(load_remote_stylesheets=False, extra_css="\n".join(markers)).inline(page)
@@ -593,6 +594,11 @@ def _matched(page: str, rules: list) -> dict[int, list[tuple[str, int]]]:
             found[int(m.group(1))] = [("hover" if k == "h" else "rule", int(n))
                                       for k, n in re.findall(r"--t([hr])(\d+)\s*:", style.group(1))]
     return found
+
+
+def _balanced(selector: str) -> bool:
+    """Whether a selector's brackets close: one whose do not, browsers pass over (it styles nothing)."""
+    return all(selector.count(a) == selector.count(b) for a, b in ("()", "[]"))
 
 
 _ATTR_CSS = {"bgcolor": "background-color", "valign": "vertical-align", "width": "width"}
@@ -834,10 +840,12 @@ def look(reference: Reference, which: int = 0, scopes=SCOPES, no_columns: bool =
         else:
             rules.append(rule)
     page, elements = _probe(table)
-    first = elements.index(table)
-    declared = _cascade(elements, rules, _matched(page, rules), first, not_taken)
+    first, matched = elements.index(table), _matched(page, rules)
+    declared = _cascade(elements, rules, matched, first, not_taken)
     why = NO_COLUMNS if no_columns else None
     _not_looks(elements[first:], declared[first:], not_taken, why)
+    if reference.made_up:
+        _unmatched(rules, matched, not_taken, why)
     cells = _cell_looks(table, elements, declared, not_taken)
     header, body = cells["header"], cells["body"]
     fill, stripes = _fills(body, not_taken, why)
@@ -890,6 +898,22 @@ def _not_looks(elements: list, declared: list, not_taken: dict, why: str | None)
                 not_taken[_what(source)] = OUTLOOK
             else:
                 not_taken[_what(source)] = NOT_A_LOOK
+
+
+def _unmatched(rules: list, matched: dict, not_taken: dict, why: str | None):
+    """A stylesheet's rules (those browsers read) for cells or rows its made-up table has none of (a column or a row
+    past the 100th, a row's class above its cells…), listed as what some cells have: a row's (one naming a tr), else a
+    column's."""
+    seen = {n for found in matched.values() for _, n in found}
+    for n, (selector, found) in enumerate(rules):
+        tags = [[re.match(r"[a-zA-Z]*", c).group().lower() for c in _COMBINATOR.split(one.strip())]
+                for one in _LIST.split(selector)]
+        for_cells = [t for t in tags if t[-1] in ("td", "th", "tr")]
+        if n in seen or not for_cells or not _balanced(selector):
+            continue
+        row = any("tr" in t for t in for_cells)
+        not_taken.update({_what((prop, value, selector)): ONE_CELL.format(prop) if row else why or COLUMN.format(prop)
+                          for prop, value, _ in found if not prop.startswith(_UNSEEN)})
 
 
 def _in_cell(e: Element) -> bool:
