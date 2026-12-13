@@ -47,6 +47,8 @@ PICTURE = "a picture is not a look a table here can have"
 COLUMN = "a column's {} is not guessed: set it on the column"
 NO_COLUMNS = "it applies to some columns only, and this page has no columns"
 ONE_CELL = "one row's or cell's {} is not guessed"
+ONE_ROW = "the table has one body row: stripes fill the second, fourth… rows"
+NO_ROWS = "the table has no body rows"
 
 _NAMED = dict(pair.split(":") for pair in """\
 aliceblue:f0f8ff antiquewhite:faebd7 aqua:00ffff aquamarine:7fffd4 azure:f0ffff beige:f5f5dc bisque:ffe4c4
@@ -946,7 +948,7 @@ def _scope(cells: list, keys: list, not_taken: dict, why: str | None) -> dict:
     for key in keys:
         values = [(column, *found.get(key, (None, None))) for _, column, found in cells]
         counts = Counter(value for _, value, _ in values)
-        best = max(counts, key=lambda v: (counts[v], v is None))
+        best = max(counts, key=lambda v: (counts[v], v is None), default=None)
         if best is not None:
             taken[key] = best
         for value in [v for v in counts if v is not None and v != best]:
@@ -960,8 +962,13 @@ def _scope(cells: list, keys: list, not_taken: dict, why: str | None) -> dict:
 
 
 def _fills(body: list, not_taken: dict, why: str | None) -> tuple:
-    """The body's fill and the stripes' (on every other row, from the second), as most cells of those rows have."""
+    """The body's fill and the stripes' (on every other row, from the second), as most cells of those rows have. With
+    one body row there are no stripes to take; with none, no body either."""
     first, second = (_scope([c for c in body if c[0] % 2 == p], ["fill"], not_taken, why).get("fill") for p in (0, 1))
+    rows = {row for row, _, _ in body}
+    if len(rows) < 2:
+        not_taken.update({"stripes": ONE_ROW} if rows else {"body": NO_ROWS, "stripes": NO_ROWS})
+        return first, {}
     if first == second:
         return first, {"fill": "none"} if first else {}
     if second is None:
