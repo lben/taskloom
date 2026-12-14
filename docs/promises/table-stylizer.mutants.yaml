@@ -80,10 +80,10 @@
 # listed as a column's. After 78082dc (a .css's selectors each on its own, by place), 50e0446's with them, 12 are
 # renumbered (_matched's, _cascade's and look's, the same change on the same line), and _scope's 27 (< as <=) is
 # dropped: a value said by place in every column is not counted, so it is listed, and <= lists it as a column's in
-# place of one cell's.
+# place of one cell's. After 203e1ed, look's 139 to 146 are 141 to 148 (the same change on the same line).
 # parts: the CI jobs its mutants run in at once, each job every Nth mutant (packaging/mutants.py --part K/N), the parts
-# scored as one run in one job. With 8b, 15,384 mutants are planted, 3,057 in the functions under not_tested: 12,327
-# run, 6,630 in 8a's groups and 5,697 in 8b's (3,160 of them the import's). Run 6 (8a alone: 6,293 mutants, 20 parts)
+# scored as one run in one job. With 8b, 15,404 mutants are planted, 3,057 in the functions under not_tested: 12,347
+# run, 6,630 in 8a's groups and 5,717 in 8b's (3,180 of them the import's). Run 6 (8a alone: 6,293 mutants, 20 parts)
 # measured, per part, about 2 minutes of setup, 15 (a fast runner) to 28 (a slow one) for the runs with no mutant, and
 # 16 to 33 s of a part's time per mutant: parts took 102 to 204 minutes, all 20 at once. A part runs every test line of
 # every group once with no mutant first, whatever its share of the mutants, so 8b's test lines add about 7 to 12
@@ -1547,14 +1547,14 @@ kinds:
       No caller passes scopes (stylizer.py:638, 1770), so it is SCOPES, which holds all four scopes the settings have
       (look_import.py:36, 805-810): the loop listing a scope not asked for never runs.
     mutants:
-      - taskloom.look_import.x_look__mutmut_139
-      - taskloom.look_import.x_look__mutmut_140
       - taskloom.look_import.x_look__mutmut_141
       - taskloom.look_import.x_look__mutmut_142
       - taskloom.look_import.x_look__mutmut_143
       - taskloom.look_import.x_look__mutmut_144
       - taskloom.look_import.x_look__mutmut_145
       - taskloom.look_import.x_look__mutmut_146
+      - taskloom.look_import.x_look__mutmut_147
+      - taskloom.look_import.x_look__mutmut_148
   - kind: A parameter's default that no call uses
     why: >-
       Only LookWindow makes a LookEditor, passing its problem, and only Settings opens a LookWindow, passing its
