@@ -870,7 +870,7 @@ def look(reference: Reference, which: int = 0, scopes=SCOPES, no_columns: bool =
     why = NO_COLUMNS if no_columns else None
     _not_looks(elements[first:], declared[first:], not_taken, why)
     if reference.made_up:
-        _unmatched(rules, matched, not_taken, why)
+        _unmatched(rules, matched, declared, not_taken, why)
     cells = _cell_looks(table, elements, declared, not_taken)
     header, body = cells["header"], cells["body"]
     fill, stripes = _fills(body, not_taken, why)
@@ -926,20 +926,26 @@ def _not_looks(elements: list, declared: list, not_taken: dict, why: str | None)
                 not_taken[_what(source)] = NOT_A_LOOK
 
 
-def _unmatched(rules: list, matched: dict, not_taken: dict, why: str | None):
-    """A stylesheet's rules (those browsers read) for cells or rows its made-up table has none of (a column or a row
-    past the 100th, a row's class above its cells…; each selector of a list on its own), listed as what some cells
-    have: a row's (one naming a tr), else a column's."""
-    seen = {(n, k) for found in matched.values() for _, n, k in found}
+def _unmatched(rules: list, matched: dict, declared: list, not_taken: dict, why: str | None):
+    """A stylesheet's rules (those browsers read) for cells or rows its made-up table does not show: for cells it has
+    none of (a column or a row past the 100th, a row's class above its cells, :nth-child(101)…; each selector of a
+    list on its own), or by place where another rule overrides them (td:nth-child(3) beside td:last-child: on a real
+    table they may be different columns); listed, unless they are already, as what some cells have: a row's (one
+    naming a tr), else a column's."""
+    seen = {(n, k): kind for found in matched.values() for kind, n, k in found}
+    shown = {source for look in declared for _, source in look.values()}
     for n, (selector, found) in enumerate(rules):
         tags = [[re.match(r"[a-zA-Z]*", c).group().lower() for c in _COMBINATOR.split(one.strip())]
                 for one in _LIST.split(selector)]
-        for_cells = [t for k, t in enumerate(tags) if t[-1] in ("td", "th", "tr") and (n, k) not in seen]
-        if not for_cells or not _balanced(selector):
+        for_cells = [t for k, t in enumerate(tags) if t[-1] in ("td", "th", "tr", "") and (n, k) not in seen]
+        placed = [t for k, t in enumerate(tags) if seen.get((n, k)) in ("column", "row")]
+        if not for_cells + placed or not _balanced(selector):
             continue
-        row = any("tr" in t for t in for_cells)
-        not_taken.update({_what((prop, value, selector)): ONE_CELL.format(prop) if row else why or COLUMN.format(prop)
-                          for prop, value, _ in found if not prop.startswith(_UNSEEN)})
+        row = any("tr" in t for t in for_cells + placed)
+        for prop, value, _ in found:
+            if not prop.startswith(_UNSEEN) and (for_cells or (prop, value, selector) not in shown):
+                not_taken.setdefault(_what((prop, value, selector)), ONE_CELL.format(prop) if row else
+                                     why or COLUMN.format(prop))
 
 
 def _in_cell(e: Element) -> bool:
