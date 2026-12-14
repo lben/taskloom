@@ -214,6 +214,30 @@ found:
     found_by: the reviewer (of d14014e's fix)
     fixed_in: 7b49c18 (its tests, failing before it, in 1322188 and ca22c0a)
     guarded_by: tests/test_look_import_reading.py::test_what_only_some_cells_the_inside_of_a_cell_the_footer_or_nothing_has_is_listed_not_taken
+  - what: "A .css rule for a list of selectors was read as one (TS-12): th, tr.total td took the header's bold and dropped the total row's, unlisted, and th, td:nth-child(101) the 101st column's. Now each selector of a list counts on its own: the header's bold is taken and the rest listed as one row's or cell's, or as a column's."
+    found_by: mutation testing (a test written for a surviving mutant of run 4)
+    fixed_in: 78082dc (its tests, failing before it, in 20c8534)
+    guarded_by: tests/test_look_import_reading.py::test_what_only_some_cells_the_inside_of_a_cell_the_footer_or_nothing_has_is_listed_not_taken
+  - what: "A .css rule naming its cells' column or row by place was taken as the body's look where it reached most cells of the made-up table, though on a real table it styles only some columns or rows (TS-12): td:nth-child(odd) { background-color: #f2f2f2 } as the body's fill, td:nth-child(-n+2) { text-align: right } as the body's alignment, tr:nth-child(odd) td { color: #ff0000 } as the body's colour. Now such a rule is listed as a column's, or as one row's or cell's when it names a row, never the body's look; a row's fill by place stays the stripes'."
+    found_by: mutation testing (a test written for a surviving mutant of run 4)
+    fixed_in: 78082dc (its tests, failing before it, in 20c8534)
+    guarded_by: tests/test_look_import_reading.py::test_what_only_some_cells_the_inside_of_a_cell_the_footer_or_nothing_has_is_listed_not_taken
+  - what: "TH and TD rules written in capitals did not reach the cells of a bigger table (css_inline misses TH past about 100 elements): a page's of 3 columns and 9 rows, one of 5 columns and 10 rows with its tags in capitals too, or a .css's made up for td:nth-child(30), so the import was refused, saying nothing in it is a look a table here can have (TS-12). Now tag names in rules are matched in small letters, so TH and TD rules reach a table of any size (tests/test_look_import_reading.py::test_what_only_some_cells_the_inside_of_a_cell_the_footer_or_nothing_has_is_listed_not_taken guards the .css's)."
+    found_by: mutation testing (a test written for a surviving mutant of run 4)
+    fixed_in: 78082dc (its tests, failing before it, in 20c8534)
+    guarded_by: tests/test_look_import_reading.py::test_a_tables_look_is_what_most_of_its_cells_have_and_the_rest_is_listed_with_why
+  - what: "A .css's td:nth-child(-n+3) alone, which covers all three columns of its made-up table, was listed as one row's or cell's look, where beside td:nth-child(5) it was a column's (TS-12). Now a rule naming columns by place is listed as a column's however many columns it covers, so it is set on the column."
+    found_by: mutation testing (a check by hand of 78082dc's mutants, before its run)
+    fixed_in: d28d611 (its test, failing before it, in b6d5d7f)
+    guarded_by: tests/test_look_import_reading.py::test_what_only_some_cells_the_inside_of_a_cell_the_footer_or_nothing_has_is_listed_not_taken
+  - what: "A .css rule ending with no tag for cells its made-up table has none of, as :nth-child(101) { color: #ff0000 }, was dropped, unlisted, where td:nth-child(101) is listed as a column's (TS-12). Now such a rule (:nth-child(101), tr:nth-child(150) > *) is listed as a column's, or as one row's or cell's when it names a row; an id alone keeps its own reason."
+    found_by: mutation testing (a test written for a surviving mutant of run 5)
+    fixed_in: 203e1ed (its test, failing before it, in df1eb43)
+    guarded_by: tests/test_look_import_reading.py::test_what_only_some_cells_the_inside_of_a_cell_the_footer_or_nothing_has_is_listed_not_taken
+  - what: "Of two .css rules by place that a real table may show on different columns or rows, td:nth-child(3) and td:last-child, or tr:nth-child(4) td and tr:last-child td, the one the other overrides on the made-up table (whose third column and fourth row are its last) was dropped, unlisted, in either order (TS-12). Now each is listed, as a column's, or as one row's or cell's when it names a row."
+    found_by: mutation testing (found while reading run 5's surviving mutants)
+    fixed_in: 203e1ed (its tests, failing before it, in 549f958)
+    guarded_by: tests/test_look_import_reading.py::test_what_only_some_cells_the_inside_of_a_cell_the_footer_or_nothing_has_is_listed_not_taken
 lighter:
   - "Nobody opens real Outlook before the release: what the email shows there rests on caniemail's published tables for classic Outlook and Outlook.com, and dashed, dotted and double borders have no entry there."
   - "The sample is read as pixels, offscreen, as Qt draws it on the test's system; what it cannot show (mso-line-height-rule, the tr, th and td tags, cellpadding) is checked in the HTML only."
