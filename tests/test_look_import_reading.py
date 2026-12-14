@@ -695,6 +695,36 @@ UNTAKEN = [
      {"color #ff0000 on tr:nth-child(odd) td": one_cell("color"),
       "font-weight bold on tr.total": one_cell("font-weight")},
      HEADER),
+    ("every-row-by-place.css", "th { color: #ffffff }\ntr:nth-child(n+1) td { color: #ff0000 }", False,
+     {"header": {"color": "#ffffff"}},
+     {"color #ff0000 on tr:nth-child(n+1) td": one_cell("color")},
+     HEADER),
+    ("pointer.css", "th { color: #ffffff }\nth.sortable { cursor: pointer }\ntr.total { cursor: pointer }\n"
+                    "td:nth-child(5) { cursor: pointer }", False,
+     {"header": {"color": "#ffffff"}},
+     {"cursor pointer on th.sortable": OUTLOOK, "cursor pointer on tr.total": OUTLOOK,
+      "cursor pointer on td:nth-child(5)": OUTLOOK},
+     HEADER),
+    ("pointer-far.css", "th { color: #ffffff }\ntr:nth-child(11) td { cursor: pointer }\n"
+                        "td:nth-child(101) { cursor: pointer }", False,
+     {"header": {"color": "#ffffff"}},
+     {"cursor pointer on tr:nth-child(11) td": OUTLOOK, "cursor pointer on td:nth-child(101)": column("cursor")},
+     HEADER),
+    ("capitals-pointer.css", "TH { COLOR: #ffffff }\nTR:nth-child(6) TD { cursor: pointer }", False,
+     {"header": {"color": "#ffffff"}},
+     {"cursor pointer on TR:nth-child(6) TD": OUTLOOK},
+     HEADER),
+    ("pointer-past-the-made-up-table.css", "th { color: #ffffff }\np.note { color: #555555 }\n"
+                                           "td + td + td + td { cursor: pointer }\n"
+                                           "tr + tr + tr + tr + tr td { cursor: pointer }", False,
+     {"header": {"color": "#ffffff"}},
+     {"cursor pointer on td + td + td + td": column("cursor"),
+      "cursor pointer on tr + tr + tr + tr + tr td": one_cell("cursor")},
+     HEADER),
+    ("any-cell-101.css", "th { color: #ffffff }\n:nth-child(101) { color: #ff0000 }", False,
+     {"header": {"color": "#ffffff"}},
+     {"color #ff0000 on :nth-child(101)": column("color")},
+     HEADER),
     ("no-href.html", page("th { color: #ffffff }", table(), head='<meta charset="utf-8"><link rel="stylesheet">'),
      False, {"header": {"color": "#ffffff"}}, {'<link rel="stylesheet">': NO_FILE}, HEADER),
     ("no-selector.html", page("th { color: #ffffff }\n{ color: #ff0000 }", table()), False,
@@ -731,13 +761,16 @@ def test_what_only_some_cells_the_inside_of_a_cell_the_footer_or_nothing_has_is_
     listed with why, by a name the user knows: a rule only an empty cell (or only a cell with text) shows, as on a
     page (a .css's cells have text); a fill, padding or border inside a cell (a bgcolor too, on a <font> as on any
     tag); a <font> size that is no size, a CSS size on the <font> too; a .css's rules for some cells (a column's, a
-    row's, by their classes, one or more, or by their places, however far, every other row, the first three columns
-    alone, the header's cells or any cell past the first, for an empty cell or for a column's cells with text, a
-    header row's, its tags in capitals or not, however far), which do not outvote its plain th and td rules, however
-    many, and are never the body's, the header's or the table's look, whatever other rules it holds; a picture in a
-    column by its place, listed as a picture; what a rule for the header and some cells gives those cells, each
-    selector of its list on its own; a <link> naming no file; a rule with no selector; the footer's look; a .css's rule
-    naming an id alone (not an id it names above a cell: the table's)."""
+    row's, by their classes, one or more, or by their places, however far, every other row or every row, the first
+    three columns alone, the header's cells or any cell past the first, for an empty cell or for a column's cells
+    with text, a header row's, its tags in capitals or not, however far), which do not outvote its plain th and td
+    rules, however many, and are never the body's, the header's or the table's look, whatever other rules it holds; a
+    picture in a column by its place, listed as a picture; what classic Outlook does not show on a .css's header
+    class, row class, fifth column or eleventh row, its tags in capitals or not, listed as that, but as a column's or
+    a row's past the cells its made-up table has (past three columns and four rows, a rule for no cell adding none,
+    the 100th by place, any cell's too); what a rule for the header and some cells gives those cells, each selector of
+    its list on its own; a <link> naming no file; a rule with no selector; the footer's look; a .css's rule naming an
+    id alone (not an id it names above a cell: the table's)."""
     found = look_import.look(look_import.read(reference(tmp_path, name, content)), 0,
                              **({"no_columns": True} if no_columns else {}))
     assert found.settings == settings
