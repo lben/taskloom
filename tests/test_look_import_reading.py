@@ -725,6 +725,24 @@ UNTAKEN = [
      {"header": {"color": "#ffffff"}},
      {"color #ff0000 on :nth-child(101)": column("color")},
      HEADER),
+    ("third-and-last-column.css", "th { color: #ffffff }\ntd:nth-child(3) { text-align: center }\n"
+                                  "td:last-child { text-align: right }", False,
+     {"header": {"color": "#ffffff"}},
+     {"text-align center on td:nth-child(3)": column("text-align"),
+      "text-align right on td:last-child": column("text-align")},
+     HEADER),
+    ("last-and-third-column.css", "th { color: #ffffff }\ntd:last-child { text-align: right }\n"
+                                  "td:nth-child(3) { text-align: center }", False,
+     {"header": {"color": "#ffffff"}},
+     {"text-align right on td:last-child": column("text-align"),
+      "text-align center on td:nth-child(3)": column("text-align")},
+     HEADER),
+    ("fourth-and-last-row.css", "th { color: #ffffff }\ntr:nth-child(4) td { text-align: center }\n"
+                                "tr:last-child td { text-align: right }", False,
+     {"header": {"color": "#ffffff"}},
+     {"text-align center on tr:nth-child(4) td": one_cell("text-align"),
+      "text-align right on tr:last-child td": one_cell("text-align")},
+     HEADER),
     ("no-href.html", page("th { color: #ffffff }", table(), head='<meta charset="utf-8"><link rel="stylesheet">'),
      False, {"header": {"color": "#ffffff"}}, {'<link rel="stylesheet">': NO_FILE}, HEADER),
     ("no-selector.html", page("th { color: #ffffff }\n{ color: #ff0000 }", table()), False,
@@ -768,7 +786,9 @@ def test_what_only_some_cells_the_inside_of_a_cell_the_footer_or_nothing_has_is_
     picture in a column by its place, listed as a picture; what classic Outlook does not show on a .css's header
     class, row class, fifth column or eleventh row, its tags in capitals or not, listed as that, but as a column's or
     a row's past the cells its made-up table has (past three columns and four rows, a rule for no cell adding none,
-    the 100th by place, any cell's too); what a rule for the header and some cells gives those cells, each selector of
+    the 100th by place, any cell's too); a .css's rule for a column or row by place that a rule for the last one
+    overrides on its made-up table, in either order, each listed, as on a real table they may be different columns or
+    rows; what a rule for the header and some cells gives those cells, each selector of
     its list on its own; a <link> naming no file; a rule with no selector; the footer's look; a .css's rule naming an
     id alone (not an id it names above a cell: the table's)."""
     found = look_import.look(look_import.read(reference(tmp_path, name, content)), 0,
