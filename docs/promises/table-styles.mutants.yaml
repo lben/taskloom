@@ -12,6 +12,9 @@ scope:
         - tests/test_template_styles.py
         - tests/test_html_template_inputs.py -k tables_are_outlook_tables_cut
         - tests/test_paths_reports_email.py -k "notify_on_success_emails_every_address or over_500_blocks"
+        # (in a Table look in Settings, html_table's look argument, TS-17: table-stylizer's tests of it)
+        - tests/test_table_look.py -k "is_the_look_of_send_emails and (borders-outside or fill-no-stripes or case-table or width-full or position-center) or only_the_header_fill or on_the_list[table]"
+        - tests/test_table_stylizer_engine_8b.py -k "no_header_fill or stripes_win"
     - mutate:
         - taskloom/report.py email_document
       tests:
@@ -21,6 +24,7 @@ scope:
       tests:
         - tests/test_template_styles.py
         - tests/test_html_template_inputs.py -k "a_format_a_value_cannot_take or text_numbers_dates_lists"
+        - tests/test_table_look.py -k the_look_is_the_look_of_a_table_in_send_email_and_in_an_html_template
 kinds:
   - kind: The same HTML in other letter case
     why: >-
@@ -36,3 +40,21 @@ kinds:
       download, whatever it is told about them; left untold, it also takes out <style> elements, as it is told to.
     mutants:
       - taskloom.report.x_email_document__mutmut_25
+  - kind: A table's tag or attribute written in capitals
+    why: >-
+      HTML reads tag and attribute names in any case: email_document's inliner reads <TR>, <TD>, </TR> and WIDTH as tr,
+      td, </tr> and width, gives them the same style and writes them in lower case, so the email and the sample hold the
+      same page; Taskloom's own readings of a written table are blind to case (mail.py's plain-text part, (?i)) or find
+      only the header row's </tr>, written before any body or totals row (editor/stylizer.py header_page).
+    mutants:
+      - taskloom.report.x_html_table__mutmut_209
+      - taskloom.report.x_html_table__mutmut_232
+  - kind: html_table's align attribute given the column's default instead of the look's alignment
+    why: >-
+      The attribute differs only where the look sets an alignment, and there the cell's style attribute holds the look's
+      text-align, which email_document keeps over TABLE_CSS's (td[align=right] included): each cell of the email has the
+      look's text-align either way (as a Table Stylizer's cells, which have no align attribute at all).
+    mutants:
+      - taskloom.report.x_html_table__mutmut_120
+      - taskloom.report.x_html_table__mutmut_124
+      - taskloom.report.x_html_table__mutmut_125
