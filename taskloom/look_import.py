@@ -924,15 +924,16 @@ _OUTLOOK = ("-", "box-shadow", "text-shadow", "opacity", "transform", "transitio
 def _not_looks(elements: list, declared: list, not_taken: dict, why: str | None):
     """What the table's elements say that is not a look a table here can have, and what holds it (`declared`: only
     what no setting reads), listed: a picture, what classic Outlook does not show, a cell's width or a
-    <col>'s look (a column's), a fill, padding or border inside a cell, a text-decoration's line or colour past the
-    line taken, the rest (mso-…, border-spacing…)."""
+    <col>'s look (a column's), a fill, padding or border inside a cell, a text-decoration's line, style (but solid) or
+    colour past the line taken, the rest (mso-…, border-spacing…)."""
     for e, found in zip(elements, declared):
         for prop, (value, source) in found.items():
             url = re.search(r"url\(\s*['\"]?([^'\")]*)", value)
             if prop == "width" and e.tag in ("td", "th") or prop in _HANDLED and e.tag in ("col", "colgroup"):
                 not_taken[_what(source)] = why or COLUMN.format(source[0])
             elif prop in _BOX and _in_cell(e) or prop == "text-decoration-line" and any(
-                    w in _WORDS[prop] or _colour(w) is not None for w in _PARTS_OF.findall(value.lower())[1:]):
+                    w in (*_WORDS[prop], "double", "dotted", "dashed", "wavy") or _colour(w) is not None
+                    for w in _PARTS_OF.findall(value.lower())[1:]):  # (a line here is solid: no other style)
                 not_taken[_what(source)] = NOT_A_LOOK
             elif prop in _HANDLED or (prop, value.lower()) in _WRITTEN:
                 continue
