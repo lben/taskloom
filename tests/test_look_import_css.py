@@ -146,7 +146,9 @@ TEXT = [
     ("text-align: justify", {}, {"text-align justify on td": NOT_A_LOOK}),
     ("text-align: 2", {}, {"text-align 2 on td": NOT_A_LOOK}),
     ("text-align: end", {"align": "right"}, {}),
-    ("text-decoration: underline dotted", {"line": "underline"}, {}),
+    ("text-decoration: underline dotted", {"line": "underline"},
+     {"text-decoration underline dotted on td": NOT_A_LOOK}),  # (a line here has no style)
+    ("text-decoration: underline solid", {"line": "underline"}, {}),  # (solid: how an underline is drawn)
     ("text-decoration: line-through", {"line": "strikethrough"}, {}),
     ("text-transform: uppercase", {"case": "upper"}, {}),
     ("vertical-align: middle", {"valign": "middle"}, {}),
