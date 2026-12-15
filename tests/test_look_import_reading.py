@@ -808,6 +808,49 @@ def test_what_only_some_cells_the_inside_of_a_cell_the_footer_or_nothing_has_is_
     assert found.taken == taken
 
 
+# --- what is not taken is listed, never dropped -----------------------------------------------------------------------
+
+ROW_12 = table(rows=rows(14)).replace("<tr><td>Team 12</td>", '<tr><td style="background-color: #ff0000">Team 12</td>')
+NEVER_DROPPED = [  # (a page, and each property it styles its table with that is not taken: its why, None for any)
+    ("border-spacing.html", page("th { color: #ffffff }\ntable.report { border-collapse: separate; "
+                                 "border-spacing: 12px }\ntd { border: 1px solid #000000 }", table()),
+     {"border-spacing": NOT_A_LOOK, "border-collapse": None}),
+    ("webkit-text-stroke.html", page("th { color: #ffffff }\ntd { -webkit-text-stroke: 1px #ff0000 }", table()),
+     {"-webkit-text-stroke": OUTLOOK}),
+    ("mso-border-alt.html", page("th { color: #ffffff }\ntd { mso-border-alt: solid #ff0000 3pt }", table()),
+     {"mso-border-alt": NOT_A_LOOK}),
+    ("column-fill.html", page("th { color: #ffffff }",
+                              table(before='<colgroup><col style="background-color: #ffff00"><col></colgroup>')),
+     {"background-color": column("background-color")}),
+    ("body-word-spacing.html", page("th { color: #ffffff }\nbody { word-spacing: 20px }", table()),
+     {"word-spacing": None}),
+    ("row-12-fill.html", page("th { color: #ffffff }", ROW_12),
+     {"background-color": one_cell("background-color")}),
+    ("two-decorations.html", page("th { color: #ffffff }\ntd { text-decoration: line-through underline }", table()),
+     {"text-decoration": None}),
+    ("dotted-underline.html", page("th { color: #ffffff }\ntd { text-decoration: underline dotted #ff0000 }",
+                                   table()),
+     {"text-decoration": None}),
+]
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("name, content, listed", NEVER_DROPPED, ids=[case[0] for case in NEVER_DROPPED])
+def test_what_a_page_styles_its_table_with_and_is_not_taken_is_listed_never_dropped(tmp_path, name, content, listed):
+    """Whatever a page styles its table with and the import does not take is listed with why, never dropped (TS-12;
+    design: "never guessed or dropped"): the space between separate borders and the separate borders themselves (not
+    a look a table here can have); what only another engine reads (-webkit-: classic Outlook does not show it) or
+    Outlook's own (mso-: not a look); a <col>'s fill (a column's); the page's word spacing, which reaches the cells; a
+    fill on a row past the first 10, by which each part's look is read (one row's); the words of a text-decoration
+    past the one taken (a second line, a style, a colour). Each is looked for by its property, at the start of a line
+    of "Not taken:", with the why given, or any why."""
+    found = look_import.look(look_import.read(reference(tmp_path, name, content)), 0)
+    for prop, why in listed.items():
+        whys = [w for what, w in found.not_taken.items() if what.startswith(prop)]
+        assert whys, f"{prop} is neither taken nor listed: {found.not_taken}"
+        assert all(whys) if why is None else all(w == why for w in whys), whys
+
+
 @pytest.mark.invariant("TS-12")
 def test_which_table_shows_a_first_rows_texts_as_a_page_shows_them_however_much_space_comes_first(tmp_path):
     """'Which table?' shows each table's first row's texts as a page shows them: &nbsp; and runs of spaces are one
