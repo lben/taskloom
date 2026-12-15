@@ -89,12 +89,13 @@ class Refused(Exception):
 
 
 class Element:
-    """An element of a page: its tag, attributes, parent and children (elements, and texts)."""
+    """An element of a page: its tag, attributes, parent and children (elements, and texts); a table's or its part's
+    rows past the first MAX_ROWS, passed over unread: their elements, each as written once (past)."""
 
-    __slots__ = ("tag", "attrs", "parent", "children")
+    __slots__ = ("tag", "attrs", "parent", "children", "past")
 
     def __init__(self, tag: str, attrs: dict, parent: Element | None):
-        self.tag, self.attrs, self.parent, self.children = tag, attrs, parent, []
+        self.tag, self.attrs, self.parent, self.children, self.past = tag, attrs, parent, [], ()
         if parent is not None:
             parent.children.append(self)
 
@@ -311,7 +312,7 @@ _PART_TAG = re.compile(r"<(/?)((?i:table|thead|tbody|tfoot))\b")
 
 def _tree(page: str, most: float = MAX_ROWS) -> tuple[Element, list]:
     """The elements of an HTML page, and its stylesheets in order: ("style", its CSS) or ("link", the file it names).
-    Each part of a table keeps its first `most` rows: the rest is passed over unread."""
+    Each part of a table keeps its first `most` rows: the rest is passed over unread, but for its elements' own look."""
     root = at = Element("#page", {}, None)
     sheets, pos = [], 0
     while True:
@@ -328,7 +329,7 @@ def _tree(page: str, most: float = MAX_ROWS) -> tuple[Element, list]:
         if m.group(1):
             at = _closed(at, tag)
             continue
-        attrs = {k.lower(): html.unescape(v[1:-1] if v[:1] in "\"'" else v) for k, v in _ATTR.findall(m.group(3))}
+        attrs = _attributes(m.group(3))
         if tag in _RAW:
             end = re.compile(rf"</{tag}\s*>", re.I).search(page, pos)
             if tag == "style":
@@ -338,6 +339,7 @@ def _tree(page: str, most: float = MAX_ROWS) -> tuple[Element, list]:
         at = _opening(at, tag)
         if tag == "tr" and at.tag in _PARTS and sum(c.tag == "tr" for c in at.elements()) >= most:
             pos = _past_rows(page, pos)
+            at.past += _later(page, m.start(), pos)
             continue
         if tag == "link" and "stylesheet" in attrs.get("rel", "").lower().split():
             sheets.append(("link", attrs.get("href", "")))
@@ -382,6 +384,21 @@ def _past_rows(page: str, pos: int) -> int:
         elif not depth:
             return m.start()
     return len(page)
+
+
+_START = re.compile(r"<!--.*?(?:-->|\Z)|<([a-zA-Z][^\s/>]*)([^>]*)", re.S)  # (a comment, or a start tag: quickly)
+
+
+def _later(page: str, start: int, end: int) -> tuple[Element, ...]:
+    """The elements of the rows passed over between `start` and `end`, for their own look only: each start tag as
+    written once, with no parent (a long table's thousands of rows are a few elements)."""
+    tags = dict.fromkeys(m.groups() for m in _START.finditer(page, start, end) if m.group(1))
+    return tuple(Element(tag.lower(), _attributes(attrs), None) for tag, attrs in tags)
+
+
+def _attributes(text: str) -> dict:
+    """A start tag's attributes, {name in small letters: value}."""
+    return {k.lower(): html.unescape(v[1:-1] if v[:1] in "\"'" else v) for k, v in _ATTR.findall(text)}
 
 
 def _all(element: Element, *tags: str) -> list[Element]:
@@ -868,7 +885,9 @@ def look(reference: Reference, which: int = 0, scopes=SCOPES, no_columns: bool =
     first, matched = elements.index(table), _matched(page, rules, reference.made_up)
     declared = _cascade(elements, rules, matched, first, not_taken)
     why = NO_COLUMNS if no_columns else None
-    _not_looks(elements[first:], declared[first:], not_taken, why)
+    held = [{p: said for p, said in found.items() if p not in _HANDLED} for found in declared[:first]]
+    _not_looks(elements, held + declared[first:], not_taken, why)  # (and what holds the table: its cells inherit it)
+    _past(table, declared, not_taken)
     if reference.made_up:
         _unmatched(rules, matched, declared, not_taken, why)
     cells = _cell_looks(table, elements, declared, not_taken)
@@ -897,23 +916,25 @@ def look(reference: Reference, which: int = 0, scopes=SCOPES, no_columns: bool =
 _BOX = {"background-color", *(f"padding-{s}" for s in SIDES),
         *(f"border-{s}-{p}" for s in SIDES for p in ("style", "width", "color"))}  # (a cell's, not taken inside it)
 _HANDLED = {*_TEXT_KEYS, "font-size", "width", *(f"margin-{s}" for s in SIDES), *_BOX}
-_UNSEEN = ("border-collapse", "border-spacing", "mso-", "-")  # (said by most emails' CSS, or another engine's)
-_OUTLOOK = ("box-shadow", "text-shadow", "opacity", "transform", "transition", "animation", "filter", "outline",
-            "cursor")
+_WRITTEN = {("border-collapse", "collapse"), ("mso-line-height-rule", "exactly")}  # (as Taskloom writes its look)
+_OUTLOOK = ("-", "box-shadow", "text-shadow", "opacity", "transform", "transition", "animation", "filter", "outline",
+            "cursor")  # ("-": another engine's, -webkit-…)
 
 
 def _not_looks(elements: list, declared: list, not_taken: dict, why: str | None):
-    """What the table's elements say that is not a look a table here can have, listed: a picture, what classic Outlook
-    does not show, a cell's or a column's width, a fill, padding or border inside a cell, the rest."""
+    """What the table's elements say that is not a look a table here can have, and what holds it (`declared`: only
+    what no setting reads), listed: a picture, what classic Outlook does not show, a cell's width or a
+    <col>'s look (a column's), a fill, padding or border inside a cell, a text-decoration's line or colour past the
+    line taken, the rest (mso-…, border-spacing…)."""
     for e, found in zip(elements, declared):
-        inside = _in_cell(e)
         for prop, (value, source) in found.items():
             url = re.search(r"url\(\s*['\"]?([^'\")]*)", value)
-            if prop == "width" and e.tag in ("td", "th", "col", "colgroup"):
-                not_taken[_what(source)] = why or COLUMN.format("width")
-            elif prop in _BOX and inside:
+            if prop == "width" and e.tag in ("td", "th") or prop in _HANDLED and e.tag in ("col", "colgroup"):
+                not_taken[_what(source)] = why or COLUMN.format(source[0])
+            elif prop in _BOX and _in_cell(e) or prop == "text-decoration-line" and any(
+                    w in _WORDS[prop] or _colour(w) is not None for w in _PARTS_OF.findall(value.lower())[1:]):
                 not_taken[_what(source)] = NOT_A_LOOK
-            elif prop in _HANDLED or prop.startswith(_UNSEEN):
+            elif prop in _HANDLED or (prop, value.lower()) in _WRITTEN:
                 continue
             elif url and re.match(r"[a-zA-Z][\w+.-]*://|//", url.group(1)):
                 not_taken[_what(source)] = FETCHED
@@ -943,9 +964,20 @@ def _unmatched(rules: list, matched: dict, declared: list, not_taken: dict, why:
             continue
         row = any("tr" in t for t in for_cells + placed)
         for prop, value, _ in found:
-            if not prop.startswith(_UNSEEN) and (for_cells or (prop, value, selector) not in shown):
+            if (prop, value.lower()) not in _WRITTEN and (for_cells or (prop, value, selector) not in shown):
                 not_taken.setdefault(_what((prop, value, selector)), ONE_CELL.format(prop) if row else
                                      why or COLUMN.format(prop))
+
+
+def _past(table: Element, declared: list, not_taken: dict):
+    """The own look (style, attributes, tag) of the table's rows past each part's first MAX_ROWS, which its look is
+    not read from: listed as one row's or cell's, unless the elements read say the same."""
+    shown = {source for found in declared for _, source in found.values()}
+    later = [e for part in (table, *table.elements()) for e in part.past]
+    for found in _cascade(later, [], {}, 0, not_taken):
+        for _, source in found.values():
+            if source not in shown:
+                not_taken.setdefault(_what(source), ONE_CELL.format(source[0]))
 
 
 def _in_cell(e: Element) -> bool:
