@@ -238,6 +238,10 @@ found:
     found_by: mutation testing (found while reading run 5's surviving mutants)
     fixed_in: 203e1ed (its tests, failing before it, in 549f958)
     guarded_by: tests/test_look_import_reading.py::test_what_only_some_cells_the_inside_of_a_cell_the_footer_or_nothing_has_is_listed_not_taken
+  - what: "The import dropped, unlisted, some of what a page styles its table with and does not take (TS-12): border-spacing and border-collapse: separate, -webkit-text-stroke, mso-border-alt, a <col>'s fill, body's word-spacing, a fill on a row past the first 10, and the words of a text-decoration past the line taken (line-through underline, underline dotted #ff0000, underline dotted). Now each is listed with why: not a look, classic Outlook does not show it, a column's, or one row's or cell's; only what Taskloom writes anyway (border-collapse: collapse, mso-line-height-rule: exactly, an underline's solid style) stays unlisted (tests/test_look_import_css.py::test_text_settings_are_taken_in_px_or_listed guards underline dotted and underline solid)."
+    found_by: the reviewer (at gate 7)
+    fixed_in: e59d215 and b98c011 (their tests, failing before them, in 43a4f30 and 590806a, which corrects 1f29b03's expectation that underline dotted lists nothing)
+    guarded_by: tests/test_look_import_reading.py::test_what_a_page_styles_its_table_with_and_is_not_taken_is_listed_never_dropped
 lighter:
   - "Nobody opens real Outlook before the release: what the email shows there rests on caniemail's published tables for classic Outlook and Outlook.com, and dashed, dotted and double borders have no entry there."
   - "The sample is read as pixels, offscreen, as Qt draws it on the test's system; what it cannot show (mso-line-height-rule, the tr, th and td tags, cellpadding) is checked in the HTML only."

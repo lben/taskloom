@@ -80,10 +80,13 @@
 # listed as a column's. After 78082dc (a .css's selectors each on its own, by place), 50e0446's with them, 12 are
 # renumbered (_matched's, _cascade's and look's, the same change on the same line), and _scope's 27 (< as <=) is
 # dropped: a value said by place in every column is not counted, so it is listed, and <= lists it as a column's in
-# place of one cell's. After 203e1ed, look's 139 to 146 are 141 to 148 (the same change on the same line).
+# place of one cell's. After 203e1ed, look's 139 to 146 are 141 to 148 (the same change on the same line). After
+# e59d215 and b98c011 (what is not taken listed, never dropped: _not_looks, _unmatched, look and _tree changed; _past,
+# _later and _attributes new), matched against run 7's missed list (at 7531a8d), _tree's 115, 117 and 118 are 113,
+# 115 and 116 and look's 141 to 148 are 150 to 157 (the same change on the same line); none is gone.
 # parts: the CI jobs its mutants run in at once, each job every Nth mutant (packaging/mutants.py --part K/N), the parts
-# scored as one run in one job. With 8b, 15,404 mutants are planted, 3,057 in the functions under not_tested: 12,347
-# run, 6,630 in 8a's groups and 5,717 in 8b's (3,180 of them the import's). Run 6 (8a alone: 6,293 mutants, 20 parts)
+# scored as one run in one job. With 8b, 15,485 mutants are planted, 3,057 in the functions under not_tested: 12,428
+# run, 6,630 in 8a's groups and 5,798 in 8b's (3,261 of them the import's). Run 6 (8a alone: 6,293 mutants, 20 parts)
 # measured, per part, about 2 minutes of setup, 15 (a fast runner) to 28 (a slow one) for the runs with no mutant, and
 # 16 to 33 s of a part's time per mutant: parts took 102 to 204 minutes, all 20 at once. A part runs every test line of
 # every group once with no mutant first, whatever its share of the mutants, so 8b's test lines add about 7 to 12
@@ -441,6 +444,8 @@ scope:
         - taskloom/look_import.py _opening
         - taskloom/look_import.py _closed
         - taskloom/look_import.py _past_rows
+        - taskloom/look_import.py _later
+        - taskloom/look_import.py _attributes
         - taskloom/look_import.py _all
         - taskloom/look_import.py _rows
         - taskloom/look_import.py _cells
@@ -475,6 +480,7 @@ scope:
         - taskloom/look_import.py look
         - taskloom/look_import.py _not_looks
         - taskloom/look_import.py _unmatched
+        - taskloom/look_import.py _past
         - taskloom/look_import.py _in_cell
         - taskloom/look_import.py _cell_looks
         - taskloom/look_import.py _line
@@ -660,8 +666,9 @@ not_tested:
     The HTML Template's run, nineteen lines, in which 8b touched three: the Table look read from the Taskloom folder
     (only when a table is written) and given to the values shown. With Taskloom's own look in its place, the same two
     tests as for _shown fail; without it given to the placeholders, the same two; without it given to a template with
-    no text (every input shown in turn), no test fails (tests/test_table_look.py, tests/test_html_template_inputs.py
-    and tests/test_template_styles.py run).
+    no text (every input shown in turn), test_an_html_template_with_only_a_note_shows_its_table_in_the_look fails
+    (tests/test_table_look.py, 245f6a3): its template is only a note, so its table is shown in Taskloom's own look
+    (_shown's look=dict) where the test wants the look file's.
   taskloom/blocks/reports.py SendEmail.run: >-
     Send Email's run, twenty-nine lines, in which 8b touched one: the tables of its message are written in the Table
     look read from the Taskloom folder. Without it, the same 119 cases as for to_html fail.
@@ -1436,14 +1443,14 @@ kinds:
       A <link> names a stylesheet only when its rel lists "stylesheet" (look_import.py:323); "xxxx" does not, as "" does
       not.
     mutants:
-      - taskloom.look_import.x__tree__mutmut_115
+      - taskloom.look_import.x__tree__mutmut_113
   - kind: A linked stylesheet marked "XXlinkXX" or "LINK" instead of "link"
     why: >-
       _stylesheet tests only whether a sheet is a <style>'s (look_import.py:207); any other mark is read as a link's
       file, as "link" is.
     mutants:
-      - taskloom.look_import.x__tree__mutmut_117
-      - taskloom.look_import.x__tree__mutmut_118
+      - taskloom.look_import.x__tree__mutmut_115
+      - taskloom.look_import.x__tree__mutmut_116
   - kind: An at-rule's "@" read as a selector by the made-up table
     why: >-
       The made-up table takes from a selector its classes and ids, a part, a row's or a cell's class; "@" has no letter,
@@ -1547,14 +1554,14 @@ kinds:
       No caller passes scopes (stylizer.py:638, 1770), so it is SCOPES, which holds all four scopes the settings have
       (look_import.py:36, 805-810): the loop listing a scope not asked for never runs.
     mutants:
-      - taskloom.look_import.x_look__mutmut_141
-      - taskloom.look_import.x_look__mutmut_142
-      - taskloom.look_import.x_look__mutmut_143
-      - taskloom.look_import.x_look__mutmut_144
-      - taskloom.look_import.x_look__mutmut_145
-      - taskloom.look_import.x_look__mutmut_146
-      - taskloom.look_import.x_look__mutmut_147
-      - taskloom.look_import.x_look__mutmut_148
+      - taskloom.look_import.x_look__mutmut_150
+      - taskloom.look_import.x_look__mutmut_151
+      - taskloom.look_import.x_look__mutmut_152
+      - taskloom.look_import.x_look__mutmut_153
+      - taskloom.look_import.x_look__mutmut_154
+      - taskloom.look_import.x_look__mutmut_155
+      - taskloom.look_import.x_look__mutmut_156
+      - taskloom.look_import.x_look__mutmut_157
   - kind: A parameter's default that no call uses
     why: >-
       Only LookWindow makes a LookEditor, passing its problem, and only Settings opens a LookWindow, passing its
