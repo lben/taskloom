@@ -951,6 +951,32 @@ def test_rows_of_2_mb_past_the_10th_are_read_within_2_seconds(tmp_path):
     assert took < 2, f"read in {took:.2f} s"
 
 
+# --- comments, ended where a browser ends them (the HTML standard's comment states: 13.2.5.43 to 13.2.5.52) ---
+ENDED = ["<!-->", "<!--->", "<!-- old --!>", "<!---->"]  # (empty, ended at once; ended by "--!>"; empty, by "-->")
+BEFORE_A_FILL = {  # (a page with `comment` in a cell before a cell with a fill, by where the cells are)
+    "first-rows": lambda comment: page("th { color: #ffffff }", table(rows=rows(4)).replace(
+        "<td>Team 2</td>", f"<td>Team 2{comment}</td>").replace("<td>Team 3</td>", FILL + "Team 3</td>")),
+    "past-the-10th": lambda comment: page("th { color: #ffffff }", table(rows=rows(14)).replace(
+        "<td>Team 12</td>", f"<td>Team 12{comment}</td>").replace("<td>Team 13</td>", FILL + "Team 13</td>")),
+    "at-a-chunks-end": lambda comment: past_ten(  # (the first chunk of the rows past the 10th ends with the comment)
+        "<tr><td>" + "x" * (CHUNK - len("<tr><td>")) + comment + "</td>" + FILL + "110</td></tr>",
+        "<tr><td>Team 12</td><td>120</td></tr>"),
+}
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("where", BEFORE_A_FILL)
+@pytest.mark.parametrize("comment", ENDED)
+def test_a_comment_ends_where_a_browser_ends_it(tmp_path, comment, where):
+    """A comment ends where a browser ends it: <!--> and <!---> are empty comments, ended at once, and "--!>" ends a
+    comment as "-->" does (the HTML standard's abrupt-closing-of-empty-comment and incorrectly-closed-comment). So a
+    fill on a cell after one is listed, as with no comment, in the first rows, past the 10th, and where a chunk of
+    those ends; as after <!---->."""
+    found = look_import.look(look_import.read(reference(tmp_path, f"{where}.html", BEFORE_A_FILL[where](comment))), 0)
+    assert found.not_taken == {"background-color #ff0000 on a td": one_cell("background-color")}
+    assert found.settings == {"header": {"color": "#ffffff"}}
+
+
 @pytest.mark.invariant("TS-12")
 def test_which_table_shows_a_first_rows_texts_as_a_page_shows_them_however_much_space_comes_first(tmp_path):
     """'Which table?' shows each table's first row's texts as a page shows them: &nbsp; and runs of spaces are one
