@@ -311,6 +311,7 @@ _ATTR = re.compile(r"""([^\s=/>"']+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>"']+))?""")
 _RAW = ("style", "script", "title", "textarea", "xmp")
 _VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
 _PARTS = ("table", "thead", "tbody", "tfoot")
+_ROW = ("tr", "td", "th")  # (a row's tag, or a cell's: one written with no row is in the row a browser implies)
 _ENDS = {"td": ("td", "th"), "th": ("td", "th"), "tr": ("td", "th", "tr"),
          **dict.fromkeys(_PARTS[1:], ("td", "th", "tr", *_PARTS[1:]))}
 _PART_TAG = re.compile(r"<(/?)((?i:table|thead|tbody|tfoot))(?=[\s/>])")  # (its name ending as _TAG ends one)
@@ -344,10 +345,12 @@ def _tree(page: str, most: float = MAX_ROWS) -> tuple[Element, list]:
             pos = end.end() if end else len(page)
             continue
         at = _opening(at, tag)
-        if tag == "tr" and at.tag in _PARTS and sum(c.tag == "tr" for c in at.elements()) >= most:
-            pos = _past_rows(page, pos)
-            at.past += _later(page, m.start(), pos)
-            continue
+        if tag in _ROW and at.tag in _PARTS[1:]:  # (a row starts: as written, or the one a browser implies for a cell)
+            if sum(c.tag == "tr" for c in at.elements()) >= most:
+                pos = _past_rows(page, pos)
+                at.past += _later(page, m.start(), pos)
+                continue
+            at = at if tag == "tr" else Element("tr", {}, at)
         if tag == "link" and "stylesheet" in attrs.get("rel", "").lower().split():
             sheets.append(("link", attrs.get("href", "")))
         element = Element(tag, attrs, at)
@@ -357,13 +360,14 @@ def _tree(page: str, most: float = MAX_ROWS) -> tuple[Element, list]:
 
 def _opening(at: Element, tag: str) -> Element:
     """Where a new `tag` goes: a cell, a row or a part of a table ends the open one before it (HTML's implied end
-    tags), within its table."""
+    tags), within its table; a row or a cell written in the table itself goes in the tbody a browser implies (HTML's
+    "in table" insertion mode)."""
     ends, e = _ENDS.get(tag, ()), at
     while ends and e.parent is not None and e.tag != "table":
         if e.tag in ends:
             at = e.parent
         e = e.parent
-    return at
+    return Element("tbody", {}, at) if tag in _ROW and at.tag == "table" else at
 
 
 def _closed(at: Element, tag: str) -> Element:
