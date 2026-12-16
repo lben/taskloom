@@ -254,6 +254,10 @@ found:
     found_by: the implementer (while fixing B9)
     fixed_in: fd0b373 (its tests, failing before it, in 43e3484)
     guarded_by: tests/test_look_import_reading.py::test_a_tables_tags_in_a_comment_past_the_10th_row_are_no_tags
+  - what: "In a table's rows past the 10th, a tag whose name runs on past a part's or a table's, with no space, \"/\" or \">\" between, was read as that part's or table's tag, its name taken to end at a word's end (TS-12): </tbody<!-- x --> lost the fill after it, <tbody-x> lost the next row's fill, and <table-x> listed the styled line after the table. A browser ends a tag's name only at a space, \"/\" or \">\", so none of them is a part's or a table's tag. Now those rows end a part's or a table's name as every other tag's is ended, and each is read as the same tag renamed."
+    found_by: "the integrator (while explaining run 11's likely survivors: _past_rows 34)"
+    fixed_in: 6c0137b (its tests, failing before it, in c6553fe)
+    guarded_by: tests/test_look_import_reading.py::test_the_rows_past_the_10th_and_what_follows_import_as_a_browser_shows_them
 lighter:
   - "Nobody opens real Outlook before the release: what the email shows there rests on caniemail's published tables for classic Outlook and Outlook.com, and dashed, dotted and double borders have no entry there."
   - "The sample is read as pixels, offscreen, as Qt draws it on the test's system; what it cannot show (mso-line-height-rule, the tr, th and td tags, cellpadding) is checked in the HTML only."

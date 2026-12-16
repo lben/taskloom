@@ -63,8 +63,9 @@
 # time bound, or of a loose one:
 # test_a_tables_rows_past_its_first_ten_are_passed_over_and_what_follows_the_table_is_read, and
 # tests/test_look_import_reading.py's test_a_comment_ends_where_a_browser_ends_it,
-# test_a_tables_tags_in_a_comment_past_the_10th_row_are_no_tags and, as b808e10 has _later read those rows a chunk at a
-# time with a millisecond's pause between chunks (for the editor's thread),
+# test_a_tables_tags_in_a_comment_past_the_10th_row_are_no_tags,
+# test_the_rows_past_the_10th_and_what_follows_import_as_a_browser_shows_them and, as b808e10 has _later read those
+# rows a chunk at a time with a millisecond's pause between chunks (for the editor's thread),
 # test_the_rows_past_the_10th_are_read_a_chunk_at_a_time_as_if_at_once and
 # test_rows_of_2_mb_past_the_10th_are_read_within_2_seconds (2 s for 2 MB). Only the editor's wait while they are read
 # is not tested here: the mutants that change that alone are explained below.
@@ -77,7 +78,7 @@
 # are named as mutmut numbers the code after the fixes they led to (cef9956, 837ff0e, e27d662, 0251998, ae26218),
 # matched the same way, 33 of them renumbered (by hand: _stylesheet's 13 and 34, _made_up's 80, 88, 98 and 114, read's
 # 27 to 29, as those fixes changed their lines); the line numbers in their whys are those their explainers read, but
-# look_import.py's, which are fd0b373's (see the end of this note). Of 8a6354d's, _presentational's 32 and 34 and
+# look_import.py's, which are 6c0137b's (see the end of this note). Of 8a6354d's, _presentational's 32 and 34 and
 # _imported's 53 are gone (their lines taken out), _made_up's 81 is 80's (the plain cells are one list), and _made_up's
 # 78, 79, 85, 92, 111 and 113 are left without a reason: their why, that _probe writes no text, is no longer true
 # (e27d662 writes an x for one, for :empty). After d14014e and 7b49c18 (the made-up table's size, its empty cell and
@@ -97,10 +98,18 @@
 # with no reason (at 8b90912, all in _later), b49db48's tests kill 11 and b1fdd98 took out the lines of 8; the lines of
 # 3, 13, 15 and 16 remain, with the same numbers today. Of today's _later and _past_rows, those that change nothing a
 # user could notice, or only the editor's wait (not tested here, above), are explained below: _later's 3, 15, 16 and 43
-# and _past_rows' 8, 11, 12, 29, 35 and 36. _later's 13 is left without a reason: it reads on to the first ">" after the
-# rows' end, so a part's start tag there, such as <tbody style="…">, is read as a passed-over row's element too, and its
-# look is listed when a rule with !important hides it on the part itself. The look_import.py line numbers in the whys
-# are now all fd0b373's, each found by diff from the code its explainer read.
+# and _past_rows' 8, 11, 12, 29, 35 and 36. _later's 13 was left without a reason: it reads on to the first ">" after
+# the rows' end, so a part's start tag there, such as <tbody style="…">, is read as a passed-over row's element too, and
+# its look is listed when a rule with !important hides it on the part itself. c6553fe's
+# test_the_rows_past_the_10th_and_what_follows_import_as_a_browser_shows_them catches it, and _past_rows' 9 and 21 to 28
+# (a comment first in row 11; one after a "!" that starts none); its cases of a tag whose name runs on past a part's or
+# a table's guard B11 (found explaining 34), fixed in 6c0137b, which changed _PART_TAG's line alone (316, cited by no
+# why): no name moved and no line. _past_rows' 34 (first = bang - 2) is left without a reason: the plain scan then
+# stops one character early, so a part's tag whose ">" is right before the first comment, as in "</tbody><!-- x -->",
+# is not found there (its name's end not seen), nor by the scan for comments, which starts at that ">": the rows run on
+# to the next part's or table's tag, and a row after them holding a table is passed over, so the page's tables are
+# listed otherwise. The look_import.py line numbers in the whys are now all 6c0137b's (fd0b373's, as 6c0137b moved
+# none), each found by diff from the code its explainer read.
 # parts: the CI jobs its mutants run in at once, each job every Nth mutant (packaging/mutants.py --part K/N), the parts
 # scored as one run in one job. With 8b, 15,575 mutants are planted, 3,057 in the functions under not_tested: 12,518
 # run, 6,630 in 8a's groups and 5,888 in 8b's (3,351 of them the import's). Run 6 (8a alone: 6,293 mutants, 20 parts)
