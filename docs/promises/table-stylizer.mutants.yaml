@@ -64,8 +64,9 @@
 # test_a_tables_rows_past_its_first_ten_are_passed_over_and_what_follows_the_table_is_read, and
 # tests/test_look_import_reading.py's test_a_comment_ends_where_a_browser_ends_it,
 # test_a_tables_tags_in_a_comment_past_the_10th_row_are_no_tags,
-# test_the_rows_past_the_10th_and_what_follows_import_as_a_browser_shows_them and, as b808e10 has _later read those
-# rows a chunk at a time with a millisecond's pause between chunks (for the editor's thread),
+# test_the_rows_past_the_10th_and_what_follows_import_as_a_browser_shows_them,
+# test_a_cell_with_no_row_is_read_in_the_row_a_browser_implies and, as b808e10 has _later read those rows a chunk at a
+# time with a millisecond's pause between chunks (for the editor's thread),
 # test_the_rows_past_the_10th_are_read_a_chunk_at_a_time_as_if_at_once and
 # test_rows_of_2_mb_past_the_10th_are_read_within_2_seconds (2 s for 2 MB). Only the editor's wait while they are read
 # is not tested here: the mutants that change that alone are explained below.
@@ -78,7 +79,7 @@
 # are named as mutmut numbers the code after the fixes they led to (cef9956, 837ff0e, e27d662, 0251998, ae26218),
 # matched the same way, 33 of them renumbered (by hand: _stylesheet's 13 and 34, _made_up's 80, 88, 98 and 114, read's
 # 27 to 29, as those fixes changed their lines); the line numbers in their whys are those their explainers read, but
-# look_import.py's, which are 6c0137b's (see the end of this note). Of 8a6354d's, _presentational's 32 and 34 and
+# look_import.py's, which are b67fa82's (see the end of this note). Of 8a6354d's, _presentational's 32 and 34 and
 # _imported's 53 are gone (their lines taken out), _made_up's 81 is 80's (the plain cells are one list), and _made_up's
 # 78, 79, 85, 92, 111 and 113 are left without a reason: their why, that _probe writes no text, is no longer true
 # (e27d662 writes an x for one, for :empty). After d14014e and 7b49c18 (the made-up table's size, its empty cell and
@@ -104,15 +105,24 @@
 # test_the_rows_past_the_10th_and_what_follows_import_as_a_browser_shows_them catches it, and _past_rows' 9 and 21 to 28
 # (a comment first in row 11; one after a "!" that starts none); its cases of a tag whose name runs on past a part's or
 # a table's guard B11 (found explaining 34), fixed in 6c0137b, which changed _PART_TAG's line alone (316, cited by no
-# why): no name moved and no line. _past_rows' 34 (first = bang - 2) is left without a reason: the plain scan then
-# stops one character early, so a part's tag whose ">" is right before the first comment, as in "</tbody><!-- x -->",
-# is not found there (its name's end not seen), nor by the scan for comments, which starts at that ">": the rows run on
-# to the next part's or table's tag, and a row after them holding a table is passed over, so the page's tables are
-# listed otherwise. The look_import.py line numbers in the whys are now all 6c0137b's (fd0b373's, as 6c0137b moved
-# none), each found by diff from the code its explainer read.
+# why): no name moved and no line. _past_rows' 34 (first = bang - 2) was left without a reason: the plain scan then
+# stops one character early, so a part's tag whose ">" is right before the first comment, as in "</tbody><!-- x -->", is
+# not found there (its name's end not seen), nor by the scan for comments, which starts at that ">": the rows run on to
+# the next part's or table's tag, and a row after them holding a table is passed over, so the page's tables are listed
+# otherwise. c0471db's case of that page (a-comment-right-after-the-tbody) catches it; explaining it found B12 (a cell
+# written with no row, dropped). After b67fa82, B12's fix (_opening puts a row or a cell written in a table itself in
+# the tbody a browser implies, _tree a cell with no row in the row it implies), matched against 6c0137b's code, _tree's
+# 113, 115 and 116 are 125, 127 and 128 (the same change on the same line) and the other names are kept. Of the 38
+# mutants new in _tree and _opening (23 and 15; the 11 of _tree's old row test's line are gone, none named here), none
+# is given a reason, as an input tells each apart: by reading, all but one change what c0471db's
+# test_a_cell_with_no_row_is_read_in_the_row_a_browser_implies or older tests import, or stop the import with an error.
+# _tree's 77 (_PARTS[2:], the thead left out) changes only a thead with a cell written with no <tr>, or with more than
+# 10 rows, which no test has: those cells would be in no row, so "Which table?" would show the body's first row's texts,
+# and those rows past the 10th would be read. The look_import.py line numbers in the whys are now all b67fa82's, each
+# found by diff from the code its explainer read.
 # parts: the CI jobs its mutants run in at once, each job every Nth mutant (packaging/mutants.py --part K/N), the parts
-# scored as one run in one job. With 8b, 15,575 mutants are planted, 3,057 in the functions under not_tested: 12,518
-# run, 6,630 in 8a's groups and 5,888 in 8b's (3,351 of them the import's). Run 6 (8a alone: 6,293 mutants, 20 parts)
+# scored as one run in one job. With 8b, 15,602 mutants are planted, 3,057 in the functions under not_tested: 12,545
+# run, 6,630 in 8a's groups and 5,915 in 8b's (3,378 of them the import's). Run 6 (8a alone: 6,293 mutants, 20 parts)
 # measured, per part, about 2 minutes of setup, 15 (a fast runner) to 28 (a slow one) for the runs with no mutant, and
 # 16 to 33 s of a part's time per mutant: parts took 102 to 204 minutes, all 20 at once. A part runs every test line of
 # every group once with no mutant first, whatever its share of the mutants, so 8b's test lines add about 7 to 12
@@ -1293,11 +1303,11 @@ kinds:
   - kind: A keyword written in capitals where the import reads it in small letters
     why: >-
       Each value is read only after .lower() or as a case-blind match, so its capitals change nothing: the hex alpha
-      "FF" is read by int(..., 16) as "ff" (look_import.py:801); "NORMAL" from the font shorthand is lowered by _setting
-      (look_import.py:878); a border's "NONE", "MEDIUM", "CURRENTCOLOR" or upper-cased style is lowered by _border
-      before it is compared or looked up (look_import.py:1104, 1106, 1108, 1113); a background with no colour's
-      "TRANSPARENT" is lowered by _colour (look_import.py:794); !important's pattern is searched with re.I
-      (look_import.py:579).
+      "FF" is read by int(..., 16) as "ff" (look_import.py:805); "NORMAL" from the font shorthand is lowered by _setting
+      (look_import.py:882); a border's "NONE", "MEDIUM", "CURRENTCOLOR" or upper-cased style is lowered by _border
+      before it is compared or looked up (look_import.py:1108, 1110, 1112, 1117); a background with no colour's
+      "TRANSPARENT" is lowered by _colour (look_import.py:798); !important's pattern is searched with re.I
+      (look_import.py:583).
     mutants:
       - taskloom.look_import.x__colour__mutmut_47
       - taskloom.look_import.x__font_parts__mutmut_16
@@ -1315,7 +1325,7 @@ kinds:
   - kind: The name a background's picture is given
     why: >-
       No line reads the property name background-image: _not_looks lists any declaration whose value holds url() as a
-      picture (or as fetched) by its written source, whatever the part's name (look_import.py:959-972), and no setting
+      picture (or as fetched) by its written source, whatever the part's name (look_import.py:963-976), and no setting
       takes a picture. Renamed, the picture is listed the same, as tests/test_look_import_css.py's background rows show.
     mutants:
       - taskloom.look_import.x__longhands__mutmut_41
@@ -1323,9 +1333,9 @@ kinds:
   - kind: A bound no value reaches
     why: >-
       A hex colour reaches the length test only as #rgb, #rgba, #rrggbb or #rrggbbaa (lengths 4, 5, 7, 9: the fullmatch
-      at look_import.py:799), so > 5 and > 6 split them alike. An rgb() or hsl() with no alpha is fully seen with 1 or
-      2: _seen only asks >= 1 or <= 0 (look_import.py:818). A keyword font size is 9 to 32 px or a ratio of 1/1.2 or 1.2
-      (_KEYWORD_SIZES, look_import.py:830), so < 2, <= 2 and < 3 split them alike.
+      at look_import.py:803), so > 5 and > 6 split them alike. An rgb() or hsl() with no alpha is fully seen with 1 or
+      2: _seen only asks >= 1 or <= 0 (look_import.py:822). A keyword font size is 9 to 32 px or a ratio of 1/1.2 or 1.2
+      (_KEYWORD_SIZES, look_import.py:834), so < 2, <= 2 and < 3 split them alike.
     mutants:
       - taskloom.look_import.x__colour__mutmut_28
       - taskloom.look_import.x__colour__mutmut_87
@@ -1334,9 +1344,9 @@ kinds:
   - kind: A default that reads as nothing either way
     why: >-
       A tag with no implied end tags gets None in place of (): the loop's `while ends` stops on both
-      (look_import.py:362). An element with no style attribute reads "XXXX" in place of "": a text with no colon is no
-      declaration (look_import.py:577-581). A link not read (one with no href too, look_import.py:229-231), or one on
-      the web, gives "XXXX" in place of "" as its CSS: look() parses each sheet alone (look_import.py:905), and "XXXX"
+      (look_import.py:366). An element with no style attribute reads "XXXX" in place of "": a text with no colon is no
+      declaration (look_import.py:581-585). A link not read (one with no href too, look_import.py:229-231), or one on
+      the web, gives "XXXX" in place of "" as its CSS: look() parses each sheet alone (look_import.py:909), and "XXXX"
       holds no rule; no other line reads a reference's sheets.
     mutants:
       - taskloom.look_import.x__opening__mutmut_3
@@ -1349,13 +1359,13 @@ kinds:
     why: >-
       _at_rule reads an @import's address only for a prelude named import (lowered), and the pattern
       @import\s*(?:url\(\s*)?["']?([^"')\s;]*) then always matches, all its parts being optional and re.I
-      (look_import.py:590), so `if found` is always true.
+      (look_import.py:594), so `if found` is always true.
     mutants:
       - taskloom.look_import.x__at_rule__mutmut_22
   - kind: Remote stylesheets for a page that holds none
     why: >-
       css_inline loads a remote stylesheet only from a <link> of the page it inlines; the probe page never holds a
-      <link> or a <style> (_LEFT_OUT, look_import.py:608; _probe, 611-633), and extra_css holds only the selector
+      <link> or a <style> (_LEFT_OUT, look_import.py:612; _probe, 615-637), and extra_css holds only the selector
       markers. So load_remote_stylesheets False, None, left out or True fetch nothing, and the matched rules are the
       same.
     mutants:
@@ -1365,24 +1375,24 @@ kinds:
   - kind: A capital looked for in a tag name already in small letters
     why: >-
       _by_place reads only the selector _matched makes, whose tag names _TYPE.sub has put in small letters
-      (look_import.py:644), and a part with no tag name starts with no letter, so [a-za-z] for [a-zA-Z] finds the same
-      tag at the start of each part (look_import.py:664).
+      (look_import.py:648), and a part with no tag name starts with no letter, so [a-za-z] for [a-zA-Z] finds the same
+      tag at the start of each part (look_import.py:668).
     mutants:
       - taskloom.look_import.x__by_place__mutmut_8
   - kind: A table's cellpadding given to elements other than its cells
     why: >-
       With the cell test made always true, or an or, a row, a column or what a caption holds also gets the table's
-      cellpadding as padding; padding is read from a cell's own look only (look_import.py:1088-1093) and _not_looks
-      passes over padding (_HANDLED, look_import.py:946), so nothing taken or listed changes. The probe never holds the
-      page's root, so e.parent is never None there (look_import.py:614-617).
+      cellpadding as padding; padding is read from a cell's own look only (look_import.py:1092-1097) and _not_looks
+      passes over padding (_HANDLED, look_import.py:950), so nothing taken or listed changes. The probe never holds the
+      page's root, so e.parent is never None there (look_import.py:618-621).
     mutants:
       - taskloom.look_import.x__presentational__mutmut_51
       - taskloom.look_import.x__presentational__mutmut_52
   - kind: A <font size> that is no size kept under another name with a colon than "font:size"
     why: >-
       No declaration has a name with a colon, nor one in capitals: _declarations cuts a name at its first colon and
-      lowercases it (look_import.py:577, 582), so a CSS size on the font still does not hide the word; and no line reads
-      that name: _not_looks lists every name it does not know as not a look, by its source (size big on font; 952-976).
+      lowercases it (look_import.py:581, 586), so a CSS size on the font still does not hide the word; and no line reads
+      that name: _not_looks lists every name it does not know as not a look, by its source (size big on font; 956-980).
     mutants:
       - taskloom.look_import.x__font_size__mutmut_8
       - taskloom.look_import.x__font_size__mutmut_9
@@ -1412,48 +1422,48 @@ kinds:
       - taskloom.look_import.x_rtf_to_html__mutmut_2
   - kind: A table with no role read as role "xxxx" instead of none
     why: >-
-      A table's role is read only to leave out one marked presentation or none (look_import.py:463); "xxxx" is neither,
+      A table's role is read only to leave out one marked presentation or none (look_import.py:467); "xxxx" is neither,
       as "" is not, so the same tables are offered.
     mutants:
       - taskloom.look_import.x__data_tables__mutmut_30
   - kind: The first row's texts read without checking that the table has rows
     why: >-
       Only the tables _data_tables keeps are described (look_import.py:170), and each has a row with cells
-      (look_import.py:461), so the check never finds no rows.
+      (look_import.py:465), so the check never finds no rows.
     mutants:
       - taskloom.look_import.x__described__mutmut_5
   - kind: The border most sides have, picked among more of the most common
     why: >-
       Counter.most_common keeps the order first seen among equal counts for any number asked (it sorts stably;
       heapq.nlargest is sorted()[:n]), so most_common(None)[0], most_common(2)[0] and most_common(1)[0] are the same
-      border (look_import.py:1176).
+      border (look_import.py:1180).
     mutants:
       - taskloom.look_import.x__joined__mutmut_11
       - taskloom.look_import.x__joined__mutmut_13
   - kind: Rows numbered down instead of up
     why: >-
       A cell's row number is read only for its evenness and for how many rows there are (_fills,
-      look_import.py:1157-1158; _scope and _keys skip it, 1138, 1129); 0, -1, -2… are even and odd as 0, 1, 2… are (-1 %
+      look_import.py:1161-1162; _scope and _keys skip it, 1142, 1133); 0, -1, -2… are even and odd as 0, 1, 2… are (-1 %
       2 == 1) and as many.
     mutants:
       - taskloom.look_import.x__cell_looks__mutmut_103
   - kind: A cell with no background read as "TRANSPARENT"
     why: >-
-      _colour lowercases what it reads before naming it (look_import.py:794), so "TRANSPARENT" is "transparent": no
+      _colour lowercases what it reads before naming it (look_import.py:798), so "TRANSPARENT" is "transparent": no
       fill, as before.
     mutants:
       - taskloom.look_import.x__cell_look__mutmut_70
   - kind: A table with no margin read as margin "xxxx"
     why: >-
-      A table's margins are compared only with auto, center, left and right (look_import.py:1200-1204); "xxxx" is none
+      A table's margins are compared only with auto, center, left and right (look_import.py:1204-1208); "xxxx" is none
       of them, as "" is not, so the table's position is the same.
     mutants:
       - taskloom.look_import.x__table_settings__mutmut_31
   - kind: The element holding a whole page named otherwise or given no attributes
     why: >-
       That element is never a table, a part of one or a cell, whatever its name, and its attributes are never read:
-      _opening, _closed and _probe stop at the element with no parent (look_import.py:362, 373, 615), _all compares its
-      name only with "table" (437) and _tree with a table's parts (347).
+      _opening, _closed and _probe stop at the element with no parent (look_import.py:366, 377, 619), _all and _opening
+      compare its name only with "table" (441, 370) and _tree with a table's parts (348).
     mutants:
       - taskloom.look_import.x__tree__mutmut_2
       - taskloom.look_import.x__tree__mutmut_3
@@ -1467,23 +1477,23 @@ kinds:
       - taskloom.look_import.x__tree__mutmut_28
   - kind: A link with no rel read as rel "xxxx"
     why: >-
-      A <link> names a stylesheet only when its rel lists "stylesheet" (look_import.py:351); "xxxx" does not, as "" does
+      A <link> names a stylesheet only when its rel lists "stylesheet" (look_import.py:354); "xxxx" does not, as "" does
       not.
     mutants:
-      - taskloom.look_import.x__tree__mutmut_113
+      - taskloom.look_import.x__tree__mutmut_125
   - kind: A linked stylesheet marked "XXlinkXX" or "LINK" instead of "link"
     why: >-
       _stylesheet tests only whether a sheet is a <style>'s (look_import.py:226); any other mark is read as a link's
       file, as "link" is.
     mutants:
-      - taskloom.look_import.x__tree__mutmut_115
-      - taskloom.look_import.x__tree__mutmut_116
+      - taskloom.look_import.x__tree__mutmut_127
+      - taskloom.look_import.x__tree__mutmut_128
   - kind: An at-rule's "@" read as a selector by the made-up table
     why: >-
       The made-up table takes from a selector its classes and ids, a part, a row's or a cell's class; "@" has no letter,
-      no . and no # (look_import.py:493-502), so reading it adds nothing. Nor is "@" an id alone, listed only when each
-      part of a selector is a #name (look_import.py:537-538). Nor has it a place: _places reads only the numbers in a
-      :nth-…() (look_import.py:529), so whichever rules it reads, an at-rule adds none.
+      no . and no # (look_import.py:497-506), so reading it adds nothing. Nor is "@" an id alone, listed only when each
+      part of a selector is a #name (look_import.py:541-542). Nor has it a place: _places reads only the numbers in a
+      :nth-…() (look_import.py:533), so whichever rules it reads, an at-rule adds none.
     mutants:
       - taskloom.look_import.x__made_up__mutmut_3
       - taskloom.look_import.x__made_up__mutmut_5
@@ -1492,27 +1502,27 @@ kinds:
       - taskloom.look_import.x__places__mutmut_7
   - kind: The made-up table's furthest column or row counted from 1 instead of 0
     why: >-
-      The made-up table has at least 3 plain columns and 4 plain rows (look_import.py:510, 514), so a furthest place of
+      The made-up table has at least 3 plain columns and 4 plain rows (look_import.py:514, 518), so a furthest place of
       1 adds none.
     mutants:
       - taskloom.look_import.x__places__mutmut_2
       - taskloom.look_import.x__places__mutmut_3
   - kind: The arguments of a compound's :nth-…() joined by XX XX instead of a space
     why: >-
-      _places takes each run of digits in them (look_import.py:529), and X is no digit: "2XX XX5" gives 2 and 5, as "2
+      _places takes each run of digits in them (look_import.py:533), and X is no digit: "2XX XX5" gives 2 and 5, as "2
       5" does.
     mutants:
       - taskloom.look_import.x__places__mutmut_28
   - kind: The made-up table's plain rows or table given the class or id XXXX
     why: >-
       Only a stylesheet naming the class or the id XXXX, mutmut's own mark, would reach them; their texts are never read
-      (_probe writes an x for any text, look_import.py:611-633; a .css's table is "Table 1", 161).
+      (_probe writes an x for any text, look_import.py:615-637; a .css's table is "Table 1", 161).
     mutants:
       - taskloom.look_import.x__made_up__mutmut_80
       - taskloom.look_import.x__made_up__mutmut_135
   - kind: The made-up page's tags in capitals
     why: >-
-      _tree lowercases every tag's name and every attribute's (look_import.py:335, 429), so <TD>, <TH>, </DIV>, <TD
+      _tree lowercases every tag's name and every attribute's (look_import.py:336, 433), so <TD>, <TH>, </DIV>, <TD
       CLASS="">, <HTML><BODY> and </BODY></HTML> are read as <td>, <th>, </div>, <td class="">, <html><body> and
       </body></html>.
     mutants:
@@ -1524,15 +1534,15 @@ kinds:
       - taskloom.look_import.x__made_up__mutmut_151
   - kind: XXXX written between an element's attributes in the probe page
     why: >-
-      It makes one more attribute, xxxx with no value, on an element with two or more (look_import.py:624-627); only a
+      It makes one more attribute, xxxx with no value, on an element with two or more (look_import.py:628-631); only a
       selector naming [xxxx] would reach it, and the probe's attributes are read for matching only.
     mutants:
       - taskloom.look_import.x__probe__mutmut_22
   - kind: The x the probe page writes for a text written otherwise
     why: >-
-      The x is there only so that :empty does not match an element with a text (look_import.py:611-613, 626); "X" or
+      The x is there only so that :empty does not match an element with a text (look_import.py:615-617, 630); "X" or
       "XXxXX" do that as well, no selector reads what a text says, and _matched reads back only the marked elements'
-      style (647-654).
+      style (651-658).
     mutants:
       - taskloom.look_import.x__probe__mutmut_34
       - taskloom.look_import.x__probe__mutmut_35
@@ -1540,8 +1550,8 @@ kinds:
     why: >-
       That text is held by the tbody, a row, an id's div or the body (around them since d14014e), each of which holds
       elements and so is never :empty, or, before <html> and after </html>, by the page itself, which the probe page
-      leaves out (look_import.py:614-615); the probe writes an x for it (look_import.py:626), and no line reads what it
-      says: _line and _text read a cell's text (468-469, 1056-1060), and a .css's one table is "Table 1" (161).
+      leaves out (look_import.py:618-619); the probe writes an x for it (look_import.py:630), and no line reads what it
+      says: _line and _text read a cell's text (472-473, 1060-1064), and a .css's one table is "Table 1" (161).
     mutants:
       - taskloom.look_import.x__made_up__mutmut_93
       - taskloom.look_import.x__made_up__mutmut_99
@@ -1552,14 +1562,14 @@ kinds:
       - taskloom.look_import.x__made_up__mutmut_150
   - kind: A page's text kept to 201 letters instead of 200
     why: >-
-      A text is read only as there or not (look_import.py:626, 1056) and through _text, cut to its first 40 letters
-      (468-469), so a 201st letter is never read.
+      A text is read only as there or not (look_import.py:630, 1060) and through _text, cut to its first 40 letters
+      (472-473), so a 201st letter is never read.
     mutants:
       - taskloom.look_import.x__tree__mutmut_24
   - kind: The end tags of what holds the table left out of the probe page
     why: >-
-      What holds the table is never a void element (_tree opens none, look_import.py:354), so no end tag is written for
-      it (632); the parser closes those elements at the page's end, so the same rules reach the same elements.
+      What holds the table is never a void element (_tree opens none, look_import.py:357), so no end tag is written for
+      it (636); the parser closes those elements at the page's end, so the same rules reach the same elements.
     mutants:
       - taskloom.look_import.x__probe__mutmut_58
   - kind: A .css's one table described otherwise than "Table 1"
@@ -1578,7 +1588,7 @@ kinds:
   - kind: The settings of a scope not asked for, listed otherwise
     why: >-
       No caller passes scopes (stylizer.py:638, 1770), so it is SCOPES, which holds all four scopes the settings have
-      (look_import.py:38, 924-934): the loop listing a scope not asked for never runs.
+      (look_import.py:38, 928-938): the loop listing a scope not asked for never runs.
     mutants:
       - taskloom.look_import.x_look__mutmut_150
       - taskloom.look_import.x_look__mutmut_151
@@ -1590,9 +1600,9 @@ kinds:
       - taskloom.look_import.x_look__mutmut_157
   - kind: The later rows' cascade given None for its rules, None or 1 for its first element, or None for its list
     why: >-
-      _past passes no rule matched ({}, look_import.py:1006), so _cascade's loop over an element's matched rules
-      (look_import.py:722) never runs, and only that loop reads rules, first and not_taken (723-726): each element's
-      look is its attributes, tag and style alone, the same with None, 1 or 0. _past's own listing (1009) writes to its
+      _past passes no rule matched ({}, look_import.py:1010), so _cascade's loop over an element's matched rules
+      (look_import.py:726) never runs, and only that loop reads rules, first and not_taken (727-730): each element's
+      look is its attributes, tag and style alone, the same with None, 1 or 0. _past's own listing (1013) writes to its
       not_taken parameter, which the mutant leaves as it is.
     mutants:
       - taskloom.look_import.x__past__mutmut_4
@@ -1602,9 +1612,9 @@ kinds:
   - kind: The rows past a part's 10th read with one more pause, or in one or two chunks
     why: >-
       _later finds the same elements however its chunks are cut, each ending just past a ">" (no tag goes on past one;
-      look_import.py:417) or, where the chunk's end cuts a comment, where that comment ends (419-420): read a chunk at a
+      look_import.py:421) or, where the chunk's end cuts a comment, where that comment ends (423-424): read a chunk at a
       time, they give what one read gives (test_the_rows_past_the_10th_are_read_a_chunk_at_a_time_as_if_at_once). With
-      >= it pauses a millisecond before its first chunk too (415-416), one pause more for each part whose rows past the
+      >= it pauses a millisecond before its first chunk too (419-420), one pause more for each part whose rows past the
       10th it reads; with rfind its first chunk ends past the last ">" before the rows' end, so it reads them in one
       chunk or two; looking for "XX>XX", mutmut's own mark, which no page but one holding it has, in one. Only the
       editor's wait while they are read changes, which only
@@ -1615,20 +1625,20 @@ kinds:
       - taskloom.look_import.x__later__mutmut_16
   - kind: A comment a chunk's end cuts matched again with no end bound
     why: >-
-      Matched again from its start with no end bound (look_import.py:420), a comment that a chunk's end cuts and that
+      Matched again from its start with no end bound (look_import.py:424), a comment that a chunk's end cuts and that
       does not end before the rows' end ends where it ends after them, or at the page's end, in place of at the rows'
-      end: either way the next chunk would start at or past the rows' end, so the loop stops (414) with the same tags
+      end: either way the next chunk would start at or past the rows' end, so the loop stops (418) with the same tags
       found. One that ends before the rows' end is matched to the same end.
     mutants:
       - taskloom.look_import.x__later__mutmut_43
   - kind: The first comment past a part's 10th row looked for from another place, or bounded where no "!" is
     why: >-
-      _past_rows is given the end of a row's start tag (_tree, look_import.py:347-348), so the character before it is
-      that tag's ">", and the first "!" it finds is 5 or more characters in, or none (-1): never 0 or 1, so > 0, >= 0
-      and > 1 tell its places alike (387, 389). Looking from that ">" (pos - 1, 386) finds no "!" there, and one right
-      after it starts no comment, as no "<" is before it, so the loop goes on as from pos + 1. Nor does a "!" right
-      after a "!" that starts no comment start one, as "<!--" needs a "<" before its "!": looking from bang + 2 (388)
-      finds the same first comment.
+      _past_rows is given the end of a row's or a cell's start tag (_tree, look_import.py:348-350), so the character
+      before it is that tag's ">", and the first "!" it finds is 5 or more characters in, or none (-1): never 0 or 1, so
+      > 0, >= 0 and > 1 tell its places alike (391, 393). Looking from that ">" (pos - 1, 390) finds no "!" there, and
+      one right after it starts no comment, as no "<" is before it, so the loop goes on as from pos + 1. Nor does a "!"
+      right after a "!" that starts no comment start one, as "<!--" needs a "<" before its "!": looking from bang + 2
+      (392) finds the same first comment.
     mutants:
       - taskloom.look_import.x__past_rows__mutmut_8
       - taskloom.look_import.x__past_rows__mutmut_11

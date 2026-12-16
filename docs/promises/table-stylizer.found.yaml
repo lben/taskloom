@@ -258,6 +258,10 @@ found:
     found_by: "the integrator (while explaining run 11's likely survivors: _past_rows 34)"
     fixed_in: 6c0137b (its tests, failing before it, in c6553fe)
     guarded_by: tests/test_look_import_reading.py::test_the_rows_past_the_10th_and_what_follows_import_as_a_browser_shows_them
+  - what: "A cell written with no <tr> (in a tbody, in a table with no tbody, or right after a </tbody>; in the first 10 rows or past them) was dropped, neither taken nor listed, so its fill was lost (TS-12). A browser puts it in the row it implies, and in the tbody it implies when none is open (HTML's \"in table\" and \"in table body\" modes). Now a row or a cell written in a table itself is read in an implied tbody, and a cell with no row in an implied tr; implied rows count towards the 10, so the import is the same as with them written."
+    found_by: "the integrator (while explaining _past_rows 34)"
+    fixed_in: b67fa82 (its tests, failing before it, in c0471db)
+    guarded_by: tests/test_look_import_reading.py::test_a_cell_with_no_row_is_read_in_the_row_a_browser_implies
 lighter:
   - "Nobody opens real Outlook before the release: what the email shows there rests on caniemail's published tables for classic Outlook and Outlook.com, and dashed, dotted and double borders have no entry there."
   - "The sample is read as pixels, offscreen, as Qt draws it on the test's system; what it cannot show (mso-line-height-rule, the tr, th and td tags, cellpadding) is checked in the HTML only."
