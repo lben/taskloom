@@ -23,6 +23,7 @@ import re
 import time
 from collections import Counter
 from dataclasses import dataclass, field
+from itertools import chain
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -313,6 +314,7 @@ _PARTS = ("table", "thead", "tbody", "tfoot")
 _ENDS = {"td": ("td", "th"), "th": ("td", "th"), "tr": ("td", "th", "tr"),
          **dict.fromkeys(_PARTS[1:], ("td", "th", "tr", *_PARTS[1:]))}
 _PART_TAG = re.compile(r"<(/?)((?i:table|thead|tbody|tfoot))\b")
+_PART_TAG_OR_COMMENT = re.compile(_COMMENT.pattern + r"|<!--.*|" + _PART_TAG.pattern, re.S)
 
 
 def _tree(page: str, most: float = MAX_ROWS) -> tuple[Element, list]:
@@ -378,9 +380,16 @@ def _closed(at: Element, tag: str) -> Element:
 
 
 def _past_rows(page: str, pos: int) -> int:
-    """Where the rows past MAX_ROWS of a table's part end: the next start or end of a part, or of their table."""
-    depth = 0
-    for m in _PART_TAG.finditer(page, pos):
+    """Where the rows past MAX_ROWS of a table's part end: the next start or end of a part, or of their table, not one
+    in a comment. Up to the first comment (found quickly, at a "!") only those tags are looked for; from it, comments
+    too."""
+    bang = page.find("!", pos + 1)
+    while bang > 0 and not page.startswith("<!--", bang - 1):
+        bang = page.find("!", bang + 1)
+    first, depth = bang - 1 if bang > 0 else len(page), 0
+    for m in chain(_PART_TAG.finditer(page, pos, first), _PART_TAG_OR_COMMENT.finditer(page, first)):
+        if m.group(2) is None:  # (a comment)
+            continue
         tag, end = m.group(2).lower(), m.group(1)
         if tag == "table" and not end:
             depth += 1
