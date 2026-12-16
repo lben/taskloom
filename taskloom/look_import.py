@@ -20,6 +20,7 @@ import html
 import io
 import math
 import re
+import time
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -386,14 +387,29 @@ def _past_rows(page: str, pos: int) -> int:
     return len(page)
 
 
-_START = re.compile(r"<!--.*?(?:-->|\Z)|<([a-zA-Z][^\s/>]*)([^>]*)", re.S)  # (a comment, or a start tag: quickly)
+_START = re.compile(r"<!--.*?(?:-->|\Z)|<[a-zA-Z][^>]*", re.S)  # (a comment, or a start tag: quickly)
+_START_NAMED = re.compile(r"<([^\s/>]*)(.*)", re.S)  # (a start tag's name and attributes)
+_CHUNK = 1 << 18  # characters of the rows passed over read at a time
 
 
 def _later(page: str, start: int, end: int) -> tuple[Element, ...]:
     """The elements of the rows passed over between `start` and `end`, for their own look only: each start tag as
-    written once, with no parent (a long table's thousands of rows are a few elements)."""
-    tags = dict.fromkeys(m.groups() for m in _START.finditer(page, start, end) if m.group(1))
-    return tuple(Element(tag.lower(), _attributes(attrs), None) for tag, attrs in tags)
+    written once, with no parent (a long table's thousands of rows are a few elements). Read a chunk at a time, each
+    ending just past a ">" (no tag goes on past one), or past the comment it ends in; between chunks a millisecond's
+    pause lets the editor's thread run (it needs the GIL for each of its events, and gets it while this one waits)."""
+    tags, at = {}, start
+    while at < end:
+        if at > start:
+            time.sleep(0.001)
+        stop = page.find(">", at + _CHUNK, end) + 1 or end
+        found = _START.findall(page, at, stop)
+        if found and found[-1][1] == "!" and not (len(found[-1]) > 6 and found[-1].endswith("-->")):
+            close = page.find("-->", stop - len(found[-1]) + 4, end)
+            stop = close + 3 if close >= 0 else end
+        tags.update(dict.fromkeys(found))
+        at = stop
+    return tuple(Element(tag.lower(), _attributes(attrs), None)
+                 for tag, attrs in (_START_NAMED.match(t).groups() for t in tags if t[1] != "!"))
 
 
 def _attributes(text: str) -> dict:
