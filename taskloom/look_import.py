@@ -313,7 +313,7 @@ _VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "me
 _PARTS = ("table", "thead", "tbody", "tfoot")
 _ENDS = {"td": ("td", "th"), "th": ("td", "th"), "tr": ("td", "th", "tr"),
          **dict.fromkeys(_PARTS[1:], ("td", "th", "tr", *_PARTS[1:]))}
-_PART_TAG = re.compile(r"<(/?)((?i:table|thead|tbody|tfoot))\b")
+_PART_TAG = re.compile(r"<(/?)((?i:table|thead|tbody|tfoot))(?=[\s/>])")  # (its name ending as _TAG ends one)
 _PART_TAG_OR_COMMENT = re.compile(_COMMENT.pattern + r"|<!--.*|" + _PART_TAG.pattern, re.S)
 
 
