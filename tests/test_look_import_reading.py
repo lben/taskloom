@@ -255,6 +255,8 @@ LONG = ('<table class="report"><thead><tr><th>Team</th><th>Runs</th></tr></thead
         + "".join(f"<tr><td>{a}</td><td>{b}</td></tr>" for a, b in rows(10)) + NESTED_ROW
         + '<tr><td>Team 12</td><td>120</td></tr></tbody><tbody><tr><td class="late">Late</td><td>1</td></tr></tbody>'
         "</table>")
+ALIKE = (table(rows=rows(14), td='<td style="color: #333333">{}</td>')  # (every row's cells styled alike, then a line)
+         + '\n<p style="color: #888888">Sent each Monday</p>')
 FOOTER_FIRST = ("<table><tfoot><tr><td>Total</td><td>4512</td></tr></tfoot><tbody><tr><th>Team</th><th>Runs</th></tr>"
                 + "".join(f"<tr><td>{a}</td><td>{b}</td></tr>" for a, b in ROWS) + "</tbody></table>")  # (as HTML 4)
 MAIL = ('<div class="mail"><div class="content"><p>Hi</p>'
@@ -308,6 +310,7 @@ LOOK = [
     ("holders.html", page(".mail .content th { color: #ffffff; background-color: #1f4e79 }\n"
                           "#main td { padding: 6px }", MAIL), 0, False),
     ("rows-past-ten.html", page("th { color: #ffffff }\ntd.late { box-shadow: 0 0 2px #999999 }", LONG), 0, False),
+    ("rows-past-ten-alike.html", page("th { color: #ffffff }", ALIKE), 0, False),
     ("header-only.html", page("th { color: #ffffff }", "<table><tr><th>Team</th><th>Runs</th></tr></table>"), 0, False),
     ("stray-brace.html", page("th { color: #ffffff }\ntd { padding: 4px }",
                               table(td='<td style="color: #333333; {{">{}</td>')), 0, False),
@@ -443,6 +446,10 @@ TAKEN = {  # (the settings, what is not taken and why, the settings in words)
         {"header": {"color": "#ffffff"}},
         {"box-shadow 0 0 2px #999999 on td.late": OUTLOOK},
         "Taken: header row: color #ffffff."),
+    "rows-past-ten-alike.html": (  # (the rows past 10 show what the first rows show; the line after is no row)
+        {"header": {"color": "#ffffff"}, "body": {"color": "#333333"}},
+        {},
+        "Taken: header row: color #ffffff · body: color #333333."),
     "header-only.html": (
         {"header": {"color": "#ffffff"}},
         {"body": NO_ROWS, "stripes": NO_ROWS},
@@ -516,13 +523,14 @@ def test_a_tables_look_is_what_most_of_its_cells_have_and_the_rest_is_listed_wit
     four sides only when all four have it; the header as the thead, else a first row of th only (not a tfoot's row,
     written before the body as HTML 4 had it); stripes from the body's rows, not a tfoot's; what only some columns or
     one row have, listed (as for a page with no columns in the Table look); rules reaching the table through what holds
-    it, and past a part's first 10 rows; a .css's rules on a table made up for them (classes and ids above a cell on
-    what holds it, a cell's class a column, a row's class a row, body's look what the cells show, every other row's fill
-    by place the stripes', as on a page); a page's rule naming columns by place, taken when most of its body's cells
-    show it (a page's table is the real one); a font not on every PC listed, the next one taken; a header row alone, its
-    body and stripes listed; tags and selectors in capitals, on a table of any size; a style attribute with a stray
-    brace; CSS written in a page's text, and a charset its text names past the page's first 4096 bytes, not read; an
-    hsl() hue past 360 or below 0 turned round, as a page turns it."""
+    it, and past a part's first 10 rows; rows past a part's first 10 styled as its first rows, and a line after the
+    table, not listed; a .css's rules on a table made up for them (classes and ids above a cell on what holds it, a
+    cell's class a column, a row's class a row, body's look what the cells show, every other row's fill by place the
+    stripes', as on a page); a page's rule naming columns by place, taken when most of its body's cells show it (a
+    page's table is the real one); a font not on every PC listed, the next one taken; a header row alone, its body and
+    stripes listed; tags and selectors in capitals, on a table of any size; a style attribute with a stray brace; CSS
+    written in a page's text, and a charset its text names past the page's first 4096 bytes, not read; an hsl() hue past
+    360 or below 0 turned round, as a page turns it."""
     found = look_import.look(look_import.read(reference(tmp_path, name, content)), which,
                              **({"no_columns": True} if no_columns else {}))
     settings, not_taken, taken = TAKEN[name]
@@ -609,6 +617,12 @@ UNTAKEN = [
     ("row-class-above-cells.css", "th { color: #ffffff }\ntr.sub td { color: #ff0000 }", False,
      {"header": {"color": "#ffffff"}},
      {"color #ff0000 on tr.sub td": one_cell("color")},
+     HEADER),
+    ("row-class-line-height-rule.css", "th { color: #ffffff }\n"
+                                       "tr.highlight td { background-color: #ffff00; mso-line-height-rule: exactly }",
+     False,
+     {"header": {"color": "#ffffff"}},
+     {"background-color #ffff00 on tr.highlight td": one_cell("background-color")},  # (Taskloom writes the other)
      HEADER),
     ("rows-it-has-none-of.css", "th { color: #ffffff }\ntr.group th { background-color: #dddddd }\n"
                                 "tr:nth-child(150) { color: #ff0000 }", False,
@@ -800,7 +814,7 @@ def test_what_only_some_cells_the_inside_of_a_cell_the_footer_or_nothing_has_is_
     made-up table, in either order, each listed, as on a real table they may be different columns or rows; what a rule
     for the header and some cells gives those cells, each selector of its list on its own; a <link> naming no file; a
     rule with no selector; the footer's look; a .css's rule naming an id alone (not an id it names above a cell: the
-    table's)."""
+    table's); not what Taskloom writes anyway (mso-line-height-rule: exactly), on a row's class too."""
     found = look_import.look(look_import.read(reference(tmp_path, name, content)), 0,
                              **({"no_columns": True} if no_columns else {}))
     assert found.settings == settings
@@ -811,6 +825,13 @@ def test_what_only_some_cells_the_inside_of_a_cell_the_footer_or_nothing_has_is_
 # --- what is not taken is listed, never dropped -----------------------------------------------------------------------
 
 ROW_12 = table(rows=rows(14)).replace("<tr><td>Team 12</td>", '<tr><td style="background-color: #ff0000">Team 12</td>')
+BOLD_12 = table(rows=rows(14)).replace("<td>Team 12</td>", "<td><b>Team 12</b></td>")  # (a tag with no attributes)
+AROUND_A_TBODY = ('<table class="report"><tr><th>Team</th><th>Runs</th></tr>'  # (the table's own rows, a tbody among)
+                  + "".join(f"<tr><td>{a}</td><td>{b}</td></tr>" for a, b in rows(9))
+                  + '<tr><td style="background-color: #ff0000">Team 10</td><td>100</td></tr>'
+                  + "".join(f"<tr><td>{a}</td><td>{b}</td></tr>" for a, b in rows(1, 11))
+                  + "<tbody><tr><td>Team 12</td><td>120</td></tr></tbody>"
+                  + "".join(f"<tr><td>{a}</td><td>{b}</td></tr>" for a, b in rows(2, 13)) + "</table>")
 NEVER_DROPPED = [  # (a page, and each property it styles its table with that is not taken: its why, None for any)
     ("border-spacing.html", page("th { color: #ffffff }\ntable.report { border-collapse: separate; "
                                  "border-spacing: 12px }\ntd { border: 1px solid #000000 }", table()),
@@ -826,6 +847,9 @@ NEVER_DROPPED = [  # (a page, and each property it styles its table with that is
      {"word-spacing": None}),
     ("row-12-fill.html", page("th { color: #ffffff }", ROW_12),
      {"background-color": one_cell("background-color")}),
+    ("bold-row-12.html", page("th { color: #ffffff }", BOLD_12), {"font-weight": one_cell("font-weight")}),
+    ("fill-past-ten-around-a-tbody.html", page("th { color: #ffffff }", AROUND_A_TBODY),
+     {"background-color": one_cell("background-color")}),
     ("two-decorations.html", page("th { color: #ffffff }\ntd { text-decoration: line-through underline }", table()),
      {"text-decoration": None}),
     ("dotted-underline.html", page("th { color: #ffffff }\ntd { text-decoration: underline dotted #ff0000 }",
@@ -838,12 +862,12 @@ NEVER_DROPPED = [  # (a page, and each property it styles its table with that is
 @pytest.mark.parametrize("name, content, listed", NEVER_DROPPED, ids=[case[0] for case in NEVER_DROPPED])
 def test_what_a_page_styles_its_table_with_and_is_not_taken_is_listed_never_dropped(tmp_path, name, content, listed):
     """Whatever a page styles its table with and the import does not take is listed with why, never dropped (TS-12;
-    design: "never guessed or dropped"): the space between separate borders and the separate borders themselves (not
-    a look a table here can have); what only another engine reads (-webkit-: classic Outlook does not show it) or
+    design: "never guessed or dropped"): the space between separate borders and the separate borders themselves (not a
+    look a table here can have); what only another engine reads (-webkit-: classic Outlook does not show it) or
     Outlook's own (mso-: not a look); a <col>'s fill (a column's); the page's word spacing, which reaches the cells; a
-    fill on a row past the first 10, by which each part's look is read (one row's); the words of a text-decoration
-    past the one taken (a second line, a style, a colour). Each is looked for by its property, at the start of a line
-    of "Not taken:", with the why given, or any why."""
+    fill or a bold tag on a row past the first 10, by which each part's look is read, the table's own rows too, with a
+    tbody among them (one row's); the words of a text-decoration past the one taken (a second line, a style, a colour).
+    Each is looked for by its property, at the start of a line of "Not taken:", with the why given, or any why."""
     found = look_import.look(look_import.read(reference(tmp_path, name, content)), 0)
     for prop, why in listed.items():
         whys = [w for what, w in found.not_taken.items() if what.startswith(prop)]

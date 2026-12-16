@@ -148,6 +148,12 @@ TEXT = [
     ("text-align: end", {"align": "right"}, {}),
     ("text-decoration: underline dotted", {"line": "underline"},
      {"text-decoration underline dotted on td": NOT_A_LOOK}),  # (a line here has no style)
+    ("text-decoration: underline double", {"line": "underline"},
+     {"text-decoration underline double on td": NOT_A_LOOK}),
+    ("text-decoration: underline dashed", {"line": "underline"},
+     {"text-decoration underline dashed on td": NOT_A_LOOK}),
+    ("text-decoration: underline wavy", {"line": "underline"},
+     {"text-decoration underline wavy on td": NOT_A_LOOK}),
     ("text-decoration: underline solid", {"line": "underline"}, {}),  # (solid: how an underline is drawn)
     ("text-decoration: line-through", {"line": "strikethrough"}, {}),
     ("text-transform: uppercase", {"case": "upper"}, {}),
