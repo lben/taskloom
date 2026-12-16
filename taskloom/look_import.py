@@ -301,7 +301,11 @@ def rtf_to_html(rtf: bytes) -> str:
 
 # --- the page's elements ------------------------------------------------------------------------------------------
 
-_TAG = re.compile(r"""<(/?)([a-zA-Z][^\s/>]*)((?:[^>"']|"[^"]*"|'[^']*')*)>|<!--.*?(?:-->|\Z)|<[!?][^>]*>?""", re.S)
+# A comment, ended where a browser ends it (the HTML standard's comment states): "<!-->" and "<!--->" at once, any
+# other at its first "-->" or "--!>". One never ended runs on to the page's end: "<!--.*" after it reads that one.
+_COMMENT = re.compile(r"<!--(?:-?>|.*?--!?>)", re.S)
+_TAG = re.compile(r"""<(/?)([a-zA-Z][^\s/>]*)((?:[^>"']|"[^"]*"|'[^']*')*)>|""" + _COMMENT.pattern
+                  + r"|<!--.*|<[!?][^>]*>?", re.S)
 _ATTR = re.compile(r"""([^\s=/>"']+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>"']+))?""")
 _RAW = ("style", "script", "title", "textarea", "xmp")
 _VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
@@ -387,7 +391,7 @@ def _past_rows(page: str, pos: int) -> int:
     return len(page)
 
 
-_START = re.compile(r"<!--.*?(?:-->|\Z)|<[a-zA-Z][^>]*", re.S)  # (a comment, or a start tag: quickly)
+_START = re.compile(_COMMENT.pattern + r"|<!--.*|<[a-zA-Z][^>]*", re.S)  # (a comment, or a start tag: quickly)
 _START_NAMED = re.compile(r"<([^\s/>]*)(.*)", re.S)  # (a start tag's name and attributes)
 _CHUNK = 1 << 18  # characters of the rows passed over read at a time
 
@@ -403,9 +407,8 @@ def _later(page: str, start: int, end: int) -> tuple[Element, ...]:
             time.sleep(0.001)
         stop = page.find(">", at + _CHUNK, end) + 1 or end
         found = _START.findall(page, at, stop)
-        if found and found[-1][1] == "!" and not (len(found[-1]) > 6 and found[-1].endswith("-->")):
-            close = page.find("-->", stop - len(found[-1]) + 4, end)
-            stop = close + 3 if close >= 0 else end
+        if found and found[-1][1] == "!" and not _COMMENT.fullmatch(found[-1]):  # (a comment the chunk's end cuts)
+            stop = _START.match(page, stop - len(found[-1]), end).end()
         tags.update(dict.fromkeys(found))
         at = stop
     return tuple(Element(tag.lower(), _attributes(attrs), None)
