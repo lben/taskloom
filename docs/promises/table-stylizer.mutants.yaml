@@ -1562,6 +1562,17 @@ kinds:
       - taskloom.look_import.x_look__mutmut_155
       - taskloom.look_import.x_look__mutmut_156
       - taskloom.look_import.x_look__mutmut_157
+  - kind: The later rows' cascade given None for its rules, None or 1 for its first element, or None for its list
+    why: >-
+      _past passes no rule matched ({}, look_import.py:978), so _cascade's loop over an element's matched rules
+      (look_import.py:694) never runs, and only that loop reads rules, first and not_taken (695-698): each element's
+      look is its attributes, tag and style alone, the same with None, 1 or 0. _past's own listing (981) writes to its
+      not_taken parameter, which the mutant leaves as it is.
+    mutants:
+      - taskloom.look_import.x__past__mutmut_4
+      - taskloom.look_import.x__past__mutmut_6
+      - taskloom.look_import.x__past__mutmut_7
+      - taskloom.look_import.x__past__mutmut_13
   - kind: A parameter's default that no call uses
     why: >-
       Only LookWindow makes a LookEditor, passing its problem, and only Settings opens a LookWindow, passing its
