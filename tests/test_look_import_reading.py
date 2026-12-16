@@ -11,6 +11,7 @@ table by its first row's texts), the settings the import writes, "Taken: …" an
 The .msg files are made by tests/table_stylizer_msg.py."""
 
 import codecs
+import time
 from pathlib import Path
 
 import pytest
@@ -882,12 +883,14 @@ FILL, BLUE = '<td style="background-color: #ff0000">', '<td style="color: #0000f
 LONG_ROW = "<tr><td>" + "x" * CHUNK + "</td><td>1</td></tr>"  # (a chunk's end in its text: it ends past "</td>")
 
 
-def past_ten(*later: str) -> str:
-    """A page whose table has 10 rows, then the rows `later` as written: the first chunk starts at their first."""
-    return page("th { color: #ffffff }", table(rows=rows(10)).replace("</tbody>", "".join(later) + "</tbody>"))
+def past_ten(*later: str, after: str = "") -> str:
+    """A page whose table has 10 rows, then the rows `later` as written (the first chunk starts at their first), then
+    `after` the table."""
+    return page("th { color: #ffffff }",
+                table(rows=rows(10)).replace("</tbody>", "".join(later) + "</tbody>") + after)
 
 
-CHUNKED = [  # (a page whose rows past the 10th are longer than a chunk, and all it lists)
+CHUNKED = [  # (a page whose rows past the 10th, or what follows them, are longer than a chunk, and all it lists)
     ("comment-across-a-chunks-end.html",  # (the first chunk ends at the ">" in the comment: its <td> is no row's)
      past_ten("<tr><td><!-- " + "x" * CHUNK + " > " + FILL + "old</td> --></td><td>1</td></tr>",
               "<tr>" + BLUE + "Team 12</td><td>120</td></tr>"),
@@ -906,19 +909,46 @@ CHUNKED = [  # (a page whose rows past the 10th are longer than a chunk, and all
      past_ten(LONG_ROW, "<tr>" + FILL + "Team 12</td><td>120</td></tr>", LONG_ROW,
               "<tr><td>Team 14</td><td>140</td></tr>"),
      {"background-color #ff0000 on a td": one_cell("background-color")}),
+    ("a-comment-then-one-cut.html",  # (the first chunk ends at the ">" in the second comment: its <td> is no row's)
+     past_ten("<tr><!-- week 11 --><!-- " + "x" * CHUNK + " > " + FILL + "old</td> -->"
+              + "<td>Team 11</td><td>110</td></tr>", "<tr>" + BLUE + "Team 12</td><td>120</td></tr>"),
+     {"color #0000ff on a td": one_cell("color")}),
+    ("a-cell-right-after-a-cut-comment.html",  # (its last words a bold tag; a later row's comment holds a span's look)
+     past_ten("<tr><!-- " + "x" * CHUNK + " > <b>-->" + BLUE + "Team 11</td><td>110</td></tr>",
+              '<tr><td>Team 12<!-- <span style="color: #ff0000">checked</span> --></td><td>120</td></tr>'),
+     {"color #0000ff on a td": one_cell("color")}),
+    ("a-long-text-after-the-table.html",  # (the rows past the 10th shorter than a chunk, what follows longer)
+     past_ten("<tr><td>Team 11</td><td>110</td></tr>", after='\n<p style="color: #888888">' + "x" * CHUNK + "</p>"),
+     {}),
 ]
 
 
 @pytest.mark.invariant("TS-12")
 @pytest.mark.parametrize("name, content, not_taken", CHUNKED, ids=[case[0] for case in CHUNKED])
 def test_the_rows_past_the_10th_are_read_a_chunk_at_a_time_as_if_at_once(tmp_path, name, content, not_taken):
-    """A long table's rows past each part's first 10 are read a chunk at a time (256K characters), and their own look
-    is listed as if read at once: a comment that a chunk's end cuts, with a ">" and a <td> in it, is no row's look, and
-    the row after it is read; a look just past a chunk's end, and one in the second of three chunks only, is listed; a
-    comment left open, across a chunk's end, hides all after it, as a page shows it."""
+    """A long table's rows past each part's first 10 are read a chunk at a time (256K characters), and their own look is
+    listed as if read at once: a comment that a chunk's end cuts, with a ">" and a <td> in it, is no row's look, after a
+    complete comment too, and what follows its "-->" is read from its first character, a later comment's "-->" being no
+    end of it; a look just past a chunk's end, and one in the second of three chunks only, is listed; a comment left
+    open, across a chunk's end, hides all after it, as a page shows it; a look in a comment is none, nor is what follows
+    the rows, however long."""
     found = look_import.look(look_import.read(reference(tmp_path, name, content)), 0)
     assert found.settings == {"header": {"color": "#ffffff"}}
     assert found.not_taken == not_taken
+
+
+@pytest.mark.invariant("TS-12")
+def test_rows_of_2_mb_past_the_10th_are_read_within_2_seconds(tmp_path):
+    """A table whose rows past the 10th are 2 MB (some 9 chunks) is read within 2 s, a second a megabyte, as the editor
+    imports 20 MB within IMPORT_SECONDS, 20 s (test_table_stylizer_import.py, whose times mutation testing does not
+    run): the pause between chunks is a millisecond. A fill in the last chunk is listed."""
+    later = [LONG_ROW] * 8 + ["<tr>" + FILL + "Team 19</td><td>190</td></tr>"]
+    path = reference(tmp_path, "two-mb.html", past_ten(*later))
+    began = time.perf_counter()
+    found = look_import.look(look_import.read(path), 0)
+    took = time.perf_counter() - began
+    assert found.not_taken == {"background-color #ff0000 on a td": one_cell("background-color")}
+    assert took < 2, f"read in {took:.2f} s"
 
 
 @pytest.mark.invariant("TS-12")
