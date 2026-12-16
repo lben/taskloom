@@ -1011,12 +1011,22 @@ LATE = '{}<td style="background-color: #00ff00">late</td>'  # (a tag, then a cel
 SECOND_BODY = table(rows=rows(12), after="<tbody{}><tr><td>Team 13</td><td>130</td></tr></tbody>")
 OVERRIDDEN = "th { color: #ffffff }\ntbody { color: #0000ff !important }"
 HOLDING = "<tr><td><table><tr><th>Inner</th></tr><tr><td>1</td></tr></table></td></tr>"  # (a row holding a table)
+NO_END = SECOND_BODY.replace("</tbody><tbody", "<tbody")  # (the second tbody's start tag ending the first)
+LOOKS = table(rows=rows(14)).replace("<td>Team 12</td>", BLUE + "Team 12</td>").replace("<td>Team 13</td>",
+                                                                                         FILL + "Team 13</td>")
 SAME_AS = [  # (a page, and a page differing from it only in what a browser does not show)
     ("a-comment-first-in-row-11.html",  # (right after its <tr>)
-     striped("").replace("<tr><td>Team 11</td>", "<tr><!-- </tbody> --><td>Team 11</td>"), striped("")),
-    ("an-exclamation-mark-then-a-comment.html", striped("! <!-- </tbody> -->"), striped("!")),
+     striped("").replace("<tr><td>Team 11</td>", "<tr><!-- </table> --><td>Team 11</td>"), striped("")),
+    ("an-exclamation-mark-then-a-comment.html", striped("! <!-- </table> -->"), striped("!")),
+    ("a-comment-before-the-table.html",  # (and one in row 12)
+     striped("<!-- </table> -->").replace("<table", "<!-- intro --><table"), striped("<!-- </table> -->")),
     ("a-second-tbodys-style-overridden.html",  # (by its rule's !important)
      page(OVERRIDDEN, SECOND_BODY.format(' style="color: #ff0000"')), page(OVERRIDDEN, SECOND_BODY.format(""))),
+    ("a-second-tbodys-style-overridden-right-after-row-12.html",  # (no </tbody> before it)
+     page(OVERRIDDEN, NO_END.format(' style="color: #ff0000"')), page(OVERRIDDEN, NO_END.format(""))),
+    ("a-stray-thead-end-past-the-10th-row.html",  # (between row 12's look and row 13's: a browser passes it over)
+     page("th { color: #ffffff }", LOOKS.replace("<tr>" + FILL, "</thead><tr>" + FILL)),
+     page("th { color: #ffffff }", LOOKS)),
     ("an-end-tag-running-on-past-tbody.html",  # (as the same tag renamed: so for each one below)
      striped("").replace("</tbody>", LATE.format("</tbody<!-- x -->")),
      striped("").replace("</tbody>", LATE.format("</tbodx<!-- x -->"))),
@@ -1032,10 +1042,11 @@ SAME_AS = [  # (a page, and a page differing from it only in what a browser does
 @pytest.mark.parametrize("name, content, same_as", SAME_AS, ids=[case[0] for case in SAME_AS])
 def test_the_rows_past_the_10th_and_what_follows_import_as_a_browser_shows_them(tmp_path, name, content, same_as):
     """The rows past a part's 10th, and the part after them, import as a browser shows them: the same as a page that
-    differs only in what a browser does not show. A comment holding a part's tag, first in a row or after a "!" that
-    starts none, or right after a </tbody>; a second tbody's style that its rule's !important overrides; a tag whose
-    name runs on past a part's or a table's (a browser ends a tag's name only at a space, "/" or ">"), the same as
-    that tag renamed."""
+    differs only in what a browser does not show. A comment holding a table's end, first in a row or after a "!" that
+    starts none, or with a comment before the table; a comment right after a </tbody>; a second tbody's style that its
+    rule's !important overrides, after a </tbody> or with none; a stray </thead> between rows past the 10th; a tag
+    whose name runs on past a part's or a table's (a browser ends a tag's name only at a space, "/" or ">"), the same
+    as that tag renamed."""
     assert imported(tmp_path, name, content) == imported(tmp_path, "same-as.html", same_as)
 
 
