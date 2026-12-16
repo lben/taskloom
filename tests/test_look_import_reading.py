@@ -875,6 +875,52 @@ def test_what_a_page_styles_its_table_with_and_is_not_taken_is_listed_never_drop
         assert all(whys) if why is None else all(w == why for w in whys), whys
 
 
+# --- the rows past the first 10, read a chunk at a time ---------------------------------------------------------------
+
+CHUNK = look_import._CHUNK  # (characters of the rows past a part's 10th read at a time, each chunk ending past a ">")
+FILL, BLUE = '<td style="background-color: #ff0000">', '<td style="color: #0000ff">'
+LONG_ROW = "<tr><td>" + "x" * CHUNK + "</td><td>1</td></tr>"  # (a chunk's end in its text: it ends past "</td>")
+
+
+def past_ten(*later: str) -> str:
+    """A page whose table has 10 rows, then the rows `later` as written: the first chunk starts at their first."""
+    return page("th { color: #ffffff }", table(rows=rows(10)).replace("</tbody>", "".join(later) + "</tbody>"))
+
+
+CHUNKED = [  # (a page whose rows past the 10th are longer than a chunk, and all it lists)
+    ("comment-across-a-chunks-end.html",  # (the first chunk ends at the ">" in the comment: its <td> is no row's)
+     past_ten("<tr><td><!-- " + "x" * CHUNK + " > " + FILL + "old</td> --></td><td>1</td></tr>",
+              "<tr>" + BLUE + "Team 12</td><td>120</td></tr>"),
+     {"color #0000ff on a td": one_cell("color")}),
+    ("look-just-past-a-chunks-end.html",  # (the first chunk would end inside the fill's tag: it ends past it)
+     past_ten("<tr><td>" + "x" * (CHUNK - len("<tr><td></td><td style=")) + "</td>" + FILL
+              + '<span style="color: #0000ff">1</span></td></tr>'),
+     {"background-color #ff0000 on a td": one_cell("background-color"),
+      "color #0000ff on a span": one_cell("color")}),
+    ("comment-left-open.html",  # (open to the end of the rows, across the first chunk's end)
+     past_ten("<tr>" + BLUE + "Team 11</td><td>110</td></tr>",
+              "<tr><td><!-- " + "x" * CHUNK + " > " + FILL + "old</td></tr>",
+              '<tr><td style="background-color: #00ff00">Team 13</td><td>130</td></tr>'),
+     {"color #0000ff on a td": one_cell("color")}),
+    ("look-in-the-second-of-three-chunks.html",
+     past_ten(LONG_ROW, "<tr>" + FILL + "Team 12</td><td>120</td></tr>", LONG_ROW,
+              "<tr><td>Team 14</td><td>140</td></tr>"),
+     {"background-color #ff0000 on a td": one_cell("background-color")}),
+]
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("name, content, not_taken", CHUNKED, ids=[case[0] for case in CHUNKED])
+def test_the_rows_past_the_10th_are_read_a_chunk_at_a_time_as_if_at_once(tmp_path, name, content, not_taken):
+    """A long table's rows past each part's first 10 are read a chunk at a time (256K characters), and their own look
+    is listed as if read at once: a comment that a chunk's end cuts, with a ">" and a <td> in it, is no row's look, and
+    the row after it is read; a look just past a chunk's end, and one in the second of three chunks only, is listed; a
+    comment left open, across a chunk's end, hides all after it, as a page shows it."""
+    found = look_import.look(look_import.read(reference(tmp_path, name, content)), 0)
+    assert found.settings == {"header": {"color": "#ffffff"}}
+    assert found.not_taken == not_taken
+
+
 @pytest.mark.invariant("TS-12")
 def test_which_table_shows_a_first_rows_texts_as_a_page_shows_them_however_much_space_comes_first(tmp_path):
     """'Which table?' shows each table's first row's texts as a page shows them: &nbsp; and runs of spaces are one
