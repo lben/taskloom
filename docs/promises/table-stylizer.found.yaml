@@ -246,6 +246,14 @@ found:
     found_by: CI (full run 49739821527, at fbf3a41)
     fixed_in: b808e10 (its chunk-edge tests in 8b90912)
     guarded_by: tests/test_table_stylizer_import.py::test_a_20_mb_reference_is_imported_while_the_editor_keeps_working
+  - what: "Comments were not ended where a browser ends them (TS-12): <!--> and <!---> are empty comments, ended at once, and --!> ends a comment as --> does, but the import read each on to the next -->, so a look after one, as a fill on a later cell, was lost, unlisted: in a table's first rows, in its rows past the 10th, and where a chunk of those ends. Now a comment ends where the HTML standard's comment states end it, so that fill is listed, as with no comment."
+    found_by: the test writer (reading run 10's surviving mutants)
+    fixed_in: b1fdd98 (its tests, failing before it, in 0de8e02)
+    guarded_by: tests/test_look_import_reading.py::test_a_comment_ends_where_a_browser_ends_it
+  - what: "In a table's rows past the 10th, a part's or a table's tag inside a comment (<!-- </tbody> -->, <!-- </table> -->, <!-- <table> -->, <!-- <thead> -->) was read as a tag and ended those rows, or failed to (TS-12): the striped rows' fill was listed, the fill after the comment lost, the styled line after the table listed, or the header row's colour lost. Now those rows pass over comments, each ended as a browser ends it, so the import is the same as with no comment."
+    found_by: the implementer (while fixing B9)
+    fixed_in: fd0b373 (its tests, failing before it, in 43e3484)
+    guarded_by: tests/test_look_import_reading.py::test_a_tables_tags_in_a_comment_past_the_10th_row_are_no_tags
 lighter:
   - "Nobody opens real Outlook before the release: what the email shows there rests on caniemail's published tables for classic Outlook and Outlook.com, and dashed, dotted and double borders have no entry there."
   - "The sample is read as pixels, offscreen, as Qt draws it on the test's system; what it cannot show (mso-line-height-rule, the tr, th and td tags, cellpadding) is checked in the HTML only."
