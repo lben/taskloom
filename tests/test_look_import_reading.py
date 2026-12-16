@@ -1067,6 +1067,9 @@ IMPLIED = [  # (a page with cells written with no <tr>, and the page with what a
     ("row-11-of-a-tbody.html", *without_its_tr(14, 11)),
     ("a-cell-after-a-tbody-of-4-rows.html", *after_the_tbody(4)),
     ("a-cell-after-a-tbody-of-14-rows.html", *after_the_tbody(14)),
+    ("header-cells-in-a-thead.html",  # (with no <tr>: they are the header row, "Table 1: Team · Runs")
+     page("th { color: #ffffff }", table().replace("<thead><tr>", "<thead>").replace("</tr></thead>", "</thead>")),
+     page("th { color: #ffffff }", table())),
 ]
 
 
@@ -1075,7 +1078,8 @@ IMPLIED = [  # (a page with cells written with no <tr>, and the page with what a
 def test_a_cell_with_no_row_is_read_in_the_row_a_browser_implies(tmp_path, name, content, written):
     """A cell written with no <tr> is read in the row a browser implies for it, in the tbody it implies when there is
     none open (HTML's "in table" and "in table body" insertion modes): the same as the page with them written, so its
-    fill is listed, in the first rows, past the 10th and after a </tbody>."""
+    fill is listed, in the first rows, past the 10th and after a </tbody>; header cells in a thead are its header
+    row."""
     assert imported(tmp_path, name, content) == imported(tmp_path, "written.html", written)
 
 
