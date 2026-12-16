@@ -1010,6 +1010,7 @@ def test_a_tables_tags_in_a_comment_past_the_10th_row_are_no_tags(tmp_path, comm
 LATE = '{}<td style="background-color: #00ff00">late</td>'  # (a tag, then a cell with a fill)
 SECOND_BODY = table(rows=rows(12), after="<tbody{}><tr><td>Team 13</td><td>130</td></tr></tbody>")
 OVERRIDDEN = "th { color: #ffffff }\ntbody { color: #0000ff !important }"
+HOLDING = "<tr><td><table><tr><th>Inner</th></tr><tr><td>1</td></tr></table></td></tr>"  # (a row holding a table)
 SAME_AS = [  # (a page, and a page differing from it only in what a browser does not show)
     ("a-comment-first-in-row-11.html",  # (right after its <tr>)
      striped("").replace("<tr><td>Team 11</td>", "<tr><!-- </tbody> --><td>Team 11</td>"), striped("")),
@@ -1021,6 +1022,9 @@ SAME_AS = [  # (a page, and a page differing from it only in what a browser does
      striped("").replace("</tbody>", LATE.format("</tbodx<!-- x -->"))),
     ("a-tag-running-on-past-tbody.html", striped("<tbody-x>"), striped("<tbodx-x>")),
     ("a-tag-running-on-past-table.html", striped("<table-x>"), striped("<tablx-x>")),
+    ("a-comment-right-after-the-tbody.html",  # (then a row holding a table: "Which table?" offers that one)
+     page("th { color: #ffffff }", table(rows=rows(14)).replace("</tbody>", "</tbody><!-- x -->" + HOLDING)),
+     page("th { color: #ffffff }", table(rows=rows(14)).replace("</tbody>", "</tbody>" + HOLDING))),
 ]
 
 
@@ -1029,9 +1033,50 @@ SAME_AS = [  # (a page, and a page differing from it only in what a browser does
 def test_the_rows_past_the_10th_and_what_follows_import_as_a_browser_shows_them(tmp_path, name, content, same_as):
     """The rows past a part's 10th, and the part after them, import as a browser shows them: the same as a page that
     differs only in what a browser does not show. A comment holding a part's tag, first in a row or after a "!" that
-    starts none; a second tbody's style that its rule's !important overrides; a tag whose name runs on past a part's
-    or a table's (a browser ends a tag's name only at a space, "/" or ">"), the same as that tag renamed."""
+    starts none, or right after a </tbody>; a second tbody's style that its rule's !important overrides; a tag whose
+    name runs on past a part's or a table's (a browser ends a tag's name only at a space, "/" or ">"), the same as
+    that tag renamed."""
     assert imported(tmp_path, name, content) == imported(tmp_path, "same-as.html", same_as)
+
+
+FILLED = '<td style="background-color: #00ff00">{}</td>'
+
+
+def without_its_tr(n: int, i: int, tbody: bool = True) -> tuple:
+    """A page whose table of n rows has row i's cells, the first with a fill, written with no <tr>, in a tbody or in a
+    table with none; and the same page with the <tr> (and the <tbody>) a browser implies written."""
+    row = FILLED.format(f"Team {i}") + f"<td>{i * 10}</td>"
+    written = table(rows=rows(n)).replace(f"<tr><td>Team {i}</td><td>{i * 10}</td></tr>", f"<tr>{row}</tr>")
+    bare = written.replace(f"<tr>{row}</tr>", row)
+    return (page("th { color: #ffffff }", bare if tbody else bare.replace("<tbody>", "").replace("</tbody>", "")),
+            page("th { color: #ffffff }", written))
+
+
+def after_the_tbody(n: int) -> tuple:
+    """A page whose table of n rows has a cell with a fill right after its </tbody>, with no <tr>; and the same page
+    with the <tbody> and the <tr> a browser implies written."""
+    plain, cell = table(rows=rows(n)), FILLED.format("late")
+    return (page("th { color: #ffffff }", plain.replace("</tbody>", "</tbody>" + cell)),
+            page("th { color: #ffffff }", plain.replace("</tbody>", f"</tbody><tbody><tr>{cell}</tr></tbody>")))
+
+
+IMPLIED = [  # (a page with cells written with no <tr>, and the page with what a browser implies written)
+    ("first-row-in-a-table-with-no-tbody.html", *without_its_tr(4, 1, tbody=False)),
+    ("row-11-in-a-table-with-no-tbody.html", *without_its_tr(14, 11, tbody=False)),
+    ("first-row-of-a-tbody.html", *without_its_tr(4, 1)),
+    ("row-11-of-a-tbody.html", *without_its_tr(14, 11)),
+    ("a-cell-after-a-tbody-of-4-rows.html", *after_the_tbody(4)),
+    ("a-cell-after-a-tbody-of-14-rows.html", *after_the_tbody(14)),
+]
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("name, content, written", IMPLIED, ids=[case[0] for case in IMPLIED])
+def test_a_cell_with_no_row_is_read_in_the_row_a_browser_implies(tmp_path, name, content, written):
+    """A cell written with no <tr> is read in the row a browser implies for it, in the tbody it implies when there is
+    none open (HTML's "in table" and "in table body" insertion modes): the same as the page with them written, so its
+    fill is listed, in the first rows, past the 10th and after a </tbody>."""
+    assert imported(tmp_path, name, content) == imported(tmp_path, "written.html", written)
 
 
 @pytest.mark.invariant("TS-12")
