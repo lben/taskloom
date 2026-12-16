@@ -242,6 +242,10 @@ found:
     found_by: the reviewer (at gate 7)
     fixed_in: e59d215 and b98c011 (their tests, failing before them, in 43a4f30 and 590806a, which corrects 1f29b03's expectation that underline dotted lists nothing)
     guarded_by: tests/test_look_import_reading.py::test_what_a_page_styles_its_table_with_and_is_not_taken_is_listed_never_dropped
+  - what: "B7's fix (e59d215) made the import read every start tag of a long table's rows past the 10th in one go, so importing a 20 MB reference held the editor up for 1.08 s on Linux and 1.42 s on Windows, past the bound of 1 s (TS-12): the editor's thread needs the GIL for each of its events, and the import's thread held it. Now the later rows are read 256K characters at a time, each chunk ending just past a \">\" or past the comment it ends in, with a 1 ms pause between: the editor's longest wait was 0.74 s on Linux and 0.53 s on Windows on CI (run 49763783914), and 0.12 s locally, where it was 0.42 s (tests/test_look_import_reading.py::test_the_rows_past_the_10th_are_read_a_chunk_at_a_time_as_if_at_once guards the chunks' edges: a comment a chunk's end cuts, a look just past one, a comment left open across one, a look in the second of three chunks)."
+    found_by: CI (full run 49739821527, at fbf3a41)
+    fixed_in: b808e10 (its chunk-edge tests in 8b90912)
+    guarded_by: tests/test_table_stylizer_import.py::test_a_20_mb_reference_is_imported_while_the_editor_keeps_working
 lighter:
   - "Nobody opens real Outlook before the release: what the email shows there rests on caniemail's published tables for classic Outlook and Outlook.com, and dashed, dotted and double borders have no entry there."
   - "The sample is read as pixels, offscreen, as Qt draws it on the test's system; what it cannot show (mso-line-height-rule, the tr, th and td tags, cellpadding) is checked in the HTML only."
