@@ -40,7 +40,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QTimer  # noqa: E402
+from PySide6.QtCore import QCoreApplication, QEvent, QTimer  # noqa: E402
 from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QApplication, QComboBox, QDialogButtonBox,  # noqa: E402
                                QFileDialog, QLabel, QPushButton, QRadioButton)
 
@@ -737,6 +737,8 @@ def test_the_flow_never_reads_the_file_again(env, win, monkeypatch, tmp_path):
 def test_a_20_mb_reference_is_imported_while_the_editor_keeps_working(env, win, monkeypatch, tmp_path):
     """A 20 MB .html (its table of some 250,000 rows): imported within IMPORT_SECONDS, and all the while the editor's
     events keep running (no wait of BLOCKED or more). The times are printed."""
+    # Windows earlier tests closed live on until deleted, each Zoom's app-wide event filter slowing the GUI thread.
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     rows, size = [], 0
     while size < BIG:
         rows.append(f'<tr><td>Team {len(rows)}</td><td class="amount">{len(rows):,}</td></tr>\n')
