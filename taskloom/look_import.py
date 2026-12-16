@@ -91,8 +91,8 @@ class Refused(Exception):
 
 
 class Element:
-    """An element of a page: its tag, attributes, parent and children (elements, and texts); a table's or its part's
-    rows past the first MAX_ROWS, passed over unread: their elements, each as written once (past)."""
+    """An element of a page: its tag, attributes, parent and children (elements, and texts); a table's part's rows
+    past the first MAX_ROWS, passed over unread: their elements, each as written once (past)."""
 
     __slots__ = ("tag", "attrs", "parent", "children", "past")
 
@@ -444,15 +444,9 @@ def _all(element: Element, *tags: str) -> list[Element]:
     return found
 
 
-def _rows(table: Element) -> list[tuple[Element | None, Element]]:
-    """(its part, or None, and the row) of each of the table's own rows, in order."""
-    rows = []
-    for child in table.elements():
-        if child.tag == "tr":
-            rows.append((None, child))
-        elif child.tag in _PARTS[1:]:
-            rows += [(child, r) for r in child.elements() if r.tag == "tr"]
-    return rows
+def _rows(table: Element) -> list[tuple[Element, Element]]:
+    """(its part, and the row) of each of the table's own rows, in order: each is in a thead, a tbody or a tfoot."""
+    return [(part, r) for part in table.elements() if part.tag in _PARTS[1:] for r in part.elements() if r.tag == "tr"]
 
 
 def _cells(row: Element) -> list[Element]:
@@ -1006,7 +1000,7 @@ def _past(table: Element, declared: list, not_taken: dict):
     """The own look (style, attributes, tag) of the table's rows past each part's first MAX_ROWS, which its look is
     not read from: listed as one row's or cell's, unless the elements read say the same."""
     shown = {source for found in declared for _, source in found.values()}
-    later = [e for part in (table, *table.elements()) for e in part.past]
+    later = [e for part in table.elements() for e in part.past]
     for found in _cascade(later, [], {}, 0, not_taken):
         for _, source in found.values():
             if source not in shown:
@@ -1026,13 +1020,13 @@ def _cell_looks(table: Element, elements: list, declared: list, not_taken: dict)
     """The header's, the body's and the footer's cells: (their row, column, look) each, look {setting: (value,
     source)}. A value a table here cannot have is listed, not kept; so are the fonts named before the one taken."""
     at = {id(e): i for i, e in enumerate(elements)}
-    rows = [(part, row) for part, row in _rows(table) if part is None or part.tag != "tfoot"]
-    heads = [row for part, row in rows if part is not None and part.tag == "thead"]
+    rows = [(part, row) for part, row in _rows(table) if part.tag != "tfoot"]
+    heads = [row for part, row in rows if part.tag == "thead"]
     if not heads and rows and _cells(rows[0][1]) and all(c.tag == "th" for c in _cells(rows[0][1])):
         heads = [rows[0][1]]
     cells, count = {"header": [], "body": [], "footer": []}, Counter()
     for part, row in _rows(table):
-        scope = ("footer" if part is not None and part.tag == "tfoot" else
+        scope = ("footer" if part.tag == "tfoot" else
                  "header" if any(row is h for h in heads) else "body")
         for column, cell in enumerate(_cells(row)):
             found = _cell_look(_line(cell, at), at[id(table)], at[id(cell)], declared)
