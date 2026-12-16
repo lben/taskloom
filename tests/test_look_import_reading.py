@@ -977,6 +977,36 @@ def test_a_comment_ends_where_a_browser_ends_it(tmp_path, comment, where):
     assert found.settings == {"header": {"color": "#ffffff"}}
 
 
+def striped(comment: str) -> str:
+    """A page whose table's 14 rows are striped, with `comment` in row 12 and a fill in row 13, then a styled line."""
+    return page("th { color: #ffffff }\ntbody tr:nth-child(even) td { background-color: #eeeeee }",
+                table(rows=rows(14)).replace("<td>Team 12</td>", f"<td>Team 12{comment}</td>")
+                .replace("<td>Team 13</td>", FILL + "Team 13</td>")
+                + '<p style="color: #888888">Sent by the weekly report</p><!-- footer -->')
+
+
+def imported(tmp_path, name: str, content: str) -> tuple:
+    """What importing a page shows: its tables, and its first table's look import, or why it is refused."""
+    found = look_import.read(reference(tmp_path, name, content))
+    try:
+        return found.tables, look_import.look(found, 0)
+    except look_import.Refused as refused:
+        return found.tables, str(refused)
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("comment", ["<!-- </tbody> -->", "<!-- </table> -->", "<!-- <table> -->",
+                                     "<!-- <thead> -->", "<!-->", "<!-- old --!>"])
+def test_a_tables_tags_in_a_comment_past_the_10th_row_are_no_tags(tmp_path, comment):
+    """A table's or a part's tag in a comment, in a row past the 10th, is no tag, as a browser reads it: the import is
+    the same as with no comment (stripes taken, the fill after it listed, the styled line after the table not). Its
+    comment ends where a browser ends it, so a part's end after <!--> or "--!>" still ends the rows."""
+    without = imported(tmp_path, "without.html", striped(""))
+    assert without[1].settings == {"header": {"color": "#ffffff"}, "stripes": {"fill": "#eeeeee"}}
+    assert without[1].not_taken == {"background-color #ff0000 on a td": one_cell("background-color")}
+    assert imported(tmp_path, "with.html", striped(comment)) == without
+
+
 @pytest.mark.invariant("TS-12")
 def test_which_table_shows_a_first_rows_texts_as_a_page_shows_them_however_much_space_comes_first(tmp_path):
     """'Which table?' shows each table's first row's texts as a page shows them: &nbsp; and runs of spaces are one
