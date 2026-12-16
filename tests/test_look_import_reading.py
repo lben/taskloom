@@ -1007,6 +1007,33 @@ def test_a_tables_tags_in_a_comment_past_the_10th_row_are_no_tags(tmp_path, comm
     assert imported(tmp_path, "with.html", striped(comment)) == without
 
 
+LATE = '{}<td style="background-color: #00ff00">late</td>'  # (a tag, then a cell with a fill)
+SECOND_BODY = table(rows=rows(12), after="<tbody{}><tr><td>Team 13</td><td>130</td></tr></tbody>")
+OVERRIDDEN = "th { color: #ffffff }\ntbody { color: #0000ff !important }"
+SAME_AS = [  # (a page, and a page differing from it only in what a browser does not show)
+    ("a-comment-first-in-row-11.html",  # (right after its <tr>)
+     striped("").replace("<tr><td>Team 11</td>", "<tr><!-- </tbody> --><td>Team 11</td>"), striped("")),
+    ("an-exclamation-mark-then-a-comment.html", striped("! <!-- </tbody> -->"), striped("!")),
+    ("a-second-tbodys-style-overridden.html",  # (by its rule's !important)
+     page(OVERRIDDEN, SECOND_BODY.format(' style="color: #ff0000"')), page(OVERRIDDEN, SECOND_BODY.format(""))),
+    ("an-end-tag-running-on-past-tbody.html",  # (as the same tag renamed: so for each one below)
+     striped("").replace("</tbody>", LATE.format("</tbody<!-- x -->")),
+     striped("").replace("</tbody>", LATE.format("</tbodx<!-- x -->"))),
+    ("a-tag-running-on-past-tbody.html", striped("<tbody-x>"), striped("<tbodx-x>")),
+    ("a-tag-running-on-past-table.html", striped("<table-x>"), striped("<tablx-x>")),
+]
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("name, content, same_as", SAME_AS, ids=[case[0] for case in SAME_AS])
+def test_the_rows_past_the_10th_and_what_follows_import_as_a_browser_shows_them(tmp_path, name, content, same_as):
+    """The rows past a part's 10th, and the part after them, import as a browser shows them: the same as a page that
+    differs only in what a browser does not show. A comment holding a part's tag, first in a row or after a "!" that
+    starts none; a second tbody's style that its rule's !important overrides; a tag whose name runs on past a part's
+    or a table's (a browser ends a tag's name only at a space, "/" or ">"), the same as that tag renamed."""
+    assert imported(tmp_path, name, content) == imported(tmp_path, "same-as.html", same_as)
+
+
 @pytest.mark.invariant("TS-12")
 def test_which_table_shows_a_first_rows_texts_as_a_page_shows_them_however_much_space_comes_first(tmp_path):
     """'Which table?' shows each table's first row's texts as a page shows them: &nbsp; and runs of spaces are one
