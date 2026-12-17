@@ -200,17 +200,20 @@ def test_a_time_after_the_service_was_killed_is_missed_when_it_is_back_over_2_mi
 
 SHARED = [f"flow_{letter}" for letter in "abcdefghijklmnop"]  # (no digits: a flow's name in a message is never a count)
 TRIES = 3  # (whether two runs claim at the very same instant is chance: each try is another chance)
+# Here each run's program takes 8 s to load, not 4: the service must be killed while every one still loads, and on
+# Windows CI starting the sixteen and killing the service has taken 3.7 s from the first start.
+LOADS_FOR = 8
 
 
 def killed_while_they_load(env, folder: Path) -> tuple[dt.datetime, list[tuple[str, str]]]:
-    """In a Taskloom folder of its own (in `folder`), whose block file is slow to import (each run's program takes 4 s
-    to load): the SHARED flows run every minute, all due at the same time T a few seconds away; the service starts
-    each one's run at T and is killed while their programs load. T, and the runs that began (flow, status) once they
-    have all loaded."""
+    """In a Taskloom folder of its own (in `folder`), whose block file is slow to import (each run's program takes
+    LOADS_FOR s to load): the SHARED flows run every minute, all due at the same time T a few seconds away; the service
+    starts each one's run at T and is killed while their programs load. T, and the runs that began (flow, status) once
+    they have all loaded."""
     place = types.SimpleNamespace(root=folder, home=folder / "home")
     place.home.mkdir(parents=True)
     place.env = {**env.env, "TASKLOOM_HOME": str(place.home)}
-    write(place.home / "blocks" / "slow_load.py", SLOW_LOAD)
+    write(place.home / "blocks" / "slow_load.py", f"import time\n\ntime.sleep({LOADS_FOR})\n")
     starts = record_process_starts(place)
     flows = schedule(place.home, place.root, {name: flow_yaml(EVERY_MINUTE) for name in SHARED})
     due = next_time_in(place.home, 10)
@@ -219,8 +222,8 @@ def killed_while_they_load(env, folder: Path) -> tuple[dt.datetime, list[tuple[s
         loading = run_processes(starts, flows, due, until=due + dt.timedelta(seconds=3))
         assert set(loading) == set(SHARED), f"not every run for {due:%H:%M:%S} was started: {sorted(loading)}"
         end_service(place, service, killed=True)
-        assert time.time() < min(loading.values()) + 3, "killed too late: their programs may have loaded by then"
-        sleep_until(dt.datetime.fromtimestamp(max(loading.values())) + dt.timedelta(seconds=10))  # (all have loaded)
+        assert time.time() < min(loading.values()) + LOADS_FOR - 1, "killed too late: their programs may have loaded"
+        sleep_until(dt.datetime.fromtimestamp(max(loading.values())) + dt.timedelta(seconds=LOADS_FOR + 6))  # (loaded)
         return due, [(r["flow"], r["status"]) for r in history(place.home)]
     finally:
         stop_service(place, service)
