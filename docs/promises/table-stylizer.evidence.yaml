@@ -142,6 +142,23 @@ TS-11:
   not_green: >-
     Clicks and keys are sent offscreen as Qt sends them. More… sets each side's border, not the scope's border key
     for all four sides at once (every border look can still be made side by side).
+TS-12:
+  enforced: >-
+    look_import.read (taskloom/look_import.py) reads the picked file once: a .css, an .html in its own encoding, an
+    .eml's HTML part (_email_html), an Outlook .msg's HTML body or the HTML inside its RTF (_msg_html, rtf_to_html); a
+    linked or @imported stylesheet only from beside the file (_stylesheet, _at_rule), never over the network.
+    look_import.look takes the cascade of the chosen table's cells (_cascade, _cell_looks) into the block's look
+    settings, a font not on every PC as the first one that is (_family), and puts everything else in its not-taken
+    list with why (_not_looks); a file with nothing usable raises Refused, naming the file. In the editor, _import_line,
+    _import and _Import (taskloom/editor/stylizer.py) read it off the editor's thread, ask which table when there are
+    more, and set the look (never columns, rules or rows) as one step of Undo; _import_said and _imported show what
+    was taken and not taken. Tests: tests/test_table_stylizer_import.py (each kind of file, its encodings, the
+    network and folder limits, the refusals, Undo, a 20 MB file) and, in the Table look window,
+    test_import_from_a_file_takes_the_look_and_lists_what_applies_only_to_columns_as_not_taken
+    (tests/test_table_look.py).
+  not_green: >-
+    The files are made-up ones the tests write (the .msg by tests/table_stylizer_msg.py), not files saved by Outlook or
+    a web browser; the CSS read is the part a table's look can use, and the rest is listed, not proven exhaustive.
 TS-13:
   enforced: >-
     report._number (taskloom/report.py) works on Decimal(repr(value)), rounding half up or cutting in a local context
@@ -172,6 +189,51 @@ TS-14:
   not_green: >-
     At least one column stays shown through the editor and the run's failure, not Validate, which accepts every
     column hidden in a flow written by hand.
+TS-15:
+  enforced: >-
+    totals_texts (taskloom/blocks/stylizer.py) works out each totals cell from every row of the table (not only the
+    rows shown), on the values as their cells show them in exact decimals: _metric (Sum, Average, Median, Minimum,
+    Maximum, Range, the counts, Most common the first in the table, Standard deviation and Variance of a sample) and
+    _percentile (Excel's PERCENTILE.INC); _total_problems and _totals_problems make Validate refuse a cell typed by
+    hand that cannot run. styled_table and _totals_rows (taskloom/report.py) write the totals rows under the body in
+    their own scope (bold, a line above by default), no rule styling them, and the note saying the totals cover every
+    row. In the editor, _totals_box, _total_list, _total_bar and _total_cell (taskloom/editor/stylizer.py) set each
+    cell from the form or by a click on it in the sample. Tests: tests/test_table_stylizer_totals.py,
+    test_a_scale_does_not_style_the_totals_rows_nor_count_them (tests/test_table_stylizer_scales.py) and the totals
+    test in tests/test_table_stylizer_odd_numbers.py.
+  not_green: >-
+    Each metric is checked on the values the tests pick (Percentile at 0, 50, 90 and 100 against Excel's
+    PERCENTILE.INC worked out by hand, ties, empties, one value, no rows, 10,000 rows), not on every table.
+TS-16:
+  enforced: >-
+    A colour_scale rule's colours and places are checked by _scale_colours and _scale_problems
+    (taskloom/blocks/stylizer.py); scale_places, scale_points and scale_ends take the lowest, the median and the
+    highest of the numbers as shown (or the numbers typed), and blend gives each number's fill per RGB channel,
+    linear, rounded half up, the end's colour past a typed end; _scale_fills fills each body cell of the column (an
+    empty one none), in the rules' order, so a lower rule wins. In the editor, RuleEditor._scale_rows and
+    StylizerEditor._scale and _effect (taskloom/editor/stylizer.py) set the scale in the rules list and say its blend.
+    Tests: tests/test_table_stylizer_scales.py and the five colour-scale tests in
+    tests/test_table_stylizer_odd_numbers.py.
+  not_green: >-
+    The blend is checked on the numbers the tests pick (2 and 3 colours, typed and data ends, all equal, a halfway
+    channel, nan and inf), each fill worked out by hand, not on every number.
+TS-17:
+  enforced: >-
+    table_look and look_problems (taskloom/blocks/stylizer.py) read table-look.yaml in the Taskloom folder and refuse
+    a value TS-6 refuses, naming the setting and the file. The blocks that write tables (Send Email and HTML Template
+    in taskloom/blocks/reports.py, the Table Stylizer) name that reader and their table inputs (table_look,
+    table_inputs, may_give_table in taskloom/block.py), so flow.validate fails only a flow where a table may reach
+    one; report.html_table and styled_table use the look under a Stylizer's own settings, and cli._notify gives
+    mail.run_summary the look, or the built-in one when it is refused. In the editor, Settings' Table look row and
+    _edit_look (taskloom/editor/dialogs.py) open LookWindow and LookEditor (taskloom/editor/stylizer.py), whose OK
+    then Save write the file. Send to server…: send_look, look_state and LookSendDialog
+    (taskloom/editor/send_dialog.py) ask each SSH server over server_cards.where, look_status and send_look, answered
+    by taskloom look status and receive (cli.cmd_look_server). Tests: tests/test_table_look.py and
+    tests/test_table_look_send.py.
+  not_green: >-
+    Send to server is tested with the tests' SSH servers on Linux and macOS, not on Windows (skipped there, as the
+    cards' sending is), and an older Taskloom is a stand-in answering as 0.46.1 does. Each setting at each scope is
+    checked in the sample and in emails the tests send, not in a real mail program.
 # The checker of this feature: mutation testing of the functions the change touched, which are the scope in
 # table-stylizer.mutants.yaml. CI runs it in parts (parts: there), each a job of the mutation job, scored as one run in
 # the score job (.github/workflows/build.yml).

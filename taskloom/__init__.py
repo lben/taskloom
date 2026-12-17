@@ -1,6 +1,6 @@
 """Taskloom: build automations from connected blocks."""
 
-__version__ = "0.46.1"
+__version__ = "0.47.0"
 
 from .block import Block, fields, ports
 from .table import Table

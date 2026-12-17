@@ -344,6 +344,18 @@ class Block:
     counts_steps: bool = False
     # The verb of the question before it is run again by hand while it may already have happened (Run it again?).
     again_verb: str = "Run"
+    # Of a block writing tables in the Table look in Settings (Send Email, HTML Template, Table Stylizer): that look's
+    # reader, table_look(home), and its inputs a table comes in by. A ValueError of the reader (a value refused there)
+    # fails Validate of a run the block takes part in with a line into one of them that may bring a table
+    # (may_give_table).
+    table_look = None
+    table_inputs: tuple = ()
+
+    @classmethod
+    def may_give_table(cls, config: dict, output: str) -> bool:
+        """Whether its output `output`, with `config` (as block_config gives it), may be a table: True unless the block
+        knows it never is."""
+        return True
 
     def __init__(self, config: dict):
         self.config = SimpleNamespace(**config)

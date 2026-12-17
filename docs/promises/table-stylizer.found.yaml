@@ -146,9 +146,126 @@ found:
     found_by: mutation testing (a test written for a surviving mutant)
     fixed_in: ee7a7ba
     guarded_by: tests/test_table_stylizer_mut_m.py::test_on_an_8_px_grid_a_columns_outline_hugs_the_column_and_reaches_the_tables_own_edges
+  - what: "A totals row on a number column holding nan, inf or -inf failed the run with Python's raw InvalidOperation from its exact decimals (TS-15); now each total is worked out as DuckDB does (IEEE for Sum, Average, Range, Standard deviation and Variance; DuckDB's order, nan the greatest, for Minimum, Maximum, Median, Percentile and Most common) and shows nan, inf or -inf as the cells do, as decided on 2026-12-12."
+    found_by: the totals implementer
+    fixed_in: fb29127
+    guarded_by: tests/test_table_stylizer_odd_numbers.py::test_totals_of_a_column_holding_nan_or_infinity_are_worked_out_as_duckdb_does_and_shown_as_8a_shows_them
+  - what: "A colour scale silently left cells holding nan, inf or -inf with no fill (TS-16); now its ends and median come from the finite numbers, nan and inf take its highest colour and -inf its lowest, with typed ends too (tests/test_table_stylizer_odd_numbers.py::test_a_scale_gives_nan_and_infinity_the_colour_of_the_typed_end_the_rules_put_them_past guards those)."
+    found_by: the scales implementer
+    fixed_in: fb29127
+    guarded_by: tests/test_table_stylizer_odd_numbers.py::test_a_scale_from_the_data_takes_its_ends_from_the_finite_numbers_and_puts_nan_and_infinity_past_them
+  - what: "Validate took a colour scale holding a setting only other kinds use (a, sql or a fill, written by hand) and ignored it (TS-16); now it refuses it as an unknown setting, naming it."
+    found_by: the scales implementer
+    fixed_in: fb29127
+    guarded_by: tests/test_table_stylizer_odd_numbers.py::test_validate_refuses_a_scale_holding_a_setting_a_scale_does_not_use_as_an_unknown_setting
+  - what: "Validate took a colour scale of 2 colours holding a typed middle (mid), which such a scale has no use for (TS-16); now it refuses it, saying to take mid away or give the scale 3 colours."
+    found_by: the scales implementer
+    fixed_in: fb29127
+    guarded_by: tests/test_table_stylizer_odd_numbers.py::test_validate_refuses_a_scale_of_2_colours_holding_a_typed_middle
+  - what: "A rule switched to Colour scale in the form kept the other kind's settings (its values and its look), which a scale ignores and Validate now refuses (TS-16); now the rule keeps only its first column and gets Excel's three colours."
+    found_by: the gap test writer
+    fixed_in: fb29127
+    guarded_by: tests/test_table_stylizer_odd_numbers.py::test_a_rule_switched_to_a_colour_scale_in_the_form_keeps_only_what_a_scale_uses
+  - what: "A value Taskloom refuses in table-look.yaml failed Validate and the run of every flow with a Send Email or HTML Template, even one whose message holds no table and writes none (TS-17); now it fails Validate only where a Send Email, HTML Template or Table Stylizer may get a table by a line into its table input (a Python Code output set only to values written out in its code, as stores = 42, gives none), and only the runs that write a table."
+    found_by: the Table look implementer (in its report)
+    fixed_in: 47d58ef
+    guarded_by: tests/test_table_look.py::test_a_refused_value_in_the_look_file_leaves_send_email_and_html_template_without_a_table_working
+  - what: "With a Table look in Settings, every cell of a Send Email or HTML Template table had its whole style written inline, so an HTML Template's own <style> lost on what the look does not set (its td colour, under a look setting only the header row's fill) (TS-17); now the look writes on each cell only what it sets, and the template's rules style the rest, as with no look file."
+    found_by: the Table look implementer (in its report)
+    fixed_in: 47d58ef
+    guarded_by: tests/test_table_look.py::test_a_look_setting_only_the_header_fill_leaves_an_html_template_s_own_style_on_the_body_cells
+  - what: "flow.py imported the Table Stylizer's block module to read the Table look for Validate, reaching above its own layer of the architecture charter (TS-17); now each block that writes tables gives its look reader and table inputs as class settings (Block.table_look, Block.table_inputs), which flow.validate calls."
+    found_by: the charter test (tests/test_charter.py), in the Table look implementer's report
+    fixed_in: d24860d
+    guarded_by: tests/test_charter.py::test_code_uses_its_own_layer_and_the_layers_below_never_those_above
+  - what: "In the Table look window, OK pressed while a file was still being imported closed the window with the look as it was, dropping the import (TS-17); now OK waits, the window working, and keeps the imported look once it is taken."
+    found_by: the Send to server implementer
+    fixed_in: f23089c
+    guarded_by: tests/test_table_look_send.py::test_send_copies_the_look_to_the_ticked_servers_only_and_a_run_there_then_sends_the_same_email_as_here
+  - what: "Send to server… said Could not connect: Socket is closed for a server whose Taskloom is older than 0.47.0, which it shows as one to update first (TS-17), and the cards' Send said Sending to … failed: Socket is closed: when the PC got to send a command's input only after Taskloom on the server had refused the command and ended, ssh.run took the closed channel for a lost connection; now a command that ended before reading its input is said by its own answer, as when the input went first."
+    found_by: mutation testing (its run with no mutant)
+    fixed_in: 670ccc3
+    guarded_by: tests/test_server_credentials_from_a_pc.py::test_a_taskloom_that_ends_before_the_pc_sends_its_input_is_said_as_its_answer_not_as_a_lost_connection
+  - what: "Importing a look from a table with a header row and one body row, or none, failed in Properties and in the Table look window with Nothing imported from one-row.html: ValueError: max() iterable argument is empty (TS-12, TS-17); now it takes the whole table's and the header row's look, and the body's when it has a row, and lists the stripes as not taken (the table has one body row: stripes fill the second, fourth… rows), or the body and the stripes (the table has no body rows) (tests/test_table_stylizer_editor_8b.py::test_import_in_the_table_look_window_of_a_table_with_one_body_row_or_none_takes_what_it_has_and_lists_the_rest guards the window's)."
+    found_by: mutation testing (a test written for a surviving mutant)
+    fixed_in: cef9956 (its tests, failing before it, in ac008b6)
+    guarded_by: tests/test_table_stylizer_editor_8b.py::test_import_in_properties_of_a_table_with_one_body_row_or_none_takes_what_it_has_and_lists_the_rest
+  - what: "The import read the font shorthand and old HTML otherwise than a page shows them (TS-12): font: 12px Georgia listed font-family 12px Georgia rather than taking Georgia; a <font size> of +n, -n or past 7, or one that is no number, was dropped, unlisted; <table align=\"left\"> and align=\"right\" were dropped, unlisted; and <font align>, which browsers ignore, was taken as the body's alignment. Now the shorthand's family is read as a font-family is, <font size> is taken as browsers show it (1 to 7 are 10 to 48 px, +n and -n counted from 3, kept within 1 to 7) and one that is no number is listed, <table align> left or center is the table's position and right is listed (a table here is on the left or in the centre), and <font align> is ignored (tests/test_look_import_css.py::test_a_font_tag_s_size_is_taken_as_browsers_show_it, ::test_a_table_s_align_is_its_position_on_the_left_or_in_the_centre and ::test_a_font_tag_s_align_is_ignored_as_browsers_ignore_it guard the other three)."
+    found_by: mutation testing (a test written for a surviving mutant)
+    fixed_in: 837ff0e (its tests, failing before it, in d17ddb2)
+    guarded_by: tests/test_look_import_css.py::test_the_font_shorthand_s_family_is_read_as_a_font_family_is
+  - what: "In Table look > Send to server…, Enter closed the window without sending (TS-17), where in any dialog, and in the Credentials window's Send to server…, Enter presses the default button: Send was disabled while the servers were asked and the list of servers took no focus, so Cancel got the focus and became the default button. Now the list takes the focus and Send stays the default, so once the servers have answered Enter sends the look to the ticked ones and the window stays open; Tab to Cancel, then Enter, closes it, sending nothing."
+    found_by: mutation testing (a test written for a surviving mutant)
+    fixed_in: 0251998 (its test, failing before it, in a2fb939)
+    guarded_by: tests/test_table_stylizer_engine_8b.py::test_enter_sends_the_look_to_the_ticked_server_and_on_cancel_given_the_focus_by_tab_closes_the_window
+  - what: "The import missed eight things (TS-12): td:empty matched every cell, as the cells it read had no text, so its fill was taken as the body's and td:not(:empty)'s look was not; a fill, padding or border inside a cell (a span's) went unlisted; a .css's class-named columns and rows outvoted its plain th and td rules; a <link> with no href was listed with an empty name as not found; a rule with no selector was listed as hover; the footer's own look went unlisted; a .css rule naming an id alone went unlisted; and Which table? cut a row's text at 200 characters before reading &nbsp; and runs of spaces as one space, so a header after many of them lost its words. Now td:empty is read as on a page, each of the others is listed with why (not one of the looks a table here can have; a column's or one row's or cell's look is not guessed; it names no file; its rule has no selector, so it styles nothing; what an id alone styles is not guessed), and Which table? shows a row's text as a page does before cutting it (tests/test_look_import_reading.py::test_which_table_shows_a_first_rows_texts_as_a_page_shows_them_however_much_space_comes_first guards that)."
+    found_by: mutation testing (a test written for a surviving mutant)
+    fixed_in: e27d662 (its tests, failing before it, in c7e2cd8)
+    guarded_by: tests/test_look_import_reading.py::test_what_only_some_cells_the_inside_of_a_cell_the_footer_or_nothing_has_is_listed_not_taken
+  - what: "After an import in Properties, the OK under what it took stretched over its line (223 px of the line's 453, its own width 80 px), where the approved picture 8-import.png shows OK at its own width on the right of Undo (Ctrl+Z) puts the look back as it was. (TS-12); now the line ends in a stretch, as every line of the Stylizer does, and OK keeps its own width beside the note."
+    found_by: mutation testing (a test written for a surviving mutant)
+    fixed_in: ae26218 (its test, failing before it, in 7591e91)
+    guarded_by: tests/test_table_stylizer_editor_8b.py::test_the_ok_under_what_an_import_took_in_properties_is_at_its_own_width_beside_the_undo_note
+  - what: "A .css's rules were matched on a made-up table too small for them, with no empty cell and no body around it (TS-12): td:nth-child(3), tr:nth-child(5) td and td:empty matched nothing and were dropped, unlisted; td:first-child { text-align: left } outvoted the plain td rule's right, which was listed as a column's instead; and body { font-family: Georgia } was not taken, though a page shows it in every cell. A CSS size on a <font> (font { size: 3 }) also hid its <font size=\"big\"> from the list. Now the made-up table sits in a body, has at least 3 columns and 4 rows, as many more as the rules name by place (up to the 100th), and one empty plain cell, so those rules are listed as a column's or one row's or cell's, the plain td rule is the body's, body's font is the whole table's, and both sizes on the <font> are listed (tests/test_look_import_reading.py::test_a_tables_look_is_what_most_of_its_cells_have_and_the_rest_is_listed_with_why guards body's font)."
+    found_by: mutation testing (a test written for a surviving mutant)
+    fixed_in: d14014e (its tests, failing before it, in 4e35df3)
+    guarded_by: tests/test_look_import_reading.py::test_what_only_some_cells_the_inside_of_a_cell_the_footer_or_nothing_has_is_listed_not_taken
+  - what: "A .css's rules for cells or rows its made-up table has none of were still dropped, unlisted (TS-12): td:nth-child(101) and tr:nth-child(150) td, past the 100th column and row the table is made up to, and tr.sub td, whose row class above a cell went on the table, not on a row. Now such a rule is listed as a column's, or as one row's or cell's when it names a tr; a rule browsers pass over (its brackets do not close) or for something other than a cell or a row (p.note) stays unlisted, as before."
+    found_by: the reviewer (of d14014e's fix)
+    fixed_in: 7b49c18 (its tests, failing before it, in 1322188 and ca22c0a)
+    guarded_by: tests/test_look_import_reading.py::test_what_only_some_cells_the_inside_of_a_cell_the_footer_or_nothing_has_is_listed_not_taken
+  - what: "A .css rule for a list of selectors was read as one (TS-12): th, tr.total td took the header's bold and dropped the total row's, unlisted, and th, td:nth-child(101) the 101st column's. Now each selector of a list counts on its own: the header's bold is taken and the rest listed as one row's or cell's, or as a column's."
+    found_by: mutation testing (a test written for a surviving mutant of run 4)
+    fixed_in: 78082dc (its tests, failing before it, in 20c8534)
+    guarded_by: tests/test_look_import_reading.py::test_what_only_some_cells_the_inside_of_a_cell_the_footer_or_nothing_has_is_listed_not_taken
+  - what: "A .css rule naming its cells' column or row by place was taken as the body's look where it reached most cells of the made-up table, though on a real table it styles only some columns or rows (TS-12): td:nth-child(odd) { background-color: #f2f2f2 } as the body's fill, td:nth-child(-n+2) { text-align: right } as the body's alignment, tr:nth-child(odd) td { color: #ff0000 } as the body's colour. Now such a rule is listed as a column's, or as one row's or cell's when it names a row, never the body's look; a row's fill by place stays the stripes'."
+    found_by: mutation testing (a test written for a surviving mutant of run 4)
+    fixed_in: 78082dc (its tests, failing before it, in 20c8534)
+    guarded_by: tests/test_look_import_reading.py::test_what_only_some_cells_the_inside_of_a_cell_the_footer_or_nothing_has_is_listed_not_taken
+  - what: "TH and TD rules written in capitals did not reach the cells of a bigger table (css_inline misses TH past about 100 elements): a page's of 3 columns and 9 rows, one of 5 columns and 10 rows with its tags in capitals too, or a .css's made up for td:nth-child(30), so the import was refused, saying nothing in it is a look a table here can have (TS-12). Now tag names in rules are matched in small letters, so TH and TD rules reach a table of any size (tests/test_look_import_reading.py::test_what_only_some_cells_the_inside_of_a_cell_the_footer_or_nothing_has_is_listed_not_taken guards the .css's)."
+    found_by: mutation testing (a test written for a surviving mutant of run 4)
+    fixed_in: 78082dc (its tests, failing before it, in 20c8534)
+    guarded_by: tests/test_look_import_reading.py::test_a_tables_look_is_what_most_of_its_cells_have_and_the_rest_is_listed_with_why
+  - what: "A .css's td:nth-child(-n+3) alone, which covers all three columns of its made-up table, was listed as one row's or cell's look, where beside td:nth-child(5) it was a column's (TS-12). Now a rule naming columns by place is listed as a column's however many columns it covers, so it is set on the column."
+    found_by: mutation testing (a check by hand of 78082dc's mutants, before its run)
+    fixed_in: d28d611 (its test, failing before it, in b6d5d7f)
+    guarded_by: tests/test_look_import_reading.py::test_what_only_some_cells_the_inside_of_a_cell_the_footer_or_nothing_has_is_listed_not_taken
+  - what: "A .css rule ending with no tag for cells its made-up table has none of, as :nth-child(101) { color: #ff0000 }, was dropped, unlisted, where td:nth-child(101) is listed as a column's (TS-12). Now such a rule (:nth-child(101), tr:nth-child(150) > *) is listed as a column's, or as one row's or cell's when it names a row; an id alone keeps its own reason."
+    found_by: mutation testing (a test written for a surviving mutant of run 5)
+    fixed_in: 203e1ed (its test, failing before it, in df1eb43)
+    guarded_by: tests/test_look_import_reading.py::test_what_only_some_cells_the_inside_of_a_cell_the_footer_or_nothing_has_is_listed_not_taken
+  - what: "Of two .css rules by place that a real table may show on different columns or rows, td:nth-child(3) and td:last-child, or tr:nth-child(4) td and tr:last-child td, the one the other overrides on the made-up table (whose third column and fourth row are its last) was dropped, unlisted, in either order (TS-12). Now each is listed, as a column's, or as one row's or cell's when it names a row."
+    found_by: mutation testing (found while reading run 5's surviving mutants)
+    fixed_in: 203e1ed (its tests, failing before it, in 549f958)
+    guarded_by: tests/test_look_import_reading.py::test_what_only_some_cells_the_inside_of_a_cell_the_footer_or_nothing_has_is_listed_not_taken
+  - what: "The import dropped, unlisted, some of what a page styles its table with and does not take (TS-12): border-spacing and border-collapse: separate, -webkit-text-stroke, mso-border-alt, a <col>'s fill, body's word-spacing, a fill on a row past the first 10, and the words of a text-decoration past the line taken (line-through underline, underline dotted #ff0000, underline dotted). Now each is listed with why: not a look, classic Outlook does not show it, a column's, or one row's or cell's; only what Taskloom writes anyway (border-collapse: collapse, mso-line-height-rule: exactly, an underline's solid style) stays unlisted (tests/test_look_import_css.py::test_text_settings_are_taken_in_px_or_listed guards underline dotted and underline solid)."
+    found_by: the reviewer (at gate 7)
+    fixed_in: e59d215 and b98c011 (their tests, failing before them, in 43a4f30 and 590806a, which corrects 1f29b03's expectation that underline dotted lists nothing)
+    guarded_by: tests/test_look_import_reading.py::test_what_a_page_styles_its_table_with_and_is_not_taken_is_listed_never_dropped
+  - what: "B7's fix (e59d215) made the import read every start tag of a long table's rows past the 10th in one go, so importing a 20 MB reference held the editor up for 1.08 s on Linux and 1.42 s on Windows, past the bound of 1 s (TS-12): the editor's thread needs the GIL for each of its events, and the import's thread held it. Now the later rows are read 256K characters at a time, each chunk ending just past a \">\" or past the comment it ends in, with a 1 ms pause between: the editor's longest wait was 0.74 s on Linux and 0.53 s on Windows on CI (run 49763783914), and 0.12 s locally, where it was 0.42 s (tests/test_look_import_reading.py::test_the_rows_past_the_10th_are_read_a_chunk_at_a_time_as_if_at_once guards the chunks' edges: a comment a chunk's end cuts, a look just past one, a comment left open across one, a look in the second of three chunks)."
+    found_by: CI (full run 49739821527, at fbf3a41)
+    fixed_in: b808e10 (its chunk-edge tests in 8b90912)
+    guarded_by: tests/test_table_stylizer_import.py::test_a_20_mb_reference_is_imported_while_the_editor_keeps_working
+  - what: "Comments were not ended where a browser ends them (TS-12): <!--> and <!---> are empty comments, ended at once, and --!> ends a comment as --> does, but the import read each on to the next -->, so a look after one, as a fill on a later cell, was lost, unlisted: in a table's first rows, in its rows past the 10th, and where a chunk of those ends. Now a comment ends where the HTML standard's comment states end it, so that fill is listed, as with no comment."
+    found_by: the test writer (reading run 10's surviving mutants)
+    fixed_in: b1fdd98 (its tests, failing before it, in 0de8e02)
+    guarded_by: tests/test_look_import_reading.py::test_a_comment_ends_where_a_browser_ends_it
+  - what: "In a table's rows past the 10th, a part's or a table's tag inside a comment (<!-- </tbody> -->, <!-- </table> -->, <!-- <table> -->, <!-- <thead> -->) was read as a tag and ended those rows, or failed to (TS-12): the striped rows' fill was listed, the fill after the comment lost, the styled line after the table listed, or the header row's colour lost. Now those rows pass over comments, each ended as a browser ends it, so the import is the same as with no comment."
+    found_by: the implementer (while fixing B9)
+    fixed_in: fd0b373 (its tests, failing before it, in 43e3484)
+    guarded_by: tests/test_look_import_reading.py::test_a_tables_tags_in_a_comment_past_the_10th_row_are_no_tags
+  - what: "In a table's rows past the 10th, a tag whose name runs on past a part's or a table's, with no space, \"/\" or \">\" between, was read as that part's or table's tag, its name taken to end at a word's end (TS-12): </tbody<!-- x --> lost the fill after it, <tbody-x> lost the next row's fill, and <table-x> listed the styled line after the table. A browser ends a tag's name only at a space, \"/\" or \">\", so none of them is a part's or a table's tag. Now those rows end a part's or a table's name as every other tag's is ended, and each is read as the same tag renamed."
+    found_by: "the integrator (while explaining run 11's likely survivors: _past_rows 34)"
+    fixed_in: 6c0137b (its tests, failing before it, in c6553fe)
+    guarded_by: tests/test_look_import_reading.py::test_the_rows_past_the_10th_and_what_follows_import_as_a_browser_shows_them
+  - what: "A cell written with no <tr> (in a tbody, in a table with no tbody, or right after a </tbody>; in the first 10 rows or past them) was dropped, neither taken nor listed, so its fill was lost (TS-12). A browser puts it in the row it implies, and in the tbody it implies when none is open (HTML's \"in table\" and \"in table body\" modes). Now a row or a cell written in a table itself is read in an implied tbody, and a cell with no row in an implied tr; implied rows count towards the 10, so the import is the same as with them written."
+    found_by: "the integrator (while explaining _past_rows 34)"
+    fixed_in: b67fa82 (its tests, failing before it, in c0471db)
+    guarded_by: tests/test_look_import_reading.py::test_a_cell_with_no_row_is_read_in_the_row_a_browser_implies
 lighter:
   - "Nobody opens real Outlook before the release: what the email shows there rests on caniemail's published tables for classic Outlook and Outlook.com, and dashed, dotted and double borders have no entry there."
   - "The sample is read as pixels, offscreen, as Qt draws it on the test's system; what it cannot show (mso-line-height-rule, the tr, th and td tags, cellpadding) is checked in the HTML only."
   - "Clicks, keys and wheel turns on the sample are sent offscreen as the system sends them; a real mouse and keyboard were not used."
   - "Validate is tried with each value on its lists and some values off them; no check tries every value a flow file could hold."
-  - "A setting read from a reference (TS-6) comes with release 8b's import (TS-12); none is tried in 8a."
+  - "The import (TS-12) is tried on references made up for the tests: pages, stylesheets, .eml files and .msg files whose RTF tests/table_stylizer_msg.py writes; no email saved by real Outlook is read."
+  - "Send to server… (TS-17) is tried against the tests' own SSH servers on this computer (tests/sshserver.py) running this Taskloom, never a real server."

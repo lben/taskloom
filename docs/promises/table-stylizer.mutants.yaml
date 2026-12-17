@@ -1,40 +1,147 @@
-# Mutation testing of the Table Stylizer (read by packaging/mutants.py --explained). scope: what the bugs are planted
-# in, the functions the change touched (the block, its Validate and its run, blocks/stylizer.py; its styled table and
-# number and date formats, report.py; the conditions it shares with Check Table, check_table.py; its form, sample and
-# clicks in Properties, editor/stylizer.py, panels.py and window.py), in groups: each group's bugs run the tests that
-# can see them (each line of tests: is one pytest run, a file with -k words or without). The functions that are new or
-# mostly rewritten are tested whole, the form's too: each of its boxes is wired to a setting. A function in which the
-# change touched a line or two, among much that was there before, is under not_tested: its bugs are planted and
-# counted, not run, and its reason names the tests that fail when the changed lines are taken out by hand, or says
-# that none does. The change's other lines are not functions of their own, so nothing is planted in them: the block's
-# tables of what Validate allows and of the rules' SQL lines (_BORDER, _NUMBER, _LOOK, _LEVELS, _COLUMN, _LINES,
-# _RULE, _CHANGES, DATES, _TYPED_FONT: their lambdas are not functions mutmut plants in) and its config;
-# report.py's TABLE_LOOK, FONTS, SIDES, LINES, NBSP, MARKS, RED_NEGATIVE, _MONTHS, _DAYS, DATE_CODES, DATE_FORMATS,
-# NUMBER_SPEC and PERCENT; check_table.RESULTS and Check Table's outputs; the form's constants (SAMPLE_ROWS,
-# EMAIL_WIDTH, NO_RUN, NOT_RIGHT, OTHER_ROWS, NOT_HERE, INPUTS, SWATCHES, KINDS, FORMATS, BORDERS, CASES, LINE_NAMES,
-# SCOPES, OUTLINE); fields.Field.own_panel; canvas.BLOCK_ICONS, registry.BUILTIN_MODULES and the imports. ports.Table's
-# __init__ (an output's columns known before the block runs) is a method of a class inside a class, where mutmut
-# plants nothing: test_before_the_first_run_a_block_that_knows_its_columns_gives_the_samples_header_row reads it;
-# so are fields.Int's and fields.Float's coerce (a placeholder refused in a setting that takes none, by
-# _placeholders_in, tested whole): test_validate_refuses_a_placeholder_in_only_the_first_n_rows_which_takes_none reads
-# them.
-# Four functions are left out: Qt calls them with a signal's value they do not take, which mutmut's wrapper of a
+# Mutation testing of the Table Stylizer, 8a (0.46) and 8b (0.47.0) (read by packaging/mutants.py --explained). scope:
+# what the bugs are planted in, the functions the changes touched (the block, its Validate and its run, its totals rows
+# and colour scales and the Table look's reading and checking, blocks/stylizer.py; its styled table, its number and
+# date formats and every other table Taskloom writes, report.py; the conditions it shares with Check Table,
+# check_table.py; its form, sample and clicks in Properties, the import of a look and the Table look window,
+# editor/stylizer.py, panels.py and window.py; the import's reading of .css, .html, .eml and .msg files, rtf_to_html
+# among them, look_import.py; which blocks may write a table, block.py, blocks/logic.py and blocks/reports.py; Send to
+# server… and `taskloom look status` and `receive`, editor/send_dialog.py, server_cards.py and cli.py), in groups: each
+# group's bugs run the tests that can see them (each line of tests: is one pytest run, a file with -k words or
+# without). The functions that are new or mostly rewritten are tested whole, the form's too: each of its boxes is
+# wired to a setting. A function in which a change touched a line or two, among much that was there before, is under
+# not_tested: its bugs are planted and counted, not run, and its reason names the tests that fail when the changed
+# lines are taken out by hand, or says that none does. The changes' other lines are not functions of their own, so
+# nothing is planted in them: the block's tables of what Validate allows and of the rules' SQL lines (_BORDER,
+# _NUMBER, _LOOK, _LEVELS, _COLUMN, _LINES, _RULE, _CHANGES, DATES, _TYPED_FONT, _NEEDS, _SCALE_KEYS, _TOTAL: their
+# lambdas are not functions mutmut plants in), its config, LOOK_FILE, LOOK_SCOPES, SCALE, EXCEL_SCALE, SCALE_PLACES,
+# METRICS, ALL_METRICS and COUNTS; report.py's TABLE_LOOK, FONTS, SIDES, LINES, NBSP, MARKS, RED_NEGATIVE, _MONTHS,
+# _DAYS, DATE_CODES, DATE_FORMATS, NUMBER_SPEC, PERCENT and _WRITES; check_table.RESULTS and Check Table's outputs; the
+# form's constants (SAMPLE_ROWS, EMAIL_WIDTH, NO_RUN, NOT_RIGHT, OTHER_ROWS, NOT_HERE, INPUTS, SWATCHES, KINDS, FORMATS,
+# BORDERS, CASES, LINE_NAMES, SCOPES, OUTLINE, SCALE_NAMES, PLACES, TYPED, NOTHING, TOTAL_NAMES, PERCENTILE,
+# LOOK_SCOPES, LOOK_NOTE, SAMPLE_NOTE, MADE_UP); look_import.py's tables of what a look file may hold and why a style
+# is not taken (SCOPES, KINDS, OUTLOOK, the _RTF, _CSS and _FONT ones and the rest of its 51 names); send_dialog.py's
+# states (SAME, DIFFERENT, NOT_SENT, COULD_NOT, OLDER, LOOK_SINCE, LOOK_INTRO, LOOK_NOTE); server_cards' COMMAND and
+# FOLDER; the blocks' table_look and table_inputs; fields.Field.own_panel; canvas.BLOCK_ICONS,
+# registry.BUILTIN_MODULES and the imports. ports.Table's __init__ (an output's columns known before the block runs)
+# is a method of a class inside a class, where mutmut plants nothing:
+# test_before_the_first_run_a_block_that_knows_its_columns_gives_the_samples_header_row reads it; so are fields.Int's
+# and fields.Float's coerce (a placeholder refused in a setting that takes none, by _placeholders_in, tested whole):
+# test_validate_refuses_a_placeholder_in_only_the_first_n_rows_which_takes_none reads them. Six of 8b's functions are
+# not listed, as mutmut finds nothing to change in them: look_import.Element.elements and LookWindow.look (one
+# comprehension each), _outcome (the work's result, or the error it raised), _Import._show (one call),
+# LookEditor.cards (only its docstring) and LookEditor._scopes (one name).
+# Twelve functions are left out: Qt calls them with a signal's value they do not take, which mutmut's wrapper of a
 # function it plants in would pass on, so they would fail with no bug planted. StylizerEditor._add_rule (Add rule…'s
 # clicked) runs in test_the_users_example_set_up_through_the_form_gives_the_examples_settings_and_email and
 # test_each_change_in_the_form_is_one_step_of_undo_and_redo; StylizerEditor._remove_rule (Remove's clicked) in
 # test_a_rule_naming_a_column_the_table_lacks_shows_in_the_form_the_run_names_it_and_removed_there_the_flow_runs;
-# RuleEditor._edit_sql (Edit SQL's clicked) in test_edit_sql_switches_to_write_the_condition_yourself_with_the_line_ready_to_edit;
-# Sample._go_back (the sample's scroll bars' rangeChanged) in
-# test_a_click_after_scrolling_the_sample_sideways_selects_the_column_under_it.
+# RuleEditor._edit_sql (Edit SQL's clicked; 8b changed its one line to _of_kind) in
+# test_edit_sql_switches_to_write_the_condition_yourself_with_the_line_ready_to_edit; Sample._go_back (the sample's
+# scroll bars' rangeChanged) in test_a_click_after_scrolling_the_sample_sideways_selects_the_column_under_it.
+# 8b's: StylizerEditor._import (Import look from file…'s clicked) in the tests of tests/test_table_stylizer_import.py
+# that import in Properties, e.g. test_an_html_reference_gives_its_look_and_lists_what_it_did_not_take;
+# StylizerEditor._imported_seen (the OK under what an import took, clicked) in none: no test presses it;
+# StylizerEditor._remove_total (Remove the last's clicked) in
+# test_totals_rows_are_added_and_each_cell_set_in_the_form_and_the_sample_shows_them;
+# LookEditor._import, LookEditor._reset and LookEditor._send_to_server (the Table look window's Import from a file…,
+# Reset to Taskloom's look and Send to server…, clicked) in
+# test_import_from_a_file_takes_the_look_and_lists_what_applies_only_to_columns_as_not_taken,
+# test_reset_to_taskloom_s_look_then_ok_puts_taskloom_s_own_look_back and the tests of tests/test_table_look_send.py,
+# e.g. test_each_server_shows_the_state_of_its_table_look_and_one_with_an_older_taskloom_cannot_be_ticked;
+# LookSendDialog._send (Send's clicked) in
+# test_send_copies_the_look_to_the_ticked_servers_only_and_a_run_there_then_sends_the_same_email_as_here;
+# SettingsDialog._edit_look (Settings' Table look: Edit…, clicked) in
+# test_settings_has_a_table_look_row_under_theme_whose_edit_opens_the_table_look_window and every test that opens the
+# Table look window.
+# Mutation testing's copy of the project holds the package, tests/ and docs/ only, with a pyproject.toml of its own,
+# so test_the_packaged_editor_carries_the_licences_of_olefile_and_compressed_rtf, which runs packaging/build.py, is
+# not run here: no bug planted can change what it checks (build.py takes only the package's version from it). Nor is
+# test_a_20_mb_reference_is_imported_while_the_editor_keeps_working, which every test job runs: its bounds are times
+# (the editor's longest wait under 1 s; 0.41 s and 0.44 s in the test jobs on Linux and Windows), and here the tests
+# run 4 at once on 4 processors, which takes the wait past 1 s with no bug planted (run 48981439800: 13 of its 40
+# parts stopped there). _past_rows and _later, and the lines of _tree that call them, are tested here by tests of no
+# time bound, or of a loose one:
+# test_a_tables_rows_past_its_first_ten_are_passed_over_and_what_follows_the_table_is_read, and
+# tests/test_look_import_reading.py's test_a_comment_ends_where_a_browser_ends_it,
+# test_a_tables_tags_in_a_comment_past_the_10th_row_are_no_tags,
+# test_the_rows_past_the_10th_and_what_follows_import_as_a_browser_shows_them,
+# test_a_cell_with_no_row_is_read_in_the_row_a_browser_implies and, as b808e10 has _later read those rows a chunk at a
+# time with a millisecond's pause between chunks (for the editor's thread),
+# test_the_rows_past_the_10th_are_read_a_chunk_at_a_time_as_if_at_once and
+# test_rows_of_2_mb_past_the_10th_are_read_within_2_seconds (2 s for 2 MB). Only the editor's wait while they are read
+# is not tested here: the mutants that change that alone are explained below.
 # The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants it explains) or
 # one by one (mutant name: why it changes nothing a user could notice). Only those no user could notice are explained:
-# the others stay without a reason until a test catches them.
+# the others stay without a reason until a test catches them. The kinds' mutants in functions 8b changed are named as
+# mutmut numbers them in 8b's code: each matched by the lines its change takes out and puts in, 38 of them renumbered
+# (header_page's 16 and 22 and Sample._outlined's 115 matched by hand, as 8b changed their lines: the look passed on,
+# the totals rows); the line numbers in the whys are 8a's. The kinds of 8b's own survivors (run 48999575185 at 8a6354d)
+# are named as mutmut numbers the code after the fixes they led to (cef9956, 837ff0e, e27d662, 0251998, ae26218),
+# matched the same way, 33 of them renumbered (by hand: _stylesheet's 13 and 34, _made_up's 80, 88, 98 and 114, read's
+# 27 to 29, as those fixes changed their lines); the line numbers in their whys are those their explainers read, but
+# look_import.py's, which are d33aca1's (see the end of this note). Of 8a6354d's, _presentational's 32 and 34 and
+# _imported's 53 are gone (their lines taken out), _made_up's 81 is 80's (the plain cells are one list), and _made_up's
+# 78, 79, 85, 92, 111 and 113 are left without a reason: their why, that _probe writes no text, is no longer true
+# (e27d662 writes an x for one, for :empty). After d14014e and 7b49c18 (the made-up table's size, its empty cell and
+# body, _unmatched), the import's names, 2719d26's with them, are matched again the same way: 24 renumbered (by hand:
+# _made_up's 81, 94, 105, 111, 123, 125 and 126 and read's 30 to 32, as those commits changed their lines), and
+# _made_up's 85 and 97 (the plain cells' class, the plain rows' tag) dropped: the empty cell is a plain one found by its
+# class and tag, so with them no cell is empty and td:empty is listed as a column's. After 78082dc (a .css's selectors
+# each on its own, by place), 50e0446's with them, 12 are renumbered (_matched's, _cascade's and look's, the same change
+# on the same line), and _scope's 27 (< as <=) is dropped: a value said by place in every column is not counted, so it
+# is listed, and <= lists it as a column's in place of one cell's. After 203e1ed, look's 139 to 146 are 141 to 148 (the
+# same change on the same line). After e59d215 and b98c011 (what is not taken listed, never dropped: _not_looks,
+# _unmatched, look and _tree changed; _past, _later and _attributes new), matched against run 7's missed list (at
+# 7531a8d), _tree's 115, 117 and 118 are 113, 115 and 116 and look's 141 to 148 are 150 to 157 (the same change on the
+# same line); none is gone. After b808e10, b1fdd98 and fd0b373 (_later reading a chunk at a time, comments ended where a
+# browser ends them, _past_rows passing over comments), matched against 3d592ea's code, the import's 106 names are all
+# kept, none renumbered: only _later and _past_rows changed, and none of the names is theirs. Of run 10's 23 survivors
+# with no reason (at 8b90912, all in _later), b49db48's tests kill 11 and b1fdd98 took out the lines of 8; the lines of
+# 3, 13, 15 and 16 remain, with the same numbers today. Of today's _later and _past_rows, those that change nothing a
+# user could notice, or only the editor's wait (not tested here, above), are explained below: _later's 3, 15, 16 and 43
+# and _past_rows' 8, 11, 12, 29, 35 and 36. _later's 13 was left without a reason: it reads on to the first ">" after
+# the rows' end, so a part's start tag there, such as <tbody style="…">, is read as a passed-over row's element too, and
+# its look is listed when a rule with !important hides it on the part itself. c6553fe's
+# test_the_rows_past_the_10th_and_what_follows_import_as_a_browser_shows_them catches it, and _past_rows' 9 and 21 to 28
+# (a comment first in row 11; one after a "!" that starts none); its cases of a tag whose name runs on past a part's or
+# a table's guard B11 (found explaining 34), fixed in 6c0137b, which changed _PART_TAG's line alone (316, cited by no
+# why): no name moved and no line. _past_rows' 34 (first = bang - 2) was left without a reason: the plain scan then
+# stops one character early, so a part's tag whose ">" is right before the first comment, as in "</tbody><!-- x -->", is
+# not found there (its name's end not seen), nor by the scan for comments, which starts at that ">": the rows run on to
+# the next part's or table's tag, and a row after them holding a table is passed over, so the page's tables are listed
+# otherwise. c0471db's case of that page (a-comment-right-after-the-tbody) catches it; explaining it found B12 (a cell
+# written with no row, dropped). After b67fa82, B12's fix (_opening puts a row or a cell written in a table itself in
+# the tbody a browser implies, _tree a cell with no row in the row it implies), matched against 6c0137b's code, _tree's
+# 113, 115 and 116 are 125, 127 and 128 (the same change on the same line) and the other names are kept. Of the 38
+# mutants new in _tree and _opening (23 and 15; the 11 of _tree's old row test's line are gone, none named here), none
+# is given a reason, as an input tells each apart: by reading, all but one change what c0471db's
+# test_a_cell_with_no_row_is_read_in_the_row_a_browser_implies or older tests import, or stop the import with an error.
+# _tree's 77 (_PARTS[2:], the thead left out) changes only a thead with a cell written with no <tr>, or with more than
+# 10 rows, which no test has: those cells would be in no row, so "Which table?" would show the body's first row's texts,
+# and those rows past the 10th would be read. Run 11 (49864571894, at f99f79d, which adds a case for _tree's 77) left 10
+# mutants with no reason. _rows' 3, 4 and 5 were in its branch for a row with no part, which B12's fix left unreachable:
+# d33aca1 took it out, with _cell_looks' checks for no part and _past's reading of a table's own past (a table has
+# none). _later's 13 and _past_rows' 9, 26 and 27 were not caught by c6553fe's cases after all: the one for _later's 13
+# ends the rows at a </tbody>, an end tag, so nothing past them is read, and those for the others hold a </tbody> in the
+# comment, which since b67fa82 gives the same import when read early. 4bc90df's cases catch them, by reading, as they do
+# _past_rows' 3 and 5 (a comment before the table) and _tree's 88 (a stray </thead> between row 12's look and row 13's).
+# After d33aca1, matched against b67fa82's code, _cell_looks' 103 is 97 (the same change on the same line) and the other
+# names are kept. Of the 23 mutants new in _rows, _cell_looks and _past (5, 17 and 1; the 36 of their old lines are
+# gone, none named here), none is given a reason: as every row is in a part, each changes what is imported just as the
+# old line's same mutant did, and run 11 caught each of those (but _rows' 3 to 5, gone). The look_import.py line numbers
+# in the whys are now all d33aca1's, each found by diff from the code its explainer read.
 # parts: the CI jobs its mutants run in at once, each job every Nth mutant (packaging/mutants.py --part K/N), the parts
-# scored as one run in one job. It has not run whole yet: 20 is set from its size, about 5,850 mutants run (6,420
-# planted, 570 of them in the functions under not_tested), 4,370 of them in the form, whose tests go through the
-# editor, at about 48 s of a worker's time each, as in reliable-io's first full run: about 58 minutes a part on 4
-# workers, and 20 for the setup and the runs with no mutant; to be set again from the first full run's minutes.
-parts: 20
+# scored as one run in one job. With 8b, 15,589 mutants are planted, 3,057 in the functions under not_tested: 12,532
+# run, 6,630 in 8a's groups and 5,902 in 8b's (3,365 of them the import's). Run 6 (8a alone: 6,293 mutants, 20 parts)
+# measured, per part, about 2 minutes of setup, 15 (a fast runner) to 28 (a slow one) for the runs with no mutant, and
+# 16 to 33 s of a part's time per mutant: parts took 102 to 204 minutes, all 20 at once. A part runs every test line of
+# every group once with no mutant first, whatever its share of the mutants, so 8b's test lines add about 7 to 12
+# minutes to that: about 24 to 41 minutes a part before its first mutant. So no part can be held to about 50 minutes:
+# that leaves 26 to 9 minutes for its mutants, or 125 to 730 parts, at most 20 of the account's jobs running at once,
+# each paying those 24 to 41 minutes again. 40 parts: about 300 mutants each, 1 h 45 (fast) to 3 h 25 (slow) a part,
+# well under the job's 330-minute limit (20 parts would take a slow part past it); run as two waves of 20, about 5.5 to
+# 6.5 hours in all. To be set again from this run's minutes.
+parts: 40
 scope:
   mutate:
     # Validate: each setting checked against its fixed list, each rule against its kind (TS-7, TS-9, TS-13, TS-14).
@@ -70,6 +177,9 @@ scope:
         - tests/test_table_stylizer_mut_g.py -k validate
         - tests/test_table_stylizer_mut_i.py -k validate
         - tests/test_table_stylizer_mut_k.py -k validate_refuses
+        - tests/test_table_stylizer_totals.py
+        - tests/test_table_stylizer_scales.py
+        - tests/test_table_stylizer_odd_numbers.py
     # The rules: the cells each one meets, worked out by DuckDB with Check Table's conditions, and its builders of
     # the missing, one of and range lines, which Check Table's own checks use too (TS-3, TS-9, TS-13).
     - mutate:
@@ -92,15 +202,20 @@ scope:
         - tests/test_table_stylizer_mut_g.py -k "duckdb_cannot or file_row_number"
         - tests/test_table_stylizer_editor.py -k dragging
         - tests/test_table_stylizer_mut_i.py -k check_table_line_in_capitals
-    # The run and the styled table: the columns shown, each cell's style inline over Taskloom's look (TS-1, TS-2,
-    # TS-5 to TS-8, TS-10, TS-14).
+        - tests/test_table_stylizer_scales.py
+        - tests/test_table_stylizer_odd_numbers.py
+        - tests/test_table_stylizer_totals.py
+    # The run and the styled table: the columns shown, each cell's style inline over the Table look in Settings and
+    # Taskloom's look, the totals rows and the scales' fills in it (TS-1, TS-2, TS-5 to TS-8, TS-10, TS-14 to TS-17).
     - mutate:
         - taskloom/blocks/stylizer.py _in_table
         - taskloom/blocks/stylizer.py _shown
         - taskloom/blocks/stylizer.py TableStylizer.run
         - taskloom/report.py _content
+        - taskloom/report.py _cased
         - taskloom/report.py _border_css
         - taskloom/report.py _style
+        - taskloom/report.py _css
         - taskloom/report.py _drawn
         - taskloom/report.py styled_table
         - taskloom/report.py _header_part
@@ -112,6 +227,11 @@ scope:
         - tests/test_table_stylizer_rules.py -k "maintainers_example or whole_row_rule"
         - tests/test_table_stylizer_mut_g.py -k "html_writes or lines_between or outside_only or stripes or lacks or file_row_number"
         - tests/test_table_stylizer_numbers.py -k "red_when_ticked or nor_red"
+        - tests/test_table_stylizer_totals.py
+        - tests/test_table_stylizer_scales.py
+        - tests/test_table_stylizer_odd_numbers.py
+        - tests/test_table_look.py
+        - tests/test_table_stylizer_engine_8b.py -k "a_run_says or outside_border"
     # Number and date formats: a cell's text, and the number it shows, which the rules test (TS-13).
     - mutate:
         - taskloom/report.py _hour
@@ -133,8 +253,9 @@ scope:
         - tests/test_table_stylizer_rules.py -k each_cell_of_the_example
         - tests/test_table_stylizer_mut_g.py -k "no_format or each_format"
         - tests/test_table_stylizer_mut_i.py -k custom_format
-    # The form in Properties: Table settings, the header row and the Rows group, each change one step of Undo, and the
-    # settings as Validate reads them; each row's card (TS-2, TS-4, TS-8, TS-10, TS-14).
+    # The form in Properties: Table settings (over the Table look in Settings), the header row and the Rows group,
+    # each change one step of Undo, and the settings as Validate reads them; each row's card; the same boxes in the
+    # Table look window (TS-2, TS-4, TS-8, TS-10, TS-12, TS-14, TS-15, TS-17).
     - mutate:
         - taskloom/editor/stylizer.py _swatch
         - taskloom/editor/stylizer.py colour_button
@@ -175,6 +296,10 @@ scope:
         - tests/test_table_stylizer_mut_j.py
         - tests/test_table_stylizer_mut_k.py -k "names_the_colour or no_colour or no_fill"
         - tests/test_table_stylizer_mut_l.py -k as_the_email
+        - tests/test_table_stylizer_totals.py
+        - tests/test_table_stylizer_import.py -k "second_import or one_undo"
+        - tests/test_table_look.py
+        - tests/test_table_stylizer_editor_8b.py -k "leaves_unset or typed_by_hand or says_which_file_it_imports or ok_under or wraps_in_properties"
     # The Columns list: header texts, order, show, More… for a column (TS-2, TS-10, TS-13).
     - mutate:
         - taskloom/editor/stylizer.py StylizerEditor._listed
@@ -190,7 +315,7 @@ scope:
         - tests/test_table_stylizer_mut_e.py
         - tests/test_table_stylizer_mut_h.py -k columns_list
     # The Rules list and the open rule's editor: its sentence, its Check Table line, its kind and values, dragging
-    # (TS-3, TS-9).
+    # (TS-3, TS-9, TS-16).
     - mutate:
         - taskloom/editor/stylizer.py value_text
         - taskloom/editor/stylizer.py sentence
@@ -224,8 +349,11 @@ scope:
         - tests/test_table_stylizer_clicks.py -k ampersand
         - tests/test_table_stylizer_mut_k.py -k "is_one_of or rules_fill"
         - tests/test_table_stylizer_mut_m.py -k "rules_editor or rules_note or naming_no_column"
-    # The sample: the email's page of the first rows of the last run, or its header row before one (TS-4, TS-5,
-    # TS-8, TS-14).
+        - tests/test_table_stylizer_scales.py
+        - tests/test_table_stylizer_odd_numbers.py
+        - tests/test_table_stylizer_editor_8b.py -k "a_scale_before_a_run or a_scale_after_a_run"
+    # The sample: the email's page of the first rows of the last run, or its header row before one, over the Table
+    # look in Settings, with the totals rows of every row (TS-4, TS-5, TS-8, TS-14 to TS-17).
     - mutate:
         - taskloom/editor/stylizer.py _for_table
         - taskloom/editor/stylizer.py _refused
@@ -247,11 +375,16 @@ scope:
         - tests/test_table_stylizer_mut_f.py
         - tests/test_table_stylizer_mut_i.py -k subquery
         - tests/test_table_stylizer_mut_m.py -k line_above_the_sample
-    # Clicks on the sample: the columns selected, the style bar, More… and the right-click menu (TS-11, with TS-2,
-    # TS-3, TS-13, TS-14 as clicks reach them).
+        - tests/test_table_stylizer_totals.py
+        - tests/test_table_stylizer_scales.py
+        - tests/test_table_look.py
+        - tests/test_table_stylizer_editor_8b.py -k "leaves_unset or typed_by_hand or a_scale_after_a_run"
+    # Clicks on the sample: the columns selected, the style bar, More… and the right-click menu; a totals cell, and in
+    # the Table look window the header row or the body (TS-11, with TS-2, TS-3, TS-13 to TS-15, TS-17 as clicks reach
+    # them).
     - mutate:
         - taskloom/editor/stylizer.py _align_icon
-        - taskloom/editor/stylizer.py Sample.column_at
+        - taskloom/editor/stylizer.py Sample.cell_at
         - taskloom/editor/stylizer.py Sample.mousePressEvent
         - taskloom/editor/stylizer.py Sample.mouseDoubleClickEvent
         - taskloom/editor/stylizer.py Sample.contextMenuEvent
@@ -290,6 +423,196 @@ scope:
         - tests/test_table_stylizer_mut_k.py -k bars_fill
         - tests/test_table_stylizer_mut_l.py -k style_bar
         - tests/test_table_stylizer_mut_m.py -k outline_hugs
+        - tests/test_table_stylizer_totals.py
+        - tests/test_table_look.py
+        - tests/test_table_stylizer_editor_8b.py -k "totals_rows_form or totals_rows_outline or picked_in_the_scope_box or written_by_hand"
+    # Totals rows: each metric worked out on the values shown, in each column's format, their look and line, set up in
+    # the form and on the sample (TS-15, with the nan and inf of fb29127).
+    - mutate:
+        - taskloom/blocks/stylizer.py worked_out_column
+        - taskloom/blocks/stylizer.py column_kind
+        - taskloom/blocks/stylizer.py _total_problems
+        - taskloom/blocks/stylizer.py _totals_problems
+        - taskloom/blocks/stylizer.py _order
+        - taskloom/blocks/stylizer.py _percentile
+        - taskloom/blocks/stylizer.py _metric
+        - taskloom/blocks/stylizer.py _as_shown
+        - taskloom/blocks/stylizer.py totals_texts
+        - taskloom/report.py _totals_rows
+        - taskloom/editor/stylizer.py _total_cell
+        - taskloom/editor/stylizer.py StylizerEditor._scopes
+        - taskloom/editor/stylizer.py StylizerEditor._totals_box
+        - taskloom/editor/stylizer.py StylizerEditor._total_list
+        - taskloom/editor/stylizer.py StylizerEditor._total_bar
+        - taskloom/editor/stylizer.py StylizerEditor._set_total
+      tests:
+        - tests/test_table_stylizer_totals.py
+        - tests/test_table_stylizer_odd_numbers.py
+        - tests/test_table_stylizer_scales.py
+        - tests/test_table_stylizer_editor_8b.py -k "totals_rows_form or totals_rows_outline or picked_in_the_scope_box or written_by_hand or typed_by_hand"
+        - tests/test_table_stylizer_engine_8b.py -k "validate_says or a_run_says or totals_show_counts or outside_border"
+    # Colour scales: each cell's fill blended by its number between the scale's colours, the ends and the median from
+    # the data or typed, nan and inf past the ends; Validate; the scale in the Rules list and the rule editor (TS-16).
+    - mutate:
+        - taskloom/blocks/stylizer.py _scale_colours
+        - taskloom/blocks/stylizer.py _scale_problems
+        - taskloom/blocks/stylizer.py scale_places
+        - taskloom/blocks/stylizer.py scale_points
+        - taskloom/blocks/stylizer.py scale_ends
+        - taskloom/blocks/stylizer.py blend
+        - taskloom/blocks/stylizer.py _scale_fills
+        - taskloom/editor/stylizer.py _scale_strip
+        - taskloom/editor/stylizer.py _rule_icon
+        - taskloom/editor/stylizer.py _of_kind
+        - taskloom/editor/stylizer.py StylizerEditor._scale
+        - taskloom/editor/stylizer.py StylizerEditor._effect
+        - taskloom/editor/stylizer.py RuleEditor._scale_rows
+        - taskloom/editor/stylizer.py RuleEditor._colours
+      tests:
+        - tests/test_table_stylizer_scales.py
+        - tests/test_table_stylizer_odd_numbers.py
+        - tests/test_table_stylizer_editor.py -k "sentence or edit_sql or users_example"
+        - tests/test_table_stylizer_editor_8b.py -k "a_scale_before_a_run or a_scale_after_a_run"
+        - tests/test_table_stylizer_engine_8b.py -k "validate_says or a_run_says or scale_gives"
+    # Importing a look from a .css, .html, .eml or .msg file: reading it (the RTF of a .msg by rtf_to_html), the
+    # cascade worked out for the table picked, what is taken and what not with why; in Properties without the editor
+    # waiting, one step of Undo, and in the Table look window (TS-12, TS-17).
+    - mutate:
+        - taskloom/look_import.py Refused.__init__
+        - taskloom/look_import.py Element.__init__
+        - taskloom/look_import.py read
+        - taskloom/look_import.py _decoded
+        - taskloom/look_import.py _email_html
+        - taskloom/look_import.py _msg_html
+        - taskloom/look_import.py _stylesheet
+        - taskloom/look_import.py rtf_to_html
+        - taskloom/look_import.py _tree
+        - taskloom/look_import.py _opening
+        - taskloom/look_import.py _closed
+        - taskloom/look_import.py _past_rows
+        - taskloom/look_import.py _later
+        - taskloom/look_import.py _attributes
+        - taskloom/look_import.py _all
+        - taskloom/look_import.py _rows
+        - taskloom/look_import.py _cells
+        - taskloom/look_import.py _data_tables
+        - taskloom/look_import.py _text
+        - taskloom/look_import.py _described
+        - taskloom/look_import.py _made_up
+        - taskloom/look_import.py _places
+        - taskloom/look_import.py _ids_alone
+        - taskloom/look_import.py _sheet
+        - taskloom/look_import.py _declarations
+        - taskloom/look_import.py _at_rule
+        - taskloom/look_import.py _probe
+        - taskloom/look_import.py _matched
+        - taskloom/look_import.py _by_place
+        - taskloom/look_import.py _balanced
+        - taskloom/look_import.py _presentational
+        - taskloom/look_import.py _font_size
+        - taskloom/look_import.py _cascade
+        - taskloom/look_import.py _longhands
+        - taskloom/look_import.py _sides
+        - taskloom/look_import.py _border_parts
+        - taskloom/look_import.py _font_parts
+        - taskloom/look_import.py _colour
+        - taskloom/look_import.py _seen
+        - taskloom/look_import.py _fraction
+        - taskloom/look_import.py _half_up
+        - taskloom/look_import.py _px
+        - taskloom/look_import.py _font_px
+        - taskloom/look_import.py _family
+        - taskloom/look_import.py _setting
+        - taskloom/look_import.py look
+        - taskloom/look_import.py _not_looks
+        - taskloom/look_import.py _unmatched
+        - taskloom/look_import.py _past
+        - taskloom/look_import.py _in_cell
+        - taskloom/look_import.py _cell_looks
+        - taskloom/look_import.py _line
+        - taskloom/look_import.py _cell_look
+        - taskloom/look_import.py _border
+        - taskloom/look_import.py _checked
+        - taskloom/look_import.py _as_setting
+        - taskloom/look_import.py _keys
+        - taskloom/look_import.py _scope
+        - taskloom/look_import.py _fills
+        - taskloom/look_import.py _joined
+        - taskloom/look_import.py _table_settings
+        - taskloom/look_import.py _what
+        - taskloom/look_import.py _cleaned
+        - taskloom/look_import.py _said
+        - taskloom/look_import.py _in_words
+        - taskloom/editor/stylizer.py _in_background
+        - taskloom/editor/stylizer.py _which_table
+        - taskloom/editor/stylizer.py _import_said
+        - taskloom/editor/stylizer.py _imported
+        - taskloom/editor/stylizer.py _Import.__init__
+        - taskloom/editor/stylizer.py _Import.start
+        - taskloom/editor/stylizer.py _Import._read
+        - taskloom/editor/stylizer.py _Import._take
+        - taskloom/editor/stylizer.py _Import._end
+        - taskloom/editor/stylizer.py _Import._shown
+        - taskloom/editor/stylizer.py StylizerEditor._import_line
+      tests:
+        - tests/test_table_stylizer_import.py -k "not packaged_editor and not 20_mb"
+        - tests/test_table_look.py -k import
+        - tests/test_look_import_css.py
+        - tests/test_look_import_reading.py
+        - tests/test_table_stylizer_editor_8b.py -k "import_in_properties or import_in_the_table_look_window or says_which_file_it_imports or still_reading or cancel_while or scrolled_down or ok_under or wraps_in_properties"
+    # The Table look in Settings: read and checked (a refused value fails Validate only where a table may be written),
+    # every table Taskloom writes in it (Send Email's, HTML Template's, the run notices', html_table), the Table look
+    # window and its OK (TS-17).
+    - mutate:
+        - taskloom/blocks/stylizer.py look_problems
+        - taskloom/blocks/stylizer.py table_look
+        - taskloom/blocks/stylizer.py TableStylizer.may_give_table
+        - taskloom/block.py Block.may_give_table
+        - taskloom/blocks/logic.py PythonCode.may_give_table
+        - taskloom/blocks/logic.py ReusableBlock.may_give_table
+        - taskloom/blocks/reports.py HtmlTemplate.may_give_table
+        - taskloom/report.py html_table
+        - taskloom/editor/stylizer.py look_page
+        - taskloom/editor/stylizer.py LookEditor.__init__
+        - taskloom/editor/stylizer.py LookEditor.rebuild
+        - taskloom/editor/stylizer.py LookEditor.change
+        - taskloom/editor/stylizer.py LookEditor.show_sample
+        - taskloom/editor/stylizer.py LookEditor._picked
+        - taskloom/editor/stylizer.py LookEditor._read
+        - taskloom/editor/stylizer.py LookEditor._take
+        - taskloom/editor/stylizer.py LookEditor._took
+        - taskloom/editor/stylizer.py LookWindow.__init__
+        - taskloom/editor/stylizer.py LookWindow._ok
+      tests:
+        - tests/test_table_look.py
+        - tests/test_template_styles.py
+        - tests/test_html_template_inputs.py -k "outlook_tables or users_sentence"
+        - tests/test_paths_reports_email.py -k "inline_styled_table or max_table_rows or empty_table_still_sends or renders_a_table"
+        - tests/test_table_look_send.py -k after_the_look_changes
+        - tests/test_table_stylizer_editor_8b.py -k "table_look_window_says or look_file_the_window or import_in_the_table_look_window or cancel_while or leaves_unset"
+        - tests/test_table_stylizer_engine_8b.py -k "validate_says or refused_look_fails or receive_copies or no_header_fill or stripes_win"
+    # Send to server… in the Table look window: each SSH server's state of its look, asked over its connection, and
+    # the look sent to those ticked; `taskloom look status` and `taskloom look receive` there (TS-17).
+    - mutate:
+        - taskloom/editor/send_dialog.py send_look
+        - taskloom/editor/send_dialog.py look_state
+        - taskloom/editor/send_dialog.py LookSendDialog.__init__
+        - taskloom/editor/send_dialog.py LookSendDialog._ticked
+        - taskloom/editor/send_dialog.py LookSendDialog._can_send
+        - taskloom/editor/send_dialog.py LookSendDialog._waiting
+        - taskloom/editor/send_dialog.py LookSendDialog._show
+        - taskloom/editor/send_dialog.py LookSendDialog._each
+        - taskloom/editor/send_dialog.py LookSendDialog._answered
+        - taskloom/cli.py cmd_look_server
+        - taskloom/server_cards.py where
+        - taskloom/server_cards.py version
+        - taskloom/server_cards.py look_status
+        - taskloom/server_cards.py send_look
+      tests:
+        - tests/test_table_look_send.py
+        - tests/test_server_send_dialog.py -k "kept_key or keys_that_differ"
+        - tests/test_table_stylizer_engine_8b.py -k "says_what_it_cannot_take or receive_copies or still_asked or not_taskloom or connection_lost or says_over_the_table_look_window or enter_sends"
+    # The functions under not_tested: their mutants are planted and counted, not run.
     - mutate:
         - taskloom/blocks/check_table.py CheckTable.run
         - taskloom/blocks/check_table.py CheckTable._conditions
@@ -301,6 +624,19 @@ scope:
         - taskloom/editor/panels.py PropertiesPanel.refresh
         - taskloom/editor/window.py MainWindow._on_block_selected
         - taskloom/editor/window.py MainWindow._apply_block_result
+        - taskloom/blocks/reports.py to_html
+        - taskloom/blocks/reports.py _shown
+        - taskloom/blocks/reports.py _placed
+        - taskloom/blocks/reports.py HtmlTemplate.run
+        - taskloom/blocks/reports.py SendEmail.run
+        - taskloom/cli.py _notify
+        - taskloom/cli.py main
+        - taskloom/editor/dialogs.py SettingsDialog.__init__
+        - taskloom/editor/dialogs.py SettingsDialog._save
+        - taskloom/editor/send_dialog.py SendDialog._call
+        - taskloom/flow.py validate
+        - taskloom/mail.py run_summary
+        - taskloom/editor/stylizer.py RuleEditor._plus_column
       tests:
         - tests/test_table_stylizer_editor.py
 not_tested:
@@ -355,6 +691,80 @@ not_tested:
     Stylizer's sample shows the new table): without them,
     test_while_a_run_is_going_the_sample_keeps_the_last_table_then_shows_the_new_one and
     test_a_click_while_a_run_is_going_selects_and_styles_the_column fail.
+  taskloom/blocks/reports.py to_html: >-
+    A block's output turned into email HTML, twenty lines, in which 8b touched two: a table, alone or in a list, is
+    written in the Table look in Settings (look(), read only then). Without them,
+    test_the_look_is_the_look_of_a_table_in_send_email_and_in_an_html_template,
+    test_the_email_with_the_look_is_the_same_whether_the_editor_shows_the_dark_or_the_light_theme, the 113 cases of
+    test_each_setting_at_each_scope_is_the_look_of_send_emails_table_and_of_a_stylizer_setting_nothing and the 4 of
+    test_each_setting_of_each_scope_set_from_the_bar_and_more_is_kept_on_ok_and_writes_only_whats_on_the_list fail
+    (tests/test_table_look.py).
+  taskloom/blocks/reports.py _shown: >-
+    A value shown in an HTML Template, fourteen lines, in which 8b touched two: a table, alone or in a list, is
+    written in the Table look in Settings. Without them,
+    test_the_look_is_the_look_of_a_table_in_send_email_and_in_an_html_template and
+    test_a_look_setting_only_the_header_fill_leaves_an_html_template_s_own_style_on_the_body_cells fail
+    (tests/test_table_look.py).
+  taskloom/blocks/reports.py _placed: >-
+    A value put in an HTML Template's placeholder, seventeen lines, in which 8b touched one: a value placed whole is
+    shown in the Table look. Without it, the same two tests as for _shown fail.
+  taskloom/blocks/reports.py HtmlTemplate.run: >-
+    The HTML Template's run, nineteen lines, in which 8b touched three: the Table look read from the Taskloom folder
+    (only when a table is written) and given to the values shown. With Taskloom's own look in its place, the same two
+    tests as for _shown fail; without it given to the placeholders, the same two; without it given to a template with
+    no text (every input shown in turn), test_an_html_template_with_only_a_note_shows_its_table_in_the_look fails
+    (tests/test_table_look.py, 245f6a3): its template is only a note, so its table is shown in Taskloom's own look
+    (_shown's look=dict) where the test wants the look file's.
+  taskloom/blocks/reports.py SendEmail.run: >-
+    Send Email's run, twenty-nine lines, in which 8b touched one: the tables of its message are written in the Table
+    look read from the Taskloom folder. Without it, the same 119 cases as for to_html fail.
+  taskloom/cli.py _notify: >-
+    A run notice sent, nineteen lines, in which 8b touched six: the Table look read, or Taskloom's own when the file
+    is refused or cannot be read, and given to the notice's table. Without it given,
+    test_the_look_is_the_look_of_taskloom_s_run_notices fails; read with no way round a refused file,
+    test_with_a_refused_value_in_the_look_file_run_notices_still_go_out_in_taskloom_s_own_look
+    (tests/test_table_look.py).
+  taskloom/cli.py main: >-
+    The command line's parser, about a hundred and thirty-five lines, to which 8b added six: `taskloom look status`
+    and `taskloom look receive`. Without them, the six tests of tests/test_table_look_send.py fail, a server then
+    showing a Taskloom older than 0.47.0.
+  taskloom/editor/dialogs.py SettingsDialog.__init__: >-
+    Settings as it is made, about a hundred and fifteen lines, to which 8b added fourteen: the Table look read, or
+    why it is refused, and its row under Theme. Without the row, 45 tests fail: the six of
+    tests/test_table_look_send.py and every test of tests/test_table_look.py that opens the Table look window, e.g.
+    test_settings_has_a_table_look_row_under_theme_whose_edit_opens_the_table_look_window. Read with no way round a
+    refused or unreadable file, no test fails (tests/test_table_look.py and tests/test_table_look_send.py run).
+  taskloom/editor/dialogs.py SettingsDialog._save: >-
+    Settings' Save, twenty-nine lines, to which 8b added six: the look written, or its file taken away for Taskloom's
+    own, only when the Table look window's OK changed it. Without them, 14 tests fail: the 4 cases of
+    test_each_setting_of_each_scope_set_from_the_bar_and_more_is_kept_on_ok_and_writes_only_whats_on_the_list, the
+    3 of test_import_from_a_file_takes_the_look_and_lists_what_applies_only_to_columns_as_not_taken and
+    test_reset_to_taskloom_s_look_then_ok_puts_taskloom_s_own_look_back (tests/test_table_look.py), and the six of
+    tests/test_table_look_send.py.
+  taskloom/editor/send_dialog.py SendDialog._call: >-
+    A job run on the server chosen in Send cards to server…, twenty-five lines, in which 8b replaced two by a call to
+    server_cards.where (tested whole), which gives its Taskloom command and folder from the keeper setting, as
+    before. Settings' defaults in its place, 11 cases fail, e.g.
+    test_send_uses_the_kept_key_asking_nothing_and_says_which_cards_were_added_replaced_and_left_alone and
+    test_change_key_needs_the_current_key_seals_the_file_again_and_the_pc_keeps_the_new_one
+    (tests/test_server_send_dialog.py).
+  taskloom/flow.py validate: >-
+    Validate, about a hundred and seventy lines, to which 8b added sixteen: each block's settings kept, and when a
+    block that may write a table has a line into an input a table comes in by, the Table look read, a refused one
+    failing Validate there. Without the look read,
+    test_a_refused_value_typed_into_the_look_file_fails_validate_and_the_run_naming_the_setting_and_the_file (9
+    cases) and test_with_a_refused_value_in_the_look_file_run_notices_still_go_out_in_taskloom_s_own_look fail; with
+    every line taken to bring a table, the 3 cases of
+    test_a_refused_value_in_the_look_file_leaves_send_email_and_html_template_without_a_table_working
+    (tests/test_table_look.py).
+  taskloom/mail.py run_summary: >-
+    A run notice's body, eighteen lines, in which 8b touched one: its table of the run's blocks in the look given.
+    Without it, test_the_look_is_the_look_of_taskloom_s_run_notices fails (tests/test_table_look.py).
+  taskloom/editor/stylizer.py RuleEditor._plus_column: >-
+    The rule editor's + column, fourteen lines, in which 8b touched one: it is greyed out for a colour scale, which
+    looks at one column. Without that, no test fails (tests/test_table_stylizer_scales.py,
+    tests/test_table_stylizer_odd_numbers.py, tests/test_table_stylizer_mut_b.py and
+    tests/test_table_stylizer_mockup.py run).
 kinds:
   - kind: How More… and its × are drawn
     why: >-
@@ -386,10 +796,10 @@ kinds:
       start at the same place, under the rule's fields, with nothing beside them.
     mutants:
       - taskloom.editor.stylizer.xǁStylizerEditorǁ_header_rows__mutmut_89
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ_table_box__mutmut_224
-      - taskloom.editor.stylizer.xǁRuleEditorǁ__init____mutmut_112
-      - taskloom.editor.stylizer.xǁRuleEditorǁ__init____mutmut_137
-      - taskloom.editor.stylizer.xǁRuleEditorǁ__init____mutmut_195
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_table_box__mutmut_235
+      - taskloom.editor.stylizer.xǁRuleEditorǁ__init____mutmut_143
+      - taskloom.editor.stylizer.xǁRuleEditorǁ__init____mutmut_168
+      - taskloom.editor.stylizer.xǁRuleEditorǁ__init____mutmut_226
   - kind: The Line list's starting choice, for a rule with no line, given as another value
     why: >-
       A rule with no line opens with the Line list on its first choice, None, for any value not on the list: the list
@@ -405,8 +815,8 @@ kinds:
       Qt finds a font by its family name ignoring capitals: "courier new" and "COURIER NEW" give the same Courier New as
       "Courier New" (QFontInfo reads Courier New, fixed pitch, for all three), so the line shows in the same font.
     mutants:
-      - taskloom.editor.stylizer.xǁRuleEditorǁ__init____mutmut_184
-      - taskloom.editor.stylizer.xǁRuleEditorǁ__init____mutmut_185
+      - taskloom.editor.stylizer.xǁRuleEditorǁ__init____mutmut_215
+      - taskloom.editor.stylizer.xǁRuleEditorǁ__init____mutmut_216
   - kind: Rounding's default read another way when nothing is set
     why: >-
       With no rounding set, each of these reads a value the Rounding list does not have (none, or a changed word), and
@@ -448,8 +858,8 @@ kinds:
       colour, line or alignment is written.
     mutants:
       - taskloom.editor.stylizer.x_colour_button__mutmut_39
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ_style_bar__mutmut_101
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ_style_bar__mutmut_139
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_style_bar__mutmut_99
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_style_bar__mutmut_137
   - kind: The same colour written in capitals
     why: >-
       QColor reads "#FFFFFF" as the same white as "#ffffff", so Other colour… on a button of no colour opens the dialog
@@ -524,13 +934,13 @@ kinds:
       it loses the header row's last </th>, which Qt's HTML reader closes itself.
     mutants:
       - taskloom.editor.stylizer.x_header_page__mutmut_16
-      - taskloom.editor.stylizer.x_header_page__mutmut_22
-      - taskloom.editor.stylizer.x_header_page__mutmut_25
+      - taskloom.editor.stylizer.x_header_page__mutmut_24
+      - taskloom.editor.stylizer.x_header_page__mutmut_27
   - kind: The table always has its header row
     why: >-
       The outline's rows count the table's rows plus its bottom, at least 2: min(1, n - 1) and min(1, n + 1) are both 1.
     mutants:
-      - taskloom.editor.stylizer.xǁSampleǁ_outlined__mutmut_115
+      - taskloom.editor.stylizer.xǁSampleǁ_outlined__mutmut_133
   - kind: The sample's page sets its own text colour and has no links
     why: >-
       Every cell of the email's page gives its text colour (INK) itself, so the box's own text colour shows nowhere; the
@@ -593,9 +1003,9 @@ kinds:
       A click beside the table selects nothing: no columns, no scope; given no columns as None or [], or no scope as the
       default, the picking ends with no columns and no scope the same.
     mutants:
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ_picked__mutmut_31
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ_picked__mutmut_32
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ_picked__mutmut_33
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_picked__mutmut_42
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_picked__mutmut_43
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_picked__mutmut_44
   - kind: A cell's column is always one the sample shows
     why: >-
       The column under a click is a column of the sample's table, so it is always less than the number of columns shown:
@@ -606,7 +1016,7 @@ kinds:
     why: >-
       A menu item's triggered signal always passes its checked flag, so the slot's default is never used.
     mutants:
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ_menu__mutmut_49
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_menu__mutmut_57
   - kind: The right-click menu with no parent
     why: >-
       The menu opens at the click either way and is gone when closed; it looks and acts the same with no parent.
@@ -617,7 +1027,7 @@ kinds:
       #FFFFFF is #ffffff; HTML reads </TABLE> as </table>.
     mutants:
       - taskloom.editor.stylizer.xǁSampleǁ__init____mutmut_17
-      - taskloom.editor.stylizer.x_header_page__mutmut_31
+      - taskloom.editor.stylizer.x_header_page__mutmut_33
   - kind: The same sample shown again
     why: >-
       With the same table the sample is made again from the same file and settings, or Properties is built again from
@@ -630,9 +1040,9 @@ kinds:
       both, and a block running again keeps the last pair), so where the sample shows a table its time is never missing:
       these change only what the line above the sample does without one.
     mutants:
-      - taskloom.editor.stylizer.xǁStylizerEditorǁshow_sample__mutmut_27
       - taskloom.editor.stylizer.xǁStylizerEditorǁshow_sample__mutmut_31
-      - taskloom.editor.stylizer.xǁStylizerEditorǁshow_sample__mutmut_36
+      - taskloom.editor.stylizer.xǁStylizerEditorǁshow_sample__mutmut_35
+      - taskloom.editor.stylizer.xǁStylizerEditorǁshow_sample__mutmut_40
   - kind: A spin box's suffix None is no suffix
     why: >-
       Qt takes None as the empty text: the Rows box shows the number alone either way.
@@ -643,32 +1053,32 @@ kinds:
       The form's outer margin of 0 becomes 1 px on one side, or the sample, opened for the first time, starts scrolled 1
       px right or down: a pixel no user can tell; every word, value and control is the same.
     mutants:
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_24
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_25
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_26
       - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_27
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_38
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_39
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_28
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_29
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_30
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_41
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_42
   - kind: Another name for the key the sample's scroll position is kept under
     why: >-
       The form keeps where the sample is scrolled in its state under one key, named only in that one place: under
       another name (or None) it is stored and read back the same, kept as the form is built again and cleared the same
       when another block shows.
     mutants:
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_32
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_36
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_37
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_35
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_39
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_40
   - kind: A first value set again before anything shows or reads it
     why: >-
       The lines above and under the sample (their first texts) and the table's column names and file shown (their first
       value) are all set by show_sample, called next in the same __init__, before the form is shown; the first value of
       show_sample's "changed" answer, the only thing the old names change, is not used there.
     mutants:
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_29
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_30
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_40
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_41
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_46
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_32
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_33
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_43
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_44
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ__init____mutmut_49
   - kind: None where False or an empty text is given, read only as true or false
     why: >-
       The editor's in-place mark after its change (None for False) is read only as true or false (getattr in Properties'
@@ -691,7 +1101,7 @@ kinds:
       nothing: Qt ignores a row that is not there, the list's signal is connected only after it, and Remove and the rule
       editor follow their own checks, unchanged.
     mutants:
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ_rules_box__mutmut_61
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_rules_box__mutmut_58
   - kind: The styled table's store of each body cell's style, made more or less often
     why: >-
       _body_rows keeps the style of a body cell by its column, stripe and sides, so cells alike are styled once. Each of
@@ -718,8 +1128,8 @@ kinds:
       " typed as the empty-table text is written &lt;td), so it holds "<td " once: replacing it once, twice or every
       time writes the same HTML.
     mutants:
-      - taskloom.report.x_styled_table__mutmut_179
-      - taskloom.report.x_styled_table__mutmut_182
+      - taskloom.report.x_styled_table__mutmut_204
+      - taskloom.report.x_styled_table__mutmut_207
   - kind: An SQL keyword of Check Table's condition written in small letters
     why: >-
       DuckDB reads keywords in either case, so "IS true" and "IS not true" are the same condition as "IS TRUE" and "IS
@@ -890,8 +1300,8 @@ kinds:
       the same words. The sample leaves out the same rules, says the same when Validate refuses a setting, and the form
       shows the same values.
     mutants:
-      - taskloom.editor.stylizer.x__for_table__mutmut_21
-      - taskloom.editor.stylizer.x__for_table__mutmut_22
+      - taskloom.editor.stylizer.x__for_table__mutmut_26
+      - taskloom.editor.stylizer.x__for_table__mutmut_27
       - taskloom.editor.stylizer.x__refused__mutmut_7
       - taskloom.editor.stylizer.x__refused__mutmut_8
       - taskloom.editor.stylizer.x__refused__mutmut_13
@@ -900,3 +1310,708 @@ kinds:
       - taskloom.editor.stylizer.x_form_settings__mutmut_11
       - taskloom.editor.stylizer.x_form_settings__mutmut_12
       - taskloom.editor.stylizer.x_form_settings__mutmut_17
+  - kind: A keyword written in capitals where the import reads it in small letters
+    why: >-
+      Each value is read only after .lower() or as a case-blind match, so its capitals change nothing: the hex alpha
+      "FF" is read by int(..., 16) as "ff" (look_import.py:799); "NORMAL" from the font shorthand is lowered by _setting
+      (look_import.py:876); a border's "NONE", "MEDIUM", "CURRENTCOLOR" or upper-cased style is lowered by _border
+      before it is compared or looked up (look_import.py:1102, 1104, 1106, 1111); a background with no colour's
+      "TRANSPARENT" is lowered by _colour (look_import.py:792); !important's pattern is searched with re.I
+      (look_import.py:577).
+    mutants:
+      - taskloom.look_import.x__colour__mutmut_47
+      - taskloom.look_import.x__font_parts__mutmut_16
+      - taskloom.look_import.x__font_parts__mutmut_30
+      - taskloom.look_import.x__font_parts__mutmut_41
+      - taskloom.look_import.x__border__mutmut_9
+      - taskloom.look_import.x__border__mutmut_13
+      - taskloom.look_import.x__border__mutmut_17
+      - taskloom.look_import.x__border_parts__mutmut_8
+      - taskloom.look_import.x__border_parts__mutmut_12
+      - taskloom.look_import.x__border_parts__mutmut_27
+      - taskloom.look_import.x__border_parts__mutmut_38
+      - taskloom.look_import.x__longhands__mutmut_40
+      - taskloom.look_import.x__declarations__mutmut_18
+  - kind: The name a background's picture is given
+    why: >-
+      No line reads the property name background-image: _not_looks lists any declaration whose value holds url() as a
+      picture (or as fetched) by its written source, whatever the part's name (look_import.py:957-970), and no setting
+      takes a picture. Renamed, the picture is listed the same, as tests/test_look_import_css.py's background rows show.
+    mutants:
+      - taskloom.look_import.x__longhands__mutmut_41
+      - taskloom.look_import.x__longhands__mutmut_42
+  - kind: A bound no value reaches
+    why: >-
+      A hex colour reaches the length test only as #rgb, #rgba, #rrggbb or #rrggbbaa (lengths 4, 5, 7, 9: the fullmatch
+      at look_import.py:797), so > 5 and > 6 split them alike. An rgb() or hsl() with no alpha is fully seen with 1 or
+      2: _seen only asks >= 1 or <= 0 (look_import.py:816). A keyword font size is 9 to 32 px or a ratio of 1/1.2 or 1.2
+      (_KEYWORD_SIZES, look_import.py:828), so < 2, <= 2 and < 3 split them alike.
+    mutants:
+      - taskloom.look_import.x__colour__mutmut_28
+      - taskloom.look_import.x__colour__mutmut_87
+      - taskloom.look_import.x__font_px__mutmut_14
+      - taskloom.look_import.x__font_px__mutmut_15
+  - kind: A default that reads as nothing either way
+    why: >-
+      A tag with no implied end tags gets None in place of (): the loop's `while ends` stops on both
+      (look_import.py:366). An element with no style attribute reads "XXXX" in place of "": a text with no colon is no
+      declaration (look_import.py:575-579). A link not read (one with no href too, look_import.py:229-231), or one on
+      the web, gives "XXXX" in place of "" as its CSS: look() parses each sheet alone (look_import.py:903), and "XXXX"
+      holds no rule; no other line reads a reference's sheets.
+    mutants:
+      - taskloom.look_import.x__opening__mutmut_3
+      - taskloom.look_import.x__opening__mutmut_5
+      - taskloom.look_import.x__cascade__mutmut_49
+      - taskloom.look_import.x__stylesheet__mutmut_9
+      - taskloom.look_import.x__stylesheet__mutmut_18
+      - taskloom.look_import.x__stylesheet__mutmut_39
+  - kind: An @import's address when the pattern always matches
+    why: >-
+      _at_rule reads an @import's address only for a prelude named import (lowered), and the pattern
+      @import\s*(?:url\(\s*)?["']?([^"')\s;]*) then always matches, all its parts being optional and re.I
+      (look_import.py:588), so `if found` is always true.
+    mutants:
+      - taskloom.look_import.x__at_rule__mutmut_22
+  - kind: Remote stylesheets for a page that holds none
+    why: >-
+      css_inline loads a remote stylesheet only from a <link> of the page it inlines; the probe page never holds a
+      <link> or a <style> (_LEFT_OUT, look_import.py:606; _probe, 609-631), and extra_css holds only the selector
+      markers. So load_remote_stylesheets False, None, left out or True fetch nothing, and the matched rules are the
+      same.
+    mutants:
+      - taskloom.look_import.x__matched__mutmut_39
+      - taskloom.look_import.x__matched__mutmut_41
+      - taskloom.look_import.x__matched__mutmut_43
+  - kind: A capital looked for in a tag name already in small letters
+    why: >-
+      _by_place reads only the selector _matched makes, whose tag names _TYPE.sub has put in small letters
+      (look_import.py:642), and a part with no tag name starts with no letter, so [a-za-z] for [a-zA-Z] finds the same
+      tag at the start of each part (look_import.py:662).
+    mutants:
+      - taskloom.look_import.x__by_place__mutmut_8
+  - kind: A table's cellpadding given to elements other than its cells
+    why: >-
+      With the cell test made always true, or an or, a row, a column or what a caption holds also gets the table's
+      cellpadding as padding; padding is read from a cell's own look only (look_import.py:1086-1091) and _not_looks
+      passes over padding (_HANDLED, look_import.py:944), so nothing taken or listed changes. The probe never holds the
+      page's root, so e.parent is never None there (look_import.py:612-615).
+    mutants:
+      - taskloom.look_import.x__presentational__mutmut_51
+      - taskloom.look_import.x__presentational__mutmut_52
+  - kind: A <font size> that is no size kept under another name with a colon than "font:size"
+    why: >-
+      No declaration has a name with a colon, nor one in capitals: _declarations cuts a name at its first colon and
+      lowercases it (look_import.py:575, 580), so a CSS size on the font still does not hide the word; and no line reads
+      that name: _not_looks lists every name it does not know as not a look, by its source (size big on font; 950-974).
+    mutants:
+      - taskloom.look_import.x__font_size__mutmut_8
+      - taskloom.look_import.x__font_size__mutmut_9
+  - kind: A codec named in other capitals
+    why: >-
+      Python finds a codec whatever the capitals of its name (codecs.lookup("UTF-8-SIG") is utf-8-sig), so "UTF-8-SIG",
+      "UTF-16", "ASCII", "UTF-8", "CP1252", "LATIN-1" and "UTF-16-LE" decode the same bytes to the same text
+      (look_import.py:180-190, 215, 263-264, 284, 300).
+    mutants:
+      - taskloom.look_import.x__decoded__mutmut_2
+      - taskloom.look_import.x__decoded__mutmut_4
+      - taskloom.look_import.x__decoded__mutmut_6
+      - taskloom.look_import.x__decoded__mutmut_27
+      - taskloom.look_import.x__decoded__mutmut_29
+      - taskloom.look_import.x__decoded__mutmut_36
+      - taskloom.look_import.x__msg_html__mutmut_16
+      - taskloom.look_import.x_rtf_to_html__mutmut_6
+      - taskloom.look_import.x_rtf_to_html__mutmut_12
+      - taskloom.look_import.x_rtf_to_html__mutmut_50
+      - taskloom.look_import.x_rtf_to_html__mutmut_113
+      - taskloom.look_import.x_rtf_to_html__mutmut_117
+  - kind: The RTF reader's skip, hidden and tag starting as None instead of False
+    why: >-
+      The three are only tested for yes or no (look_import.py:269) and saved and put back as they are (271, 273); None
+      and False both read as no, so the same text is kept and the same HTML comes out.
+    mutants:
+      - taskloom.look_import.x_rtf_to_html__mutmut_2
+  - kind: A table with no role read as role "xxxx" instead of none
+    why: >-
+      A table's role is read only to leave out one marked presentation or none (look_import.py:461); "xxxx" is neither,
+      as "" is not, so the same tables are offered.
+    mutants:
+      - taskloom.look_import.x__data_tables__mutmut_30
+  - kind: The first row's texts read without checking that the table has rows
+    why: >-
+      Only the tables _data_tables keeps are described (look_import.py:170), and each has a row with cells
+      (look_import.py:459), so the check never finds no rows.
+    mutants:
+      - taskloom.look_import.x__described__mutmut_5
+  - kind: The border most sides have, picked among more of the most common
+    why: >-
+      Counter.most_common keeps the order first seen among equal counts for any number asked (it sorts stably;
+      heapq.nlargest is sorted()[:n]), so most_common(None)[0], most_common(2)[0] and most_common(1)[0] are the same
+      border (look_import.py:1174).
+    mutants:
+      - taskloom.look_import.x__joined__mutmut_11
+      - taskloom.look_import.x__joined__mutmut_13
+  - kind: Rows numbered down instead of up
+    why: >-
+      A cell's row number is read only for its evenness and for how many rows there are (_fills,
+      look_import.py:1155-1156; _scope and _keys skip it, 1136, 1127); 0, -1, -2… are even and odd as 0, 1, 2… are (-1 %
+      2 == 1) and as many.
+    mutants:
+      - taskloom.look_import.x__cell_looks__mutmut_97
+  - kind: A cell with no background read as "TRANSPARENT"
+    why: >-
+      _colour lowercases what it reads before naming it (look_import.py:792), so "TRANSPARENT" is "transparent": no
+      fill, as before.
+    mutants:
+      - taskloom.look_import.x__cell_look__mutmut_70
+  - kind: A table with no margin read as margin "xxxx"
+    why: >-
+      A table's margins are compared only with auto, center, left and right (look_import.py:1198-1202); "xxxx" is none
+      of them, as "" is not, so the table's position is the same.
+    mutants:
+      - taskloom.look_import.x__table_settings__mutmut_31
+  - kind: The element holding a whole page named otherwise or given no attributes
+    why: >-
+      That element is never a table, a part of one or a cell, whatever its name, and its attributes are never read:
+      _opening, _closed and _probe stop at the element with no parent (look_import.py:366, 377, 613), _all and _opening
+      compare its name only with "table" (441, 370) and _tree with a table's parts (348).
+    mutants:
+      - taskloom.look_import.x__tree__mutmut_2
+      - taskloom.look_import.x__tree__mutmut_3
+      - taskloom.look_import.x__tree__mutmut_7
+      - taskloom.look_import.x__tree__mutmut_8
+  - kind: A comment told from a tag by the tag's attributes instead of its name
+    why: >-
+      Groups 2 and 3 of _TAG belong to its first choice, a tag, where group 3 always matches (if only nothing); for a
+      comment or a doctype both are None, for a tag neither (look_import.py:308-309), so either tells them apart.
+    mutants:
+      - taskloom.look_import.x__tree__mutmut_28
+  - kind: A link with no rel read as rel "xxxx"
+    why: >-
+      A <link> names a stylesheet only when its rel lists "stylesheet" (look_import.py:354); "xxxx" does not, as "" does
+      not.
+    mutants:
+      - taskloom.look_import.x__tree__mutmut_125
+  - kind: A linked stylesheet marked "XXlinkXX" or "LINK" instead of "link"
+    why: >-
+      _stylesheet tests only whether a sheet is a <style>'s (look_import.py:226); any other mark is read as a link's
+      file, as "link" is.
+    mutants:
+      - taskloom.look_import.x__tree__mutmut_127
+      - taskloom.look_import.x__tree__mutmut_128
+  - kind: An at-rule's "@" read as a selector by the made-up table
+    why: >-
+      The made-up table takes from a selector its classes and ids, a part, a row's or a cell's class; "@" has no letter,
+      no . and no # (look_import.py:491-500), so reading it adds nothing. Nor is "@" an id alone, listed only when each
+      part of a selector is a #name (look_import.py:535-536). Nor has it a place: _places reads only the numbers in a
+      :nth-…() (look_import.py:527), so whichever rules it reads, an at-rule adds none.
+    mutants:
+      - taskloom.look_import.x__made_up__mutmut_3
+      - taskloom.look_import.x__made_up__mutmut_5
+      - taskloom.look_import.x__ids_alone__mutmut_4
+      - taskloom.look_import.x__places__mutmut_5
+      - taskloom.look_import.x__places__mutmut_7
+  - kind: The made-up table's furthest column or row counted from 1 instead of 0
+    why: >-
+      The made-up table has at least 3 plain columns and 4 plain rows (look_import.py:508, 512), so a furthest place of
+      1 adds none.
+    mutants:
+      - taskloom.look_import.x__places__mutmut_2
+      - taskloom.look_import.x__places__mutmut_3
+  - kind: The arguments of a compound's :nth-…() joined by XX XX instead of a space
+    why: >-
+      _places takes each run of digits in them (look_import.py:527), and X is no digit: "2XX XX5" gives 2 and 5, as "2
+      5" does.
+    mutants:
+      - taskloom.look_import.x__places__mutmut_28
+  - kind: The made-up table's plain rows or table given the class or id XXXX
+    why: >-
+      Only a stylesheet naming the class or the id XXXX, mutmut's own mark, would reach them; their texts are never read
+      (_probe writes an x for any text, look_import.py:609-631; a .css's table is "Table 1", 161).
+    mutants:
+      - taskloom.look_import.x__made_up__mutmut_80
+      - taskloom.look_import.x__made_up__mutmut_135
+  - kind: The made-up page's tags in capitals
+    why: >-
+      _tree lowercases every tag's name and every attribute's (look_import.py:336, 433), so <TD>, <TH>, </DIV>, <TD
+      CLASS="">, <HTML><BODY> and </BODY></HTML> are read as <td>, <th>, </div>, <td class="">, <html><body> and
+      </body></html>.
+    mutants:
+      - taskloom.look_import.x__made_up__mutmut_118
+      - taskloom.look_import.x__made_up__mutmut_138
+      - taskloom.look_import.x__made_up__mutmut_149
+      - taskloom.look_import.x__made_up__mutmut_129
+      - taskloom.look_import.x__made_up__mutmut_144
+      - taskloom.look_import.x__made_up__mutmut_151
+  - kind: XXXX written between an element's attributes in the probe page
+    why: >-
+      It makes one more attribute, xxxx with no value, on an element with two or more (look_import.py:622-625); only a
+      selector naming [xxxx] would reach it, and the probe's attributes are read for matching only.
+    mutants:
+      - taskloom.look_import.x__probe__mutmut_22
+  - kind: The x the probe page writes for a text written otherwise
+    why: >-
+      The x is there only so that :empty does not match an element with a text (look_import.py:609-611, 624); "X" or
+      "XXxXX" do that as well, no selector reads what a text says, and _matched reads back only the marked elements'
+      style (645-652).
+    mutants:
+      - taskloom.look_import.x__probe__mutmut_34
+      - taskloom.look_import.x__probe__mutmut_35
+  - kind: XXXX written between the made-up table's rows or cells, between the divs around it, or before or after them
+    why: >-
+      That text is held by the tbody, a row, an id's div or the body (around them since d14014e), each of which holds
+      elements and so is never :empty, or, before <html> and after </html>, by the page itself, which the probe page
+      leaves out (look_import.py:612-613); the probe writes an x for it (look_import.py:624), and no line reads what it
+      says: _line and _text read a cell's text (466-467, 1054-1058), and a .css's one table is "Table 1" (161).
+    mutants:
+      - taskloom.look_import.x__made_up__mutmut_93
+      - taskloom.look_import.x__made_up__mutmut_99
+      - taskloom.look_import.x__made_up__mutmut_112
+      - taskloom.look_import.x__made_up__mutmut_146
+      - taskloom.look_import.x__made_up__mutmut_148
+      - taskloom.look_import.x__made_up__mutmut_143
+      - taskloom.look_import.x__made_up__mutmut_150
+  - kind: A page's text kept to 201 letters instead of 200
+    why: >-
+      A text is read only as there or not (look_import.py:624, 1054) and through _text, cut to its first 40 letters
+      (466-467), so a 201st letter is never read.
+    mutants:
+      - taskloom.look_import.x__tree__mutmut_24
+  - kind: The end tags of what holds the table left out of the probe page
+    why: >-
+      What holds the table is never a void element (_tree opens none, look_import.py:357), so no end tag is written for
+      it (630); the parser closes those elements at the page's end, so the same rules reach the same elements.
+    mutants:
+      - taskloom.look_import.x__probe__mutmut_58
+  - kind: A .css's one table described otherwise than "Table 1"
+    why: >-
+      A .css has one table, and the list of tables is shown only by the "Which table?" question, asked only when there
+      are two or more (stylizer.py:629-633, 1761-1765); the import says "(its only table)" from the count (637, 1768).
+    mutants:
+      - taskloom.look_import.x_read__mutmut_35
+      - taskloom.look_import.x_read__mutmut_36
+      - taskloom.look_import.x_read__mutmut_37
+  - kind: look's table by default the second instead of the first
+    why: >-
+      Every caller names the table: the Stylizer's import (stylizer.py:638) and the Table look's (stylizer.py:1770).
+    mutants:
+      - taskloom.look_import.x_look__mutmut_1
+  - kind: The settings of a scope not asked for, listed otherwise
+    why: >-
+      No caller passes scopes (stylizer.py:638, 1770), so it is SCOPES, which holds all four scopes the settings have
+      (look_import.py:38, 922-932): the loop listing a scope not asked for never runs.
+    mutants:
+      - taskloom.look_import.x_look__mutmut_150
+      - taskloom.look_import.x_look__mutmut_151
+      - taskloom.look_import.x_look__mutmut_152
+      - taskloom.look_import.x_look__mutmut_153
+      - taskloom.look_import.x_look__mutmut_154
+      - taskloom.look_import.x_look__mutmut_155
+      - taskloom.look_import.x_look__mutmut_156
+      - taskloom.look_import.x_look__mutmut_157
+  - kind: The later rows' cascade given None for its rules, None or 1 for its first element, or None for its list
+    why: >-
+      _past passes no rule matched ({}, look_import.py:1004), so _cascade's loop over an element's matched rules
+      (look_import.py:720) never runs, and only that loop reads rules, first and not_taken (721-724): each element's
+      look is its attributes, tag and style alone, the same with None, 1 or 0. _past's own listing (1007) writes to its
+      not_taken parameter, which the mutant leaves as it is.
+    mutants:
+      - taskloom.look_import.x__past__mutmut_4
+      - taskloom.look_import.x__past__mutmut_6
+      - taskloom.look_import.x__past__mutmut_7
+      - taskloom.look_import.x__past__mutmut_13
+  - kind: The rows past a part's 10th read with one more pause, or in one or two chunks
+    why: >-
+      _later finds the same elements however its chunks are cut, each ending just past a ">" (no tag goes on past one;
+      look_import.py:421) or, where the chunk's end cuts a comment, where that comment ends (423-424): read a chunk at a
+      time, they give what one read gives (test_the_rows_past_the_10th_are_read_a_chunk_at_a_time_as_if_at_once). With
+      >= it pauses a millisecond before its first chunk too (419-420), one pause more for each part whose rows past the
+      10th it reads; with rfind its first chunk ends past the last ">" before the rows' end, so it reads them in one
+      chunk or two; looking for "XX>XX", mutmut's own mark, which no page but one holding it has, in one. Only the
+      editor's wait while they are read changes, which only
+      test_a_20_mb_reference_is_imported_while_the_editor_keeps_working bounds, not run here (see the top).
+    mutants:
+      - taskloom.look_import.x__later__mutmut_3
+      - taskloom.look_import.x__later__mutmut_15
+      - taskloom.look_import.x__later__mutmut_16
+  - kind: A comment a chunk's end cuts matched again with no end bound
+    why: >-
+      Matched again from its start with no end bound (look_import.py:424), a comment that a chunk's end cuts and that
+      does not end before the rows' end ends where it ends after them, or at the page's end, in place of at the rows'
+      end: either way the next chunk would start at or past the rows' end, so the loop stops (418) with the same tags
+      found. One that ends before the rows' end is matched to the same end.
+    mutants:
+      - taskloom.look_import.x__later__mutmut_43
+  - kind: The first comment past a part's 10th row looked for from another place, or bounded where no "!" is
+    why: >-
+      _past_rows is given the end of a row's or a cell's start tag (_tree, look_import.py:348-350), so the character
+      before it is that tag's ">", and the first "!" it finds is 5 or more characters in, or none (-1): never 0 or 1, so
+      > 0, >= 0 and > 1 tell its places alike (391, 393). Looking from that ">" (pos - 1, 390) finds no "!" there, and
+      one right after it starts no comment, as no "<" is before it, so the loop goes on as from pos + 1. Nor does a "!"
+      right after a "!" that starts no comment start one, as "<!--" needs a "<" before its "!": looking from bang + 2
+      (392) finds the same first comment.
+    mutants:
+      - taskloom.look_import.x__past_rows__mutmut_8
+      - taskloom.look_import.x__past_rows__mutmut_11
+      - taskloom.look_import.x__past_rows__mutmut_12
+      - taskloom.look_import.x__past_rows__mutmut_29
+      - taskloom.look_import.x__past_rows__mutmut_35
+      - taskloom.look_import.x__past_rows__mutmut_36
+  - kind: A parameter's default that no call uses
+    why: >-
+      Only LookWindow makes a LookEditor, passing its problem, and only Settings opens a LookWindow, passing its
+      look_problem (dialogs.py). _took's and _Import._end's `which` is read only for a look taken, which always comes
+      from _take, which passes it; the calls without it pass an exception (after_title is then "") or None (no report).
+      LookEditor.show_sample never reads only_new. In the Table look window every write goes through _style, which
+      passes rebuild itself; put and the totals, rules and columns boxes, which use change's default, are Properties'
+      only. _scale_strip's height is 14 by default, the height _rule_icon passes.
+    mutants:
+      - taskloom.editor.stylizer.xǁLookEditorǁ__init____mutmut_1
+      - taskloom.editor.stylizer.xǁLookWindowǁ__init____mutmut_1
+      - taskloom.editor.stylizer.xǁLookEditorǁ_took__mutmut_1
+      - taskloom.editor.stylizer.xǁ_Importǁ_end__mutmut_1
+      - taskloom.editor.stylizer.xǁLookEditorǁshow_sample__mutmut_1
+      - taskloom.editor.stylizer.xǁLookEditorǁchange__mutmut_1
+      - taskloom.editor.stylizer.x__rule_icon__mutmut_14
+      - taskloom.editor.stylizer.x__rule_icon__mutmut_15
+  - kind: None or an empty text where only true or false is read
+    why: >-
+      saved is only compared with the look as set, a dict, which equals neither None nor "", and Send to server… sends
+      it only when that holds; ok_after, importing and in_place are read only as true or false (if ok_after, not
+      importing, panels.py's getattr(stylizer, "in_place", 0)); get("line_above", None) is not False is True as
+      get("line_above", True) is not False is.
+    mutants:
+      - taskloom.editor.stylizer.xǁLookEditorǁ__init____mutmut_6
+      - taskloom.editor.stylizer.xǁLookEditorǁ__init____mutmut_20
+      - taskloom.editor.stylizer.xǁLookWindowǁ_ok__mutmut_7
+      - taskloom.editor.stylizer.xǁLookEditorǁ_took__mutmut_2
+      - taskloom.editor.stylizer.xǁ_Importǁ_end__mutmut_50
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_totals_box__mutmut_102
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_totals_box__mutmut_104
+  - kind: LookEditor.show_sample's result True instead of False
+    why: >-
+      Only Properties reads show_sample's result (panels.py show_results, on its Table Stylizer); the Table look
+      window's rebuild and change ignore it.
+    mutants:
+      - taskloom.editor.stylizer.xǁLookEditorǁshow_sample__mutmut_38
+  - kind: A shallow copy where nothing edits the copied dicts in place
+    why: >-
+      Every edit of the Table look window's look goes through change, which deep-copies the scope, edits the copy and
+      puts it in the scope's place, and Reset and an import replace the scopes whole: no dict of the look given by
+      Settings, or of an import's result, is changed in place. An import's result (found) is dropped once its settings
+      are taken, so the flow's values sharing its dicts changes nothing.
+    mutants:
+      - taskloom.editor.stylizer.xǁLookEditorǁ__init____mutmut_9
+      - taskloom.editor.stylizer.xǁLookEditorǁ_took__mutmut_5
+      - taskloom.editor.stylizer.xǁLookEditorǁchange__mutmut_4
+      - taskloom.editor.stylizer.xǁ_Importǁ_end__mutmut_39
+  - kind: The Table look window's content, its first size or its sample's first scroll one pixel off
+    why: >-
+      A margin of 1 px on one side of the window's content (as the precedent "The Stylizer's form, or the sample's first
+      scroll position, one pixel off"), the window opening at 781 by 720 or 780 by 721, or its sample starting scrolled
+      1 px right or down: every word, value and control is the same.
+    mutants:
+      - taskloom.editor.stylizer.xǁLookEditorǁ__init____mutmut_17
+      - taskloom.editor.stylizer.xǁLookEditorǁ__init____mutmut_18
+      - taskloom.editor.stylizer.xǁLookEditorǁ__init____mutmut_31
+      - taskloom.editor.stylizer.xǁLookEditorǁ__init____mutmut_32
+      - taskloom.editor.stylizer.xǁLookEditorǁ__init____mutmut_33
+      - taskloom.editor.stylizer.xǁLookEditorǁ__init____mutmut_34
+      - taskloom.editor.stylizer.xǁLookEditorǁrebuild__mutmut_13
+      - taskloom.editor.stylizer.xǁLookEditorǁrebuild__mutmut_14
+      - taskloom.editor.stylizer.xǁLookEditorǁrebuild__mutmut_15
+      - taskloom.editor.stylizer.xǁLookEditorǁrebuild__mutmut_16
+      - taskloom.editor.stylizer.xǁLookWindowǁ__init____mutmut_34
+      - taskloom.editor.stylizer.xǁLookWindowǁ__init____mutmut_35
+  - kind: A colour scale's strip or list icon a pixel otherwise
+    why: >-
+      The form's strip 301 px wide or 15 px tall, its gradient starting or ending a pixel off (colours at most 1/300 of
+      the way apart), or the Rules list's 14 px icon drawn from a 15 by 14 or 14 by 15 strip and scaled into it: the
+      same colours in the same order, the frame still grey and 1 px, which the scale tests check.
+    mutants:
+      - taskloom.editor.stylizer.x__scale_strip__mutmut_1
+      - taskloom.editor.stylizer.x__scale_strip__mutmut_2
+      - taskloom.editor.stylizer.x__scale_strip__mutmut_17
+      - taskloom.editor.stylizer.x__scale_strip__mutmut_18
+      - taskloom.editor.stylizer.x__scale_strip__mutmut_19
+      - taskloom.editor.stylizer.x__rule_icon__mutmut_18
+      - taskloom.editor.stylizer.x__rule_icon__mutmut_19
+  - kind: The totals table one or two pixels taller
+    why: >-
+      Its fixed height gains a frame width or a pixel: every totals row still shows without scrolling, which
+      test_the_totals_rows_form_and_bar_show_each_cell_its_percentile_and_the_line_as_the_flow_holds_them checks.
+    mutants:
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_totals_box__mutmut_46
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_totals_box__mutmut_50
+  - kind: The totals table's cells selectable
+    why: >-
+      Each cell of the totals table is covered by its list, which takes the click; nothing reads the table's selection,
+      and the header does not highlight a selected section, so a user sees the same lists.
+    mutants:
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_totals_box__mutmut_17
+  - kind: A Qt value left at Qt's default, which is the same
+    why: >-
+      QPen(colour) is 1 px wide, as QPen(colour, 1); a QDoubleSpinBox's minimum is 0 and its decimals 2 by default, as
+      Percentile's box sets them.
+    mutants:
+      - taskloom.editor.stylizer.x__scale_strip__mutmut_39
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_total_bar__mutmut_32
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_total_bar__mutmut_34
+  - kind: The percentile pattern written in capitals
+    why: >-
+      It is matched with re.IGNORECASE, so "PERCENTILE…" matches what "percentile…" does.
+    mutants:
+      - taskloom.editor.stylizer.x__total_cell__mutmut_12
+  - kind: The Table look window's selected columns None instead of []
+    why: >-
+      The Table look window's scopes are the whole table, the header row, the body and the stripes (LOOK_SCOPES), never
+      columns, and the selected columns are read only for the columns scope or as `cols or []`; _pick(None) and
+      _pick([], ) select nothing as _pick([], None) does (a columns scope with no columns is none).
+    mutants:
+      - taskloom.editor.stylizer.xǁLookEditorǁ_picked__mutmut_2
+      - taskloom.editor.stylizer.xǁLookEditorǁ_picked__mutmut_3
+      - taskloom.editor.stylizer.xǁLookEditorǁ_picked__mutmut_4
+      - taskloom.editor.stylizer.xǁLookEditorǁ_picked__mutmut_7
+  - kind: Every row taken as head(first) when first_rows is unset
+    why: >-
+      first_rows is unset (None) or at least 1, and polars' LazyFrame.head(None) is every row, as scan() is: the scale's
+      ends and the sample's rules see the same rows.
+    mutants:
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_scale__mutmut_32
+      - taskloom.editor.stylizer.x_sample_page__mutmut_59
+  - kind: colours[+1] for colours[-1] going from 2 colours to 3
+    why: >-
+      That branch runs only when "2" is unticked, which it is only with 2 colours: colours[1] is colours[-1].
+    mutants:
+      - taskloom.editor.stylizer.xǁRuleEditorǁ_scale_rows__mutmut_35
+  - kind: A scale colour button's text for no colour
+    why: >-
+      colour_button shows `none` only for a colour that is not a non-empty text; a scale's colours in the form are
+      always 2 or 3 #rrggbb (_maps_in keeps them only as Validate's _scale_colours allows, else Excel's), so the tooltip
+      names the colour either way.
+    mutants:
+      - taskloom.editor.stylizer.xǁRuleEditorǁ_scale_rows__mutmut_64
+      - taskloom.editor.stylizer.xǁRuleEditorǁ_scale_rows__mutmut_69
+  - kind: The strip and the note added with None for an empty label
+    why: >-
+      QFormLayout.addRow(None, widget) puts the widget in the field column with no label, as addRow("", widget) does
+      with an empty one: the strip and the note show in the same place, under the buttons.
+    mutants:
+      - taskloom.editor.stylizer.xǁRuleEditorǁ_scale_rows__mutmut_163
+      - taskloom.editor.stylizer.xǁRuleEditorǁ_scale_rows__mutmut_168
+  - kind: The import's reading thread not a daemon, or the editor looking for its end every 51 ms
+    why: >-
+      The thread only reads the file picked and ends; as a daemon or not, the editor shows its result the same, a 50 or
+      51 ms wait later. Only quitting Taskloom while a read is under way differs: the process ends once the read ends,
+      its windows already closed, writing nothing.
+    mutants:
+      - taskloom.editor.stylizer.x__in_background__mutmut_4
+      - taskloom.editor.stylizer.x__in_background__mutmut_6
+      - taskloom.editor.stylizer.x__in_background__mutmut_10
+      - taskloom.editor.stylizer.x__in_background__mutmut_17
+  - kind: Properties' import waiting with a timer of no parent
+    why: >-
+      The timer is kept by its own connection and fires on the editor's thread as the panel's would; Properties, its
+      parent otherwise, lives as long as the main window, after which no timer fires.
+    mutants:
+      - taskloom.editor.stylizer.xǁ_Importǁstart__mutmut_9
+      - taskloom.editor.stylizer.xǁ_Importǁ_take__mutmut_11
+  - kind: The editor of the import left marked in place
+    why: >-
+      _show builds Properties again right after, with a new editor; the old one, left with in_place True, is dropped.
+    mutants:
+      - taskloom.editor.stylizer.xǁ_Importǁ_end__mutmut_51
+  - kind: _Import._shown true while Properties shows another Table Stylizer
+    why: >-
+      Then the look still goes to the import's own block, through Properties' commit instead of directly, and the other
+      Stylizer's Properties is built again, by _show instead of by the canvas: the same Properties, which
+      test_an_import_still_reading_when_another_block_is_selected_sets_the_look_of_its_own_stylizer checks.
+    mutants:
+      - taskloom.editor.stylizer.xǁ_Importǁ_shown__mutmut_1
+  - kind: No totals cell named by a 1 or by 0 <= k
+    why: >-
+      With no totals cell clicked the name is None, never a shown column, so no totals cell's list is shown either way;
+      a clicked cell's row is counted from 1 (Sample.cell_at).
+    mutants:
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_style_bar__mutmut_206
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_style_bar__mutmut_213
+  - kind: A text set in the Table look window's line or sample while it is hidden
+    why: >-
+      show_sample hides the line under the sample while the look has no problem and the sample while it has one
+      (said.setVisible(bool(problems)), sample.setVisible(not problems)): a text set in the hidden one is never seen,
+      and the next change shows the sample's page again (look_page draws a typed font without raising).
+    mutants:
+      - taskloom.editor.stylizer.xǁLookEditorǁshow_sample__mutmut_20
+      - taskloom.editor.stylizer.xǁLookEditorǁshow_sample__mutmut_23
+      - taskloom.editor.stylizer.xǁLookEditorǁshow_sample__mutmut_30
+      - taskloom.editor.stylizer.xǁLookEditorǁshow_sample__mutmut_32
+  - kind: The Table look window's content framed
+    why: >-
+      Its scroll area without NoFrame draws a one-pixel line around the content, as "The style bar's outline": every
+      word, value and control is the same.
+    mutants:
+      - taskloom.editor.stylizer.xǁLookWindowǁ__init____mutmut_18
+  - kind: The totals table's height with 2 / frameWidth() for 2 * frameWidth()
+    why: >-
+      The table's frame is 1 px (frameWidth() is 1 under Qt's Fusion style, measured, where the tests and the mutation
+      job run), and 2 / 1 is 2 * 1: the same height.
+    mutants:
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_totals_box__mutmut_45
+  - kind: The Table look window's sample with no empty_text setting
+    why: >-
+      The made-up table always has rows, and styled_table reads empty_text only for a table with none (report.py:
+      frame.height or …).
+    mutants:
+      - taskloom.editor.stylizer.x_look_page__mutmut_30
+      - taskloom.editor.stylizer.x_look_page__mutmut_31
+  - kind: The Table look window's file left out (None) when no table is chosen in Which table?
+    why: >-
+      _took names the file only in what it says of a look found or refused; with no table chosen found is None, nothing
+      is said and the path is never read.
+    mutants:
+      - taskloom.editor.stylizer.xǁLookEditorǁ_read__mutmut_25
+  - kind: Summing from 0 instead of Decimal(0)
+    why: >-
+      Sum, Average, Standard deviation and Variance are metrics of number columns only, worked out only when the column
+      has values (no values: Sum is Decimal(0) and the others nothing, before the sum), and every value is a Decimal
+      (shown_number): 0 + a Decimal is that Decimal, as Decimal(0) + it is (the same rounding; -0 gives 0 both ways), so
+      the totals show the same.
+    mutants:
+      - taskloom.blocks.stylizer.x__metric__mutmut_71
+      - taskloom.blocks.stylizer.x__metric__mutmut_114
+  - kind: Range's lowest value found in Python's order instead of DuckDB's
+    why: >-
+      Range is a metric of number columns only, whose values are Decimals. With no nan, Decimal's own order puts -inf
+      lowest and inf highest as _order does, and min gives the first of equal values either way. With a nan, the highest
+      (by _order) is a nan, and a nan less any value is nan whatever the lowest is (totals_texts works it out with
+      InvalidOperation untrapped, so comparing with a nan gives False instead of raising): Range shows nan.
+    mutants:
+      - taskloom.blocks.stylizer.x__metric__mutmut_61
+      - taskloom.blocks.stylizer.x__metric__mutmut_63
+  - kind: Every nan's place in DuckDB's order given as (True, 1) instead of (True, 0)
+    why: >-
+      _order's keys are only compared and counted: every nan still has the same key, above every number's (False, x), so
+      the minimum, maximum, range, median, percentile, most common value and count of distinct values are the same.
+    mutants:
+      - taskloom.blocks.stylizer.x__order__mutmut_5
+  - kind: Minus infinity written in other capitals
+    why: >-
+      Decimal reads "-infinity" and "-INFINITY" as it reads "-Infinity", the same value, so -inf still takes the lowest
+      colour.
+    mutants:
+      - taskloom.blocks.stylizer.x_blend__mutmut_9
+      - taskloom.blocks.stylizer.x_blend__mutmut_10
+  - kind: An end colour given in capitals
+    why: >-
+      A colour scale's fill reaches the email, the run's table and the sample alike, only through report._css, which
+      writes every fill in lower case (look["fill"].lower()): "#1F8A4C" is written #1f8a4c.
+    mutants:
+      - taskloom.blocks.stylizer.x_blend__mutmut_2
+      - taskloom.blocks.stylizer.x_blend__mutmut_19
+  - kind: A number at a 3-colour scale's middle point blended from above instead of below
+    why: >-
+      At the middle point the blend from below is all the way to the middle colour (t = 1) and the blend from above is
+      none of the way from it (t = 0): both give the middle colour exactly, each channel floor(x + 1/2) of a whole x; a
+      middle point equal to an end has already given that end's colour.
+    mutants:
+      - taskloom.blocks.stylizer.x_blend__mutmut_34
+  - kind: The table read with no columns when no totals cell has a metric
+    why: >-
+      With no metric in any totals row, the frame is never read (only a cell with a metric reads frame[name]), and
+      selecting no columns of the table gives an empty frame as pl.DataFrame() does: the totals rows are the texts typed
+      either way.
+    mutants:
+      - taskloom.blocks.stylizer.x_totals_texts__mutmut_15
+  - kind: The IEEE trap set to None instead of False
+    why: >-
+      Decimal's traps are read as true or false: None turns the InvalidOperation trap off as False does, so inf less inf
+      is still nan, not an error.
+    mutants:
+      - taskloom.blocks.stylizer.x_totals_texts__mutmut_65
+  - kind: The codec named in capitals
+    why: >-
+      Python finds a codec by its name in any case: "UTF-8" is the codec "utf-8", so `taskloom look` reads its standard
+      input the same.
+    mutants:
+      - taskloom.cli.x_cmd_look_server__mutmut_5
+  - kind: How the look file is written with no character beyond ASCII, and sort_keys given as None
+    why: >-
+      A look is written only after look_problems has passed it, and every value it then holds is ASCII (fonts are
+      Taskloom's or letters, digits, spaces and hyphens; colours, numbers and fixed words), so allow_unicode, None,
+      False or left out, writes the same bytes; PyYAML sorts the keys only when sort_keys is true, so None keeps the
+      order sent, as False does.
+    mutants:
+      - taskloom.cli.x_cmd_look_server__mutmut_43
+      - taskloom.cli.x_cmd_look_server__mutmut_44
+      - taskloom.cli.x_cmd_look_server__mutmut_47
+      - taskloom.cli.x_cmd_look_server__mutmut_49
+  - kind: Asking a server's look status with null instead of {}
+    why: >-
+      `taskloom look status` reads its standard input as JSON and takes nothing from it (only receive reads a look):
+      "null" is JSON as "{}" is, so the server answers the same.
+    mutants:
+      - taskloom.server_cards.x_look_status__mutmut_5
+  - kind: A server's version given as "XXXX" instead of "" when it does not say one
+    why: >-
+      Its one caller, look_state, reads it through version_tuple, which gives () for "" and "XXXX" alike (neither is a
+      number), so a Taskloom that does not say its version is never called older either way.
+    mutants:
+      - taskloom.server_cards.x_version__mutmut_17
+  - kind: The Send window marked busy from its start
+    why: >-
+      Until _each, at the end of __init__, sets busy to whether there is a server to ask, every tick is unticked, so
+      _can_send leaves Send disabled whether busy is True or False; from then on busy is the same.
+    mutants:
+      - taskloom.editor.send_dialog.xǁLookSendDialogǁ__init____mutmut_3
+  - kind: The servers first asked with send None instead of False
+    why: >-
+      send is only read as true or false (look_state's `if send`, and passed on by _answered to the next _each): None
+      asks each server for its look's state as False does, and sends nothing.
+    mutants:
+      - taskloom.editor.send_dialog.xǁLookSendDialogǁ__init____mutmut_101
+  - kind: The Send window or its first column one pixel larger
+    why: >-
+      setColumnWidth(0, 161), resize(601, 380) or resize(600, 381): one pixel more in the window's first size or its
+      first column, which no promise sets (as server-credentials.mutants.yaml's window sizes); the column headers stay
+      whole and the state column fills the rest, which
+      test_a_program_that_is_not_taskloom_cannot_connect_and_an_older_taskloom_is_greyed_in_a_window_over_the_look
+      checks.
+    mutants:
+      - taskloom.editor.send_dialog.xǁLookSendDialogǁ__init____mutmut_58
+      - taskloom.editor.send_dialog.xǁLookSendDialogǁ__init____mutmut_88
+      - taskloom.editor.send_dialog.xǁLookSendDialogǁ__init____mutmut_89
+  - kind: A table's tag or attribute written in capitals
+    why: >-
+      HTML reads tag and attribute names in any case: email_document's inliner reads <TR>, <TD>, </TR> and WIDTH as tr,
+      td, </tr> and width, gives them the same style and writes them in lower case, so the email and the sample hold the
+      same page; Taskloom's own readings of a written table are blind to case (mail.py's plain-text part, (?i)) or find
+      only the header row's </tr>, written before any body or totals row (editor/stylizer.py header_page).
+    mutants:
+      - taskloom.report.x__totals_rows__mutmut_35
+      - taskloom.report.x__totals_rows__mutmut_49
+      - taskloom.report.x__totals_rows__mutmut_64
+      - taskloom.report.x_html_table__mutmut_209
+      - taskloom.report.x_html_table__mutmut_232
+  - kind: html_table's align attribute given the column's default instead of the look's alignment
+    why: >-
+      The attribute differs only where the look sets an alignment, and there the cell's style attribute holds the look's
+      text-align, which email_document keeps over TABLE_CSS's (td[align=right] included): each cell of the email has the
+      look's text-align either way (as a Table Stylizer's cells, which have no align attribute at all).
+    mutants:
+      - taskloom.report.x_html_table__mutmut_120
+      - taskloom.report.x_html_table__mutmut_124
+      - taskloom.report.x_html_table__mutmut_125
+  - kind: html_table's row limit 501 by default instead of 500
+    why: >-
+      to_html gives html_table a frame _frame has already cut to 500 rows, with its total, so head(501) and min(501,
+      rows) are the same; only the run notice's table of the flow's blocks (mail.run_summary) leaves the limit at its
+      default, and it differs only for a flow of more than 500 blocks, whose notice's row limit no promise sets.
+    mutants:
+      - taskloom.report.x_html_table__mutmut_1
+  - kind: An empty table with no empty-table text given no body list
+    why: >-
+      That branch is reached only by a table with no rows and empty_text None, which no entry point gives: a Stylizer's
+      run, its form and its sample read empty_text through block_config, which gives "no rows" when it is unset or null
+      (an emptied box removes it), and the one caller giving None, the Table look window's sample (look_page), has four
+      rows.
+    mutants:
+      - taskloom.report.x_styled_table__mutmut_208

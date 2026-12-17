@@ -145,9 +145,15 @@ def smtp(env):
 
     inbox = Inbox()
     inbox.messages = []
-    port = free_port()
-    controller = Controller(inbox, hostname="127.0.0.1", port=port)
-    controller.start()
+    for attempt in range(5):  # (another process may take the free port before the server binds it: then another)
+        port = free_port()
+        controller = Controller(inbox, hostname="127.0.0.1", port=port)
+        try:
+            controller.start()
+            break
+        except OSError:
+            if attempt == 4:
+                raise
     connections = env.home / "connections.yaml"
     existing = connections.read_text() if connections.exists() else ""
     connections.write_text(existing + f"mailer:\n  kind: smtp\n  host: 127.0.0.1\n  port: {port}\n"

@@ -1,5 +1,5 @@
 # What must always be true of the Table Stylizer block, as agreed with the maintainer in chat on 2026-12-09 (release
-# 8a of stage 8; TS-12 and TS-15 to TS-17 come with release 8b). Each row is checked by the tests marked
+# 8a of stage 8, 0.46.0; TS-12 and TS-15 to TS-17 came with release 8b, 0.47.0). Each row is checked by the tests marked
 # @pytest.mark.invariant("TS-<n>"); the proof's ledger is built from their results. Changing a row's words needs the
 # maintainer's approval first.
 #
@@ -93,6 +93,10 @@ rows:
     widens the selection to the header row, the body, the stripes or the whole table. Every look setting can be
     changed from the bar or its "More…". The right-click menu adds rules and hides a column. All of it changes the
     same settings as the form, each change is one step of Undo, and the email carries no mark of the selection.
+  TS-12: >-
+    Importing a `.css`, `.html`, `.eml` or Outlook `.msg` file sets the table's look from it once and lists everything
+    it did not take, with why; a file with nothing usable changes nothing and says so; the import never uses the network
+    and reads no file outside the picked file's folder.
   TS-13: >-
     Number formats per column, from the style bar (a format list and Excel's quick buttons: $, %, thousands, add a
     decimal, remove a decimal) and "More…": General (the number as it is), Number, Currency, Percent, Date, Text,
@@ -112,3 +116,30 @@ rows:
     Columns: each has a header text (the data's name stays the same), a Show tick, and an order set with up and down
     in the Columns list; "Hide this column" is in the right-click menu. A hidden column can still drive a whole-row
     rule. At least one column stays shown.
+  TS-15: >-
+    Totals rows, as Excel's Total Row: add one or more rows under the table; each cell of a totals row picks its own
+    metric for its column, a typed text (such as the label "Total"), or nothing, from the form or by clicking the cell
+    in the sample. Metrics for numbers: Sum, Average, Median, Minimum, Maximum, Range, Count of values, Count distinct,
+    Count empty, Most common, Standard deviation and Variance (of a sample, as Excel), Percentile (typed, as Excel's
+    PERCENTILE.INC); for dates: Earliest, Latest, Count, Count distinct, Count empty, Most common; for text: Count,
+    Count distinct, Count empty, Most common. They are computed from the values as shown (rounded or cut, in exact
+    decimals), so a reader can recompute them from the table; counts show as whole numbers, the others in the column's
+    format. Empty cells are skipped. Totals rows have their own scope "Totals rows" (bold, a line above by default);
+    rules do not style them. With "only the first N rows" on, totals cover every row and the note says so.
+  TS-16: >-
+    Colour scales: a rule kind for a number column with 2 or 3 colours; the ends are the column's lowest and highest
+    shown numbers or typed numbers, the middle the median or a typed number; each cell gets the blended fill, an empty
+    cell none, a number past a typed end that end's colour. It sits in the rules list like any rule.
+  TS-17: >-
+    Table look, in Settings: "Table look: Edit..." opens a window with the Stylizer's sample and style bar on a made-up
+    table, for the whole table, the header row, the body and the stripes (no columns, rules or number formats), with
+    More..., Import from a file... (as TS-12; what applies only to columns is listed as not taken), Reset to Taskloom's
+    look, and Cancel leaving it as it was. It is kept in the Taskloom folder and is the look of every table Taskloom
+    writes on this computer: a table in Send Email or HTML Template, Taskloom's run notices, and whatever a Table
+    Stylizer leaves unset. It writes only styles from TS-5's list and values TS-6 accepts; a value typed into its file
+    by hand that TS-6 refuses makes Validate and each run that writes a table fail, naming the setting and the file,
+    while Taskloom's run notices use its built-in look so they still go out. Send to server... copies it to the servers
+    you tick over their SSH connections, as cards are sent, showing each server's state: same as this computer,
+    different, not sent yet, could not connect (why), or Taskloom there older than 0.47.0 (update it first; can't be
+    ticked). After sending, the same flow gives the same email on the server as here. The output does not depend on the
+    editor's theme.
