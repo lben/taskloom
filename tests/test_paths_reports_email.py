@@ -17,6 +17,7 @@ import polars as pl
 import yaml
 
 from conftest import REPO
+from tests.ports import closed_port
 from tests.test_scheduler_promises import on
 
 DAY = "params:\n      day: {type: date, value: 2026-10-02}\n    "
@@ -1233,9 +1234,7 @@ def test_connection_test_says_the_mail_server_answered(env, smtp):
 
 
 def test_an_unreachable_mail_server_fails_the_block_and_the_connection_test(env):
-    from sshserver import free_port
-
-    add_connection(env, "down", kind="smtp", host="127.0.0.1", port=free_port(), sender="reports@example.com")
+    add_connection(env, "down", kind="smtp", host="127.0.0.1", port=closed_port(), sender="reports@example.com")
     result = run(env, """
     blocks:
       mail:
@@ -1418,9 +1417,7 @@ def test_a_notification_problem_does_not_change_the_run_result(env, smtp):
     assert "could not send the notification email" in failing.stderr and "nomailer" in failing.stderr
     assert "could not send the notification email" in ok.stderr
 
-    from sshserver import free_port
-
-    add_connection(env, "down", kind="smtp", host="127.0.0.1", port=free_port(), sender="reports@example.com")
+    add_connection(env, "down", kind="smtp", host="127.0.0.1", port=closed_port(), sender="reports@example.com")
     env.write("home/settings.yaml", "notify_email: me@example.com\nsmtp_connection: down\n")
     down = run(env, FAILING_FLOW, "--notify", name="failing.yaml")
     assert down.returncode == 1 and "could not send the notification email" in down.stderr
