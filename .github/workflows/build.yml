@@ -344,6 +344,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --python 3.12
+      # The H2 driver, fetched once here for the jobs below that start all at once (mutation, checkers-features): GitHub
+      # gives a kept file only to runs of its own branch or tag, so on a new one each of those jobs asked Maven Central
+      # for it (four at a time), and it refused them (429). Refused here for 5 minutes too, the run ends before them.
+      - uses: actions/cache@v4
+        with: {path: ~/.cache/taskloom-tests, key: h2-2.3.232}
+      - name: The H2 driver, as the tests download it
+        run: uv run python -c "import conftest; print(conftest._h2_jar())"
+        env: {PYTHONPATH: tests}
       - id: list
         env: {FEATURES: "${{ inputs.features }}", REUSED: "${{ needs.decide.outputs.features_reused }}"}
         run: |
