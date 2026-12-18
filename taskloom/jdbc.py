@@ -324,7 +324,10 @@ def query_to_parquet(jconn, sql: str, args: list, path: Path, chunk_size: int, c
                         values.append(read(rs))
                     rows += 1
                 if rows:
-                    writer.write_table(pa.Table.from_arrays([pa.array(v, t) for v, t in zip(data, schema.types)], schema=schema))
+                    table = pa.Table.from_arrays([pa.array(v, t) for v, t in zip(data, schema.types)], schema=schema)
+                    if os.environ.get("REPRO_KEEP"):
+                        KEPT.append(table)  # (throwaway: the defect the memory test is there for, in its smallest form)
+                    writer.write_table(table)
                     total += rows
                     ctx.log(f"streamed {total:,} rows to parquet")
                 if rows < chunk_size:
@@ -340,3 +343,6 @@ def query_to_parquet(jconn, sql: str, args: list, path: Path, chunk_size: int, c
         ended.set()
         part.unlink(missing_ok=True)
         stmt.close()
+
+
+KEPT = []
