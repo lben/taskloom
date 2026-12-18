@@ -3,8 +3,8 @@ import http.client
 import json
 import os
 import random
+import re
 import shutil
-import socket
 import sqlite3
 import subprocess
 import sys
@@ -202,39 +202,34 @@ def _h2_jar() -> Path:
 
 
 @pytest.fixture(scope="module")
-def h2_server():
+def h2_server(tmp_path_factory):
     """A real H2 database server (needs Java; downloads the H2 jar once): {"jar", "port", "java_home"}."""
     java_home = _java_home()
     if not java_home:
         pytest.skip("Java is not installed")
     jar = _h2_jar()
-    with socket.socket() as s:
-        s.bind(("localhost", 0))
-        port = s.getsockname()[1]
-    output = tempfile.TemporaryFile()  # (a file, not a pipe: the server never blocks writing to it)
-    server = subprocess.Popen(
-        [str(Path(java_home) / "bin" / "java"), "-cp", str(jar), "org.h2.tools.Server",
-         "-tcp", "-tcpPort", str(port), "-ifNotExists"],
-        stdout=output, stderr=output,
-    )
+    output = tmp_path_factory.mktemp("h2_server") / "output.txt"  # (not a pipe: the server never blocks writing to it)
+    # -tcpPort 0: it takes a free port itself, then prints it. One picked here and let go for it could be given to a
+    # server of another test while Java starts, and trying whether H2 answers there yet connected to that server.
+    with output.open("wb") as out:
+        server = subprocess.Popen(
+            [str(Path(java_home) / "bin" / "java"), "-cp", str(jar), "org.h2.tools.Server",
+             "-tcp", "-tcpPort", "0", "-ifNotExists"],
+            stdout=out, stderr=out,
+        )
     deadline = time.monotonic() + 30
     while True:
-        try:
-            socket.create_connection(("localhost", port), timeout=0.2).close()
+        printed = output.read_text(encoding="utf-8", errors="replace")
+        if running := re.search(r"running at tcp://\S+:(\d+) ", printed):
             break
-        except OSError:
-            if server.poll() is not None or time.monotonic() > deadline:
-                server.kill()
-                server.wait()
-                output.seek(0)
-                printed = output.read().decode("utf-8", "replace")
-                output.close()
-                pytest.fail(f"the H2 server did not start; it printed:\n{printed}")
-            time.sleep(0.1)
-    yield {"jar": jar, "port": port, "java_home": java_home}
+        if server.poll() is not None or time.monotonic() > deadline:
+            server.kill()
+            server.wait()
+            pytest.fail(f"the H2 server did not start; it printed:\n{printed}")
+        time.sleep(0.1)
+    yield {"jar": jar, "port": int(running[1]), "java_home": java_home}
     server.terminate()
     server.wait()
-    output.close()
 
 
 @pytest.fixture
