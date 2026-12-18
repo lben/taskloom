@@ -10,7 +10,6 @@ import datetime as dt
 import decimal
 import gc
 import json
-import socket
 import subprocess
 import sys
 import threading
@@ -25,6 +24,7 @@ import yaml
 
 from conftest import events
 from taskloom.config import Home
+from tests.ports import closed_port
 
 PASSWORD = 'Pa ss:w0rd "q" #é'  # spaces, YAML and shell specials, non-ASCII
 WRONG_PASSWORD = "Wr0ng-Passw0rd"
@@ -101,12 +101,6 @@ def split_driver(h2, folder: Path) -> list[Path]:
                                                   "org/h2/jdbc/", "org/h2/api/"))
             (driver if in_driver else engine).writestr(item, whole.read(item))
     return jars
-
-
-def free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("localhost", 0))
-        return s.getsockname()[1]
 
 
 def stored(store: Path) -> dict:
@@ -654,7 +648,7 @@ def _no_url(env, h2, conn):
 
 def _unreachable(env, h2, conn):
     env.env["JAVA_TOOL_OPTIONS"] += " -Dh2.socketConnectRetry=0"  # H2 retries a refused connection 16 times
-    conn["url"] = f"jdbc:h2:tcp://localhost:{free_port()}/mem:test"
+    conn["url"] = f"jdbc:h2:tcp://localhost:{closed_port()}/mem:test"
     return "Connection refused"
 
 
