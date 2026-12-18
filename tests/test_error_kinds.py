@@ -72,6 +72,8 @@ class Gate:
         self.sock = socket.socket()
         self.sock.bind(("127.0.0.1", 0))
         self.port = self.sock.getsockname()[1]
+        from tests.portlog import note
+        note("server", self.port)
         self.held, self.lock, self.done = [], threading.Lock(), threading.Event()
         if not closed:
             self.open()
@@ -161,7 +163,11 @@ def web(env, plan=(), closed=False, method="GET", answer=None):
         try:
             block = {"type": "servers.api_request",
                      "config": {"method": method, "url": f"http://127.0.0.1:{gate.port}/orders"}}
-            yield Target(block, lambda: sum(1 for q in api.requests if q["method"] != "CONNECT"), gate)
+            from tests.portlog import note
+            note("server", api.httpd.server_address[1])
+            target = Target(block, lambda: sum(1 for q in api.requests if q["method"] != "CONNECT"), gate)
+            target.requests = api.requests
+            yield target
         finally:
             gate.close()
 

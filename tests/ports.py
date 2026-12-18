@@ -7,4 +7,5 @@ def closed_port() -> int:
     server of another test: CI's mutation testing runs several pytest at once on one machine, so this test reached that
     server, and that server saw a client that was not its test's. (Kept without listening, it would refuse nobody on
     macOS: a connection to it gets no answer.)"""
-    return 9
+    from tests.portlog import note
+    return note("closed", 9)
