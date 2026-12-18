@@ -130,10 +130,11 @@ def _placed(value, name: str, spec: str, max_rows: int, look=dict) -> Html:
         raise ValueError(f"{where}: {e}") from None
 
 
-# A note in a Template, <!-- ... -->: left out of the email, and a {{name}} in it shows nothing. Kept as written:
-# Outlook's conditional comments (<!--[if mso]> ... <![endif]-->, <!--[if !mso]><!--> ... <!--<![endif]-->), and
-# <style> elements, whose CSS may be inside <!-- -->.
-_NOTES = re.compile(r"(?is)(<style\b.*?</style>|<!--(?:\[if\b|<!\[endif\]).*?-->)|<!--.*?-->")
+# A note in a Template, <!-- ... -->, ended where a browser ends it ("<!-->" and "<!--->" at once, any other at its
+# first "-->" or "--!>"): left out of the email, and a {{name}} in it shows nothing. Kept as written: Outlook's
+# conditional comments (<!--[if mso]> ... <![endif]-->, <!--[if !mso]><!--> ... <!--<![endif]-->), and <style>
+# elements, whose CSS may be inside <!-- -->.
+_NOTES = re.compile(r"(?is)(<style\b.*?</style>|<!--(?:\[if\b|<!\[endif\]).*?-->)|<!--(?:-?>|.*?--!?>)")
 
 
 def _without_notes(template: str) -> str:
