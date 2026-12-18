@@ -222,7 +222,8 @@ def test_errors_a_post_redirected_to_a_server_that_is_down_is_not_sent_again(env
     leads = lambda got: (303, {"Location": f"http://127.0.0.1:{to}/done"}, b"")  # noqa: E731
     with web(env, method="POST", answer=leads) as api:
         r = run(env, write_flow(env, alone(api.block, retry=RETRY3)))
-        assert api.seen() == 1, f"the server saw {api.seen()} requests\n{shown(r)}"
+        assert api.seen() == 1, f"the server saw {api.seen()} requests: gate port {api.gate.port}, POST leads to {to}, " \
+                                f"{api.requests}"
     assert says_not_again(r, SENT), shown(r)
     assert finished(r)["error"].startswith(f"could not reach 127.0.0.1:{api.gate.port}: "), shown(r)
 

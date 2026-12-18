@@ -354,6 +354,9 @@ class Web:
         self.sock.settimeout(0.2)
         self.port = self.sock.getsockname()[1]
         self.url = f"http://127.0.0.1:{self.port}/orders"
+        from tests.portlog import note
+        note("server", self.port)
+        self.silent = []
         threading.Thread(target=self._accept, daemon=True).start()
 
     def __enter__(self):
@@ -389,6 +392,7 @@ class Web:
             data = b""
             while b"\r\n\r\n" not in data:
                 if not (chunk := conn.recv(65536)):
+                    self.silent.append(len(data))
                     return
                 data += chunk
             head, _, body = data.partition(b"\r\n\r\n")
@@ -463,6 +467,7 @@ def test_o4_a_post_whose_connection_was_refused_did_nothing_and_one_past_its_tim
         result, _ = run_here(here, flow)
         until = now()
         assert web.requests == [("POST", "/orders")]
+    assert kept.exists(), f"no error: {web.port} got clients that sent nothing: {web.silent}; {log_of(_)}"
     assert_may_have(told(kept), f"the POST to {web.url} may already have been carried out", since, until)
     assert on_disk(here, result.run_id) == told(kept)
 
