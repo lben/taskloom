@@ -221,6 +221,8 @@ def h2_server():
     while True:
         try:
             socket.create_connection(("localhost", port), timeout=0.2).close()
+            from tests.portlog import note
+            note("H2-fixture-connected", port)
             break
         except OSError:
             if server.poll() is not None or time.monotonic() > deadline:

@@ -130,6 +130,8 @@ class StandIn:
         self.sock = socket.create_server(("127.0.0.1", 0))
         self.sock.settimeout(0.2)
         self.url = f"jdbc:h2:tcp://127.0.0.1:{self.sock.getsockname()[1]}/mem:never"
+        from tests.portlog import note
+        note("server", self.sock.getsockname()[1])
         self.logins = []  # when each connection came (time.monotonic())
         self._held = []
         self._open = True
@@ -735,7 +737,7 @@ def test_the_timeout_cancels_nothing_while_logging_in_the_login_limit_ends_it_sa
     error = block_error(jdbc_env)
     assert run.returncode == 1
     assert "could not log in to slow_db within 3 s" in error and "its Timeout" not in error, error
-    assert len(server.logins) == 2  # tried again
+    assert len(server.logins) == 2, f"{server.url} saw {server.logins}"
 
 
 @pytest.mark.invariant("RL-11")
