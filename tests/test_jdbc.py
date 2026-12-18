@@ -10,8 +10,7 @@ import pytest
 
 MAXRSS_SCRIPT = (  # like the taskloom program (cli.run_cli): exit right away once the Java bridge has run
     "import os, resource, sys; from taskloom.cli import main; rc = main(sys.argv[1:]); "
-    "import jpype; heap = jpype.JClass('java.lang.Runtime').getRuntime().totalMemory() // 1024; "
-    "print('HEAP', heap, 'MAXRSS', resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, flush=True); os._exit(rc)"
+    "print('MAXRSS', resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, flush=True); os._exit(rc)"
 )
 
 
@@ -53,10 +52,9 @@ def test_query_binds_typed_parameters_and_keeps_column_types(jdbc_env):
 
 @pytest.mark.skipif(sys.platform == "win32", reason="measures memory with the resource module")
 def test_millions_of_rows_stream_to_parquet_without_growing_memory(jdbc_env):
-    import os
-    if options := os.environ.get("REPRO_JAVA"):
-        jdbc_env.env["JAVA_TOOL_OPTIONS"] = options
-    heaps = []
+    # Java runs in the measured process: its heap is 128 MB from the start, all of it in use, for both queries. Left
+    # to grow by itself it ended the small one at 17 to 134 MB, which hid what Taskloom's own memory did.
+    jdbc_env.env["JAVA_TOOL_OPTIONS"] += " -Xms128m -Xmx128m -XX:+AlwaysPreTouch"
 
     def peak_memory(n: int) -> int:
         flow = jdbc_env.write("flow.yaml", QUERY_FLOW.format(n=n))
@@ -66,11 +64,10 @@ def test_millions_of_rows_stream_to_parquet_without_growing_memory(jdbc_env):
         parquet = _result(jdbc_env)
         assert parquet.metadata.num_rows == n
         assert parquet.metadata.num_row_groups == -(-n // 50_000)
-        heaps.append(int(proc.stdout.split("HEAP")[1].split()[0]))
         return int(proc.stdout.split("MAXRSS")[1])
 
     small, large = peak_memory(200_000), peak_memory(2_000_000)
 
-    print("MEASURED", small, large, *heaps)
-    # 10x the rows; holding them in memory would add hundreds of MB.
-    assert large < small * 1.25, (small, large)
+    print("MEASURED", small, large)
+    # 10x the rows: measured at 0.97 to 1.03 of the small one's, and at 1.20 or more with every chunk's table kept.
+    assert large < small * 1.1, (small, large)
