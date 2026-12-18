@@ -106,7 +106,8 @@ def split_driver(h2, folder: Path) -> list[Path]:
 def free_port() -> int:
     with socket.socket() as s:
         s.bind(("localhost", 0))
-        return s.getsockname()[1]
+        from tests.portlog import note
+        return note("closed", s.getsockname()[1])
 
 
 def stored(store: Path) -> dict:

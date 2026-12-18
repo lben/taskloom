@@ -1234,8 +1234,10 @@ def test_connection_test_says_the_mail_server_answered(env, smtp):
 
 def test_an_unreachable_mail_server_fails_the_block_and_the_connection_test(env):
     from sshserver import free_port
+    from tests.portlog import note
 
-    add_connection(env, "down", kind="smtp", host="127.0.0.1", port=free_port(), sender="reports@example.com")
+    add_connection(env, "down", kind="smtp", host="127.0.0.1", port=note("closed", free_port()),
+                   sender="reports@example.com")
     result = run(env, """
     blocks:
       mail:

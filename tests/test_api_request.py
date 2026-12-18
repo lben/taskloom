@@ -441,9 +441,10 @@ def silent_port():
 
 def closed_port() -> int:
     """A port nothing listens on."""
+    from tests.portlog import note
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+        return note("closed", s.getsockname()[1])
 
 
 def digest_answer(user: str, password: str, realm="api"):
