@@ -78,9 +78,10 @@ from PySide6.QtWidgets import (QAbstractButton, QApplication, QFileDialog, QForm
                                QMessageBox, QStyle, QStyleOptionViewItem, QTableWidget)
 from shiboken6 import isValid  # noqa: E402
 
-from sshserver import PASSWORD, USER, SSHTestServer, free_port  # noqa: E402
+from sshserver import PASSWORD, USER, SSHTestServer  # noqa: E402
 from table_stylizer_output import MAIL, html_of, python_table, write_flow  # noqa: E402
 from taskloom.config import Home  # noqa: E402
+from tests.ports import closed_port, own_port  # noqa: E402
 
 if sys.platform != "win32":  # (a server is never Windows: this module skips there)
     from test_keeper_lock import end  # noqa: E402
@@ -178,9 +179,9 @@ def servers(env, smtp):
             home = env.root / name
             home.mkdir()
             if name in closed:
-                server = Server(name, home, free_port(), None)
+                server = Server(name, home, closed_port(), None)
             else:
-                srv = SSHTestServer(home).start()
+                srv = SSHTestServer(home, port=own_port()).start()
                 server = Server(name, home, srv.port, srv.host_key, srv)
                 server.folder.mkdir()
                 (server.folder / "connections.yaml").write_text(yaml.safe_dump({"mailer": mailer}), encoding="utf-8")
