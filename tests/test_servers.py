@@ -11,6 +11,7 @@ from sshserver import PASSWORD, SSHTestServer, free_port
 from taskloom import ssh
 from taskloom.config import Home
 from taskloom.scheduler import Scheduler
+from tests.ports import own_port
 from tests.test_scheduler_promises import on
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the test server runs commands in /bin/sh")
@@ -30,7 +31,7 @@ def _kill_from_pid_file(path):
 
 
 def test_watchdog_flow_restarts_a_killed_app(env, server):
-    port = free_port()
+    port = own_port()
     flow = env.write("watchdog.yaml", f"""
         blocks:
           check:

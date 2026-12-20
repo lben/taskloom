@@ -26,7 +26,6 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QTimer  # noqa: E402
 from PySide6.QtWidgets import QDialogButtonBox, QMessageBox, QPushButton  # noqa: E402
 
-from sshserver import free_port  # noqa: E402
 from taskloom import __version__  # noqa: E402
 from taskloom.config import Home  # noqa: E402
 from taskloom.editor.safety import pid_alive  # noqa: E402
@@ -34,6 +33,7 @@ from taskloom.editor.window import MainWindow  # noqa: E402
 from taskloom.history import History  # noqa: E402
 from taskloom.scheduler import Scheduler, acquire_lock, paused, running_scheduler_version, set_paused  # noqa: E402
 from taskloom.scheduler import _unlock as unlock  # noqa: E402
+from tests.ports import closed_port  # noqa: E402
 
 T0 = dt.datetime(2026, 1, 5, 6, 30)  # a Monday
 REAL_START_SCHEDULER = MainWindow.start_scheduler  # (the win fixture replaces it: no real service by default)
@@ -585,7 +585,7 @@ def test_a_run_that_prints_bytes_that_are_not_text_is_still_reported_as_it_ended
 def test_a_notification_email_that_cannot_be_sent_is_told_and_the_service_goes_on(env, problem):
     # scheduler._tell: "A desktop notification, plus an email if the flow's notify settings ask for this event";
     # elsewhere Taskloom names a missing connection: "no connection named 'X' in connections.yaml".
-    write(env.home / "connections.yaml", f"mailer: {{kind: smtp, host: 127.0.0.1, port: {free_port()}, "
+    write(env.home / "connections.yaml", f"mailer: {{kind: smtp, host: 127.0.0.1, port: {closed_port()}, "
                                          "sender: taskloom@example.com}\n")
     write(env.home / "settings.yaml", "notify_email: me@example.com\nnotify_on: [skipped]\nsmtp_connection: "
                                       + ("mailer\n" if problem == "mail server down" else "nosuch\n"))
@@ -965,7 +965,7 @@ def test_a_server_the_keeper_cannot_check_is_told_clearly(env, problem):
     # scheduler.check_servers reports "Cannot check server"; elsewhere Taskloom names a missing connection:
     # "no connection named 'X' in connections.yaml".
     if problem == "server not reachable":
-        write(env.home / "connections.yaml", f"appserver: {{kind: ssh, host: 127.0.0.1, port: {free_port()}, "
+        write(env.home / "connections.yaml", f"appserver: {{kind: ssh, host: 127.0.0.1, port: {closed_port()}, "
                                              "username: tester, password: not-needed}\n")
     keeper(env)
     scheduler, notes = service(env, {})
@@ -985,7 +985,7 @@ def test_a_server_the_keeper_cannot_check_is_told_clearly(env, problem):
 def test_a_mistake_in_settings_does_not_stop_the_keeper_for_good(env):
     # The keeper thread of `taskloom scheduler` (scheduler._keeper_loop) ends for good if a check raises; as for
     # the other mistakes in settings (scheduler._at_limit: "you are told, and the service goes on").
-    write(env.home / "connections.yaml", f"appserver: {{kind: ssh, host: 127.0.0.1, port: {free_port()}, "
+    write(env.home / "connections.yaml", f"appserver: {{kind: ssh, host: 127.0.0.1, port: {closed_port()}, "
                                          "username: tester, password: not-needed}\n")
     write(env.home / "settings.yaml", "keeper: [{connection: appserver, command: taskloom}]\nkeep_run: 5\n")
     scheduler, notes = service(env, {})

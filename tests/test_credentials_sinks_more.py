@@ -37,11 +37,12 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 import test_credentials_refs  # noqa: E402
 import test_credentials_sinks  # noqa: E402
 import test_credentials_window as W  # noqa: E402
-from sshserver import PASSWORD, free_port  # noqa: E402
+from sshserver import PASSWORD  # noqa: E402
 from test_credentials_editor import in_connections, no_proxy  # noqa: E402
 from test_credentials_refs import api, lines_with, write_flow  # noqa: E402
 from test_credentials_sinks import CARDS, KEY, TOKEN, VALUES, code, connections, shown, stored_with  # noqa: E402
 from test_credentials_store import plant, run, told, write_cards  # noqa: E402
+from tests.ports import closed_port  # noqa: E402
 from tests.test_long_output_rest import as_seen  # noqa: E402
 from tests.test_paths_editor_editing import clean, settle  # noqa: E402
 
@@ -230,7 +231,7 @@ def test_copy_as_curl_shows_a_reference_inside_the_address_a_header_and_the_body
     row, a header row "me {{secret:UAT.token}}" and a text body "password={{secret:UAT.token}}"; right-click it > Copy
     as cURL. The command copied has <hidden: secret UAT.token> in each place (in the address URL-encoded, as a web
     address writes it) and no form of the value, as it is or URL-encoded."""
-    nowhere = f"http://127.0.0.1:{free_port()}"  # (never called: copying sends nothing)
+    nowhere = f"http://127.0.0.1:{closed_port()}"  # (never called: copying sends nothing)
     path = write_flow(env, {"call": api(
         f"{nowhere}/orders/{{{{secret:UAT.token}}}}", method="POST",
         params=[{"key": "code", "value": "{{secret:UAT.token}}"}],
