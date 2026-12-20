@@ -25,10 +25,10 @@ import pytest
 import yaml
 
 from conftest import REPO
-from sshserver import PASSWORD, USER, SSHTestServer, _Auth, free_port
+from sshserver import PASSWORD, USER, SSHTestServer, _Auth
 from taskloom.config import Home
 from test_servers import _kill_from_pid_file
-from tests.ports import closed_port
+from tests.ports import closed_port, own_port
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the test server runs commands in /bin/sh")
 
@@ -680,7 +680,7 @@ def test_server_block_settings_of_the_wrong_type_are_refused_before_anything_run
 
 def test_start_process_keeps_the_app_running_after_taskloom_disconnects(env, server):
     pid_file = server.home_path / "run" / "web.pid"
-    port = free_port()
+    port = own_port()
     (server.home_path / "site").mkdir()
     (server.home_path / "site" / "index.html").write_text("hello from the site")
     try:
@@ -1215,7 +1215,7 @@ def test_remote_extract_of_a_missing_or_broken_archive_says_why(env, server):
 # --- a whole deployment, as in examples/deploy-runner.yaml ------------------------------------------------
 
 def test_deploy_flow_stops_the_old_version_unpacks_starts_and_checks_the_new_one(env, server):
-    port = free_port()
+    port = own_port()
     pid_file = server.home_path / "app" / "app.pid"
     blocks = {
         "stop_old": _stop(),
