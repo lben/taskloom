@@ -193,7 +193,8 @@ def _whole(low: int, high: int):
 TABLE_ATTRS = {"cellpadding": lambda v: v == "0", "cellspacing": lambda v: v == "0", "border": lambda v: v == "0",
                "style": lambda v: declarations(v) == [("border-collapse", "collapse")],
                "width": lambda v: v == "100%", "align": lambda v: v == "center"}
-CELL_ATTRS = {"style": lambda v: True, "width": _whole(1, 2000), "colspan": _whole(1, 10_000)}
+CELL_ATTRS = {"style": lambda v: True, "width": _whole(1, 2000), "colspan": _whole(1, 10_000),
+              "nowrap": lambda v: v in ("", "nowrap")}  # (a cell set to one line: how classic Outlook reads it)
 
 
 def _check_cell(where: str, cell: Element, problems: list):
@@ -238,10 +239,10 @@ def _check_table(table: Element, email: bool, problems: list):
 def assert_on_the_fixed_list(html: str):
     """TS-5, combinations row 17: what the Stylizer wrote, in the Html it gave or in an email holding it, is only what
     the contract's fixed list allows: <table cellpadding="0" cellspacing="0" border="0" style="border-collapse:
-    collapse"> with width="100%" and align="center" only; <tr> with no attribute; <th> and <td> with style, width and
-    colspan only; in a cell's style only the listed properties, each once, with the values the list allows (colours
-    #rrggbb in lower case, sizes in whole px within their ranges, letter-spacing with one decimal); in a cell only text,
-    &nbsp; and <br>; after the table only the note "Showing N of M rows." in its fixed style."""
+    collapse"> with width="100%" and align="center" only; <tr> with no attribute; <th> and <td> with style, width,
+    colspan and nowrap only; in a cell's style only the listed properties, each once, with the values the list allows
+    (colours #rrggbb in lower case, sizes in whole px within their ranges, letter-spacing with one decimal); in a cell
+    only text, &nbsp; and <br>; after the table only the note "Showing N of M rows." in its fixed style."""
     tables, notes, problems = _stylizer_parts(html)
     email = _is_email(document(html))
     for table in tables:

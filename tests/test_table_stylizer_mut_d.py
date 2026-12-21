@@ -12,7 +12,7 @@ centre and right (each an icon); More…'s headings are Text, In the cell, Borde
 whole table)"; Italic is "I" in the row Style:; an unset line height shows "normal" and an unset column width "auto";
 the header row's case list sits under its buttons, on a row with no label; the last item of a colour list is
 "Other colour…" (the mockup's "Other colour… (or type #rrggbb)"), which opens a colour dialog over the editor at the
-button's colour. The list's first item, "Taskloom's own", is TS-2's name for the look left unset. The ranges are the
+button's colour. The item "Back to Taskloom's own look (no colour set)" leaves the look unset (TS-2). The ranges are the
 guide's: size 6 to 72 px, line height 8 to 100 px, padding 0 to 50, border width 0 to 8, column width 1 to 2000 px."""
 
 import os
@@ -23,7 +23,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import Qt, QTimer  # noqa: E402
-from PySide6.QtGui import QColor  # noqa: E402
+from PySide6.QtGui import QAction, QColor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QCheckBox, QColorDialog, QComboBox,  # noqa: E402
                                QFormLayout, QLabel, QSpinBox, QToolButton)
@@ -31,9 +31,10 @@ from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QCheckBox, QColor
 from tests.test_paths_editor_editing import clean, settle  # noqa: E402
 from tests.test_table_stylizer_clicks import (click_sample, fields, in_bar, in_more, more, named, on_text,  # noqa: E402
                                               ran, scope_box, selects, set_scope, widgets_in)
-from tests.test_table_stylizer_editor import (AMBER, BLACK, GREEN, RED, choose, click, config_of,  # noqa: E402
-                                              data_table, enter, first_char, group, look_of, one, pick_colour, plain,
-                                              open_rule, row, said, table_code, table_settings, visible)
+from tests.test_table_stylizer_editor import (AMBER, BLACK, GREEN, NO_COLOUR, RED, choose, click,  # noqa: E402
+                                              config_of, data_table, enter, first_char, group, look_of,
+                                              offered_colours, one, pick_colour, plain, open_rule, row, said,
+                                              table_code, table_settings, visible)
 
 DATA = table_code({"team": ["Ingest", "Billing", "Search"], "runs": [1240, 860, 2315]})
 MARK = "#123456"  # a colour no list offers: picked in the colour dialog
@@ -68,6 +69,15 @@ def pick_item(button: QToolButton, text: str):
     assert found, f"{text!r} is not in {button.accessibleName()!r}'s list: {listed(button)}"
     found[0].trigger()
     settle()
+
+
+def shows(item, colour: str) -> bool:
+    """The list's item (a menu item, or a button in the list) shows its colour: in its swatch, or as a patch of it."""
+    if isinstance(item, QAction):
+        return swatch(item) == colour
+    image = item.grab().toImage()
+    return sum(image.pixelColor(x, y).name() == colour for x in range(image.width())
+               for y in range(image.height())) >= 60
 
 
 def opens_list(button: QToolButton) -> bool:
@@ -181,11 +191,11 @@ def test_the_header_rows_buttons_show_its_colours_and_their_lists_pick_unset_or_
     assert case.currentText() == "lowercase"
 
     menu = listed(shown["fill"])
-    assert menu[0] == "Taskloom's own" and menu[-1].startswith("Other colour…"), f"the Fill list reads {menu}"
-    offered = [a for a in shown["fill"].menu().actions() if COLOUR.search(a.text())]
-    assert len(offered) >= 4 and {BLACK, GREEN, AMBER, RED} <= {COLOUR.search(a.text())[0] for a in offered}
-    assert all(swatch(a) == COLOUR.search(a.text())[0] for a in offered), \
-        f"a list item's swatch is not its colour: {[(a.text(), swatch(a)) for a in offered]}"
+    assert NO_COLOUR in menu and menu[-1].startswith("Other colour…"), f"the Fill list reads {menu}"
+    offered = offered_colours(shown["fill"])
+    assert {BLACK, GREEN, AMBER, RED} <= {code for _, code, _ in offered}
+    assert not (unseen := [(name, code) for name, code, item in offered if not shows(item, code)]), \
+        f"colours of the list that their items do not show: {unseen}"
     assert opens_list(header_row(win)["fill"]), "a click on Fill does not show its list at once"
 
     pick_colour(header_row(win)["fill"], GREEN)
@@ -195,8 +205,8 @@ def test_the_header_rows_buttons_show_its_colours_and_their_lists_pick_unset_or_
     assert config_of(tab)["header"] == {"fill": GREEN, "color": RED, "bold": True, "case": "upper"}
     assert [header_row(win)["fill"].toolTip(), header_row(win)["text"].toolTip()] == [f"Fill: {GREEN}", f"Text: {RED}"]
 
-    pick_item(header_row(win)["fill"], "Taskloom's own")
-    pick_item(header_row(win)["text"], "Taskloom's own")
+    pick_item(header_row(win)["fill"], NO_COLOUR)
+    pick_item(header_row(win)["text"], NO_COLOUR)
     assert config_of(tab)["header"] == {"bold": True, "case": "upper"}
     fill, text = look_of(win, 0, 0)["fill"], sample_text_colour(win, 0, 0)
     assert fill and fill not in (GREEN, AMBER), f"the sample's header shows the fill {fill} with Fill unset"
@@ -211,7 +221,7 @@ def test_the_header_rows_buttons_show_its_colours_and_their_lists_pick_unset_or_
     border = lambda: one(row_after(group(win, "Table settings"), "Borders:")[1], QToolButton, "Border colour")  # noqa
     pick_colour(border(), BLACK)
     assert config_of(tab)["table"]["border"]["color"] == BLACK
-    pick_item(border(), "Taskloom's own")
+    pick_item(border(), NO_COLOUR)
     assert config_of(tab)["table"]["border"]["color"] == own_line, "Taskloom's own border colour is not the grid's own"
     clean(win)
 
@@ -373,7 +383,7 @@ def test_mores_borders_rows_show_each_sides_border_and_the_whole_tables_width_an
     for value, written in ((0, 0), (9, 8)):
         enter(named(win, QSpinBox, "Top border width"), value)
         assert config_of(tab)["columns"]["team"]["border_top"]["width"] == written, f"Top width {value}: {written}"
-    pick_item(named(win, QToolButton, "Top border colour"), "Taskloom's own")
+    pick_item(named(win, QToolButton, "Top border colour"), NO_COLOUR)
     assert config_of(tab)["columns"]["team"]["border_top"] == {"width": 8, "style": "dashed", "color": own}
 
     set_scope(win, "The whole table")

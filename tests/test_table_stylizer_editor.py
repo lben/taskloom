@@ -322,9 +322,10 @@ def offered_colours(colour_button: QAbstractButton) -> list[tuple[str, str, obje
 
 
 def pick_colour(colour_button: QAbstractButton, colour: str):
-    """Pick `colour` from the button's list of colours."""
+    """Pick `colour` (#rrggbb, or NO_COLOUR) from the button's list of colours."""
     offered = offered_colours(colour_button)
-    found = [item for _, code, item in offered if code == colour.lower()]
+    found = [item for _, code, item in offered if code == colour.lower()] or [
+        a for a in colour_button.menu().actions() if a.text() == colour]
     assert found, f"{colour} is not in {colour_button.text()!r}'s list: {[(name, code) for name, code, _ in offered]}"
     found[0].trigger() if isinstance(found[0], QAction) else found[0].click()
     settle()

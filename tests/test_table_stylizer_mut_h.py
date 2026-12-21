@@ -28,6 +28,7 @@ from tests.test_docs_help import hover, visible_cards  # noqa: E402
 from tests.test_paths_editor_editing import clean, menu, settle  # noqa: E402
 from tests.test_table_stylizer_clicks import (bar_press, click_sample, fields, in_bar, in_more,  # noqa: E402
                                               more, on_text, ran, set_scope)
+from tests.test_table_stylizer_fixes import shows_padding  # noqa: E402
 from tests.test_table_stylizer_editor import (QUICK, cell_texts, choose, column_row, columns_view,  # noqa: E402
                                               config_of, data_table, enter, first_char, flow, group, headers, look_of,
                                               more_for, one, opened, row, table_code, table_settings, wait_for)
@@ -92,13 +93,13 @@ def test_the_columns_list_shows_taskloom_s_own_alignment_for_a_column_with_none_
 
 @pytest.mark.invariant("TS-2")
 def test_table_settings_show_taskloom_s_own_padding_and_bold_header_row_as_the_sample_shows_them(win, tmp_path):
-    """Nothing set, before any run (the sample shows the header row): Table settings' Padding shows the left padding
-    the sample's cells have, and the Header row's Bold is ticked, as the sample's header is bold (picture 1)."""
+    """Nothing set, before any run (the sample shows the header row): Table settings' Padding says 10 px on the
+    left and on the right, as the sample's cells have, 5 px over and under them, and that the sides differ; and the
+    Header row's Bold is ticked, as the sample's header is bold (picture 1)."""
     opened(win, flow(tmp_path / "flow.yaml", DATA, {}, after_checks=True))
     wait_for(lambda: data_table(win) is not None, QUICK, "the sample shows no header row before the run")
-    padding = one(table_settings(win, "Padding:"), QSpinBox)
-    in_sample = look_of(win, 0, 0)["padding"][3]
-    assert padding.value() == in_sample, f"Padding shows {padding.text()!r}; the sample's cells have {in_sample} px"
+    _, right, _, left = look_of(win, 0, 0)["padding"]
+    shows_padding(win, 5, right, 5, left)
     assert first_char(data_table(win), 0, 0).font().bold(), "the sample's header row is not bold"
     bold = one(table_settings(win, "Header row:"), QCheckBox, "Bold")
     assert bold.isChecked(), "the Header row's Bold is not ticked, though the header row shows bold"

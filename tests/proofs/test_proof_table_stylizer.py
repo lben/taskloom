@@ -1246,16 +1246,16 @@ def test_a_colour_scale_in_the_rules_list(proof, smtp, env, win, qtbot, monkeypa
     whole = down_to(win, rule_box(win))
     picture = side_by_side(qtbot, ("Approved (mockup picture 16, a colour scale: Rules)", crop(mockup, 1742, 2368)),
                            ("Taskloom now: Rules, the new rule open", without_above(win, group(win, "Rules"), whole)))
-    p.shot(picture, "The colour scale beside the approved picture: Rule 5 of 5, on Runs, red → yellow → green, each "
-                    "place from the data.")
+    p.shot(picture, "The colour scale beside the approved picture: Rule 5 of 5, on Runs, Soft red → Soft yellow → "
+           "Soft green, each place from the data.")
     p.note("Not as in the mockup: Column shows Runs as text, not as a button.")
     rule = {k: v for k, v in config_of(tab)["rules"][-1].items() if v is not None and v is not False}
     p.check("The flow holds a fifth rule: Runs, colour scale, #f8696b → #ffeb84 → #63be7b",
             len(config_of(tab)["rules"]) == 5
             and rule == {"columns": ["Runs"], "kind": "colour_scale", "colours": EXCEL})
-    p.check("The rule is Rule 5 of 5 and reads Runs: colour scale, red → yellow → green",
+    p.check("The rule is Rule 5 of 5 and reads Runs: colour scale, Soft red → Soft yellow → Soft green",
             rule_box(win).title() == "Rule 5 of 5"
-            and reads(rule_box(win)) == "Runs: colour scale, red → yellow → green")
+            and reads(rule_box(win)) == "Runs: colour scale, Soft red → Soft yellow → Soft green")
     p.check("Its item in the list says fill blended: lowest 12, median 512, highest 2,315",
             "fill blended: lowest 12, median 512, highest 2,315" in rule_items(win)[-1])
 

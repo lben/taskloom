@@ -26,7 +26,7 @@ BASIC = 'table = pl.DataFrame({"Region": ["north east", "South", "west", "EU"], 
 
 # The contract's fixed list (section 4), as written: the tags, the attributes and a cell's style properties.
 TAGS = {"table", "tr", "th", "td", "br", "p"}
-ATTRIBUTES = {"cellpadding", "cellspacing", "border", "style", "width", "align", "colspan"}
+ATTRIBUTES = {"cellpadding", "cellspacing", "border", "style", "width", "align", "colspan", "nowrap"}
 PROPERTIES = {"background-color", "color", "font-family", "font-size", "font-weight", "font-style", "text-decoration",
               "letter-spacing", "line-height", "mso-line-height-rule", "text-align", "vertical-align",
               *(f"padding-{side}" for side in SIDES), *(f"border-{side}" for side in SIDES)}

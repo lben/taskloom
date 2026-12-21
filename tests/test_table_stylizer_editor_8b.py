@@ -1003,9 +1003,9 @@ def test_a_scale_before_a_run_and_one_typed_without_colours_or_a_column_show_in_
     """TS-16 before a run. Rule 1, typed by hand, is a colour scale with neither colours nor a column (Validate
     refuses it); rule 2 a scale of red and green on Runs. The Rules list shows rule 1 changing nothing ("→ no change
     yet") with no colours in its swatch, and rule 2 "→ fill blended" (no numbers before a run) with a red to green
-    strip as its swatch. Rule 1 opens with Excel's three colours to start from (3 picked; red, yellow, green) and its
-    note names no column. Rule 2 opens with "Colour scale" offered (the column's kind is not known before a run), 2
-    picked and not 3, its lowest from the data with an empty box; "a number" then starts at 0."""
+    strip as its swatch. Rule 1 opens with Excel's three colours to start from (3 picked; Soft red, Soft yellow, Soft
+    green) and its note names no column. Rule 2 opens with "Colour scale" offered (the column's kind is not known before
+    a run), 2 picked and not 3, its lowest from the data with an empty box; "a number" then starts at 0."""
     rules = [{"columns": [], "kind": "colour_scale"}, scale("Runs", [R, G])]
     tab = opened(win, flow(tmp_path / "flow.yaml", table_code({"Team": TEAMS, "Runs": [3, 1, 2, 5, 4, 7, 6]}),
                            {**NO_STRIPES, "rules": rules}), select=None)
@@ -1021,7 +1021,7 @@ def test_a_scale_before_a_run_and_one_typed_without_colours_or_a_column_show_in_
         box = open_rule(win, 0)
         assert radios(box) == {"2": False, "3": True}, radios(box)
         assert [place(win, label)[0].text() for label in ("Lowest:", "Middle:", "Highest:")] == [
-            "red", "yellow", "green"]
+            "Soft red", "Soft yellow", "Soft green"]
         assert re.fullmatch(r"Each cell of\s+gets a fill blended .*", plain(note_of(box))), plain(note_of(box))
 
         box = open_rule(win, 1)
@@ -1045,11 +1045,11 @@ def test_a_scale_after_a_run_shows_its_colours_numbers_strip_and_note_and_keeps_
     on Runs and Hours, filling MARK. The sample fills Runs as an engine run's Html (860 blended between the 3 rows'
     ends, 1240 and 2315.5 MARK: the lower rule wins). The Rules list: rule 1 "fill blended: typed 100.0, median
     1,240.0, highest 2,315.5" (of the 3 rows, in the column's format) with its colours as a strip; rule 2 MARK. Rule
-    1 open: 3 picked; the buttons red (its tooltip 'Lowest colour: #F8696B', its swatch red), yellow, #123456; the
-    lowest "a number" with 100 in its box, the middle and highest from the data, their boxes showing 1,240.0 and
-    2,315.5 and greyed out; the sentence wraps; the strip red to yellow to #123456 in a grey frame of 1 px, under
-    the buttons with no label; the note naming Runs. "a number" for the middle shows 1240 (a whole number), for the
-    highest 2315.5: each reads typed. A font Validate refuses typed in Table settings leaves the item with no
+    1 open: 3 picked; the buttons Soft red (its tooltip 'Lowest colour: #F8696B', its swatch that red), Soft yellow,
+    #123456; the lowest "a number" with 100 in its box, the middle and highest from the data, their boxes showing
+    1,240.0 and 2,315.5 and greyed out; the sentence wraps; the strip red to yellow to #123456 in a grey frame of 1 px,
+    under the buttons with no label; the note naming Runs. "a number" for the middle shows 1240 (a whole number), for
+    the highest 2315.5: each reads typed. A font Validate refuses typed in Table settings leaves the item with no
     numbers; a font from the list, they are back. 2 colours drop the middle; "Colour scale" picked again keeps the
     colours; "is empty" drops them. Rule 2 made a scale keeps Runs only."""
     tab = opened(win, flow(tmp_path / "flow.yaml", table_code(SHARES), SHARE_CONFIG), select=None)
@@ -1068,7 +1068,7 @@ def test_a_scale_after_a_run_shows_its_colours_numbers_strip_and_note_and_keeps_
         box = open_rule(win, 0)
         assert radios(box) == {"2": False, "3": True}, radios(box)
         low, middle, high = (place(win, label) for label in ("Lowest:", "Middle:", "Highest:"))
-        assert [low[0].text(), middle[0].text(), high[0].text()] == ["red", "yellow", OWN], (
+        assert [low[0].text(), middle[0].text(), high[0].text()] == ["Soft red", "Soft yellow", OWN], (
             low[0].text(), middle[0].text(), high[0].text())
         assert low[0].toolTip() == f"Lowest colour: {RED_WRITTEN}", low[0].toolTip()
         assert low[0].icon().pixmap(14, 14).toImage().pixelColor(7, 7).name() == R

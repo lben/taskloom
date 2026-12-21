@@ -54,6 +54,9 @@ def table(attrs: str = ' class="report"', head=("Team", "Runs"), rows=ROWS, th="
 
 
 def page(style: str, body: str, head: str = '<meta charset="utf-8">') -> str:
+    """A page whose cells share their borders unless `style` says otherwise: a table that says nothing of the space
+    between its cells has a browser's 2 px, taken too (TS-22, tests/test_table_stylizer_import_spacing.py)."""
+    style = f"table {{ border-collapse: collapse }}\n{style}"
     return (f"<!DOCTYPE html>\n<html><head>{head}<title>Weekly numbers</title><style>\n{style}\n</style></head>\n"
             f"<body><p>Hello team, this week's numbers:</p>\n{body}\n</body></html>\n")
 
@@ -315,8 +318,8 @@ LOOK = [
     ("header-only.html", page("th { color: #ffffff }", "<table><tr><th>Team</th><th>Runs</th></tr></table>"), 0, False),
     ("stray-brace.html", page("th { color: #ffffff }\ntd { padding: 4px }",
                               table(td='<td style="color: #333333; {{">{}</td>')), 0, False),
-    ("style-in-capitals.html", "<HTML><HEAD><STYLE>\nth { color: #ffffff }\n</STYLE></HEAD><BODY>" + table()
-     + "</BODY></HTML>", 0, False),
+    ("style-in-capitals.html", "<HTML><HEAD><STYLE>\ntable { border-collapse: collapse }\nth { color: #ffffff }\n"
+     "</STYLE></HEAD><BODY>" + table() + "</BODY></HTML>", 0, False),
     ("rules-in-capitals.html", page("TH { COLOR: #ffffff }\nTD { COLOR: #333333 }",
                                     table(head=("Team", "Runs", "Week"), rows=tuple(r + ("49",) for r in rows(9)))),
      0, False),
@@ -327,7 +330,8 @@ LOOK = [
     ("number-columns.html", page("th { color: #ffffff }\ntd:nth-child(n+2) { text-align: right }",
                                  table(head=("Team", "Runs", "Week"), rows=tuple(r + ("49",) for r in ROWS))),
      0, False),
-    ("css-as-text.html", "<html><head><style>th { color: #ffffff }</style></head><body><p>Tip; "
+    ("css-as-text.html", "<html><head><style>table { border-collapse: collapse } th { color: #ffffff }</style></head>"
+                         "<body><p>Tip; "
                          "td { color: #ff0000 } in a stylesheet colours every cell.</p>" + table() + "</body></html>",
      0, False),
     ("mail.css", ".mail th { color: #ffffff; background-color: #1f4e79 }\ntable.report { width: 100% }\n"
@@ -361,7 +365,7 @@ TAKEN = {  # (the settings, what is not taken and why, the settings in words)
         "fill #1f4e79 · body: padding top 4 px, padding right 4 px, padding bottom 4 px, padding left 4 px."),
     "attributes.html": (
         {"table": {"position": "center"}, "header": {"color": "#ffffff"}},
-        {"width 600px on table.Xreport": WIDE, "border=1 on table": NOT_A_LOOK, "cellspacing=2 on table": NOT_A_LOOK},
+        {"width 600px on table.Xreport": WIDE, "border=1 on table": NOT_A_LOOK},
         "Taken: whole table: position center · header row: color #ffffff."),
     "not-looks.html": (
         {"header": {"color": "#ffffff"}},
@@ -516,22 +520,22 @@ def test_a_tables_look_is_what_most_of_its_cells_have_and_the_rest_is_listed_wit
                                                                                        no_columns):
     """The table's settings as the Stylizer's import (look(reference, which)) and the Table look's (no_columns) take
     them, what they list as not taken, word for word, and "Taken: …": the table's width (fit, full) and place (centred
-    by its margins or align=center); a border around the table alone, its border and cellspacing attributes and a width
-    it cannot have, listed; pictures (in the email, beside it, on the web), what classic Outlook does not show, hover,
-    and a column's width, listed; a size in em of the size around it (one that is not a size listed), a line height of
-    the text's size; the text's look from what holds the table down to the first text in a cell, its vertical alignment
-    from the table to the cell only; borders side by side, in the text's colour for currentcolor, one border for all
-    four sides only when all four have it; the header as the thead, else a first row of th only (not a tfoot's row,
-    written before the body as HTML 4 had it); stripes from the body's rows, not a tfoot's; what only some columns or
-    one row have, listed (as for a page with no columns in the Table look); rules reaching the table through what holds
-    it, and past a part's first 10 rows; rows past a part's first 10 styled as its first rows, and a line after the
-    table, not listed; a .css's rules on a table made up for them (classes and ids above a cell on what holds it, a
-    cell's class a column, a row's class a row, body's look what the cells show, every other row's fill by place the
-    stripes', as on a page); a page's rule naming columns by place, taken when most of its body's cells show it (a
-    page's table is the real one); a font not on every PC listed, the next one taken; a header row alone, its body and
-    stripes listed; tags and selectors in capitals, on a table of any size; a style attribute with a stray brace; CSS
-    written in a page's text, and a charset its text names past the page's first 4096 bytes, not read; an hsl() hue past
-    360 or below 0 turned round, as a page turns it."""
+    by its margins or align=center); a border around the table alone, its border attribute and a width it cannot
+    have, listed, its cellspacing not (its cells share their borders); pictures (in the email, beside it, on the web),
+    what classic Outlook does not show, hover, and a column's width, listed; a size in em of the size around it (one
+    that is not a size listed), a line height of the text's size; the text's look from what holds the table down to the
+    first text in a cell, its vertical alignment from the table to the cell only; borders side by side, in the text's
+    colour for currentcolor, one border for all four sides only when all four have it; the header as the thead, else a
+    first row of th only (not a tfoot's row, written before the body as HTML 4 had it); stripes from the body's rows,
+    not a tfoot's; what only some columns or one row have, listed (as for a page with no columns in the Table look);
+    rules reaching the table through what holds it, and past a part's first 10 rows; rows past a part's first 10 styled
+    as its first rows, and a line after the table, not listed; a .css's rules on a table made up for them (classes and
+    ids above a cell on what holds it, a cell's class a column, a row's class a row, body's look what the cells show,
+    every other row's fill by place the stripes', as on a page); a page's rule naming columns by place, taken when most
+    of its body's cells show it (a page's table is the real one); a font not on every PC listed, the next one taken; a
+    header row alone, its body and stripes listed; tags and selectors in capitals, on a table of any size; a style
+    attribute with a stray brace; CSS written in a page's text, and a charset its text names past the page's first 4096
+    bytes, not read; an hsl() hue past 360 or below 0 turned round, as a page turns it."""
     found = look_import.look(look_import.read(reference(tmp_path, name, content)), which,
                              **({"no_columns": True} if no_columns else {}))
     settings, not_taken, taken = TAKEN[name]
@@ -834,9 +838,6 @@ AROUND_A_TBODY = ('<table class="report"><tr><th>Team</th><th>Runs</th></tr>'  #
                   + "<tbody><tr><td>Team 12</td><td>120</td></tr></tbody>"
                   + "".join(f"<tr><td>{a}</td><td>{b}</td></tr>" for a, b in rows(2, 13)) + "</table>")
 NEVER_DROPPED = [  # (a page, and each property it styles its table with that is not taken: its why, None for any)
-    ("border-spacing.html", page("th { color: #ffffff }\ntable.report { border-collapse: separate; "
-                                 "border-spacing: 12px }\ntd { border: 1px solid #000000 }", table()),
-     {"border-spacing": NOT_A_LOOK, "border-collapse": None}),
     ("webkit-text-stroke.html", page("th { color: #ffffff }\ntd { -webkit-text-stroke: 1px #ff0000 }", table()),
      {"-webkit-text-stroke": OUTLOOK}),
     ("mso-border-alt.html", page("th { color: #ffffff }\ntd { mso-border-alt: solid #ff0000 3pt }", table()),
@@ -863,8 +864,7 @@ NEVER_DROPPED = [  # (a page, and each property it styles its table with that is
 @pytest.mark.parametrize("name, content, listed", NEVER_DROPPED, ids=[case[0] for case in NEVER_DROPPED])
 def test_what_a_page_styles_its_table_with_and_is_not_taken_is_listed_never_dropped(tmp_path, name, content, listed):
     """Whatever a page styles its table with and the import does not take is listed with why, never dropped (TS-12;
-    design: "never guessed or dropped"): the space between separate borders and the separate borders themselves (not a
-    look a table here can have); what only another engine reads (-webkit-: classic Outlook does not show it) or
+    design: "never guessed or dropped"): what only another engine reads (-webkit-: classic Outlook does not show it) or
     Outlook's own (mso-: not a look); a <col>'s fill (a column's); the page's word spacing, which reaches the cells; a
     fill or a bold tag on a row past the first 10, by which each part's look is read, the table's own rows too, with a
     tbody among them (one row's); the words of a text-decoration past the one taken (a second line, a style, a colour).

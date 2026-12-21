@@ -31,7 +31,8 @@ What the implementer must give (names from the mockup, the rest the plain choice
   colour, 3 puts yellow back in the middle), "Lowest:", "Middle:" (only with 3) and "Highest:", each a colour button
   (its list as every colour button's), a list "the lowest value" / "the median" / "the highest value" and "a number",
   and a number box, which can be typed in only with "a number" and starts at the number the data gives; "Reads:"
-  "<header>: colour scale, red → yellow → green" (a colour of Excel's three by its name, another by its #rrggbb).
+  "<header>: colour scale, Soft red → Soft yellow → Soft green" (a colour of Excel's three by its name, another by its
+  #rrggbb).
 - In the Rules list, the scale's item holds that sentence and "fill blended: lowest 12, median 512, highest 2,315"
   (the numbers in the column's format).
 
@@ -402,11 +403,11 @@ def wait_for_blend(win, name: str):
 def test_a_colour_scale_set_up_in_the_rules_list_fills_the_sample_as_the_email(win, qtbot, tmp_path):
     """TS-16 through the form, as the mockup (picture 16) shows it: on Runs (1240, 860, 2315, 97, 512, 410, 12),
     Add rule… then "Colour scale": the rule is Excel's red, yellow and green, each place from the data; it reads
-    "Runs: colour scale, red → yellow → green" and its item in the list adds "fill blended: lowest 12, median 512,
-    highest 2,315"; the sample fills 12 red, 512 yellow and 2315 green, the rest blended. Then, each change showing in
-    the sample at once: 2 colours (no Middle row); the lowest and the highest "a number" (each box starting at the
-    data's number), typed 100 and 2000 (97 and 12 below 100 red, 2315 above 2000 green); 3 colours, the middle typed
-    500; the lowest colour picked black; the highest from the data again. Saved, the flow holds that rule, and an
+    "Runs: colour scale, Soft red → Soft yellow → Soft green" and its item in the list adds "fill blended: lowest 12,
+    median 512, highest 2,315"; the sample fills 12 red, 512 yellow and 2315 green, the rest blended. Then, each change
+    showing in the sample at once: 2 colours (no Middle row); the lowest and the highest "a number" (each box starting
+    at the data's number), typed 100 and 2000 (97 and 12 below 100 red, 2315 above 2000 green); 3 colours, the middle
+    typed 500; the lowest colour picked black; the highest from the data again. Saved, the flow holds that rule, and an
     engine run's Html fills Runs as the sample does."""
     path = flow(tmp_path / "flow.yaml", RUNS_TABLE, NO_STRIPES)
     tab = opened(win, path, select=None)
@@ -424,6 +425,9 @@ def test_a_colour_scale_set_up_in_the_rules_list_fills_the_sample_as_the_email(w
         f"the engine's Runs fills: {email}, not the sample's {BLENDS['highest from the data']}")
 
 
+SCALE_READS = "Runs: colour scale, Soft red → Soft yellow → Soft green"
+
+
 def set_up_in_the_form(win, tab):
     """The steps of the test above, in the form, ending with Save."""
     select_column(win, "Runs")
@@ -431,9 +435,9 @@ def set_up_in_the_form(win, tab):
     choose(one(row(rule_box(win), "When it is:"), QComboBox), "Colour scale")
 
     assert the_scale(tab) == scale("Runs"), config_of(tab)["rules"]
-    assert reads(rule_box(win)) == "Runs: colour scale, red → yellow → green", reads(rule_box(win))
+    assert reads(rule_box(win)) == SCALE_READS, reads(rule_box(win))
     item = rule_items(win)[0]
-    assert "Runs: colour scale, red → yellow → green" in item, item
+    assert SCALE_READS in item, item
     assert "fill blended: lowest 12, median 512, highest 2,315" in item, item
     for label, auto in AUTO.items():
         _, at, number = place(win, label)
@@ -443,7 +447,7 @@ def set_up_in_the_form(win, tab):
     click(one(row(rule_box(win), "Colours:"), QRadioButton, "2"))
     assert the_scale(tab) == scale("Runs", [R, G]), config_of(tab)["rules"]
     assert not has_row("Middle:", rule_box(win)), "with 2 colours the scale still shows a Middle row"
-    assert reads(rule_box(win)) == "Runs: colour scale, red → green", reads(rule_box(win))
+    assert reads(rule_box(win)) == "Runs: colour scale, Soft red → Soft green", reads(rule_box(win))
     wait_for_blend(win, "2 from the data")
 
     for label, key, starts, value in (("Lowest:", "low", 12, 100), ("Highest:", "high", 2315, 2000)):

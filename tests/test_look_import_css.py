@@ -26,10 +26,16 @@ ONE_CELL = "one row's or cell's {} is not guessed"
 NO_COLUMNS = "it applies to some columns only, and this page has no columns"
 PICTURE = "a picture is not a look a table here can have"
 PAD = {f"padding_{side}": 2 for side in ("top", "right", "bottom", "left")}  # what "padding: 2px" sets
+# Before a page's own HTML: its cells share their borders. A table that says nothing of the space between its cells has
+# the 2 px a browser draws, taken too (TS-22, tests/test_table_stylizer_import_spacing.py).
+SHARED = "<style>table { border-collapse: collapse }</style>"
 
 
 def imported(tmp_path, text: str, name: str = "look.css", **how) -> tuple[dict, dict]:
-    """What importing the made-up reference `text` (saved as refs/<name>) takes: (settings, not taken)."""
+    """What importing the made-up reference `text` (saved as refs/<name>) takes: (settings, not taken). A page starts
+    with SHARED."""
+    if name.endswith(".html"):
+        text = SHARED + text
     folder = tmp_path / "refs"
     folder.mkdir(exist_ok=True)
     (folder / name).write_text(text, encoding="utf-8")
@@ -527,7 +533,7 @@ CELLS = [
 def test_a_table_s_cells_are_read_as_a_browser_reads_them(tmp_path, html, tables, taken, listed):
     folder = tmp_path / "refs"
     folder.mkdir()
-    (folder / "reference.html").write_text(html, encoding="utf-8")
+    (folder / "reference.html").write_text(SHARED + html, encoding="utf-8")
     reference = look_import.read(folder / "reference.html")
     assert reference.tables == tables
     found = look_import.look(reference)
