@@ -1,10 +1,10 @@
-# Mutation testing of Data preview's long error, the current tab's mark and errors in the terminal (read by
-# packaging/mutants.py --explained). scope: what the bugs are planted in, the functions the change touched, in
-# groups: each group's bugs run the tests that can see them (each line of tests: is one pytest run, a file with -k
-# words or without). The change's other lines are not functions of their own, so nothing is planted in them: the
-# FlowTabBar class line and the two setTabBar lines in MainWindow.__init__, which the TAB-1 tests check on the three
-# bars. The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants it
-# explains) or one by one (mutant name: why it changes nothing a user could notice). Only those no user could
+# Mutation testing of Data preview's long error, the current tab's mark, errors in the terminal and a program that
+# cannot be started (read by packaging/mutants.py --explained). scope: what the bugs are planted in, the functions the
+# change touched, in groups: each group's bugs run the tests that can see them (each line of tests: is one pytest run,
+# a file with -k words or without). The change's other lines are not functions of their own, so nothing is planted in
+# them: the FlowTabBar class line and the two setTabBar lines in MainWindow.__init__, which the TAB-1 tests check on
+# the three bars. The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants
+# it explains) or one by one (mutant name: why it changes nothing a user could notice). Only those no user could
 # notice are explained: the others stay without a reason until a test catches them.
 scope:
   mutate:
@@ -26,6 +26,22 @@ scope:
         - taskloom/editor/safety.py Safety.log
       tests:
         - tests/test_errors_in_terminal.py
+    - mutate:
+        - taskloom/launch.py not_started
+        - taskloom/editor/runs.py on_not_started
+        - taskloom/editor/runs.py RunProcess._on_not_started
+        - taskloom/editor/window.py MainWindow._say_not_started
+        - taskloom/editor/dialogs.py PythonEnvDialog._not_started
+      tests:
+        - tests/test_program_cannot_start.py
+not_tested:
+  taskloom/editor/dialogs.py ConnectionsDialog._test: >-
+    Save and test connection, about thirty-five lines, of which this change made the four that show the result a
+    function of their own and added the one that shows why the program could not be started. Without that one,
+    test_a_connection_test_that_cannot_be_started_says_why_and_can_be_pressed_again fails.
+  taskloom/pyenv.py python_version: >-
+    What a Python says of its version, nine lines, to which this change added two: a Python that may not be run.
+    Without them, test_the_python_environment_window_opens_when_its_python_may_not_be_run fails.
 kinds:
   - kind: The first output is shown twice
     why: >-
