@@ -1,7 +1,8 @@
 """The space between cells that the Table Stylizer's import takes from a reference (stage 8c, TS-22 of
 docs/promises/table-stylizer.yaml): the table's cellspacing, its border-spacing, or, when its borders are not collapsed
-and it says no size, the 2 px a browser draws; named under Taken; nothing the reference shows dropped in silence. At its end, each property the import
-can take, whatever the Table look in Settings sets of it (STATED).
+and it says no size, the 2 px a browser draws; named under Taken; nothing the reference shows dropped in silence. At
+its end, each property the import can take, whatever the Table look in Settings sets of it (STATED), and the text's
+colour where a reference gives none (NO_COLOUR).
 
 Driven as tests/test_table_stylizer_import.py drives the import: the real editor window, the file picker patched to give
 a made-up reference; what was taken is read in the words Properties shows, in the flow, in the sample, and in the Html a
@@ -639,7 +640,7 @@ TASKLOOMS = {"#c6efce": "#ffffff", "#7f0000": "#1c2530"}  # Taskloom's own, wher
 NO_COLOUR = [  # what the reference says of its fills and its text -> the text's colour in the header row, in the body
     ("th { background: #f2f2f2; }", "#000000", "#7f0000"),
     ("td { background: #fff2cc; }", "#c6efce", "#000000"),
-    ("tr:nth-child(even) td { background: #eeeeee; }", "#c6efce", "#000000"),
+    ("tr:nth-child(odd) td { background: #eeeeee; }", "#c6efce", "#000000"),
     ("table { background: #ffffff; }", "#000000", "#000000"),
     ("table { color: #1f4e79; } th { background: #f2f2f2; }", "#1f4e79", "#1f4e79"),
     ("body { color: #1f4e79; } th, td { background: #f2f2f2; }", "#1f4e79", "#1f4e79"),

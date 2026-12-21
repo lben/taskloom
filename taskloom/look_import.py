@@ -122,12 +122,14 @@ class Reference:
 class Imported:
     """What an import takes: each scope's settings (only those set), what it did not take ({what: why}), and the
     settings in words ("Taken: ..."). touching: the reference says that its cells have no space between them.
-    normal: ("body", "line-height normal on td") for each part of the table and what says so of its lines."""
+    normal: ("body", "line-height normal on td") for each part of the table and what says so of its lines.
+    colours: ("header", "#ffffff") for each part and each colour of its cells' text, None where none is said."""
     settings: dict
     not_taken: dict
     taken: str
     touching: bool = False
     normal: list = field(default_factory=list)
+    colours: set = field(default_factory=set)
 
     def over(self, look: dict) -> "Imported":
         """This look over the Table look in Settings `look` ({}: it is that look itself): what the reference says is
@@ -138,7 +140,7 @@ class Imported:
         the padding and the line height the table has from what lies under this look."""
         settings = {scope: dict(self.settings.get(scope, {})) for scope in SCOPES}
         table = settings["table"]
-        _readable(settings, look)
+        _readable(settings, self.colours)
         if self.touching and look.get("table", {}).get("cell_space"):
             table["cell_space"] = 0
         taken = _in_words({scope: found for scope, found in settings.items() if found})
@@ -903,6 +905,8 @@ _TEXT_KEYS = {"color": "color", "font-family": "font", "font-weight": "bold", "f
               "text-transform": "case", "letter-spacing": "letter_spacing", "line-height": "line_height",
               "text-align": "align", "text-decoration-line": "line", "vertical-align": "valign"}
 
+_INHERITED = ("inherit", "unset", "revert")  # (a colour so said is the one around it)
+
 
 def _setting(prop: str, value: str, size: float):
     """A text property's value as its setting's (a _No: why it is not taken; None: as if not set)."""
@@ -949,7 +953,7 @@ def look(reference: Reference, which: int = 0, scopes=SCOPES, no_columns: bool =
     _past(table, declared, not_taken)
     if reference.made_up:
         _unmatched(rules, matched, declared, not_taken, why)
-    cells, normal = _cell_looks(table, elements, declared, not_taken)
+    cells, normal, colours = _cell_looks(table, elements, declared, not_taken)
     header, body = cells["header"], cells["body"]
     fill, stripes = _fills(body, not_taken, why)
     settings = {"table": _table_settings(table, declared[first], not_taken),
@@ -973,7 +977,7 @@ def look(reference: Reference, which: int = 0, scopes=SCOPES, no_columns: bool =
     if space:  # (after the refusal: what a browser draws unasked is no look of its own)
         settings = {"table": {}, **settings}
         settings["table"]["cell_space"] = space
-    return Imported(settings, _cleaned(not_taken), _in_words(settings), space == 0, normal)
+    return Imported(settings, _cleaned(not_taken), _in_words(settings), space == 0, normal, colours)
 
 
 _BOX = {"background-color", *(f"padding-{s}" for s in SIDES),
@@ -1053,16 +1057,17 @@ def _in_cell(e: Element) -> bool:
     return False
 
 
-def _cell_looks(table: Element, elements: list, declared: list, not_taken: dict) -> tuple[dict, list]:
+def _cell_looks(table: Element, elements: list, declared: list, not_taken: dict) -> tuple[dict, list, set]:
     """The header's, the body's and the footer's cells: (their row, column, look) each, look {setting: (value,
     source)}. A value a table here cannot have is listed, not kept; so are the fonts named before the one taken. And
-    what says that a line height is normal: (header, body or footer; it in words) each."""
+    what says that a line height is normal: (header, body or footer; it in words) each; and the colours of the text,
+    (header, body or footer; the colour, None where none is said) each."""
     at = {id(e): i for i, e in enumerate(elements)}
     rows = [(part, row) for part, row in _rows(table) if part.tag != "tfoot"]
     heads = [row for part, row in rows if part.tag == "thead"]
     if not heads and rows and _cells(rows[0][1]) and all(c.tag == "th" for c in _cells(rows[0][1])):
         heads = [rows[0][1]]
-    cells, count, normal = {"header": [], "body": [], "footer": []}, Counter(), []
+    cells, count, normal, colours = {"header": [], "body": [], "footer": []}, Counter(), [], set()
     no_lines = _no_lines(table, declared[at[id(table)]])
     for part, row in _rows(table):
         scope = ("footer" if part.tag == "tfoot" else
@@ -1070,6 +1075,7 @@ def _cell_looks(table: Element, elements: list, declared: list, not_taken: dict)
         for column, cell in enumerate(_cells(row)):
             found = _cell_look(_line(cell, at), at[id(table)], at[id(cell)], declared)
             found = {**found, **{side: none for side, none in no_lines.items() if side not in found}}
+            colours.add((scope, found.get("color", (None,))[0]))
             if "font" in found:
                 prop, value, _ = found["font"][1]
                 not_taken.update(_family(_FONT.match(value).group(4) if prop == "font" else value)[1])
@@ -1082,7 +1088,7 @@ def _cell_looks(table: Element, elements: list, declared: list, not_taken: dict)
                     normal.append((scope, _what(source)))
             cells[scope].append((count[scope], column, found))
         count[scope] += 1
-    return cells, normal
+    return cells, normal, colours
 
 
 def _no_lines(table: Element, own: dict) -> dict:
@@ -1127,7 +1133,8 @@ def _cell_look(line: list[int], table: int, cell: int, declared: list) -> dict:
             found["size"] = (_No(NOT_A_LOOK) if px is None else _half_up(px), source)
         sizes.append(size)
     for prop, key in _TEXT_KEYS.items():
-        saying = [j for j in (range(t, k + 1) if key == "valign" else range(len(line))) if prop in declared[line[j]]]
+        saying = [j for j in (range(t, k + 1) if key == "valign" else range(len(line))) if prop in declared[line[j]]
+                  and (key != "color" or declared[line[j]][prop][0].strip().lower() not in _INHERITED)]
         if saying:
             value, source = declared[line[saying[-1]]][prop]
             found[key] = (_setting(prop, value, sizes[saying[-1]]), source)
@@ -1350,14 +1357,13 @@ _NORMAL = ("a line height here is in px: this table has that of the Table look i
            "in More…)")
 
 
-def _readable(settings: dict, look: dict):
-    """Black text, as a browser draws it, for the header row or the body in `settings` when the reference says it has
-    no fill, and no text colour: the one of the Table look `look` or of Taskloom's own look is for the fill there."""
-    for scope in ("header", "body"):
-        layers = [found.get(part, {}) for found in (TABLE_LOOK, look) for part in ("table", scope)]
-        beneath = {key: value for layer in layers for key, value in layer.items()}
-        taken = {**settings["table"], **settings[scope]}
-        if taken.get("fill") == "none" != beneath["fill"] and "color" not in taken:
+def _readable(settings: dict, colours: set):
+    """Black text, as a browser draws it, for the header row or the body in `settings` when the reference says what
+    fill it has, or its stripes have, none too, and gives its text no colour (`colours`): that of the Table look in
+    Settings or of Taskloom's own look is for the fill there."""
+    for scope, over in (("header", {}), ("body", settings["stripes"])):
+        said = {**settings["table"], **settings[scope]}
+        if (scope, None) in colours and "color" not in said and "fill" in {**said, **over}:
             settings[scope]["color"] = "#000000"
 
 
