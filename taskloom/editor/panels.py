@@ -29,9 +29,10 @@ from PySide6.QtGui import Qt as GuiQt  # (Qt's functions for text, e.g. mightBeR
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QAbstractSpinBox, QApplication, QCheckBox,
                                QComboBox, QDateEdit, QDateTimeEdit, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame,
                                QGroupBox, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QMenu, QMessageBox,
-                               QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QStyledItemDelegate, QTableView,
-                               QTableWidget, QTableWidgetItem, QTextBrowser, QTextEdit, QTimeEdit, QToolButton,
-                               QToolTip, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+                               QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QStyle, QStyledItemDelegate,
+                               QStyleOptionComboBox, QTableView, QTableWidget, QTableWidgetItem, QTextBrowser,
+                               QTextEdit, QTimeEdit, QToolButton, QToolTip, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
+                               QWidget)
 
 from .. import credentials
 from .. import params as P
@@ -665,12 +666,15 @@ class HelpCard(QLabel):
     def show_for(self, row, widget: QWidget):
         """Show `row`'s card just below `widget` (above it if there is no room), on its screen."""
         if row is not self.row:
-            self.row = row
-            self.setText(row.text)
+            self.row, text = row, row.text()
+            self.setText(text)
             natural = QTextDocument()  # its lines unwrapped
             natural.setDefaultFont(self.font())
-            natural.setHtml(row.text)
-            width = min(360, math.ceil(natural.idealWidth()) + 2 * (self.margin() + self.frameWidth()))
+            natural.setHtml(text)
+            edges = 2 * (self.margin() + self.frameWidth())
+            width = min(360, math.ceil(natural.idealWidth()) + edges)
+            natural.setTextWidth(width - edges)
+            width = max(width, math.ceil(natural.idealWidth()) + edges)  # (wider for a word longer than that, a name)
             self.resize(width, self.heightForWidth(width))
         self._leaving.stop()
         self.setPalette(QToolTip.palette())  # a tooltip's colours, as they are now (light or dark mode)
@@ -735,8 +739,8 @@ class RowHelp(QObject):
     def __init__(self, card: HelpCard, widgets: list, label: str, what: str, values: str, href: str):
         super().__init__(widgets[0])  # it goes with the row
         self.card, self.widgets = card, widgets
-        self.text = (f"<b>{html.escape(label)}</b><br>{html.escape(what)}<br>{f'{values}<br>' if values else ''}"
-                     f'<a href="{html.escape(href)}">Learn more ›</a>')
+        self.said = f"<b>{html.escape(label)}</b><br>{html.escape(what)}<br>{f'{values}<br>' if values else ''}"
+        self.link = f'<a href="{html.escape(href)}">Learn more ›</a>'
         for widget in widgets:
             widget.setToolTip(_as_written(what))
             # The mouse is on a code box's text area, or on a spin box's text.
@@ -744,6 +748,13 @@ class RowHelp(QObject):
                      widget.findChildren(QLineEdit) if isinstance(widget, QAbstractSpinBox) else [])
             for part in (widget, *inner):
                 part.installEventFilter(self)
+
+    def text(self) -> str:
+        """The card's text, with the line that its list of connections shows if that one is cut there."""
+        cut = [widget.whole() for widget in self.widgets if isinstance(widget, ConnectionList)]
+        lines = "".join(f'<span style="white-space: pre-wrap">In the list: {html.escape(line)}</span><br>'
+                        for line in cut if line)
+        return self.said + lines + self.link
 
     def under_mouse(self) -> bool:
         return any(widget.underMouse() for widget in self.widgets)
@@ -767,6 +778,67 @@ def _inputs(widget: QWidget) -> list:
     if isinstance(widget, (QLineEdit, QComboBox, QAbstractSpinBox, QCheckBox, QPlainTextEdit)):
         return [widget]
     return [w for w in widget.children() if isinstance(w, (QLineEdit, QComboBox, QPlainTextEdit))]
+
+
+def connection_kinds(home) -> tuple[dict, str]:
+    """The kind of each connection by its name, and what is wrong with connections.yaml ("": nothing): in short in
+    its first line, and how to write an entry in its second."""
+    try:
+        return {name: conn["kind"] for name, conn in home.connections().items()}, ""
+    except ValueError as e:
+        said, _, why = str(e).replace(f"{home.root}{os.sep}", "").partition("\n")
+        return {}, f"{said}\n{A_CONNECTION}\n{why}".strip()
+    except OSError as e:
+        return {}, f"connections.yaml cannot be opened: {e.strerror or e}"
+
+
+class ConnectionList(QComboBox):
+    """The connections of one type, after a line for none, `none` (for this computer, if `here`: that one is always
+    there). It says so if none is of that type, or if connections.yaml cannot be read. The connection chosen, `value`,
+    is in it whatever it is. No line makes it wider: one that it has no room for is whole when it is open, and in what
+    resting the mouse on it shows."""
+
+    def __init__(self, home, kind: str, value: str | None, none: str, here: bool = False):
+        super().__init__()
+        self.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        kinds, self.wrong = connection_kinds(home)
+        names = [name for name, its in kinds.items() if its == kind]
+        if here or names:
+            self.addItem(none, "")
+        said = [] if names else [f"(no {connection_type(kind)[0]} connection type configured yet)"]
+        for text in self.wrong.split("\n")[:2] if self.wrong else said:
+            self.addItem(text, "")
+            line = self.model().item(self.count() - 1)
+            line.setEnabled(not (self.wrong or here))  # (said, not a choice)
+            line.setToolTip(_as_written(self.wrong))
+        for name in names:
+            self.addItem(name, name)
+        if value and value not in names:  # (of another type; or in no list, if the list could be read)
+            of = connection_type(kinds[value])[0] if value in kinds else "missing"
+            self.addItem(value if self.wrong else f"{value} ({of})", value)
+        self.setCurrentIndex(max(self.findData(value or ""), 0))
+
+    def whole(self) -> str:
+        """All that is wrong with connections.yaml, if the line shown says it; else that line if it is cut, or ""."""
+        if self.currentData(Qt.ToolTipRole):
+            return self.wrong
+        option = QStyleOptionComboBox()
+        self.initStyleOption(option)
+        room = self.style().subControlRect(QStyle.CC_ComboBox, option, QStyle.SC_ComboBoxEditField, self).width()
+        text = self.currentText()
+        return text if self.fontMetrics().horizontalAdvance(text) > room - 2 else ""  # (1 px is left at each end)
+
+    def event(self, event):
+        if event.type() == QEvent.ToolTip:  # (in Properties its row's card shows it: RowHelp)
+            QToolTip.showText(event.globalPos(), _as_written(self.whole()), self)
+            return True
+        return super().event(event)
+
+    def showPopup(self):
+        view = self.view()  # (on Windows it would open no wider than the list is)
+        view.setMinimumWidth(view.sizeHintForColumn(0) + view.verticalScrollBar().sizeHint().width()
+                             + 2 * view.frameWidth())
+        super().showPopup()
 
 
 # Blocks whose settings come in groups, with a line above each group's first setting: an API Request's as Postman's
@@ -1031,6 +1103,7 @@ class PropertiesPanel(QScrollArea):
             note = self._api_note(key, config) if api else ""
             if note:
                 note = QLabel(note, wordWrap=True, textFormat=Qt.PlainText)
+                note.setMinimumWidth(1)  # (a long word in it, e.g. a name, is cut: it would widen the panel)
                 note.setStyleSheet("color: palette(placeholder-text);")
                 layout.addWidget(note)
         layout.addWidget(self._worst_case_label(cls, config))
@@ -1725,38 +1798,11 @@ class PropertiesPanel(QScrollArea):
                     "sent as JSON, a table as JSON records, text as it is.")
         return ""
 
-    def _connection_kinds(self) -> tuple[dict, str]:
-        """The kind of each connection by its name, and what is wrong with connections.yaml ("": nothing): in short in
-        its first line, and how to write an entry in its second."""
-        try:
-            return {name: conn["kind"] for name, conn in self.home.connections().items()}, ""
-        except ValueError as e:
-            said, _, why = str(e).replace(f"{self.home.root}{os.sep}", "").partition("\n")
-            return {}, f"{said}\n{A_CONNECTION}\n{why}".strip()
-        except OSError as e:
-            return {}, f"connections.yaml cannot be opened: {e.strerror or e}"
-
     def _connection_widget(self, key, f, value):
-        """A list of the connections of the type the setting takes, with buttons to edit one or create one. It says so
-        if none is of that type, or if connections.yaml cannot be read."""
-        kinds, wrong = self._connection_kinds()
-        names = [name for name, kind in kinds.items() if kind == f.kind]
+        """The list of the connections of the type the setting takes, with buttons to edit one or create one."""
         here = isinstance(f, fields.Server)
-        combo = QComboBox()
-        if here or names:
-            combo.addItem("This computer" if here else "" if f.required else "none", "")
-        said = [] if names else [f"(no {connection_type(f.kind)[0]} connection type configured yet)"]
-        for text in wrong.split("\n")[:2] if wrong else said:
-            combo.addItem(text, "")
-            line = combo.model().item(combo.count() - 1)
-            line.setEnabled(not (wrong or here))  # (said, not a choice)
-            line.setToolTip(_as_written(wrong))
-        for name in names:
-            combo.addItem(name, name)
-        if value and value not in names:  # (of another type; or in no list, if the list could be read)
-            of = connection_type(kinds[value])[0] if value in kinds else "missing"
-            combo.addItem(value if wrong else f"{value} ({of})", value)
-        combo.setCurrentIndex(max(combo.findData(value or ""), 0))
+        none = "This computer" if here else "" if f.required else "none"
+        combo = ConnectionList(self.home, f.kind, value, none, here)
         combo.activated.connect(lambda _: self._set(key, combo.currentData() or None))
         edit_button, new_button = QToolButton(text="Edit…"), QToolButton(text="New…")
         edit_button.setEnabled(bool(value))

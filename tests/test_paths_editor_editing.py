@@ -1977,6 +1977,8 @@ def test_settings_saved_in_the_dialog_are_the_settings_taskloom_uses_and_cancel_
     monkeypatch.setenv("APPDATA", str(tmp_path / "AppData"))
     win.home.root.mkdir(parents=True, exist_ok=True)
     (win.home.root / "settings.yaml").write_text("python_env: envs/mine\n", encoding="utf-8")
+    (win.home.root / "connections.yaml").write_text("mailer: {kind: smtp, host: mail.example.com}\n",
+                                                    encoding="utf-8")
     seen = []
 
     def fill_in_and_save(dialog):

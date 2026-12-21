@@ -13,11 +13,16 @@ scope:
         - taskloom/block.py connection_type
         - taskloom/block.py setting_label
         - taskloom/editor/panels.py PropertiesPanel._connection_widget
+        - taskloom/editor/panels.py ConnectionList.__init__
+        - taskloom/editor/panels.py ConnectionList.whole
+        - taskloom/editor/panels.py ConnectionList.event
+        - taskloom/editor/panels.py ConnectionList.showPopup
+        - taskloom/editor/panels.py RowHelp.text
       tests:
         - tests/test_connection_lists.py
         - tests/test_settings_wording_and_drivers.py
     - mutate:
-        - taskloom/editor/panels.py PropertiesPanel._connection_kinds
+        - taskloom/editor/panels.py connection_kinds
         - taskloom/config.py _unreadable
         - taskloom/config.py Home.connections
       tests:
@@ -45,12 +50,25 @@ not_tested:
     test_health_check_configuration_mistakes_fail_clearly reads it.
   taskloom/blocks/servers.py api_connection: >-
     An API Request's connection as a run reads it, in which this change touched the setting's name in two messages:
-    test_the_note_under_connection_says_word_for_word_what_the_connection_gives_or_why_it_cannot reads the first;
-    none reads the second, for a connection of another type.
+    test_the_note_under_connection_says_word_for_word_what_the_connection_gives_or_why_it_cannot reads the first, and
+    test_a_connection_of_another_type_is_said_to_be_so_with_an_entry_to_write the second.
   taskloom/blocks/servers.py _call: >-
-    What an API Request sends, in which this change touched the setting's name in one message, for a URL that is no
-    web address: no test reads those words.
+    What an API Request sends, in which this change touched one message, for a URL that is no web address:
+    test_a_url_that_is_no_web_address_is_refused_with_two_ways_to_write_it reads it.
   taskloom/blocks/servers.py connection_note: >-
     What Properties shows under a chosen API connection, to which this change added one word (a connections.yaml that
     cannot be opened is said, as one that cannot be read is):
     test_a_chosen_connection_stays_when_the_connections_file_cannot_be_opened checks it.
+  taskloom/editor/panels.py HelpCard.show_for: >-
+    The showing of a row's card, in which this change touched its width (a word longer than the card makes it wider):
+    test_a_line_too_long_for_its_list_is_whole_on_hover_and_in_the_open_list reads a long name on it, not cut.
+  taskloom/editor/panels.py PropertiesPanel.refresh: >-
+    Properties as it is built, in which this change added one line (a long word in the note under API Connection does
+    not make it wider): test_no_line_of_a_list_makes_properties_wider_and_new_stays_in_sight fails without it.
+  taskloom/editor/dialogs.py SettingsDialog.__init__: >-
+    The Settings window as it is built, in which this change made Send them with a ConnectionList:
+    test_settings_says_what_is_wrong_with_the_connections_file_as_a_blocks_list_does and
+    test_settings_lists_the_email_connections_as_a_blocks_list_does read it.
+  taskloom/editor/dialogs.py SettingsDialog._save: >-
+    What Save writes in settings.yaml, in which this change touched one line, the connection chosen in Send them with:
+    the same two tests read the file.
