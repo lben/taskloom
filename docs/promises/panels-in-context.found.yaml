@@ -18,6 +18,19 @@ found:
     found_by: the main session
     fixed_in: d574df4
     guarded_by: tests/test_log_in_context.py::test_a_renamed_block_keeps_its_earlier_lines
+  - what: "A run that the scheduler service or a terminal started came into the Log of its open flow only when it had ended, all at once. Never thought of, not a regression: since v0.10.2, where the Log first showed such a run at all, its lines were never live."
+    found_by: the maintainer
+    fixed_in: 9dc5f71
+    guarded_by: tests/test_log_runs_from_elsewhere.py::test_a_run_of_elsewhere_that_starts_while_its_flow_is_open_comes_line_by_line
+  - what: "A problem of the whole flow showed as one of a block, if a block was called as the part of the file it is in: edges, params, local_blocks or taskloom; and a problem of a block called warning showed under no block."
+    found_by: the main session
+    fixed_in: 9dc5f71
+    guarded_by: tests/test_log_in_context_rest.py::test_a_problem_is_under_its_own_block_whatever_the_blocks_are_called
+  - what: "The first line of a run read from Run history lacked the parameters that it has for a run you start with Run now."
+    found_by: the main session
+    fixed_in: 9dc5f71
+    guarded_by: tests/test_log_runs_from_elsewhere.py::test_the_lines_of_a_run_of_elsewhere_are_those_of_a_run_started_here
 lighter:
   - "A block renamed, the flow then closed and opened again: its earlier lines are under All blocks only until blocks have an id (NB-3)."
   - "How long the window takes to answer while earlier lines are read is measured by hand (10,000 to 60,000 lines), not by a test."
+  - "How quickly the window answers with 50 flows open and 10,000 lines coming at once is measured by hand (at most 0.14 s at a time), not by a test."
