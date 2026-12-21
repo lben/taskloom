@@ -222,7 +222,7 @@ def pick(combo, text: str):
 
 def finished(win, qtbot):
     """Wait for the foot of the window to say that no flow is running (it looks every 2 seconds)."""
-    qtbot.waitUntil(lambda: win.running_flows.text() == "No flows running", timeout=10_000)
+    qtbot.waitUntil(lambda: win.running_flows.text() == "No flows running or scheduled", timeout=10_000)
 
 
 def centre(tab, block_id: str):

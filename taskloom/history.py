@@ -69,11 +69,13 @@ class History:
                    for table in ("runs", "logs", "blocks")}
         # A history file from before runs recorded their process, what started them, the start blocks they count
         # for, the version of the flow file they ran, when they began, for which schedule the scheduler service started
-        # them, before log lines said how the Log shows them, before blocks kept the query they sent, or how a block
-        # inside a Loop ended over its items: it gets the column (a run from before has no version: NULL).
+        # them, where they were started from, before log lines said how the Log shows them, before blocks kept the query
+        # they sent, or how a block inside a Loop ended over its items: it gets the column (a run from before has no
+        # version, nor where it was started from: NULL).
         for table, name, kind in (("runs", "pid", "INTEGER"), ("runs", "started_by", "TEXT NOT NULL DEFAULT ''"),
                                   ("runs", "counts_for", "TEXT NOT NULL DEFAULT ''"), ("runs", "version", "TEXT"),
                                   ("runs", "began", "REAL"), ("runs", "schedule", "TEXT"),
+                                  ("runs", "started_from", "TEXT"),
                                   ("logs", "show", "TEXT"), ("blocks", "query", "TEXT"), ("blocks", "items", "TEXT")):
             if name not in columns[table]:
                 try:
@@ -91,17 +93,18 @@ class History:
 
     def start_run(self, flow: str, flow_path: str, params: dict, ts: str, started_by: str = "",
                   counts_for=(), keeps: dict | None = None, version: str | None = None, schedule: str | None = None,
-                  claim=None, carried_on_from: int | None = None) -> int:
+                  claim=None, carried_on_from: int | None = None, started_from: str | None = None) -> int:
         """`started_by`: the start blocks that started it ("manual, manual_2"), or "only load" / "from load".
         `counts_for`: the start blocks it counts for. `keeps`: the flow's start blocks, with their Keep runs and
         Always keep failed runs ({block: (keep, keep_failed)}); from now on these decide for all their runs.
         `version`: the version of the flow file it runs (the Git blob id of the bytes it read). `schedule`: the
         scheduler service started it, for this schedule (e.g. "cron 0 7 * * *"). `carried_on_from`: the earlier run a
         re-run of a block took its inputs from (its folder began as a copy of that run's); kept apart from the runs,
-        so that it outlives both (see carried_on). The run records itself so, from its own process: with that process (pid) and the moment it began (seconds since 1970, which no clock or
-        time zone change alters), by which that process had begun (see launch.run_alive). `claim(db)`, if given, is
-        done first, in the same transaction: it may refuse the run by raising, and then nothing is recorded (a run
-        the scheduler service started claims its time or its place in the line so: scheduler.claim_time)."""
+        so that it outlives both (see carried_on). `started_from`: "editor", "terminal" or "schedule". The run records
+        itself so, from its own process: with that process (pid) and the moment it began (seconds since 1970, which no
+        clock or time zone change alters), by which that process had begun (see launch.run_alive). `claim(db)`, if
+        given, is done first, in the same transaction: it may refuse the run by raising, and then nothing is recorded
+        (a run the scheduler service started claims its time or its place in the line so: scheduler.claim_time)."""
         with self._lock, self._db:  # (one transaction: all recorded, or nothing)
             self._db.execute("BEGIN IMMEDIATE")
             if claim is not None:
@@ -112,9 +115,9 @@ class History:
                                  "keep_failed=excluded.keep_failed", (flow_path, block, kept, failed))
             cur = self._db.execute(
                 "INSERT INTO runs (flow, flow_path, params, status, started, pid, started_by, counts_for, version, "
-                "began, schedule) VALUES (?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?)",
+                "began, schedule, started_from) VALUES (?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?)",
                 (flow, flow_path, json.dumps(params, default=str, ensure_ascii=False), ts, os.getpid(), started_by,
-                 ", ".join(counts_for), version, time.time(), schedule),
+                 ", ".join(counts_for), version, time.time(), schedule, started_from),
             )
             if carried_on_from is not None:
                 self._db.execute("INSERT INTO carried_on (run_id, carried_on_from) VALUES (?, ?)",
@@ -294,12 +297,26 @@ class History:
 
     def running(self) -> list[dict]:
         """Runs in progress, of any flow, with the process running each (None: from before runs said), the moment it
-        began, the start blocks that started it and the schedule it was for (see start_run), and whether the scheduler
-        service started it (it has a schedule)."""
-        rows = self._exec("SELECT id, flow, flow_path, started, pid, began, started_by, schedule FROM runs "
-                          "WHERE status='running' ORDER BY id")
-        return [{**dict(zip(("id", "flow", "flow_path", "started", "pid", "began", "started_by", "schedule"), r)),
-                 "scheduled": r[7] is not None} for r in rows]
+        began, the start blocks that started it, the schedule it was for and where it was started from (see start_run),
+        and whether the scheduler service started it (it has a schedule)."""
+        rows = self._exec("SELECT id, flow, flow_path, started, pid, began, started_by, schedule, started_from "
+                          "FROM runs WHERE status='running' ORDER BY id")
+        return [{**dict(zip(("id", "flow", "flow_path", "started", "pid", "began", "started_by", "schedule",
+                             "started_from"), r)), "scheduled": r[7] is not None} for r in rows]
+
+    def running_and_waiting(self) -> tuple[list[dict], list[dict], dict[str, str]]:
+        """The runs in progress (running); the runs the scheduler service saved until they begin (flow, due and waits:
+        see scheduler._Waiting), in their order; and each schedule's newest time handled ({scheduler.schedule_key:
+        time}). All as they are at one moment: a run that waited and begins is in the one or in the other."""
+        self._exec("BEGIN")
+        try:
+            made = {name for (name,) in self._exec("SELECT name FROM sqlite_master")}
+            waiting = (self._exec("SELECT flow, due, waits FROM waiting_runs ORDER BY id")
+                       if "waiting_runs" in made else ())  # (no service has run yet: it makes its tables)
+            handled = self._exec("SELECT trigger, last FROM schedule_state") if "schedule_state" in made else ()
+            return self.running(), [dict(zip(("flow", "due", "waits"), r)) for r in waiting], dict(handled)
+        finally:
+            self._exec("COMMIT")
 
     def mark_crashed(self, run_id: int, ts: str, cancelled: bool = False) -> bool:
         """Record a run whose process died without finishing (e.g. it was killed); `cancelled`: you stopped it, and

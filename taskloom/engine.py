@@ -436,7 +436,8 @@ def run_flow(flow: Flow, registry, home, overrides: dict | None = None, sinks=()
              answers=None, as_of: dt.datetime | None = None, trigger: str | None = None,
              only: str | None = None, inputs_from: int | None = None, given: dict | None = None,
              run_from: str | None = None, before_start=None, scheduled: str | None = None, claim=None,
-             clock=None, all_items: bool = False, repeat: bool | None = None) -> RunResult:
+             clock=None, all_items: bool = False, repeat: bool | None = None,
+             started_from: str | None = None) -> RunResult:
     """Run a flow. `answers` (with a wait(ask_id, ctx) method) lets blocks ask the user questions.
 
     `trigger` is the Schedule block that started a scheduled run; None means a manual run.
@@ -453,6 +454,7 @@ def run_flow(flow: Flow, registry, home, overrides: dict | None = None, sinks=()
     `all_items`: running from a Loop (or only it), every item runs again; otherwise it carries on (RL-17): the items
     that succeeded in run `inputs_from` keep their results, the others run, each from the block where it stopped there.
     `repeat`: what a run by hand does with what may already have happened in run `inputs_from` (_by_hand).
+    `started_from`: "editor", "terminal" or "schedule", as its run history says it (None: not said).
     """
     registry = for_flow(registry, flow.local_blocks)
     fired = _fired_triggers(flow, registry, trigger)
@@ -488,7 +490,7 @@ def run_flow(flow: Flow, registry, home, overrides: dict | None = None, sinks=()
 
     history = History(home.history_db)
     run_id = history.start_run(flow.name, str(flow.path), redact(values), _now(), started_by, counts_for, keeps,
-                               flow.version, scheduled, claim, inputs_from)
+                               flow.version, scheduled, claim, inputs_from, started_from)
     all_sinks = (history, *sinks)
     running: dict = {}  # block -> attempt, for the blocks started and not finished
     # Lines run at the same time tell their events one at a time, each whole and in the order they happen.

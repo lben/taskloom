@@ -209,10 +209,13 @@ taskloom editor examples/daily-sales-report.yaml
 - Each open flow's tab shows its last result (a coloured dot; a red ✕ while any line's last
   run failed, else a grey ✕ while one was stopped) and, when it is scheduled, a clock; hover
   the tab for how each start block's line last ended (e.g. `manual: ok 2026-10-20 10:28:20`;
-  re-running a block counts for the lines it is in) and when it runs next. Bottom left, **N flows running**
-  lists the flows running now (also on schedule or from a terminal), with when each one's
-  next scheduled run is: choose one to open it. While the scheduler service is off, the tabs
-  and this list say so instead of a next run.
+  re-running a block counts for the lines it is in) and when it runs next. Bottom left, **2 running · 5 scheduled**
+  counts the flows of this computer; hover it (or click it) for the list, and choose a flow to open it.
+  First the flows running now, each with since when and an icon that says how it was started: a play
+  sign for the editor, a clock for a schedule, `>_` for a terminal (a run started before 0.48.0 has none).
+  Then, in grey, the scheduled flows with their next run, those waiting for their turn, and those that cannot
+  run because their file is gone or has a mistake. A flow scheduled on a server is not in the list. While the
+  scheduler service is off, the tabs and this list say so instead of a next run.
 - **Run now** (it first says what it will run; you can turn that off) saves, checks and
   runs the flow in a separate process: blocks show their
   status live, the **Log** shows the selected block's messages (see below; when a block finishes, its line

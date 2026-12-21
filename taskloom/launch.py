@@ -54,6 +54,16 @@ def relay_command() -> list[str]:
     return [sys.executable, "-I", "-c", _RELAY_START, relay.__file__]
 
 
+def _to_look_into(pid: int) -> tuple[int, bool]:
+    """Windows: a handle to ask about the process `pid` (0: none), and whether there is one that Windows does not let
+    this user look into (another user's, or one of higher rights)."""
+    import ctypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    return handle, not handle and ctypes.get_last_error() == 5  # ERROR_ACCESS_DENIED
+
+
 def pid_alive(pid: int) -> bool:
     """Whether the process `pid` is running (e.g. a run's, recorded in its history)."""
     if pid == os.getpid():
@@ -61,9 +71,9 @@ def pid_alive(pid: int) -> bool:
     if sys.platform == "win32":
         import ctypes
 
-        handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        handle, refused = _to_look_into(pid)
         if not handle:
-            return False
+            return refused
         code = ctypes.c_ulong()
         ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
         ctypes.windll.kernel32.CloseHandle(handle)
@@ -93,16 +103,16 @@ def process_began(pid: int) -> float | None:
         if sys.platform == "win32":
             from ctypes import wintypes
 
-            handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+            handle, refused = _to_look_into(pid)
             if not handle:
-                return None
+                return _began_in_the_list(pid) if refused else None
             times = [wintypes.FILETIME() for _ in range(4)]  # creation, exit, kernel, user
             try:
                 if not ctypes.windll.kernel32.GetProcessTimes(handle, *map(ctypes.byref, times)):
                     return None
             finally:
                 ctypes.windll.kernel32.CloseHandle(handle)
-            return (times[0].dwHighDateTime << 32 | times[0].dwLowDateTime) / 10 ** 7 - 11644473600  # (from 1601)
+            return _since_1970(times[0].dwHighDateTime << 32 | times[0].dwLowDateTime)
         if sys.platform.startswith("linux"):  # ticks after the boot, which /proc/stat gives in seconds since 1970
             ticks = int(Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[19])
             boot = next(int(line.split()[1]) for line in Path("/proc/stat").read_text().splitlines()
@@ -120,3 +130,33 @@ def process_began(pid: int) -> float | None:
     except (OSError, ValueError, IndexError, StopIteration):  # e.g. it has just ended
         return None
     return None
+
+
+def _since_1970(filetime: int) -> float:
+    """Windows' time (in 100 ns since 1601) in seconds since 1970."""
+    return filetime / 10 ** 7 - 11644473600
+
+
+def _began_in_the_list(pid: int) -> float | None:
+    """Windows: when the process `pid` began, from the list of all processes, which any user may read, as Task Manager
+    does, also of a process that it may not open. None: not in the list."""
+    import ctypes
+
+    query, size = ctypes.windll.ntdll.NtQuerySystemInformation, ctypes.c_ulong(1 << 20)
+    while True:
+        processes = ctypes.create_string_buffer(size.value)
+        status = query(5, processes, size, ctypes.byref(size)) & 0xffffffff  # SystemProcessInformation
+        if status != 0xc0000004:  # STATUS_INFO_LENGTH_MISMATCH: too small for them all, `size` says how much it takes
+            break
+        size.value += 1 << 16  # (and more may start meanwhile)
+    if status:
+        return None
+    at = 0
+    while True:  # each a SYSTEM_PROCESS_INFORMATION: where the next one is, when it began, its number
+        further, began, number = (struct.unpack_from(kind, processes, at + where)[0]
+                                  for kind, where in (("I", 0), ("q", 32), ("P", 56 + 3 * struct.calcsize("P"))))
+        if number == pid:
+            return _since_1970(began)
+        if not further:
+            return None
+        at += further
