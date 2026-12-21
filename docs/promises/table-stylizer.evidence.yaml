@@ -286,6 +286,12 @@ TS-22:
     Settings is on to none under Borders: None. _beneath puts under Not taken, one line each, the lines
     and the padding (over a browser's 1 px) that the header row or the body has from Settings or from Taskloom's own
     look, not from the reference, saying which of the two and where to change them.
+    Lines all round the cells of the header row and the body are written with the borders pattern grid, and those of
+    one of the two alone side by side (Imported.over), so that no pattern of the Table look in Settings, now or later,
+    takes them away. Cells said to have no fill have it set to none (_cell_look, _fills), and their text black, under
+    Taken, where the reference gives it no colour (_readable). A line height said to be normal, which a table here
+    cannot have, is a line under Not taken where Settings sets one. One test holds this for every setting the import
+    can take, read from the block's own list of them, so that a new one fails there until it has its cases.
   not_green: >-
     The references are pages, a .css and an .eml the tests write; the space drawn is worked out from the CSS and HTML
     rules, not measured in a browser.

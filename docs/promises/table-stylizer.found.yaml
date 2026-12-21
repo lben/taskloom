@@ -309,6 +309,18 @@ found:
     found_by: tracing the space between cells that Settings sets over a reference whose cells touch
     fixed_in: e79898e (its tests, failing before it, in 71a4d09)
     guarded_by: tests/test_table_stylizer_import_spacing.py::test_a_reference_that_says_it_has_no_borders_gives_none_whatever_settings_sets
+  - what: >-
+      What an import listed under Taken was not always what the table then showed, where the Table look in Settings
+      set something else for it (TS-22). With its Borders none, between rows or outside only, the lines a reference
+      has on every side of its cells were taken and not drawn, or not all of them; a fill the reference says is none
+      (background: none or transparent), and stripes so, left Settings' fill, or Taskloom's own, and nothing said so;
+      nor did it of a line-height: normal, where Settings' line height stayed. The import wrote none of these from the
+      start (017ac0a); that they show dates from the Table look in Settings (d24860d), but for Taskloom's own fill,
+      which showed from the start. Now one test walks every setting the import can take, against another value in
+      Settings.
+    found_by: tracing the borders a reference has none of, against each pattern of the Table look in Settings
+    fixed_in: e92a000 (its tests, failing before it, in 59549cd)
+    guarded_by: tests/test_table_stylizer_import_spacing.py::test_the_table_has_what_the_reference_says_whatever_settings_sets
 lighter:
   - "Nobody opens real Outlook before the release: what the email shows there rests on caniemail's published tables for classic Outlook and Outlook.com, and dashed, dotted and double borders have no entry there."
   - "The sample is read as pixels, offscreen, as Qt draws it on the test's system; what it cannot show (mso-line-height-rule, the tr, th and td tags, cellpadding) is checked in the HTML only."

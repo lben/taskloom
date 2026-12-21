@@ -132,13 +132,14 @@
 # in the whys are now all d33aca1's, each found by diff from the code its explainer read.
 # After stage 8c (TS-18 to TS-23: the colours by name, More… under the list, nowrap, the space between cells and the
 # padding), matched against d33aca1's code by reading, as mutmut would name them today: _outlined's 133 is 136,
-# show_page's 5, 6 and 13 are 6, 7 and 14, _table_box's 235 is 210, colour_button's 49 is 55, _cell_looks' 97 is 105,
-# look's 150 to 157 are 163 to 170, html_table's 120, 124, 125 and 209 are 118, 122, 123 and 207, and styled_table's
-# 204, 207 and 208 are 202, 205 and 206 (the same change on the same line). Two went with their line to a new function:
-# colour_button's 39 is _colour_grid's 86, and html_table's 232 is _table_tag's 40. _table_box's 264 and _cell_rows' 105
-# (the new row's empty label) are explained with the other rows that have none. No run has judged the 840 mutants more
-# yet: 787 in the twelve new functions (_table_tag, _patch, _colour_grid, _as_qt_reads, _padding, _cell_space twice,
-# _more_by_list, _doubled, Imported.over, _no_lines, _beneath) and 53 in those changed.
+# show_page's 5, 6 and 13 are 6, 7 and 14, _table_box's 235 is 210, colour_button's 49 is 55, _cell_looks' 97 is 116,
+# _cell_look's 70 is 69, look's 150 to 157 are 174 to 181, html_table's 120, 124, 125 and 209 are 118, 122, 123 and 207,
+# and styled_table's 204, 207 and 208 are 202, 205 and 206 (the same change on the same line). Two went with their line
+# to a new function: colour_button's 39 is _colour_grid's 86, and html_table's 232 is _table_tag's 40. _table_box's 264
+# and _cell_rows' 105 (the new row's empty label) are explained with the other rows that have none. No run has judged
+# the 994 mutants more yet: 891 in the fourteen new functions (_table_tag, _patch, _colour_grid, _as_qt_reads, _padding,
+# _cell_space twice, _more_by_list, _doubled, Imported.over, _no_lines, _beneath, _readable, _unfilled) and 103 in those
+# changed.
 # parts: the CI jobs its mutants run in at once, each job every Nth mutant (packaging/mutants.py --part K/N), the parts
 # scored as one run in one job. With 8b, 15,589 mutants are planted, 3,057 in the functions under not_tested: 12,532
 # run, 6,630 in 8a's groups and 5,902 in 8b's (3,365 of them the import's). Run 6 (8a alone: 6,293 mutants, 20 parts)
@@ -149,7 +150,7 @@
 # that leaves 26 to 9 minutes for its mutants, or 125 to 730 parts, at most 20 of the account's jobs running at once,
 # each paying those 24 to 41 minutes again. 40 parts: about 300 mutants each, 1 h 45 (fast) to 3 h 25 (slow) a part,
 # well under the job's 330-minute limit (20 parts would take a slow part past it); run as two waves of 20, about 5.5 to
-# 6.5 hours in all. To be set again from this run's minutes. With 8c, 16,429 are planted, 13,372 of them run.
+# 6.5 hours in all. To be set again from this run's minutes. With 8c, 16,583 are planted, 13,526 of them run.
 parts: 40
 scope:
   mutate:
@@ -559,6 +560,7 @@ scope:
         - taskloom/look_import.py _checked
         - taskloom/look_import.py _as_setting
         - taskloom/look_import.py _keys
+        - taskloom/look_import.py _unfilled
         - taskloom/look_import.py _scope
         - taskloom/look_import.py _fills
         - taskloom/look_import.py _joined
@@ -567,6 +569,7 @@ scope:
         - taskloom/look_import.py _doubled
         - taskloom/look_import.py _what
         - taskloom/look_import.py _cleaned
+        - taskloom/look_import.py _readable
         - taskloom/look_import.py _beneath
         - taskloom/look_import.py _said
         - taskloom/look_import.py _in_words
@@ -1488,13 +1491,13 @@ kinds:
       look_import.py:1155-1156; _scope and _keys skip it, 1136, 1127); 0, -1, -2… are even and odd as 0, 1, 2… are (-1 %
       2 == 1) and as many.
     mutants:
-      - taskloom.look_import.x__cell_looks__mutmut_105
+      - taskloom.look_import.x__cell_looks__mutmut_116
   - kind: A cell with no background read as "TRANSPARENT"
     why: >-
       _colour lowercases what it reads before naming it (look_import.py:792), so "TRANSPARENT" is "transparent": no
       fill, as before.
     mutants:
-      - taskloom.look_import.x__cell_look__mutmut_70
+      - taskloom.look_import.x__cell_look__mutmut_69
   - kind: A table with no margin read as margin "xxxx"
     why: >-
       A table's margins are compared only with auto, center, left and right (look_import.py:1198-1202); "xxxx" is none
@@ -1632,14 +1635,14 @@ kinds:
       No caller passes scopes (stylizer.py:638, 1770), so it is SCOPES, which holds all four scopes the settings have
       (look_import.py:38, 922-932): the loop listing a scope not asked for never runs.
     mutants:
-      - taskloom.look_import.x_look__mutmut_163
-      - taskloom.look_import.x_look__mutmut_164
-      - taskloom.look_import.x_look__mutmut_165
-      - taskloom.look_import.x_look__mutmut_166
-      - taskloom.look_import.x_look__mutmut_167
-      - taskloom.look_import.x_look__mutmut_168
-      - taskloom.look_import.x_look__mutmut_169
-      - taskloom.look_import.x_look__mutmut_170
+      - taskloom.look_import.x_look__mutmut_174
+      - taskloom.look_import.x_look__mutmut_175
+      - taskloom.look_import.x_look__mutmut_176
+      - taskloom.look_import.x_look__mutmut_177
+      - taskloom.look_import.x_look__mutmut_178
+      - taskloom.look_import.x_look__mutmut_179
+      - taskloom.look_import.x_look__mutmut_180
+      - taskloom.look_import.x_look__mutmut_181
   - kind: The later rows' cascade given None for its rules, None or 1 for its first element, or None for its list
     why: >-
       _past passes no rule matched ({}, look_import.py:1004), so _cascade's loop over an element's matched rules
