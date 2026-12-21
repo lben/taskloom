@@ -838,7 +838,7 @@ def test_zooming_one_code_box_leaves_another_at_its_size_also_when_properties_sh
 # --- ZM-5: zoom changes only the size -----------------------------------------------------------------------------
 
 FIND_LINES = 120
-NEEDLES = [i for i in range(42, FIND_LINES, 4)]  # one line in four from line 42: some always just out of view
+NEEDLES = [i for i in range(42, FIND_LINES, 2)]  # one line in two from line 42: some always just out of view
 TOP, SELECTED = 50, 51
 
 
