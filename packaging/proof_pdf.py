@@ -128,9 +128,9 @@ def when(record: dict) -> str:
 
 
 def git(repo: Path, *args: str) -> str:
-    """What the git program prints, asked in the folder."""
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, encoding="utf-8", errors="replace",
-                          check=True).stdout
+    """What the git program prints, asked in the folder: always read as UTF-8, whatever the computer's own encoding."""
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, check=True).stdout.decode(
+        errors="replace")
 
 
 def scenarios(repo: Path, tag: str) -> dict[str, str]:
