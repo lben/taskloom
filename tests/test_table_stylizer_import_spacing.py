@@ -21,7 +21,7 @@ from tests.table_stylizer_msg import write_msg
 from tests.table_stylizer_output import STYLIZE, run_here
 from tests.test_paths_editor_editing import clean, menu, settle
 from tests.test_table_look import (IMPORT, buttons_reading, finish, in_look_window, look_table, picks, read_look,
-                                   showing, this_computer)
+                                   showing, this_computer, write_look)
 from tests.test_table_look import said as look_said
 from tests.test_table_stylizer_editor import (QUICK, click, config_of, data_table as sample_table, look_as_found,
                                               wait_for)
@@ -237,6 +237,49 @@ def test_the_next_import_replaces_the_space_the_first_one_took_and_undo_gives_it
     settle()
     assert config_of(tab) == {"table": {"cell_space": 6}}, config_of(tab)
     in_the_html(env, win, tab, 6)
+
+
+NO_SPACE = pytest.mark.parametrize("css, attrs", [
+    ("table { border-collapse: collapse; } " + GRID, ""), (GRID, 'cellspacing="0"')],
+    ids=["collapsed", "cellspacing-0"])
+
+
+@pytest.mark.invariant("TS-22")
+@pytest.mark.invariant("TS-17")
+@NO_SPACE
+def test_a_reference_with_no_space_has_none_where_the_table_look_sets_one(env, win, monkeypatch, tmp_path, css, attrs):
+    """The Table look in Settings sets 4 px between cells, which the flow's table has. A reference whose cells touch
+    (collapsed borders, or cellspacing="0"): its look has no space, so the table has none, and Taken says so."""
+    write_look(win.home.root, {"table": {"cell_space": 4}})
+    tab = open_flow(win, tmp_path)
+    in_the_html(env, win, tab, 4)
+    text = imported(win, monkeypatch, made_up(tmp_path, "html", css, table(attrs)))
+    takes(env, win, tab, text, 0)
+
+
+@pytest.mark.invariant("TS-22")
+@pytest.mark.invariant("TS-17")
+@NO_SPACE
+def test_a_space_the_table_look_sets_later_is_not_the_references(env, win, monkeypatch, tmp_path, css, attrs):
+    """The same references with no space set in Settings: Taken says nothing of a space, as nothing changes. 4 px set in
+    the Table look after the import leave the table as the reference has it, as they do its padding."""
+    tab = open_flow(win, tmp_path)
+    text = imported(win, monkeypatch, made_up(tmp_path, "html", css, table(attrs)))
+    assert not SPACE_LINE.search(taken_line(text)), text
+    write_look(win.home.root, {"table": {"cell_space": 4}})
+    in_the_html(env, win, tab, 0)
+
+
+@pytest.mark.invariant("TS-22")
+@pytest.mark.invariant("TS-17")
+def test_a_css_that_says_nothing_of_a_space_leaves_the_table_looks_own(env, win, monkeypatch, tmp_path):
+    """A .css with no word on the space between cells shows none of its own: the 4 px of the Table look stay, as its
+    padding does where a reference says none, and no line speaks of a space."""
+    write_look(win.home.root, {"table": {"cell_space": 4}})
+    tab = open_flow(win, tmp_path)
+    text = imported(win, monkeypatch, reference(tmp_path, "look.css", GRID))
+    assert not SPACE_LINE.search(text), text
+    in_the_html(env, win, tab, 4)
 
 
 @pytest.mark.invariant("TS-22")
