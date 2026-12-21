@@ -1866,7 +1866,7 @@ class LookEditor(StylizerEditor):
     def _take(self, path: Path, reference, which: int):
         count = len(reference.tables)
         which_said = " (its only table)" if count == 1 else f" (table {which + 1} of {count})"
-        _in_background(self, lambda: look_import.look(reference, which, no_columns=True),
+        _in_background(self, lambda: look_import.look(reference, which, no_columns=True).over({}),
                        lambda found: self._took(path, found, which_said))
 
     def _took(self, path: Path, found, which: str = ""):

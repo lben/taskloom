@@ -32,7 +32,7 @@ import css_inline
 import olefile
 
 from .blocks.stylizer import _LEVELS
-from .report import FONTS, SIDES, TABLE_LOOK
+from .report import FONTS, SIDES, TABLE_LOOK, _css, _drawn
 
 MAX_ROWS = 10  # rows kept of each part of a table: its look is in its first rows
 SCOPES = ("table", "header", "body", "stripes")  # what an import sets: the Stylizer's look settings but columns'
@@ -128,14 +128,20 @@ class Imported:
     touching: bool = False
 
     def over(self, look: dict) -> "Imported":
-        """This look as a block's, over the Table look in Settings `look`: cells that touch have their 0 px set, so that
-        no space set there, now or later, shows between them; in words only if `look` sets one."""
-        if not self.touching:
-            return self
-        settings = {"table": {}, **self.settings}
-        settings["table"] = {**settings["table"], "cell_space": 0}
-        changes = look.get("table", {}).get("cell_space")
-        return Imported(settings, self.not_taken, _in_words(settings) if changes else self.taken)
+        """This look over the Table look in Settings `look` ({}: it is that look itself). What the reference says it has
+        none of is none whatever `look` sets: cells that touch have their 0 px set, now or later, in words only if
+        `look` sets a space; Borders: None has each side `look` sets by itself set to none too. Not taken has the lines
+        and the padding the table has from what lies under this look."""
+        settings, taken = {"table": {}, **self.settings}, self.taken
+        table = settings["table"] = dict(settings["table"])
+        if table.get("borders") == "none":
+            table.update({f"border_{side}": "none" for side in SIDES
+                          if any(f"border_{side}" in found for found in look.values())})
+        if self.touching:
+            table["cell_space"] = 0
+            taken = _in_words(settings) if look.get("table", {}).get("cell_space") else taken
+        return Imported({scope: found for scope, found in settings.items() if found},
+                        {**self.not_taken, **_beneath(settings, look)}, taken)
 
 
 class _No(str):
@@ -1040,11 +1046,13 @@ def _cell_looks(table: Element, elements: list, declared: list, not_taken: dict)
     if not heads and rows and _cells(rows[0][1]) and all(c.tag == "th" for c in _cells(rows[0][1])):
         heads = [rows[0][1]]
     cells, count = {"header": [], "body": [], "footer": []}, Counter()
+    no_lines = _no_lines(table, declared[at[id(table)]])
     for part, row in _rows(table):
         scope = ("footer" if part.tag == "tfoot" else
                  "header" if any(row is h for h in heads) else "body")
         for column, cell in enumerate(_cells(row)):
             found = _cell_look(_line(cell, at), at[id(table)], at[id(cell)], declared)
+            found = {**found, **{side: none for side, none in no_lines.items() if side not in found}}
             if "font" in found:
                 prop, value, _ = found["font"][1]
                 not_taken.update(_family(_FONT.match(value).group(4) if prop == "font" else value)[1])
@@ -1056,6 +1064,17 @@ def _cell_looks(table: Element, elements: list, declared: list, not_taken: dict)
             cells[scope].append((count[scope], column, found))
         count[scope] += 1
     return cells
+
+
+def _no_lines(table: Element, own: dict) -> dict:
+    """The sides, {setting: ("none", where it is said)}, a cell that says nothing of its borders has none on as its
+    table says it has none: with border="0", or in its CSS, `own` (not beside border="1", which draws the cells')."""
+    if "border" in table.attrs:
+        none = re.match(r"\s*0+(?!\d)", table.attrs["border"])
+        return {f"border_{side}": ("none", ("border", table.attrs["border"], "table")) for side in SIDES if none}
+    found = {f"border_{side}": _border(own, side, None, 16.0) for side in SIDES
+             if {f"border-{side}-style", f"border-{side}-width"} & set(own)}
+    return {side: border for side, border in found.items() if border[0] == "none"}
 
 
 def _line(cell: Element, at: dict) -> list[int]:
@@ -1117,6 +1136,8 @@ def _border(own: dict, side: str, colour, size: float) -> tuple:
     if style[0].lower() in ("none", "hidden"):
         return "none", source
     px = _px(_WIDTHS.get(width[0].lower(), width[0]), size)
+    if px == 0:
+        return "none", source
     current = colour if isinstance(colour, str) and not isinstance(colour, _No) else "#000000"
     shade = current if color[0].lower() == "currentcolor" else _colour(color[0])
     if isinstance(shade, _No):
@@ -1294,6 +1315,29 @@ def _cleaned(not_taken: dict) -> dict:
 
 
 _SCOPE_NAMES = {"table": "whole table", "header": "header row", "body": "body", "stripes": "stripes"}
+BROWSERS_PADDING = 1  # px in a table's cells when its page says nothing of it
+_BENEATH = "where the reference has none to take, this table has the {} of {} (change {} in {}, or each side in More…)"
+
+
+def _beneath(settings: dict, look: dict) -> dict:
+    """{what: why} for Not taken: the lines, and a padding over a browser's, that a table with the imported `settings`
+    has on a side they do not set, so from the Table look in Settings `look` or from Taskloom's own look."""
+    lines = padded = False
+    for scope in ("header", "body"):
+        layers = [found.get(part, {}) for found in (TABLE_LOOK, look, settings) for part in ("table", scope)]
+        whole = {key: value for layer in layers for key, value in layer.items()}
+        css = _css(layers, _drawn({**whole, "cell_space": 0}, True, True, True, True))
+        taken = {**layers[-2], **layers[-1]}
+        lines |= any(not css[f"border-{side}"].startswith(("none", "0px")) for side in SIDES
+                     if "border" not in taken and f"border_{side}" not in taken)
+        padded |= any(whole[f"padding_{side}"] > BROWSERS_PADDING for side in SIDES if f"padding_{side}" not in taken)
+
+    def whose(prop: str) -> str:
+        there = any(key.startswith(prop) for found in look.values() for key in found)
+        return "the Table look in Settings" if there else "Taskloom's own look"
+
+    said = {"borders": _BENEATH.format("lines", whose("border"), "them", "Borders")} if lines else {}
+    return said | ({"padding": _BENEATH.format("padding", whose("padding"), "it", "Padding")} if padded else {})
 
 
 def _said(key: str, value) -> str:

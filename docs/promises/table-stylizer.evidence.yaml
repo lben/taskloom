@@ -281,6 +281,11 @@ TS-22:
     taken with why. look adds the 2 px a browser draws in a page that says nothing only to a look it found, after the
     refusal of a file with none. Where the cells touch (collapsed borders, or 0 said), Imported.over sets 0 px in the
     block, so that a space of the Table look in Settings does not show, and says it under Taken when one is set there.
+    Lines and padding: a cell that says nothing of its borders has none where its table's border="0" or CSS says none
+    (_no_lines), as has one with a width of 0 (_border), and Imported.over sets each side a line of the Table look in
+    Settings is on to none under Borders: None. _beneath puts under Not taken, one line each, the lines
+    and the padding (over a browser's 1 px) that the header row or the body has from Settings or from Taskloom's own
+    look, not from the reference, saying which of the two and where to change them.
   not_green: >-
     The references are pages, a .css and an .eml the tests write; the space drawn is worked out from the CSS and HTML
     rules, not measured in a browser.

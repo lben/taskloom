@@ -1515,7 +1515,9 @@ the first N rows and the empty table's text stay as they are. The space between 
 taken as a browser draws it, from `border-spacing`, else from `cellspacing`: none when the
 borders are collapsed, also where the Table look in Settings sets a space, and 2 px when an
 `.html` page or an email says nothing about it (a `.css` that says nothing leaves what the
-Table look sets). Properties then says
+Table look sets). A reference that says it has no borders (`border="0"`, `border: none`) or no
+padding (`cellpadding="0"`, `padding: 0`) has none here either, whatever the Table look sets.
+Properties then says
 `Imported the look of report.html` and, under **Not taken:**, lists each thing left out with
 why:
 
@@ -1532,6 +1534,9 @@ why:
   taken (`Calibri, Arial` gives Arial), else Arial stays;
 - a value a setting does not take (a 12 px border, a 100 px font, 80 px padding), and a border
   around the table alone (its cells' borders are taken);
+- the lines and the padding this table has where the reference has none to take: they are those
+  of the Table look in Settings, else of Taskloom's own look (change them in **Borders** and
+  **Padding**, or each side in **More…**);
 - of the space between cells: what is past 20 px (20 is taken), a space down other than the one
   across (the one across is taken), and the doubled line of cells that touch and have a border
   each (cells here share one line);

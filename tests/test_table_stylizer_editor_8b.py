@@ -447,7 +447,7 @@ def test_what_an_import_took_wraps_in_properties_each_line_starting_under_its_ti
         at, labels = win.properties.widget(), [w for w in win.properties.findChildren(QLabel) if visible(w)]
         title = one([w for w in labels if plain(w).startswith(f"Imported the look of {one_table.name}")], QLabel)
         lines = [w for w in labels if plain(w).startswith(("Taken: ", "Not taken:", "• ")) or w.text() == FLOW_UNDO]
-        assert len(lines) == 4, [plain(w) for w in lines]
+        assert len(lines) == 6, [plain(w) for w in lines]
         left = title.mapTo(at, QPoint(0, 0)).x()
         assert {plain(w): w.mapTo(at, QPoint(0, 0)).x() for w in lines} == {plain(w): left for w in lines}
     finally:
