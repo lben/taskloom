@@ -121,10 +121,21 @@ class Reference:
 @dataclass
 class Imported:
     """What an import takes: each scope's settings (only those set), what it did not take ({what: why}), and the
-    settings in words ("Taken: ...")."""
+    settings in words ("Taken: ..."). touching: the reference says that its cells have no space between them."""
     settings: dict
     not_taken: dict
     taken: str
+    touching: bool = False
+
+    def over(self, look: dict) -> "Imported":
+        """This look as a block's, over the Table look in Settings `look`: cells that touch have their 0 px set, so that
+        no space set there, now or later, shows between them; in words only if `look` sets one."""
+        if not self.touching:
+            return self
+        settings = {"table": {}, **self.settings}
+        settings["table"] = {**settings["table"], "cell_space": 0}
+        changes = look.get("table", {}).get("cell_space")
+        return Imported(settings, self.not_taken, _in_words(settings) if changes else self.taken)
 
 
 class _No(str):
@@ -924,7 +935,7 @@ def look(reference: Reference, which: int = 0, scopes=SCOPES, no_columns: bool =
                 "body": {**_scope(body, [k for k in _keys(body) if k != "fill"], not_taken, why, (_ByColumn, _ByRow)),
                          "fill": fill},
                 "stripes": stripes}
-    unasked = _cell_space(reference.made_up, table, declared[:first + 1], settings, not_taken)
+    space = _cell_space(reference.made_up, table, declared[:first + 1], settings, not_taken)
     for _, _, found in cells["footer"]:  # (the footer's own look: what its cells show that the body's do not)
         for key, (value, source) in found.items():
             if value != settings["body"].get(key):
@@ -937,10 +948,10 @@ def look(reference: Reference, which: int = 0, scopes=SCOPES, no_columns: bool =
     if not settings:
         raise Refused(f"Nothing imported from {reference.name}: nothing in it is a look a table here can have.",
                       not_taken)
-    if unasked:  # (after the refusal: what a browser draws unasked is no look of its own)
+    if space:  # (after the refusal: what a browser draws unasked is no look of its own)
         settings = {"table": {}, **settings}
-        settings["table"]["cell_space"] = unasked
-    return Imported(settings, _cleaned(not_taken), _in_words(settings))
+        settings["table"]["cell_space"] = space
+    return Imported(settings, _cleaned(not_taken), _in_words(settings), touching=space == 0)
 
 
 _BOX = {"background-color", *(f"padding-{s}" for s in SIDES),
@@ -1218,11 +1229,12 @@ BROWSERS_SPACE = 2  # px between a table's cells when its page says nothing of t
 MOST_SPACE = 20  # px (TS-21)
 
 
-def _cell_space(made_up: bool, table: Element, line: list, settings: dict, not_taken: dict) -> int:
+def _cell_space(made_up: bool, table: Element, line: list, settings: dict, not_taken: dict) -> int | None:
     """Puts in `settings` the px between the table's cells that the reference says: in its border-spacing, over its
-    cellspacing, or by setting its borders apart (none: collapsed borders); returns those a browser draws unasked (0: it
-    says them, or a .css says nothing). `line`: the declared looks from the page down to the table. Listed: a space down
-    other than the one across, one past MOST_SPACE, and the lines of cells that touch and do not share them."""
+    cellspacing, or by setting its borders apart. Returns what is not put there: the px a browser draws unasked, 0 for
+    cells that touch (collapsed borders, or 0 said); None: nothing, or a .css says nothing. `line`: the declared looks
+    from the page down to the table. Listed: a space down other than the one across, one past MOST_SPACE, and the lines
+    of cells that touch and do not share them."""
     own, size = line[-1], 16.0
     for found in line:
         size = _font_px(found["font-size"][0], size) or size if "font-size" in found else size
@@ -1235,8 +1247,10 @@ def _cell_space(made_up: bool, table: Element, line: list, settings: dict, not_t
             not_taken.pop(_what(source), None)
     attribute = re.match(r"\s*(\d+)", table.attrs.get("cellspacing", ""))
     said = in_css or attribute is not None or borders == "separate"
-    if borders == "collapse" or made_up and not said:
+    if borders == "collapse":
         return 0
+    if made_up and not said:
+        return None
     if in_css:
         across, down, what = _half_up(spaces[0]), _half_up(spaces[-1]), _what(spacing_source)
     else:
@@ -1251,7 +1265,8 @@ def _cell_space(made_up: bool, table: Element, line: list, settings: dict, not_t
     px = min(across, MOST_SPACE)
     if said and px:
         settings["table"]["cell_space"] = px
-    return 0 if said else px
+        return None
+    return px
 
 
 def _doubled(settings: dict, across: int, down: int) -> bool:

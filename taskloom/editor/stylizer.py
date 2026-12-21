@@ -683,6 +683,7 @@ class _Import:
     def __init__(self, panel, path: str):
         self.panel, self.doc, self.block_id, self.path = panel, panel.doc, panel.block_id, Path(path)
         self.state, self.mine = panel.stylizer_state, (panel.doc, panel.block_id)
+        self.table_look = panel.stylizer.look  # (the Table look in Settings, under the block's own)
 
     def start(self):
         self.state.pop("imported", None)
@@ -702,7 +703,7 @@ class _Import:
     def _take(self, reference, which: int):
         count = len(reference.tables)
         which_said = " (its only table)" if count == 1 else f" (table {which + 1} of {count})"
-        _in_background(self.panel, lambda: look_import.look(reference, which),
+        _in_background(self.panel, lambda: look_import.look(reference, which).over(self.table_look),
                        lambda found: self._end(found, which_said))
 
     def _end(self, found, which: str = ""):

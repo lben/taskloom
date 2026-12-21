@@ -279,7 +279,8 @@ TS-22:
     pt, one or two values) and cellspacing as a browser does, and puts what they say in the look and so under Taken; a
     space down other than the one across, one past 20 px and lines a browser draws doubled (_doubled) go under Not
     taken with why. look adds the 2 px a browser draws in a page that says nothing only to a look it found, after the
-    refusal of a file with none.
+    refusal of a file with none. Where the cells touch (collapsed borders, or 0 said), Imported.over sets 0 px in the
+    block, so that a space of the Table look in Settings does not show, and says it under Taken when one is set there.
   not_green: >-
     The references are pages, a .css and an .eml the tests write; the space drawn is worked out from the CSS and HTML
     rules, not measured in a browser.

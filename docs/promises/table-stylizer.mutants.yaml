@@ -136,9 +136,9 @@
 # 163 to 170, html_table's 120, 124, 125 and 209 are 118, 122, 123 and 207, and styled_table's 204, 207 and 208 are
 # 202, 205 and 206 (the same change on the same line). Two went with their line to a new function: colour_button's 39
 # is _colour_grid's 86, and html_table's 232 is _table_tag's 40. _table_box's 264 and _cell_rows' 105 (the new row's
-# empty label) are explained with the other rows that have none. No run has judged the 627 mutants more yet: 593 in
-# the nine new functions (_table_tag, _patch, _colour_grid, _as_qt_reads, _padding, _cell_space twice, _more_by_list,
-# _doubled) and 34 in those changed.
+# empty label) are explained with the other rows that have none. No run has judged the 660 mutants more yet: 620 in
+# the ten new functions (_table_tag, _patch, _colour_grid, _as_qt_reads, _padding, _cell_space twice, _more_by_list,
+# _doubled, Imported.over) and 40 in those changed.
 # parts: the CI jobs its mutants run in at once, each job every Nth mutant (packaging/mutants.py --part K/N), the parts
 # scored as one run in one job. With 8b, 15,589 mutants are planted, 3,057 in the functions under not_tested: 12,532
 # run, 6,630 in 8a's groups and 5,902 in 8b's (3,365 of them the import's). Run 6 (8a alone: 6,293 mutants, 20 parts)
@@ -149,7 +149,7 @@
 # that leaves 26 to 9 minutes for its mutants, or 125 to 730 parts, at most 20 of the account's jobs running at once,
 # each paying those 24 to 41 minutes again. 40 parts: about 300 mutants each, 1 h 45 (fast) to 3 h 25 (slow) a part,
 # well under the job's 330-minute limit (20 parts would take a slow part past it); run as two waves of 20, about 5.5 to
-# 6.5 hours in all. To be set again from this run's minutes. With 8c, 16,216 are planted, 13,159 of them run.
+# 6.5 hours in all. To be set again from this run's minutes. With 8c, 16,249 are planted, 13,192 of them run.
 parts: 40
 scope:
   mutate:
@@ -502,6 +502,7 @@ scope:
     - mutate:
         - taskloom/look_import.py Refused.__init__
         - taskloom/look_import.py Element.__init__
+        - taskloom/look_import.py Imported.over
         - taskloom/look_import.py read
         - taskloom/look_import.py _decoded
         - taskloom/look_import.py _email_html

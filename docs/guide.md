@@ -1513,8 +1513,9 @@ row, the body and the stripes, each as most of their cells in the table's first 
 and replaces what you or an earlier import set there; the columns, their order, the rules, Only
 the first N rows and the empty table's text stay as they are. The space between the cells is
 taken as a browser draws it, from `border-spacing`, else from `cellspacing`: none when the
-borders are collapsed, and 2 px when an `.html` page or an email says nothing about it (in a
-`.css` that says nothing: none). Properties then says
+borders are collapsed, also where the Table look in Settings sets a space, and 2 px when an
+`.html` page or an email says nothing about it (a `.css` that says nothing leaves what the
+Table look sets). Properties then says
 `Imported the look of report.html` and, under **Not taken:**, lists each thing left out with
 why:
 
