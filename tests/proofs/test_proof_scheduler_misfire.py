@@ -211,8 +211,8 @@ def test_catch_up_keeps_every_missed_time_behind_a_run_still_going(proof, env, w
            "reads the computer's clock.")
     service.check(at("06:30:00"))
     service.check(at("06:31:00"))
-    qtbot.waitUntil(lambda: win.running_flows.text() == "1 flow running", timeout=20_000)
-    p.shot(win, "① The 06:31 run is going: 1 flow running.", highlight=[win.running_flows], badges=True,
+    qtbot.waitUntil(lambda: win.running_flows.text() == "1 running", timeout=20_000)
+    p.shot(win, "① The 06:31 run is going: 1 running.", highlight=[win.running_flows], badges=True,
            zoom=[win.running_flows])
     p.check("The 06:31 run is going",
             [(f"{r['when']:%H:%M}", r["status"]) for r in runs(env)] == [("06:31", "running")])

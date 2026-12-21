@@ -234,7 +234,7 @@ def run_now(p, win, qtbot, tab, n: int, shoot_dialog: bool = False):
     p.while_open(lambda: press_run_now(win), look)
     qtbot.waitUntil(lambda: len(tab.runs) == n and not tab.running and tab.runs[-1].status is not None,
                     timeout=120_000)
-    qtbot.waitUntil(lambda: win.running_flows.text() == "No flows running", timeout=10_000)
+    qtbot.waitUntil(lambda: win.running_flows.text() == "No flows running or scheduled", timeout=10_000)
     return tab.runs[-1]
 
 

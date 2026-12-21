@@ -13,6 +13,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QFileDialog
 
 from taskloom.history import SCHEMA, History
+from tests import flow_list
 from tests.test_editor import write_flow
 
 FLOW = """
@@ -84,7 +85,8 @@ def test_the_editor_carries_on_while_a_run_writes_a_new_history_file(proof, win,
     file_menu = next(a.menu() for a in win.menuBar().actions() if a.text() == "&File")
     next(a for a in file_menu.actions() if a.text() == "Open…").trigger()
     tab = win.current
-    p.shot(win, "The flow is open. ① No flows running: nothing has run in this Taskloom folder yet.",
+    p.shot(win, "The flow is open. ① No flows running or scheduled: nothing has run in this Taskloom folder "
+                "yet.",
            highlight=[win.running_flows], badges=True, zoom=[win.running_flows])
     p.check("The flow opens", tab is not None and tab.doc.path == flow.resolve())
     p.check("Nothing has run yet: there is no history file", not history_file.exists())
@@ -123,28 +125,28 @@ def test_the_editor_carries_on_while_a_run_writes_a_new_history_file(proof, win,
     finally:
         finishing.join()
         run.close()
-    p.shot(win, "① No flows running: the run has not recorded itself yet. And once the run is done writing, the "
-                "editor carries on: no “Something went wrong” box.",
+    p.shot(win, "① No flows running or scheduled: the run has not recorded itself yet. And once the run is done "
+                "writing, the editor carries on: no “Something went wrong” box.",
            highlight=[win.running_flows], badges=True, zoom=[win.running_flows])
     p.check("No “Something went wrong” box came up, nor any other", win.message_boxes == [])
     p.check("The editor looked at the history file while the run was writing it, and got to it once the run was "
             "done", looks[0] == (True, True))
 
-    p.step("Wait for the run to record that it is running, then click “1 flow running”, at the bottom left.")
+    p.step("Wait for the run to record that it is running, then click “1 running”, at the bottom left.")
     with closing(History(history_file)) as history:  # as a run records itself
         run_id = history.start_run("nightly-export", str(flow.resolve()), {}, now(), "start")
-    qtbot.waitUntil(lambda: win.running_flows.text() == "1 flow running", timeout=30_000)
+    qtbot.waitUntil(lambda: win.running_flows.text() == "1 running", timeout=30_000)
     listed = []
 
-    def look_at_the_list(menu):
-        listed.extend(a.text() for a in menu.actions())
-        p.shot(menu, f"① The run of nightly-export is listed, with since when it is going (run #{run_id}).",
-               over=win, highlight=[menu.actions()[0]], badges=True, zoom=[menu, win.running_flows])
+    def look_at_the_list(popup):
+        listed.extend(flow_list.rows(popup))
+        p.shot(popup, f"① The run of nightly-export is listed, with since when it is going (run #{run_id}).",
+               over=win, highlight=[listed[0].labels], badges=True, zoom=[popup, win.running_flows])
 
     p.while_open(lambda: QTest.mouseClick(win.running_flows, Qt.LeftButton), look_at_the_list)
     p.check(f"① The flows running list shows the run of nightly-export, run #{run_id}",
-            len(listed) == 1 and listed[0].startswith("nightly-export  ·  running since ")
-            and listed[0].endswith(f"(run #{run_id})"))
+            len(listed) == 1 and listed[0].name == "nightly-export" and listed[0].says.startswith("running since ")
+            and listed[0].says.endswith(f"(run #{run_id})"))
 
     p.step("Wait for the run to end.")
     with closing(History(history_file)) as history:  # as a run records its end

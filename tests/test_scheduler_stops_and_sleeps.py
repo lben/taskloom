@@ -435,7 +435,7 @@ def test_a_run_from_a_terminal_going_as_the_time_zone_moves_east_is_not_recorded
     assert after_check == ["running"], (
         f"the editor started after the time zone moved east recorded the live run as {after_check} (shows "
         f"{shown!r}): {block_errors(env.home, 'terminal')}")
-    assert shown == "1 flow running", shown
+    assert shown == "1 running", shown
     assert statuses(env.home, "terminal") == ["success"], history(env.home)
 
 

@@ -130,7 +130,7 @@ def test_turning_the_service_off_with_runs_going_asks_flow_by_flow(proof, env, w
     def show_history(flow: str, count: int, quiet=False):
         """Once the editor has taken in the flow's latest run (it looks every 2 seconds, and shows a new run in the
         Log), click the flow's tab and the Run history tab, and wait for its `count` runs there. `quiet`: and for the
-        status bar to show No flows running or 1 flow running again (a message hides it a few seconds)."""
+        status bar to show how many flows run and are scheduled again (a message hides it a few seconds)."""
         qtbot.waitUntil(lambda: taken_in(env, tabs[flow]), timeout=20_000)
         click_tab(win.tabs, tabs[flow])
         click_tab(win.bottom_tabs, win.history_panel)
@@ -160,14 +160,14 @@ def test_turning_the_service_off_with_runs_going_asks_flow_by_flow(proof, env, w
            "yesterday for the service, so their first time is 06:31. Run history's Started is when the proof ran "
            "them; when, under Parameters, is the time each run is for.")
     service.check(at("06:31:00"))
-    qtbot.waitUntil(lambda: win.running_flows.text() == "2 flows running", timeout=60_000)
+    qtbot.waitUntil(lambda: win.running_flows.text() == "2 running", timeout=60_000)
     service.check(at("06:32:00"))
-    p.shot(win, "① 2 flows running: the 06:31 run of each. ② The scheduler service is on: you click this button to "
-                "turn it off.", highlight=[win.running_flows, service_button(win)], badges=True,
-           zoom=[win.running_flows])
+    qtbot.waitUntil(lambda: win.running_flows.text() == "2 running · 2 scheduled", timeout=20_000)
+    p.shot(win, "① 2 running: the 06:31 run of each; 2 scheduled: the 06:32 run of each, which waits its turn. ② The "
+                "scheduler service is on: you click this button to turn it off.",
+           highlight=[win.running_flows, service_button(win)], badges=True, zoom=[win.running_flows])
     p.check("Each flow's 06:31 run is going", ran(env, STOPPED) == ran(env, FINISHED) == [("06:31", "running")])
     p.check("Each flow's 06:32 run waits its turn", waiting(env) == [(STOPPED, "06:32"), (FINISHED, "06:32")])
-    p.note("The editor shows a run once it has begun, not while it waits its turn, as the 06:32 runs do here.")
 
     p.step("Click Scheduler service on, at the top right. A window, Turn off the scheduler service?, opens: click "
            "Cancel.")
@@ -253,7 +253,7 @@ def test_turning_the_service_off_with_runs_going_asks_flow_by_flow(proof, env, w
     show_history(FINISHED, 2, quiet=True)
     table = win.history_panel.table
     p.shot(win, f"① {FINISHED}'s 06:31 run finished. ② Its 06:32 run, which waited its turn, is running now: you let "
-                "the flow finish. ③ 1 flow running.", highlight=[(table, 1), (table, 0), win.running_flows],
+                "the flow finish. ③ 1 running.", highlight=[(table, 1), (table, 0), win.running_flows],
            badges=True, zoom=[history_area(win, header=True)])
     p.check(f"{FINISHED}'s 06:31 run finished, and then its 06:32 run began",
             ran(env, FINISHED) == [("06:31", "success"), ("06:32", "running")])
@@ -268,7 +268,8 @@ def test_turning_the_service_off_with_runs_going_asks_flow_by_flow(proof, env, w
     off = check_and_end_when_off(service, at("06:33:30"))
     ended = dt.datetime.now()
     show_history(FINISHED, 2, quiet=True)
-    p.shot(win, f"① Both of {FINISHED}'s runs finished. ② No flows running. The scheduler service has turned off.",
+    p.shot(win, f"① Both of {FINISHED}'s runs finished. ② 2 scheduled, none running. The scheduler service has "
+                "turned off.",
            highlight=[history_outline(win), win.running_flows], badges=True, zoom=[history_area(win, header=True)])
     last = [r for r in runs(env) if r["flow"] == FINISHED][-1]
     p.text("When the last run you let finish ended, and when the scheduler service turned off",
@@ -277,7 +278,7 @@ def test_turning_the_service_off_with_runs_going_asks_flow_by_flow(proof, env, w
     p.note("The scheduler service's tray icon is not on these screenshots: offscreen, there is no tray. So the proof "
            "shows when the service let go of the Taskloom folder, which a running service holds.")
     p.check("Once that run was done, the service turned off", off and not service_running(win.home)
-            and ended >= last["finished"] and win.running_flows.text() == "No flows running")
+            and ended >= last["finished"] and win.running_flows.text() == "2 scheduled")
     p.check(f"All that ran: {STOPPED}'s 06:31 run, cancelled, and {FINISHED}'s 06:31 and 06:32 runs",
             ran(env, STOPPED) == [("06:31", "cancelled")]
             and ran(env, FINISHED) == [("06:31", "success"), ("06:32", "success")] and waiting(env) == [])

@@ -280,7 +280,7 @@ def status_message(win) -> tuple[str, QRect]:
 
 def settled(win, qtbot):
     """Once a run has ended: the window says no flow is running (and the Log has its last lines)."""
-    qtbot.waitUntil(lambda: win.running_flows.text() == "No flows running", timeout=10_000)
+    qtbot.waitUntil(lambda: win.running_flows.text() == "No flows running or scheduled", timeout=10_000)
     QTest.qWait(200)
 
 

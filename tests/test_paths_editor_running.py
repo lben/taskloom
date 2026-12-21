@@ -28,6 +28,7 @@ from taskloom.editor.dialogs import AskDialog, OverlapDialog, RunDialog  # noqa:
 from taskloom.editor.panels import CodeEdit, status_icon  # noqa: E402
 from taskloom.editor.window import MainWindow  # noqa: E402
 from taskloom.history import History  # noqa: E402
+from tests.flow_list import click_flow, open_list, rows  # noqa: E402
 from tests.test_editor import wait_done, write_flow  # noqa: E402
 from tests.test_lines import (WHEN, click_row, in_block_results, menu_action, run_elsewhere, shown,  # noqa: E402
                               start_from, tab_icon_is, tooltip_lines, wait_runs)
@@ -326,13 +327,14 @@ def test_a_run_from_a_terminal_whose_process_is_killed_is_shown_failed_and_no_lo
     try:
         run_id = wait_without_the_editor(lambda: running_run(win, flow))
         wait_without_the_editor(lambda: block_running(win, run_id, "work"))
-        assert eventually(qtbot, lambda: win.running_flows.text() == "1 flow running"), win.running_flows.text()
+        assert eventually(qtbot, lambda: win.running_flows.text() == "1 running"), win.running_flows.text()
         terminal.kill()  # e.g. the computer restarted, or someone ended it
         terminal.wait(30)
     finally:
         stop_elsewhere(terminal)
 
-    assert eventually(qtbot, lambda: win.running_flows.text() == "No flows running"), win.running_flows.text()
+    assert eventually(qtbot, lambda: win.running_flows.text() == "No flows running or scheduled"), \
+        win.running_flows.text()
     assert eventually(qtbot, lambda: shown(tab, ["work"]) == {"work": ("failed", run_id)}), shown(tab)
     assert "stopped unexpectedly" in tab.scene.nodes["work"].status_text
     assert tab_icon_is(win, tab, "failed")
@@ -1416,12 +1418,12 @@ def test_flows_running_lists_your_runs_and_those_from_a_terminal_and_opens_them(
     qtbot.waitUntil(lambda: tab.scene.nodes["work"].status == "running", timeout=60_000)
     terminal = start_elsewhere(win, theirs)
     try:
-        assert eventually(qtbot, lambda: win.running_flows.text() == "2 flows running", 30_000), \
+        assert eventually(qtbot, lambda: win.running_flows.text() == "2 running", 30_000), \
             win.running_flows.text()
-        items = {a.text().split("  ·  ")[0]: a for a in win.running_flows.menu().actions()}
-        assert sorted(items) == ["mine", "theirs"], list(items)
+        popup = open_list(win, qtbot)
+        assert sorted(row.name for row in rows(popup)) == ["mine", "theirs"]
 
-        items["theirs"].trigger()  # choose one: it opens
+        click_flow(popup, "theirs")  # choose one: it opens
         assert win.current.doc.path == theirs.resolve()
     finally:
         (tmp_path / "mine_go.txt").write_text("")
@@ -1430,7 +1432,8 @@ def test_flows_running_lists_your_runs_and_those_from_a_terminal_and_opens_them(
         stop_elsewhere(terminal)
     wait_done(qtbot, tab)
 
-    assert eventually(qtbot, lambda: win.running_flows.text() == "No flows running"), win.running_flows.text()
+    assert eventually(qtbot, lambda: win.running_flows.text() == "No flows running or scheduled"), \
+        win.running_flows.text()
 
 
 # --- the scheduler service when the editor opens -----------------------------------------

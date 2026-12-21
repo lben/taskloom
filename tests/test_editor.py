@@ -20,6 +20,7 @@ from taskloom.editor.panels import CodeEdit  # noqa: E402
 from taskloom.editor.window import MainWindow  # noqa: E402
 REAL_START_SCHEDULER = MainWindow.start_scheduler
 from taskloom.history import History  # noqa: E402
+from tests.flow_list import click_flow, open_list, rows  # noqa: E402
 
 
 def write_flow(path, text):
@@ -1562,21 +1563,22 @@ def test_flows_running_anywhere_are_listed_and_open_from_there(win, qtbot, tmp_p
     try:
         def shown():
             win._refresh_statuses()
-            return win.running_flows.text() == "1 flow running"
+            return win.running_flows.text() == "1 running"
         qtbot.waitUntil(shown, timeout=30_000)
 
-        (item,) = win.running_flows.menu().actions()
-        assert item.text().startswith("slow")
+        popup = open_list(win, qtbot)
+        (row,) = rows(popup)
+        assert row.name == "slow"
         # its schedule: no next run while the scheduler service is off (as in these tests; see test_service_off.py)
-        assert item.text().endswith("  ·  scheduler service off") and "next run" not in item.text(), item.text()
-        item.trigger()  # opens it
+        assert row.says.endswith("  ·  scheduler service off") and "next run" not in row.says, row.says
+        click_flow(popup, "slow")  # opens it
         assert win.current is not None and win.current.doc.path == flow.resolve()
     finally:
         elsewhere.kill()
         elsewhere.wait()
 
     win._refresh_statuses()  # its process is gone: not running any more (and recorded as failed)
-    assert win.running_flows.text() == "No flows running"
+    assert win.running_flows.text() == "1 scheduled"  # (its schedule goes on)
     history = win._history()
     assert history.runs(str(flow.resolve()))[0]["status"] == "failed"
     history.close()

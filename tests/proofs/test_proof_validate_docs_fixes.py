@@ -1,7 +1,7 @@
 """Proof: Validate's status bar and the Documentation column's width (docs/promises/validate-docs-fixes.yaml, VAL-1,
 DOC-1). Right after a Validate that found no problems, a Validate, and then a Run now, that find one open the box of
-problems with the status bar back to its usual line, “No flows running”; in Help > Documentation, 360 px wide, the
-Checks page's long YAML line goes on to the next line, and no page scrolls sideways."""
+problems with the status bar back to its usual line, “No flows running or scheduled”; in Help > Documentation, 360 px
+wide, the Checks page's long YAML line goes on to the next line, and no page scrolls sideways."""
 
 from PySide6.QtCore import QEvent, QPoint, QRect, QSize, QUrl
 from PySide6.QtTest import QTest
@@ -39,7 +39,7 @@ def said_area(win) -> QRect:
 def boxed(p, win, monkeypatch, action, caption: str) -> dict:
     """Press a toolbar button (Validate, ▶ Run now) that opens the box of problems; shoot it over the window, with
     its text and the status bar outlined, and press OK. Its title and text, and while it was open the status bar's
-    message and its usual line (the flows running now, which shows when there is no message)."""
+    message and its usual line (the flows running or scheduled, which shows when there is no message)."""
     seen = {}
 
     def warning(parent, title, *rest):  # the real box; its title is in its title bar, which is not drawn here
@@ -70,8 +70,8 @@ def test_validates_status_bar_and_the_documentation_columns_width(proof, win, qt
     p = proof("Validate's status bar and the Documentation column's width", ASKED)
     p.idea("When Validate or Run finds problems, the status bar's message is emptied just before the box that lists "
            "them opens: a “no problems found” from an earlier Validate no longer says the opposite under it, and the "
-           "bar shows its usual line, the flows running now. A Validate that finds no problems still says so for 5 "
-           "seconds.")
+           "bar shows its usual line, the flows running or scheduled. A Validate that finds no problems still says so for "
+           "5 seconds.")
     p.idea("In Help > Documentation, a line of a code example longer than the column goes on to the next line, so at "
            "the 360 px the column opens with, no page scrolls sideways: each reads from top to bottom.")
     p.why_simplest("Validate and Run (Run now, Run from here, Run only) all check the flow in one place before the box "
@@ -113,13 +113,13 @@ def test_validates_status_bar_and_the_documentation_columns_width(proof, win, qt
     seen = boxed(p, win, monkeypatch, win.validate_action,
                  f"① The box lists the flow's problem: no time zone {NO_SUCH_ZONE}. ② The status bar under it has "
                  "no message: the “no problems found” of a moment ago is gone, and it shows its usual line, “No flows "
-                 "running”.")
+                 "running or scheduled”.")
     p.note("These screenshots draw no window title bar, so the box's title, “The flow has problems”, is not in the "
            "picture: the checks read it from what Taskloom gives the box.")
     p.check("① Validate opens the box “The flow has problems”, naming the time zone (VAL-1)",
             seen["title"] == "The flow has problems" and NO_SUCH_ZONE in seen["text"])
-    p.check("② While the box is open, the status bar has no message: it shows its usual line, “No flows running” "
-            "(VAL-1)", seen["status"] == "" and seen["usual"] == "No flows running")
+    p.check("② While the box is open, the status bar has no message: it shows its usual line, “No flows running "
+            "or scheduled” (VAL-1)", seen["status"] == "" and seen["usual"] == "No flows running or scheduled")
 
     p.step("Type Europe/Madrid in Time zone and press Enter, press Validate (no problems found), then at once type "
            f"{NO_SUCH_ZONE} again, press Enter, and press ▶ Run now.")
@@ -134,8 +134,8 @@ def test_validates_status_bar_and_the_documentation_columns_width(proof, win, qt
                  "bar with no message, showing its usual line.")
     p.check("① Run now opens the same box, “The flow has problems”, naming the time zone (VAL-1)",
             seen["title"] == "The flow has problems" and NO_SUCH_ZONE in seen["text"])
-    p.check("② While the box is open, the status bar has no message: it shows its usual line, “No flows running” "
-            "(VAL-1)", seen["status"] == "" and seen["usual"] == "No flows running")
+    p.check("② While the box is open, the status bar has no message: it shows its usual line, “No flows running "
+            "or scheduled” (VAL-1)", seen["status"] == "" and seen["usual"] == "No flows running or scheduled")
     p.check("Nothing ran", not tab.runs)
 
     # --- DOC-1: the column at 360 px ----------------------------------------------------------------------------------

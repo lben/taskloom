@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtWidgets import QApplication, QCheckBox, QLabel, QMessageBox, QSystemTrayIcon
 
+from tests.flow_list import listed
 from tests.test_editor import REAL_START_SCHEDULER, write_flow
 
 # Their Schedule block's time (once a year) never comes during a test: a scheduler service running then never
@@ -149,8 +150,8 @@ def test_flows_running_show_their_next_run_only_while_the_service_is_on(win, qtb
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def item() -> str:
-        actions = win.running_flows.menu().actions()
-        return actions[0].text() if len(actions) == 1 else ""
+        found = listed(win, qtbot) if "1 running" in win.running_flows.text() else []
+        return found[0].says if len(found) == 1 else ""
 
     try:
         qtbot.waitUntil(lambda: "running since" in item(), timeout=30_000)
