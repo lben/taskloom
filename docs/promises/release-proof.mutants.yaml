@@ -7,7 +7,7 @@
 # under not_tested: their bugs are planted and counted, not run, and the reason names the tests that check the changed
 # lines. The words of the catch-up PDF's first pages (OPENING, RELEASE, CHANGE) are in no function, so nothing is
 # planted in them. The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants it
-# explains) or one by one (mutant name: why it changes nothing a user could notice), once CI has listed them.
+# explains): why none of them changes anything that who makes the PDF, or reads it, could notice.
 scope:
   mutate:
     - mutate:
@@ -16,6 +16,11 @@ scope:
         - tests/test_proof_released_base.py -k "not the_job_that_makes_the_pdf"
     - mutate:
         - packaging/proof_pdf.py git
+      tests:
+        - tests/test_proof_released_base.py -k "not the_job_that_makes_the_pdf and not never"
+        - tests/test_proof_pdf_new.py -k "each_new_change or nothing_new or without_history or by_default"
+        - tests/test_catch_up_pdf.py -k own_encoding
+    - mutate:
         - packaging/proof_pdf.py scenarios
         - packaging/proof_pdf.py news
       tests:
@@ -42,3 +47,98 @@ not_tested:
     The whole PDF as it is built, in which this change touched the two lines that ask news which changes are new: every
     test in tests/test_proof_released_base.py and tests/test_proof_pdf_new.py that looks for a mark or a link checks
     them.
+kinds:
+  - kind: The same name in other letter case
+    why: >-
+      Python takes the name of an encoding in any letter case ("utf-8", "UTF-8"), and Qt the name of an HTML element
+      ("</table>", "</TABLE>").
+    mutants:
+      - packaging.catch_up_pdf.x_main__mutmut_54
+      - packaging.catch_up_pdf.x_first_pages__mutmut_34
+      - packaging.proof_pdf.x_git__mutmut_18
+  - kind: A path kept as the text that was typed
+    why: >-
+      The script only writes the PDF to this path and prints it, or gives the folder to Git and names it in an error:
+      the text leads to the same file and the same folder as a Path made of it.
+    mutants:
+      - packaging.catch_up_pdf.x_main__mutmut_5
+      - packaging.catch_up_pdf.x_main__mutmut_7
+      - packaging.catch_up_pdf.x_main__mutmut_38
+      - packaging.catch_up_pdf.x_main__mutmut_42
+  - kind: A name that nobody sees
+    why: >-
+      The name given to Qt for this program, which has no window, and the name of the file the first pages are made in,
+      in a temporary folder that is deleted when the script ends: neither is in the PDF or in what the script says.
+    mutants:
+      - packaging.catch_up_pdf.x_main__mutmut_72
+      - packaging.catch_up_pdf.x_main__mutmut_76
+      - packaging.catch_up_pdf.x_main__mutmut_77
+  - kind: The page numbers of a first try
+    why: >-
+      The first pages are made twice. The first time only tells how many they are, with page numbers that are too low
+      anyway, as that count is not in them yet; those the reader sees are from the second time, which has it. Too low
+      by one less changes none of those.
+    mutants:
+      - packaging.catch_up_pdf.x_main__mutmut_91
+  - kind: The one dot in a scenario's name
+    why: >-
+      A scenario is module.function, both names Python can import (scenarios() reads them with \w+), so there is one
+      dot: the first and the last are the same.
+    mutants:
+      - packaging.catch_up_pdf.x_new_titles__mutmut_16
+  - kind: What stands for a call with no plain name
+    why: >-
+      For a call such as p.idea(...), which has no plain name, the code looks at a stand-in for it and only asks
+      whether it is "proof": "", None and "XXXX" are all not.
+    mutants:
+      - packaging.catch_up_pdf.x_new_titles__mutmut_26
+      - packaging.catch_up_pdf.x_new_titles__mutmut_32
+  - kind: Words kept apart by XXXX, in both texts that are compared
+    why: >-
+      The title and the PDF's text are both read this way, and the space between two words is there in both: a footer
+      is painted on one line, never broken inside a word. Every change of the five real released PDFs, and titles with
+      arrows, quotes, a no-break space and Japanese, were found on the same pages both ways. No text read this way is
+      shown.
+    mutants:
+      - packaging.catch_up_pdf.x_squashed__mutmut_2
+  - kind: Text from Git that is not UTF-8
+    why: >-
+      What to do with such text (put a mark in its place, or stop) matters only if there is some. Git's own answers are
+      tags and paths, and the files read are the proof modules, which Python reads as UTF-8 too: those of every version
+      so far are.
+    mutants:
+      - packaging.proof_pdf.x_git__mutmut_4
+      - packaging.proof_pdf.x_git__mutmut_9
+      - packaging.proof_pdf.x_git__mutmut_19
+      - packaging.proof_pdf.x_git__mutmut_20
+  - kind: The commit built, named or not
+    why: >-
+      git tag --points-at means HEAD when no commit is given.
+    mutants:
+      - packaging.proof_pdf.x_news__mutmut_12
+  - kind: A heading in other letter case
+    why: >-
+      The cover shows this heading in capitals, however it is written (label(), text-transform: uppercase).
+    mutants:
+      - packaging.proof_pdf.x_news__mutmut_24
+      - packaging.proof_pdf.x_news__mutmut_25
+  - kind: What gh could ask on the keyboard
+    why: >-
+      gh asks nothing when what it says does not go to a terminal, and here it goes to a file: it never reads its
+      input.
+    mutants:
+      - packaging.proof_pdf.x_released__mutmut_8
+      - packaging.proof_pdf.x_released__mutmut_15
+  - kind: A gh that ends with an error, not looked at
+    why: >-
+      gh then has written no answer, only the error, and reading an empty answer fails as the check would: either way
+      GitHub could not say, and the cover says so.
+    mutants:
+      - packaging.proof_pdf.x_released__mutmut_12
+      - packaging.proof_pdf.x_released__mutmut_19
+      - packaging.proof_pdf.x_released__mutmut_35
+  - kind: One second more to wait for gh
+    why: >-
+      The proof waits 31 seconds in place of 30 for a gh that does not answer, and then says the same.
+    mutants:
+      - packaging.proof_pdf.x_released__mutmut_34
