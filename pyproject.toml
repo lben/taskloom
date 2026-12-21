@@ -51,6 +51,7 @@ dev = [
     "mutmut>=3.8.1",
     "pyflakes>=4.0.3",
     "pyinstaller>=6.10",
+    "pypdf>=7.4.2",  # packaging/catch_up_pdf.py copies pages with it; the app never does, so no build of it has it
     "pytest>=8",
     "pytest-qt>=4.5.0",
 ]

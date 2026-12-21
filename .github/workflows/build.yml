@@ -566,6 +566,7 @@ jobs:
     if: ${{ !cancelled() && !inputs.tests && !inputs.features }}
     runs-on: windows-latest
     timeout-minutes: 45  # the proofs alone take about 28 minutes on Windows
+    permissions: {contents: read}  # (the code, and which versions were released)
     env:
       PROOF_DIR: ${{ github.workspace }}/proofs
     steps:
@@ -616,6 +617,7 @@ jobs:
           exit ${status:-0}
       - name: Proof PDF
         if: ${{ !cancelled() }}  # also when a proof failed: the PDF shows what failed
+        env: {GH_TOKEN: "${{ github.token }}"}  # (the PDF says what is new since the last version that was released)
         shell: bash
         run: |
           features=(); for promises in docs/promises/*.yaml; do

@@ -10,9 +10,11 @@ folder's changes in the order they ran, the folders in the order given; a change
 another is in it once, as shown.
 
 A change is new when its scenario (module.function in tests/proofs, the name of its proof folder) was not there at
-the base tag: the nearest v tag from the parent of the commit built (for a release's build, the previous release),
-read with the git program in --repo (by default the repository this script is in). Without git, the history (a
-shallow checkout) or a base tag, nothing is said to be new.
+the base tag: the nearest v tag from the parent of the commit built whose version was released, so a tag whose run
+failed is passed over. The tags are read with the git program in --repo (by default the repository this script is
+in), and GitHub is asked which of them were released, with the gh program there. When GitHub cannot be asked, the
+base tag is the nearest one, and the cover says so. Without git, the history (a shallow checkout) or a base tag,
+nothing is said to be new.
 
     python packaging/proof_pdf.py <proof_dir>... <out.pdf> --evidence proof/<release> --feature docs/promises/X.yaml...
 
@@ -30,8 +32,10 @@ import json
 import math
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import yaml
@@ -123,25 +127,63 @@ def when(record: dict) -> str:
     return f"{started.day} {started:%B %Y}, {started:%H:%M}" + (f" ({zone})" if zone else "")
 
 
-def news(repo: Path, version: str) -> tuple[str, str, set] | None:
-    """What is new is told against the base tag, the nearest v tag from the parent of the commit built (for a
-    release's build, the previous release): the heading ("New in <version>" when that commit is tagged v<version>,
-    else "New since <base tag>"), the base tag, and the proof scenarios (module.function) there. None without the git
-    program, the history (a shallow checkout) or a base tag."""
-    def git(*args: str) -> str:
-        return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, encoding="utf-8",
-                              errors="replace", check=True).stdout
+def git(repo: Path, *args: str) -> str:
+    """What the git program prints, asked in the folder."""
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, encoding="utf-8", errors="replace",
+                          check=True).stdout
 
+
+def scenarios(repo: Path, tag: str) -> dict[str, str]:
+    """The proof scenarios (module.function) in tests/proofs at the tag: scenario -> its module's text."""
+    found = {}
+    for path in git(repo, "ls-tree", "--full-tree", "--name-only", tag, "tests/proofs/").splitlines():
+        if re.fullmatch(r"tests/proofs/test_\w+\.py", path):
+            text = git(repo, "show", f"{tag}:{path}")
+            found |= {f"{Path(path).stem}.{function}": text for function in re.findall(r"^def (test_\w+)", text, re.M)}
+    return found
+
+
+def released(repo: Path) -> set | None:
+    """The tags of the versions released on GitHub, as the gh program says in the folder; None when it cannot say (it
+    is not installed or not signed in, there is no network, no answer came in 30 s...)."""
+    gh = shutil.which("gh")  # (its whole path: on Windows it can be a gh.cmd, which is not started by its name alone)
+    if gh is None:
+        return None
+    with tempfile.TemporaryFile() as answer:  # (not a pipe: a gh.cmd ended at the time limit leaves gh holding it open)
+        try:
+            subprocess.run([gh, "release", "list", "--exclude-drafts", "--limit", "1000", "--json", "tagName"],
+                           cwd=repo, stdin=subprocess.DEVNULL, stdout=answer, stderr=subprocess.DEVNULL, timeout=30,
+                           check=True)
+            answer.seek(0)
+            return {release["tagName"] for release in json.load(answer)}
+        except (OSError, subprocess.SubprocessError, ValueError):
+            return None
+
+
+def news(repo: Path, version: str, shown: list) -> tuple[str, str, set] | None:
+    """What is new is told against the base tag, the nearest v tag from the parent of the commit built whose version
+    was released: the heading ("New in <version>" when that commit is tagged v<version>, else "New since <base tag>";
+    that nothing is new; or that this is the first release), a note when GitHub could not say what was released, and
+    the new ones of `shown`, the proof scenarios (module.function). None without the git program, the history (a
+    shallow checkout) or a base tag."""
+    public, failed = released(repo), []
     try:
-        base = git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", "HEAD^").strip()
-        modules = [path for path in git("ls-tree", "--full-tree", "--name-only", base, "tests/proofs/").splitlines()
-                   if re.fullmatch(r"tests/proofs/test_\w+\.py", path)]
-        before = {f"{Path(module).stem}.{function}" for module in modules
-                  for function in re.findall(r"^def (test_\w+)", git("show", f"{base}:{module}"), re.M)}
-        tagged = f"v{version}" in git("tag", "--points-at", "HEAD").split()
+        tagged = f"v{version}" in git(repo, "tag", "--points-at", "HEAD").split()
+        if public is not None and not public - {f"v{version}"}:
+            return "The first release: there is none before it to compare with", "", set()
+        while True:
+            base = git(repo, "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*",
+                       *(f"--exclude={tag}" for tag in failed), "HEAD^").strip()
+            if public is None or base in public:
+                break
+            failed.append(base)
+        new = set(shown) - scenarios(repo, base).keys()
     except (OSError, subprocess.CalledProcessError):
         return None
-    return f"New in {version}" if tagged else f"New since {base}", base, before
+    heading = f"New in {version}" if tagged else f"New since {base}"
+    note = "" if public is not None else (f"Compared with {base}, the version tag before this build: could not check "
+                                          "on GitHub whether that version was released.")
+    return heading if new else f"Nothing new since {base}", note, new
 
 
 def problems(records: list, sessions: list) -> list:
@@ -208,10 +250,11 @@ def lists(records: list, pages: list, since: tuple | None, new: list) -> str:
                 f"<span style=\"color: {MUTED}\">on {esc(r['system'])}</span></td>"
                 f"<td width=\"8%\" align=\"right\" {cell}; color: {MUTED}\">page {pages[i - 1]}</td></tr>")
 
-    def listing(name: str, rows: list) -> str:
-        """The rows under their name, each row a table of its own, so that a page's end cuts none (see whole());
-        the name in the first row's table, on that row's page."""
-        tables = [f"<tr><td colspan=\"4\">{label(name)}</td></tr>{rows[0] if rows else ''}", *rows[1:]]
+    def listing(name: str, rows: list, note: str = "") -> str:
+        """The rows under their name (and a note), each row a table of its own, so that a page's end cuts none (see
+        whole()); the name in the first row's table, on that row's page."""
+        said = f"<p style=\"color: {MUTED}\">{esc(note)}</p>" if note else ""
+        tables = [f"<tr><td colspan=\"4\">{label(name)}{said}</td></tr>{rows[0] if rows else ''}", *rows[1:]]
         return "".join(f"<table width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"margin-top: "
                        f"{0 if i else 30}px\">{table}</table>" for i, table in enumerate(tables))
 
@@ -230,9 +273,8 @@ def lists(records: list, pages: list, since: tuple | None, new: list) -> str:
         for i, r in enumerate(records, 1)]
     news_list = ""
     if since:
-        heading, base, _ = since
-        linked = [row(i, title_link(i)) for i in range(1, len(records) + 1) if new[i - 1]]
-        news_list = listing(heading if linked else f"Nothing new since {base}", linked)
+        heading, note, _ = since
+        news_list = listing(heading, [row(i, title_link(i)) for i in range(1, len(records) + 1) if new[i - 1]], note)
     return f"{news_list}{listing('In this proof', listed)}"
 
 
@@ -978,6 +1020,16 @@ def change_pages(number: int, total: int, folder: Path, record: dict, marked: st
     return pages
 
 
+def new_pdf(out: Path, title: str) -> QPdfWriter:
+    """An empty PDF of A4 pages, wide, to paint on."""
+    writer = QPdfWriter(str(out))
+    writer.setPageLayout(QPageLayout(QPageSize(QPageSize.A4), QPageLayout.Landscape, QMarginsF(12, 12, 12, 12),
+                                     QPageLayout.Millimeter))
+    writer.setTitle(f"Taskloom: {title}")
+    writer.setCreator("Taskloom packaging/proof_pdf.py")
+    return writer
+
+
 def build(proof_dirs: list, out: Path, ci_url: str = "", title: str = TITLE, repo: Path = Path(__file__).parent,
           features: list = (), evidence: Path | None = None):
     """`features`: the agreed lists (docs/promises/<name>.yaml) of the features whose evidence CI laid out in
@@ -990,14 +1042,10 @@ def build(proof_dirs: list, out: Path, ci_url: str = "", title: str = TITLE, rep
     records = [record for _, record in proofs]
     release = read(evidence / "release.json") if loaded else None
     version = ", ".join(sorted({r["version"] for r in records})) or str((release or {}).get("version", ""))
-    since = news(repo, version)
-    new = [since is not None and folder.name not in since[2] for folder, _ in proofs]
+    since = news(repo, version, [folder.name for folder, _ in proofs])
+    new = [since is not None and folder.name in since[2] for folder, _ in proofs]
 
-    writer = QPdfWriter(str(out))
-    writer.setPageLayout(QPageLayout(QPageSize(QPageSize.A4), QPageLayout.Landscape, QMarginsF(12, 12, 12, 12),
-                                     QPageLayout.Millimeter))
-    writer.setTitle(f"Taskloom: {title}")
-    writer.setCreator("Taskloom packaging/proof_pdf.py")
+    writer = new_pdf(out, title)
     paper = writer.pageLayout().paintRect(QPageLayout.Inch)
     body = QSizeF(paper.width() * DPI, paper.height() * DPI - FOOTER)  # each page's text, above its footer
     font = QFont()

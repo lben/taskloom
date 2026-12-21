@@ -28,10 +28,10 @@ their mutants. Each entry of tests: is one pytest run, written as on its command
 and its words or without (e.g. `tests/test_paths_data.py -k cleaned_up`). An entry of mutate: may itself be a
 mapping of mutate: and tests:, a group of functions with tests of its own, so that a mutant runs only the tests
 that can see it. The run is in PROJECT_DIR/build/mutation/<feature> (the --explained file's name up to its first
-dot; --run makes it anew): a copy of what pyproject.toml has mutmut copy, with the same settings but mutating only
-the scope's files. Only the mutants of what the scope names count; what they were planted in is listed with how many
-each, and an entry nothing was planted in (misspelt, renamed, or not a function: mutmut plants in functions only)
-fails.
+dot; --run makes it anew): a copy of what pyproject.toml has mutmut copy, and of the folders the scope's files are
+in, with the same settings but mutating only those files. Only the mutants of what the scope names count; what they
+were planted in is listed with how many each, and an entry nothing was planted in (misspelt, renamed, or not a
+function: mutmut plants in functions only) fails.
 
 mutmut does not judge a scope's mutants itself. It runs a mutant only on the tests that called its function inside
 the pytest process, and the tests of the command line and of the editor reach the code in child processes (each run
@@ -170,14 +170,16 @@ def lines_of(project: Path, file: str, scope: dict) -> list[int]:
 
 def scoped(project: Path, feature: str, scope: dict, anew: bool) -> Path:
     """Where mutmut runs for a feature with a scope, project/build/mutation/<feature>: a copy of what project's
-    pyproject.toml has mutmut copy (its source_paths and also_copy, and tests/), with a pyproject.toml of its own:
-    project's pytest and mutmut settings, but mutating only the scope's files."""
+    pyproject.toml has mutmut copy (its source_paths and also_copy, and tests/) and of the folders of the scope's
+    files, with a pyproject.toml of its own: project's pytest and mutmut settings, but mutating only those files."""
     work = project / "build" / "mutation" / feature
     if anew:
         shutil.rmtree(work, ignore_errors=True)
     if not work.exists():
         tool = tomllib.loads((project / "pyproject.toml").read_text(encoding="utf-8"))["tool"]
-        mutmut = {**tool["mutmut"], "only_mutate": sorted({entry.split(" ")[0] for entry in scope["mutate"]})}
+        files = {entry.split(" ")[0] for entry in scope["mutate"]}
+        sources = {*tool["mutmut"]["source_paths"], *(file.split("/")[0] + "/" for file in files)}
+        mutmut = {**tool["mutmut"], "only_mutate": sorted(files), "source_paths": sorted(sources)}
         for path in [*mutmut["source_paths"], *mutmut.get("also_copy", []), "tests"]:
             if (project / path).is_dir():
                 shutil.copytree(project / path, work / path, ignore=shutil.ignore_patterns("__pycache__"))
@@ -221,6 +223,14 @@ def megabytes(group: int) -> float:
     two of them share counts for both, so never too little)."""
     listed = subprocess.run(["ps", "-A", "-o", "pgid=", "-o", "rss="], capture_output=True, text=True, check=True)
     return sum(int(rss) for pgid, rss in map(str.split, listed.stdout.splitlines()) if pgid == str(group)) / 1024
+
+
+def running(project: Path, name: str) -> str:
+    """The mutant's name in the process that runs its code, where Python names a script (a file in a folder that is no
+    package, e.g. packaging/) __main__: so a scope's functions in two scripts need different names."""
+    module, _, mutant = name.rpartition(".")
+    package = (project / module.replace(".", "/")).with_name("__init__.py").is_file()
+    return name if package else f"__main__.{mutant}"
 
 
 def judge(project: Path, scope: dict, names: list[str], workers: int) -> int:
@@ -273,7 +283,7 @@ def judge(project: Path, scope: dict, names: list[str], workers: int) -> int:
     def verdict(name: str) -> int:
         code = NO_TESTS
         for item in own(name):
-            code, _ = tests(item, name, name, (clean[item] + settings.get("timeout_constant", 1.0))
+            code, _ = tests(item, running(copy, name), name, (clean[item] + settings.get("timeout_constant", 1.0))
                             * settings.get("timeout_multiplier", 15.0))
             if code:
                 break

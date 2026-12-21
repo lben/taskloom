@@ -104,9 +104,19 @@ PROOF_DIR=/tmp/proofs .venv/bin/python -m pytest tests/proofs -q     # without P
 ```
 
 The cover opens with what is new: each change whose scenario (`module.function`) was not in `tests/proofs` at the
-last release (the nearest `v` tag before the commit built), each a link to its first page, and NEW on it and on its
-pages. Under "New in <version>" when the commit built is that version's tag, else "New since <tag>". It is read with
-git in the repository the script is in (`--repo` for another); without git, the history (a shallow checkout: CI
-checks out with `fetch-depth: 0`) or a `v` tag, nothing is said to be new.
+last release (the nearest `v` tag before the commit built whose version was released; a tag whose run failed is passed
+over), each a link to its first page, and NEW on it and on its pages. Under "New in <version>" when the commit built is
+that version's tag, else "New since <tag>". It is read with git in the repository the script is in (`--repo` for
+another), and GitHub is asked with `gh` which versions were released. When it cannot be asked, the nearest `v` tag is
+taken and the cover says so. Without git, the history (a shallow checkout: CI checks out with `fetch-depth: 0`) or a
+`v` tag, nothing is said to be new.
+
+Releases whose proof missed what was new can be told in one PDF, made from their own proofs. Give each with its PDF
+and the last version released before it:
+
+```sh
+gh release download v0.47.1 --pattern Taskloom-proof-v0.47.1.pdf
+.venv/bin/python packaging/catch_up_pdf.py catch-up.pdf --release 0.47.1 Taskloom-proof-v0.47.1.pdf v0.46.1
+```
 
 Then open the PDF and read it as the user would: every page.
