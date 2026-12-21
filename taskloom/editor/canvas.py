@@ -41,7 +41,8 @@ CATEGORY_COLORS = {
 }
 USER_COLOR = "#b0563a"
 # Each block's icon: white line drawings (24x24) from icons/: Tabler Icons (MIT, icons/LICENSE-tabler-icons.txt) and
-# our own (duck, polar-bear, move-files, manual-start, inspect, if). A second drawing is a badge at its bottom right.
+# our own (duck, polar-bear, move-files, manual-start, inspect, if; and started-*, of the list of flows that run). A
+# second drawing is a badge at its bottom right.
 ICONS = Path(__file__).with_name("icons")
 BLOCK_ICONS = {
     "trigger.manual": ("manual-start",), "trigger.schedule": ("calendar-time",),

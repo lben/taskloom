@@ -1,0 +1,16 @@
+# The design decisions of the list of flows that run and are scheduled, one line each (read by packaging/proof_pdf.py):
+# what was chosen, and when to look at it again.
+- chosen: The bar and its list say what the run history and scheduled.yaml say, read again every 2 seconds and when the list opens; the scheduler service tells the editor nothing, so the scheduled flows show with it off too.
+  revisit_if: reading them every 2 seconds costs too much, e.g. with a Taskloom folder on a slow drive.
+- chosen: A run records where it was started from (the editor, a terminal, a schedule) with the rest it records, and one from before 0.48.0 has no icon; nothing is guessed from what the run was asked to do.
+  revisit_if: a flow can be started in a fourth way (e.g. when a file arrives, or after another flow), which then needs an icon of its own.
+- chosen: The list is a window of its own (rows of labels that scroll), not a menu; a menu cannot show in grey a flow that you can choose, nor keep its place when its rows change while it is open.
+  revisit_if: people miss something a menu does, such as typing the first letter of a name.
+- chosen: A flow that runs and is scheduled has one row, with both times, and counts as running only. A saved run that waits for its turn has a row under Waiting also while an earlier run of the same flow goes; several of one flow share that row, which says how many.
+  revisit_if: people look for each waiting run of a flow, e.g. to take one off.
+- chosen: A scheduled flow whose file is gone, or has a mistake, is counted and says so in its row; a flow whose schedules never come again is not in the list.
+  revisit_if: people take a flow that has disappeared from the list, its last time past, for one that was lost.
+- chosen: Only the flows' files are read in a thread of their own, as they may be on a slow network drive; the run history and scheduled.yaml, in the Taskloom folder, are read in the window's thread as before.
+  revisit_if: Taskloom folders are kept on network drives.
+- chosen: On Windows, a run whose process this user may not look into counts as going if the list of all processes, which every user may read, has a process of that number that had begun when the run did.
+  revisit_if: Windows no longer lets every user read that list; the run would then count as going until its number is free.

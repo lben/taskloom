@@ -30,8 +30,8 @@ from tests.test_editor import REAL_START_SCHEDULER  # noqa: E402
 from tests.test_history_list_scheduled import scheduler_service  # noqa: E402
 from tests.test_lines import shown, wait_runs  # noqa: E402
 from tests.test_paths_editor_running import (MANUAL, YEARLY, eventually, gated, open_the_editor,  # noqa: E402
-                                             printing, right_click, running_run, start_elsewhere, stop_elsewhere,
-                                             write_blocks)
+                                             printing, right_click, running_run, runs_of, start_elsewhere,
+                                             stop_elsewhere, write_blocks)
 from tests.test_theme import as_found, choose, in_place, is_dark, most_common, strongest  # noqa: E402
 
 assert as_found  # (a fixture these tests use: each leaves the look as it found it)
@@ -372,9 +372,10 @@ def test_a_scheduled_run_that_waits_for_a_free_place_says_it_waits_for_its_turn(
         row = the_row(listed(win, qtbot), "second")
         assert re.fullmatch(r"waiting for its turn since \d\d:\d\d:\d\d", row.says), row.says
         (tmp_path / "both.go").write_text("")
-        # Both done, each waits for its time an hour after its first.
+        # Both done (the second begins a moment after the first ends), each waits for its time an hour after its first.
+        qtbot.waitUntil(lambda: all([run["status"] for run in runs_of(win, flow)] == ["success"] for flow in flows),
+                        timeout=STARTED)
         says(win, qtbot, "2 scheduled")
-        qtbot.waitUntil(lambda: not any(running_run(win, flow) for flow in flows), timeout=STARTED)
         for row in listed(win, qtbot):
             assert re.fullmatch(rf"next run {A_DATE} \d\d:\d\d:\d\d", row.says), row.says
             left = dt.datetime.fromisoformat(row.says.removeprefix("next run ")) - dt.datetime.now()
@@ -417,6 +418,31 @@ def test_a_flow_whose_file_is_gone_says_so_and_the_list_still_opens(win, qtbot, 
     assert re.search(GONE, the_row(found, "going").says) and "running since" in the_row(found, "going").says
     assert re.search(GONE, the_row(found, "waiting").says) and not re.search(A_DATE, the_row(found, "waiting").says)
     assert the_row(found, "there").says == f"next run {next_yearly()}"
+
+
+@pytest.mark.invariant("RF-2")
+@pytest.mark.parametrize("wrong", ["blocks: [oops", "cron: every day at two"], ids=["not a flow", "a wrong time"])
+def test_a_scheduled_flow_whose_file_has_a_mistake_says_so_and_the_others_stay_listed(win, qtbot, tmp_path, wrong):
+    """A scheduled flow's file is broken by hand (it is no flow any more, or its Schedule's time is not one), so the
+    scheduler service cannot run it: its row says that and, when you point at it, what is wrong, and gives no time. The
+    other flows are listed as ever. Once the file is right again, the row says the next time."""
+    broken = scheduled(win, tmp_path / "broken.yaml")
+    scheduled(win, tmp_path / "there.yaml")
+    right = broken.read_text(encoding="utf-8")
+    (as_it_was,) = [line.strip() for line in right.splitlines() if line.strip().startswith("cron:")]
+    broken.write_text(right.replace(as_it_was, wrong) if wrong.startswith("cron:") else wrong, encoding="utf-8")
+    with service_on(win):
+        says(win, qtbot, "2 scheduled")
+        found = listed(win, qtbot)
+        assert names(found, "Waiting") == ["broken", "there"]
+        row = the_row(found, "broken")
+        assert "mistake in its file" in row.says and not re.search(A_DATE, row.says), row.says
+        assert ("every day at two" if wrong.startswith("cron:") else "line 1") in row.tips, row.tips
+        assert the_row(found, "there").says == f"next run {next_yearly()}"
+
+        broken.write_text(right, encoding="utf-8")
+        assert eventually(qtbot, lambda: the_row(listed(win, qtbot), "broken").says == f"next run {next_yearly()}",
+                          SOON), the_row(listed(win, qtbot), "broken").says
 
 
 @pytest.mark.invariant("RF-1")

@@ -38,10 +38,10 @@ from ..config import Home
 from ..engine import (KEPT_OUTPUTS, Failed, _filled, _where, block_inputs, input_ports, may_repeat, not_kept,
                       outcomes, run_part, unfinished_items)
 from ..flow import (API_REQUEST, LOOP, RESULT, SESSION, BlockSpec, FlowError, block_config, blocks_about,
-                   flow_file_data, flow_from_data, keep_source_names, load_flow, per_line_of, read_flow_file, real_path,
+                   flow_file_data, flow_from_data, keep_source_names, load_flow, per_line_of, real_path,
                    renamed_credentials, run_clock, schedules_of, validate, version_id)
 from ..schedule import Trigger
-from ..history import CRASHED, History, run_label
+from ..history import CRASHED, History
 from ..launch import frozen, run_alive, runner_command
 from ..scheduler import (counted_from, forget_schedules, paused, request_turn_off, running_scheduler_version,
                          runs_going, service_running, set_paused, tell_crashed, version_tuple)
@@ -55,6 +55,7 @@ from .document import FlowDocument
 from .log_lines import LINES_AT_ONCE, MAX_LOG_CHARACTERS, RunSoFar, earlier_lines, event_line, run_lines
 from .panels import (FindToggles, FlowSettingsPanel, FlowTabsStatus, HistoryPanel, LogPanel, Palette, ParametersPanel,
                      PreviewPanel, PropertiesPanel, mermaid_picture, scheduler_icon)
+from .running_flows import FlowFiles, FlowsButton, flow_rows
 from .runs import RunProcess
 from .safety import CRASH_LOG, Safety
 from .zoom import Zoom, mark
@@ -122,26 +123,6 @@ def _flow_key(what: str, path) -> str:
     """Where editor.ini remembers `what` of a flow: "state", the run whose state it has loaded; "run_now", the Manual
     Start Run now started last ("": all of them)."""
     return f"{what}/" + hashlib.sha1(str(path).encode()).hexdigest()[:16]
-
-
-class HoverMenuButton(QToolButton):
-    """A button whose menu opens when you hover it (or click it)."""
-
-    def __init__(self, text: str):
-        super().__init__(text=text)
-        self.setPopupMode(QToolButton.InstantPopup)
-        self.setAutoRaise(True)
-        self._hover = QTimer(self, singleShot=True, interval=300)
-        self._hover.timeout.connect(lambda: self.underMouse() and self.menu() and not self.menu().isEmpty()
-                                    and self.showMenu())
-
-    def enterEvent(self, event):
-        super().enterEvent(event)
-        self._hover.start()
-
-    def leaveEvent(self, event):
-        super().leaveEvent(event)
-        self._hover.stop()
 
 
 class NewFlowButton(QToolButton):
@@ -500,12 +481,12 @@ class MainWindow(QMainWindow):
         self._countdown = QTimer(self, singleShot=True, timerType=Qt.PreciseTimer)
         self._countdown.timeout.connect(self._show_countdowns)
         self._countdown.start()
-        # Bottom left: the flows running now (from here, on schedule or from a terminal); open one from it.
-        self._schedules_cache: dict = {}  # flow file -> (modified, its schedules)
-        self.running_flows = HoverMenuButton("No flows running")
-        self.running_flows.setMenu(QMenu(self.running_flows))
-        self.running_flows.setToolTip("The flows running now, also on schedule or from a terminal: choose one to "
-                                      "open it")
+        # Bottom left: the flows running now (from here, on schedule or from a terminal) and the scheduled ones.
+        self._scheduler_program: subprocess.Popen | None = None  # the scheduler service this editor started last
+        self._flow_files = FlowFiles(self, self._show_running_flows)
+        self.running_flows = FlowsButton()
+        self.running_flows.opening.connect(lambda: self._show_running_flows(wait=0.3))
+        self.running_flows.chosen.connect(self.open_flow)
         self.statusBar().addWidget(self.running_flows)
         self._told_later: queue.Queue = queue.Queue()  # (title, message) from the emails being sent: shown at the check
         self._poll = QTimer(self, interval=2000)
@@ -2040,49 +2021,34 @@ class MainWindow(QMainWindow):
         self._show_scheduler_state(self.scheduler_on())
         self._show_running_flows()
 
-    def _show_running_flows(self):
-        """The flows running now, wherever they were started. A run whose process is gone is recorded as crashed by
+    def _show_running_flows(self, wait: float = 0):
+        """The flows running now, wherever they were started, and the scheduled ones (`wait`: how long to wait for what
+        their files say, in seconds; it shows once they are read). A run whose process is gone is recorded as crashed by
         whoever finds it first, the editor or the scheduler service; if the service started it (its run history says
         so), whoever recorded it tells you (tell_crashed), once."""
         while not self._told_later.empty():
             self._message(*self._told_later.get())
-        if not self.home.history_db.exists():
-            return
-        history = self._history()
-        try:
-            running, crashed = [], []
-            for run in history.running():
-                if run["pid"] is None:
-                    continue  # from before runs recorded their process: cannot tell
-                if run_alive(run["pid"], run["began"]):
-                    running.append(run)
-                elif history.mark_crashed(run["id"], dt.datetime.now().isoformat(timespec="milliseconds")):
-                    crashed.append(run)
-        finally:
-            history.close()
+        running, crashed, waiting, handled = [], [], [], {}
+        if self.home.history_db.exists():
+            with closing(self._history()) as history:
+                found, waiting, handled = history.running_and_waiting()
+                for run in found:
+                    if run["pid"] is None:
+                        continue  # from before runs recorded their process: cannot tell
+                    if run_alive(run["pid"], run["began"]):
+                        running.append(run)
+                    elif history.mark_crashed(run["id"], dt.datetime.now().isoformat(timespec="milliseconds")):
+                        crashed.append(run)
         for run in crashed:
             if run["scheduled"]:
                 tell_crashed(self.home, run["flow_path"], self._message, lambda *told: self._told_later.put(told))
-        count = len(running)
-        self.running_flows.setText("No flows running" if not count else
-                                   f"{count} flow{'s' if count > 1 else ''} running")
-        menu = self.running_flows.menu()
-        menu.clear()
-        today = dt.date.today().isoformat()
         try:
-            scheduled = {real_path(p) for p in self.home.scheduled_flows()}
+            scheduled = self.home.scheduled_flows()
         except ValueError:
-            scheduled = set()
-        for run in running:
-            started = run["started"].replace("T", " ")[:19]
-            since = started[11:] if started.startswith(today) else started
-            path = Path(run["flow_path"]).resolve()
-            text = f"{path.stem}  ·  running since {since} ({run_label(run['id'], None)})"  # by its file's name
-            upcoming = self._next_scheduled(path) if path in scheduled else None  # (the service runs only those)
-            if upcoming is not None:  # its soonest schedule, which comes only while the service is on
-                text += (f"  ·  next run {upcoming:%Y-%m-%d %H:%M:%S}" if self.flow_status.scheduler_on else
-                         "  ·  scheduler service off")
-            menu.addAction(text, lambda path=run["flow_path"]: self.open_flow(Path(path)))
+            scheduled = []
+        self._flow_files.read([*scheduled, *(Path(run["flow_path"]) for run in running)], wait)
+        self.running_flows.show_rows(flow_rows(running, waiting, handled, scheduled, self._flow_files.known,
+                                               self._scheduler_says()))
 
     def _message(self, title: str, message: str):
         """A message window that holds nothing up (the editor's checks go on while it is open)."""
@@ -2090,20 +2056,6 @@ class MainWindow(QMainWindow):
         box.setInformativeText(message)  # (a Mac shows no title on a message window)
         box.setAttribute(Qt.WA_DeleteOnClose)
         box.show()
-
-    def _next_scheduled(self, path: Path) -> dt.datetime | None:
-        """When the soonest of a flow's schedules comes next (from its saved file), or None."""
-        try:
-            mtime = path.stat().st_mtime
-            cached = self._schedules_cache.get(path)
-            if cached is None or cached[0] != mtime:
-                data = read_flow_file(path) or {}
-                cached = self._schedules_cache[path] = (mtime, schedules_of(data)[0] if isinstance(data, dict) else [])
-        except (OSError, ValueError):  # e.g. not UTF-8, or not YAML
-            return None
-        now = dt.datetime.now()
-        return min((t for t in (trigger.next_after(now, start) for trigger, start in
-                                zip(cached[1], counted_from(self.home, path, cached[1]))) if t), default=None)
 
     # --- scheduling -----------------------------------------------------------------
 
@@ -2172,6 +2124,13 @@ class MainWindow(QMainWindow):
         """The scheduler service runs, and you have not turned it off (turned off, it runs on until the runs you let
         finish are done)."""
         return self.scheduler_running() and not paused(self.home)
+
+    def _scheduler_says(self) -> str:
+        """The scheduler service is "on", "starting" (its program, started from here, loads) or "off"."""
+        if self.scheduler_on():
+            return "on"
+        loads = self._scheduler_program is not None and self._scheduler_program.poll() is None
+        return "starting" if loads and not paused(self.home) else "off"
 
     def _show_countdowns(self):
         """Under each Schedule block of the flow on screen: when it starts the flow next."""
@@ -2254,7 +2213,7 @@ class MainWindow(QMainWindow):
             return
         # (turned on by you, it is on by now; started by itself, it stays off if you turn it off before it is up; an
         # older Taskloom's running, this version's waits beside it and takes it over at a quiet moment)
-        subprocess.Popen(
+        self._scheduler_program = subprocess.Popen(
             runner_command() + ["scheduler", "--unless-paused"],
             env={**os.environ, "TASKLOOM_HOME": str(self.home.root)},
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

@@ -1260,18 +1260,23 @@ def counted_from(home: Home, path, triggers: list) -> list[dt.datetime | None]:
     every N minutes or hours: one of its times, the newest that ran (or was handled otherwise, e.g. missed), on this
     PC's clock (as the editor shows times). None for the others, and while the service has not seen that schedule as
     it is now."""
-    keys = [schedule_key(path, i, t) if t.every else None for i, t in enumerate(triggers)]
-    if not any(keys) or not home.history_db.exists():
-        return [None] * len(keys)
+    keys = [schedule_key(path, i, t) for i, t in enumerate(triggers) if t.every]
+    if not keys or not home.history_db.exists():
+        return [None] * len(triggers)
     db = history_connect(home.history_db)
     try:
-        rows = [db.execute("SELECT last FROM schedule_state WHERE trigger=?", (key,)).fetchone() if key else None
-                for key in keys]
+        rows = {key: db.execute("SELECT last FROM schedule_state WHERE trigger=?", (key,)).fetchone() for key in keys}
     except sqlite3.OperationalError:  # no service has made its table yet
-        rows = [None] * len(keys)
+        rows = {}
     finally:
         db.close()
-    return [_moment(row[0]).astimezone().replace(tzinfo=None) if row else None for row in rows]
+    return counts_from(path, triggers, {key: row[0] for key, row in rows.items() if row})
+
+
+def counts_from(path, triggers: list, handled: dict[str, str]) -> list[dt.datetime | None]:
+    """counted_from, with what schedule_state says read already (History.running_and_waiting)."""
+    last = [handled.get(schedule_key(path, i, t)) if t.every else None for i, t in enumerate(triggers)]
+    return [_moment(text).astimezone().replace(tzinfo=None) if text else None for text in last]
 
 
 def claim_time(home: Home, path: Path, block: str | None, schedule: str, when: dt.datetime, service: str, row: int,
