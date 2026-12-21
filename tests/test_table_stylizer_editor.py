@@ -53,11 +53,13 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QModelIndex, QRect, Qt  # noqa: E402
 from PySide6 import QtGui  # noqa: E402
-from PySide6.QtGui import QCursor, QGuiApplication, QTextCursor, QTextDocumentFragment, QTextTable  # noqa: E402
+from PySide6.QtGui import (QAction, QCursor, QGuiApplication, QTextCursor, QTextDocumentFragment,  # noqa: E402
+                           QTextTable)
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QAbstractSpinBox, QApplication,  # noqa: E402
                                QCheckBox, QComboBox, QFormLayout, QGroupBox, QHeaderView, QLabel, QLineEdit,
-                               QListView, QRadioButton, QSpinBox, QTextEdit, QToolTip, QWidget)
+                               QListView, QRadioButton, QSpinBox, QTextEdit, QToolTip, QWidget,
+                               QWidgetAction)
 from pytestqt.exceptions import format_captured_exceptions  # noqa: E402
 
 from tests.test_load_state import load_state  # noqa: E402
@@ -74,6 +76,7 @@ SHOWING = f"Showing the first {FIRST} rows"
 NOT_HERE = "not in this table"
 MORE = "More…"
 SQL_KIND = "Write the condition yourself"
+NO_COLOUR = "Back to Taskloom's own look (no colour set)"  # in every colour button's list
 QUICK = 3  # seconds: "at once" (a change shows in the sample well within this, with a margin for slow machines)
 
 # The maintainer's example as the contract writes it (section 2), and what its rules make of the made-up data.
@@ -298,13 +301,32 @@ def enter(box: QWidget, value):
     settle()
 
 
-def pick_colour(colour_button: QAbstractButton, colour: str):
-    """Pick `colour` from the button's list of colours (its item reads the #rrggbb)."""
+def offered_colours(colour_button: QAbstractButton) -> list[tuple[str, str, object]]:
+    """The colours the button's list offers by name, in order: (name, "#rrggbb", its item). An item is a button in the
+    list reading (or named) as the colour, its tooltip holding the #rrggbb, or a menu item reading
+    "<name>   #rrggbb"."""
     listed = colour_button.menu() if hasattr(colour_button, "menu") else None
-    assert listed is not None, f"the {colour_button.text()!r} button lists no colours"
-    found = [a for a in listed.actions() if colour in a.text().lower()]
-    assert found, f"{colour} is not in {colour_button.text()!r}'s list: {[a.text() for a in listed.actions()]}"
-    found[0].trigger()
+    if listed is None:
+        return []
+    found = []
+    for item in listed.actions():
+        held = item.defaultWidget() if isinstance(item, QWidgetAction) else None
+        for box in held.findChildren(QAbstractButton) if held is not None else []:
+            code = re.search(r"#[0-9a-f]{6}", box.toolTip().lower())
+            if code:
+                found.append((box.text().replace("&", "") or box.accessibleName(), code[0], box))
+        written = re.fullmatch(r"(\S.*?)\s+(#[0-9a-f]{6})", item.text(), re.I)
+        if written:
+            found.append((written[1], written[2].lower(), item))
+    return found
+
+
+def pick_colour(colour_button: QAbstractButton, colour: str):
+    """Pick `colour` from the button's list of colours."""
+    offered = offered_colours(colour_button)
+    found = [item for _, code, item in offered if code == colour.lower()]
+    assert found, f"{colour} is not in {colour_button.text()!r}'s list: {[(name, code) for name, code, _ in offered]}"
+    found[0].trigger() if isinstance(found[0], QAction) else found[0].click()
     settle()
 
 

@@ -1,0 +1,264 @@
+"""The space between cells that the Table Stylizer's import takes from a reference (stage 8c, TS-22 of
+docs/promises/table-stylizer.yaml): the table's cellspacing, its border-spacing, or, when its borders are not collapsed
+and it says no size, the 2 px a browser draws; named under Taken; nothing the reference shows dropped in silence.
+
+Driven as tests/test_table_stylizer_import.py drives the import: the real editor window, the file picker patched to give
+a made-up reference; what was taken is read in the words Properties shows, in the flow, in the sample, and in the Html a
+run of the saved flow gives.
+
+What the implementer must give:
+- The setting `table: {cell_space: 4}` (tests/test_table_stylizer_spacing.py), and under Taken, for the whole table,
+  "space between cells 4 px".
+- Under "Not taken:", as "• <what> – <why>": of two spacings, the one down; of a space over 20 px, that 20 px was taken
+  for it (there or under Taken); of cells that touch without sharing their lines (cellspacing="0", not collapsed, each
+  cell with its own lines), the doubled lines."""
+
+import re
+
+import pytest
+
+from tests.table_stylizer_msg import write_msg
+from tests.table_stylizer_output import STYLIZE, run_here
+from tests.test_paths_editor_editing import clean, menu, settle
+from tests.test_table_look import (IMPORT, buttons_reading, finish, in_look_window, look_table, picks, read_look,
+                                   showing, this_computer)
+from tests.test_table_look import said as look_said
+from tests.test_table_stylizer_editor import (QUICK, click, config_of, data_table as sample_table, look_as_found,
+                                              wait_for)
+from tests.test_table_stylizer_import import Importing, eml, listed, open_flow, page, reference
+from tests.test_table_stylizer_spacing import Table, is_apart
+
+assert look_as_found and this_computer  # (fixtures: `this_computer` runs by itself, the Taskloom folder a made-up one)
+
+GRID = "th, td { border: 1px solid #000000; padding: 6px 8px; }"
+ROWS = "".join(f"<tr><td>{team}</td><td>{runs}</td></tr>\n"
+               for team, runs in (("Ingest", 12), ("Billing", 7), ("Ads", 3)))
+SPACE_LINE = re.compile(r"(?i)spac|collaps|separate|doubl")  # a line that says something about the space between cells
+
+
+def table(attrs: str = "") -> str:
+    """A made-up table with these attributes on its <table>."""
+    return f"<table{' ' if attrs else ''}{attrs}><tr><th>Team</th><th>Runs</th></tr>\n{ROWS}</table>"
+
+
+def made_up(tmp_path, kind: str, css: str, body: str | None = None):
+    """A made-up reference of `kind` (html, eml or msg) with the style sheet `css` and the table `body`."""
+    html = page(css, table() if body is None else body)
+    if kind == "eml":
+        return eml(tmp_path, "weekly.eml", html)
+    if kind == "msg":
+        return write_msg(tmp_path / "refs" / "weekly.msg", html=html.encode("utf-8"))
+    return reference(tmp_path, "weekly.html", html)
+
+
+def imported(win, monkeypatch, path) -> str:
+    """What Properties says of the import of the file at `path`, once it took its look: the lines it did not show
+    before."""
+    importing = Importing(win, monkeypatch, path)
+    importing.taken()
+    return importing.new()
+
+
+def taken_line(text: str) -> str:
+    """The whole table's part of the "Taken: whole table: … · header row: …" line."""
+    found = re.search(r"Taken: (.*)", text)
+    assert found, f"no Taken line in:\n{text}"
+    whole = re.search(r"whole table: ([^·]*)", found[1])
+    return whole[1] if whole else ""
+
+
+def in_the_html(env, win, tab, px: int):
+    """A run of the saved flow gives a table whose cells stand px apart as Outlook reads it (0: that share their
+    lines)."""
+    assert win.save(tab), "the flow was not saved"
+    settle()
+    result, failed = run_here(env, tab.doc.path)
+    assert result.status == "success" and failed == {}, failed
+    shown = Table(result.outputs[STYLIZE, "html"].html)
+    if px:
+        is_apart("the block's Html", shown, px)
+    else:
+        attrs = shown.inner.attrs
+        assert attrs.get("cellspacing") == "0" and "collapse" in attrs["style"], attrs
+
+
+def takes(env, win, tab, text: str, px: int):
+    assert re.search(rf"(?i)\bspace between cells {px} px", taken_line(text)), (
+        f"Taken does not say the {px} px between cells: {taken_line(text)!r}")
+    assert (config_of(tab).get("table") or {}).get("cell_space") == px, config_of(tab)
+    in_the_html(env, win, tab, px)
+
+
+# --- taken ------------------------------------------------------------------------------------------------------------
+
+@pytest.mark.invariant("TS-22")
+@pytest.mark.parametrize("css, attrs, px", [
+    (GRID, 'cellspacing="3"', 3),
+    ("table { border-spacing: 4px; } " + GRID, "", 4),
+    ("table { border-collapse: separate; border-spacing: 3pt; } " + GRID, "", 4),
+    ("table { border-spacing: 6px; } " + GRID, 'cellspacing="3"', 6),
+    ("table { border-collapse: separate; } " + GRID, 'cellspacing="5"', 5),
+    ("table { border-spacing: 4px 4px; } " + GRID, "", 4),
+], ids=["cellspacing", "border-spacing", "in-pt", "the-css-over-the-attribute", "cellspacing-and-separate",
+        "the-same-across-and-down"])
+def test_the_space_between_a_references_cells_is_taken_and_said(env, win, monkeypatch, tmp_path, css, attrs, px):
+    """A table with cellspacing="3", with border-spacing: 4px (or 3pt, which is 4 px), or with both, where the style
+    wins as in a browser: that space is a setting of the whole table, said under Taken, not listed as not taken, and in
+    the Html a run gives."""
+    tab = open_flow(win, tmp_path)
+    text = imported(win, monkeypatch, made_up(tmp_path, "html", css, table(attrs)))
+    takes(env, win, tab, text, px)
+    assert not [line for line in text.splitlines() if "•" in line and SPACE_LINE.search(line)], text
+
+
+@pytest.mark.invariant("TS-22")
+@pytest.mark.parametrize("kind", ["html", "eml", "msg"])
+def test_a_reference_that_says_nothing_of_the_space_has_the_2_px_a_browser_draws(env, win, monkeypatch, tmp_path, kind):
+    """The table of a page, of a saved email or of an Outlook message with neither cellspacing, border-spacing nor
+    collapsed borders is shown with its cells 2 px apart: 2 px are taken and said, and shown in the sample at once."""
+    tab = open_flow(win, tmp_path)
+    text = imported(win, monkeypatch, made_up(tmp_path, kind, GRID))
+    takes(env, win, tab, text, 2)
+
+
+@pytest.mark.invariant("TS-22")
+@pytest.mark.parametrize("css, px", [
+    (GRID, None), ("table { border-spacing: 4px; } " + GRID, 4), ("table { border-collapse: separate; } " + GRID, 2),
+    ("table { border-collapse: collapse; } " + GRID, None)],
+    ids=["says-nothing", "border-spacing", "separate", "collapsed"])
+def test_a_css_alone_gives_a_space_only_when_it_says_so(env, win, monkeypatch, tmp_path, css, px):
+    """A .css holds no table, so a rule missing from it shows nothing: only one that gives a space, or sets the borders
+    apart, is taken; otherwise the table's cells share their lines, as before, and no line speaks of a space."""
+    tab = open_flow(win, tmp_path)
+    text = imported(win, monkeypatch, reference(tmp_path, "look.css", css))
+    if px:
+        takes(env, win, tab, text, px)
+    else:
+        assert not SPACE_LINE.search(text), text
+        assert not (config_of(tab).get("table") or {}).get("cell_space"), config_of(tab)
+        in_the_html(env, win, tab, 0)
+
+
+@pytest.mark.invariant("TS-22")
+@pytest.mark.parametrize("attrs, more", [("", ""), ('cellspacing="4"', ""), ('cellspacing="0"', ""),
+                                         ("", "border-spacing: 9px;")],
+                         ids=["alone", "with-cellspacing", "with-cellspacing-0", "with-border-spacing"])
+def test_collapsed_borders_leave_no_space_and_no_line_says_otherwise(env, win, monkeypatch, tmp_path, attrs, more):
+    """border-collapse: collapse: a browser shows no space whatever cellspacing or border-spacing say, so none is
+    taken and neither is listed as not taken: the reference shows nothing of them."""
+    tab = open_flow(win, tmp_path)
+    css = f"table {{ border-collapse: collapse; {more} }} {GRID}"
+    text = imported(win, monkeypatch, made_up(tmp_path, "html", css, table(attrs)))
+    assert not SPACE_LINE.search(text), f"a line about a space the reference does not show: {text}"
+    assert not (config_of(tab).get("table") or {}).get("cell_space"), config_of(tab)
+    in_the_html(env, win, tab, 0)
+
+
+@pytest.mark.invariant("TS-22")
+def test_the_space_is_the_data_tables_own_not_that_of_the_table_around_it(env, win, monkeypatch, tmp_path):
+    """An email whose data table is inside a layout table with cellspacing="0" and collapsed borders: a browser draws
+    the data table's cells 2 px apart, as neither is handed down to it, so 2 px are taken."""
+    tab = open_flow(win, tmp_path)
+    layout = ('<table role="presentation" cellspacing="0" style="border-collapse: collapse; width: 100%">'
+              f"<tr><td>{table()}</td></tr></table>")
+    text = imported(win, monkeypatch, made_up(tmp_path, "eml", GRID, layout))
+    takes(env, win, tab, text, 2)
+
+
+# --- taken otherwise, or not taken: said ------------------------------------------------------------------------------
+
+@pytest.mark.invariant("TS-22")
+def test_cells_that_touch_without_sharing_their_lines_are_taken_together_and_the_doubled_lines_listed(
+        env, win, monkeypatch, tmp_path):
+    """cellspacing="0" and borders not collapsed, each cell with its own 1 px lines: a browser draws two lines side by
+    side between two cells. The email has none of that: 0 px, one line, and Not taken says the lines are doubled."""
+    tab = open_flow(win, tmp_path)
+    text = imported(win, monkeypatch, made_up(tmp_path, "html", GRID, table('cellspacing="0"')))
+    assert "Not taken:" in text, f"nothing says the reference's doubled lines are not taken: {text}"
+    lines = [f"{what} {why}" for what, why in listed(text)]
+    assert [line for line in lines if re.search(r"(?i)doubl", line)], f"no line on the doubled lines: {lines}"
+    in_the_html(env, win, tab, 0)
+
+
+@pytest.mark.invariant("TS-22")
+def test_cells_that_touch_and_have_no_lines_are_taken_with_no_word_of_doubled_ones(env, win, monkeypatch, tmp_path):
+    """cellspacing="0", borders not collapsed, and no lines at all: nothing is doubled, so nothing is listed."""
+    tab = open_flow(win, tmp_path)
+    css = "th { background-color: #1f4e79; color: #ffffff; } td { padding: 6px; }"
+    text = imported(win, monkeypatch, made_up(tmp_path, "html", css, table('cellspacing="0"')))
+    assert "Not taken:" not in text, text
+    in_the_html(env, win, tab, 0)
+
+
+@pytest.mark.invariant("TS-22")
+@pytest.mark.parametrize("css, attrs", [(GRID, 'cellspacing="30"'), ("table { border-spacing: 30px; } " + GRID, "")],
+                         ids=["cellspacing", "border-spacing"])
+def test_a_space_over_20_px_is_taken_as_20_and_said(env, win, monkeypatch, tmp_path, css, attrs):
+    """30 px between cells, more than the setting takes: 20 px are taken, and a line names the 30 of the reference."""
+    tab = open_flow(win, tmp_path)
+    text = imported(win, monkeypatch, made_up(tmp_path, "html", css, table(attrs)))
+    takes(env, win, tab, text, 20)
+    assert [line for line in text.splitlines() if re.search(r"\b30\b|\b30px", line)], f"no line names the 30 px: {text}"
+
+
+@pytest.mark.invariant("TS-22")
+def test_of_two_spaces_the_one_across_is_taken_and_the_one_down_listed(env, win, monkeypatch, tmp_path):
+    """border-spacing: 4px 10px (4 px across, 10 px down): 4 px are taken, and Not taken names the 10 with why."""
+    tab = open_flow(win, tmp_path)
+    css = "table { border-spacing: 4px 10px; } " + GRID
+    text = imported(win, monkeypatch, made_up(tmp_path, "html", css))
+    takes(env, win, tab, text, 4)
+    listed(text, re.compile(r"\b10 ?px"))
+
+
+# --- the import again, Undo, the Table look ---------------------------------------------------------------------------
+
+@pytest.mark.invariant("TS-22")
+def test_the_next_import_replaces_the_space_the_first_one_took_and_undo_gives_it_back(env, win, monkeypatch, tmp_path):
+    """A flow whose cells are 6 px apart: a reference with collapsed borders brings them together again; Undo, one
+    step, and they are 6 px apart; the sample shows each at once."""
+    tab = open_flow(win, tmp_path, {"table": {"cell_space": 6}})
+    path = made_up(tmp_path, "html", "table { border-collapse: collapse; } " + GRID)
+    imported(win, monkeypatch, path)
+    assert not (config_of(tab).get("table") or {}).get("cell_space"), config_of(tab)
+    menu(win, "Undo").trigger()
+    settle()
+    assert config_of(tab) == {"table": {"cell_space": 6}}, config_of(tab)
+    in_the_html(env, win, tab, 6)
+
+
+@pytest.mark.invariant("TS-22")
+@pytest.mark.invariant("TS-17")
+def test_the_table_look_window_does_not_drop_the_space_in_silence(win, tmp_path, monkeypatch, look_as_found):
+    """The same import in the Table look window (Settings), of a table with cellspacing="4": its cells' space is kept
+    in the table look and shows in the window's sample, or the window lists it under Not taken; never neither."""
+    picks(monkeypatch, made_up(tmp_path, "html", GRID, table('cellspacing="4"')))
+    got = {}
+
+    def do(window):
+        showing(window)
+        click(buttons_reading(window, IMPORT)[0])
+        wait_for(lambda: "Imported the look of" in look_said(window), 90, lambda: look_said(window))
+        settle()
+        got.update(said=look_said(window), apart=round(look_table(window).format().cellSpacing()))
+        finish(window, "OK")
+
+    in_look_window(win, do)
+    kept = (read_look(win.home.root).get("table") or {}).get("cell_space")
+    lines = [line for line in got["said"].splitlines() if "•" in line and SPACE_LINE.search(line)]
+    assert (kept, got["apart"]) == (4, 4) or lines and "cell_space" not in str(read_look(win.home.root)), (
+        f"kept {kept}, the sample's cells {got['apart']} px apart, and the window said: {got['said']}")
+    assert not [line for line in lines if "not one of the looks" in line], f"the space between cells is a look: {lines}"
+
+
+@pytest.mark.invariant("TS-22")
+@pytest.mark.invariant("TS-4")
+def test_the_sample_shows_the_space_an_import_took(win, qtbot, monkeypatch, tmp_path):
+    """After a run, a reference with cellspacing="5" imported: the sample's cells stand 5 px apart at once."""
+    from tests.test_table_stylizer_clicks import ran
+
+    ran(win, qtbot, tmp_path, "table = pl.DataFrame({'team': ['Ingest', 'Billing'], 'runs': [12, 7]})\n")
+    imported(win, monkeypatch, made_up(tmp_path, "html", GRID, table('cellspacing="5"')))
+    wait_for(lambda: round(sample_table(win).format().cellSpacing()) == 5, QUICK,
+             lambda: f"the sample's cells are {sample_table(win).format().cellSpacing()} px apart, not 5")
+    clean(win)
