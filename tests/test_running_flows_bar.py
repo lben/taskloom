@@ -32,7 +32,9 @@ from tests.test_lines import shown, wait_runs  # noqa: E402
 from tests.test_paths_editor_running import (MANUAL, YEARLY, eventually, gated, open_the_editor,  # noqa: E402
                                              printing, right_click, running_run, start_elsewhere, stop_elsewhere,
                                              write_blocks)
-from tests.test_theme import as_found, choose, in_place, is_dark, most_common, strongest  # noqa: E402, F401
+from tests.test_theme import as_found, choose, in_place, is_dark, most_common, strongest  # noqa: E402
+
+assert as_found  # (a fixture these tests use: each leaves the look as it found it)
 
 NONE = "No flows running or scheduled"
 OFF = "scheduler service off"
