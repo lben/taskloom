@@ -257,9 +257,9 @@ def test_name_html_puts_html_text_in_as_it_is(proof, smtp, env, win, qtbot, monk
     click_block(tab, "report")
     box = code_box(win)
     press_run_now(win)
-    run = finished(qtbot, tab, 1)
-    scroll_log_to(win, run, ONLY_TEXT)
-    said = in_the_log(win, run, [ONLY_TEXT], upto=ONLY_TEXT)  # (its first line: the report under it repeats it)
+    finished(qtbot, tab, 1)
+    scroll_log_to(win, None, ONLY_TEXT)  # (report is selected: the Log has its lines of this run only)
+    said = in_the_log(win, None, [ONLY_TEXT], upto=ONLY_TEXT)  # (its first line: the report under it repeats it)
     p.shot(win, f"① report failed, in red, and send did not run. ② The Log says why: “{ONLY_TEXT}”.",
            highlight=["report", said], badges=True, zoom=[said])
     p.text("That line of the Log, in full",
