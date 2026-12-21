@@ -1,0 +1,21 @@
+# The bugs the editor's fixes had to do with since, each fixed and guarded by a test (the proof PDF counts and lists
+# them before the details; tests/test_promises_found.py checks each test exists), and where it is checked more lightly.
+found:
+  - what: "A run whose program could not be started (its file gone, or blocked by an antivirus program) never ended: its flow showed as running for up to 2 seconds more, then as if you had not run it, and nothing said why. Never thought of, not a regression: so since the first editor (a07687f, v0.5.0)."
+    found_by: the main session
+    fixed_in: 6f0ee01
+    guarded_by: tests/test_program_cannot_start.py::test_the_first_run_of_a_flow_ends_at_once_and_the_next_one_works
+  - what: "Save and test connection said Testing… for ever when its program could not be started, and could not be pressed again until the window was closed. Never thought of, not a regression: so since the test exists (101d18a, v0.6.0)."
+    found_by: the main session
+    fixed_in: 6f0ee01
+    guarded_by: tests/test_program_cannot_start.py::test_a_connection_test_that_cannot_be_started_says_why_and_can_be_pressed_again
+  - what: "The Python environment window kept its buttons greyed out, and said nothing, when its program could not be started. Never thought of, not a regression: so since the window exists (ddcd022, v0.7.0)."
+    found_by: the main session
+    fixed_in: 6f0ee01
+    guarded_by: tests/test_program_cannot_start.py::test_a_python_environment_that_cannot_be_created_says_why_and_can_be_tried_again
+  - what: "With an environment whose Python may not be run, the Python environment window did not open: a box spoke of a mistake in a settings file, so another environment could not be chosen there."
+    found_by: the main session
+    fixed_in: 6f0ee01
+    guarded_by: tests/test_program_cannot_start.py::test_the_python_environment_window_opens_when_its_python_may_not_be_run
+lighter:
+  - "No antivirus program blocks a program in a test: a file that is gone, and one that is no program, stand for it."

@@ -28,6 +28,7 @@ from ..scheduler import ASK_OVER
 from ..table import Table
 from .canvas import STATUS_COLORS
 from .panels import MONO, ConnectionList
+from .runs import on_not_started
 from .stylizer import LookWindow
 from .theme import THEMES
 from .zoom import mark
@@ -50,6 +51,7 @@ def _delete_when_done(dialog: QDialog):
         dialog.deleteLater()
     else:
         running.finished.connect(lambda *_: QTimer.singleShot(0, dialog, lambda: _delete_when_done(dialog)))
+        on_not_started(running, lambda _why: _delete_when_done(dialog))
 
 
 def open_dialog(parent, cls, home, **kw) -> QDialog | None:
@@ -713,12 +715,16 @@ class ConnectionsDialog(QDialog):
             # The reason is on the "error: " line; a driver's Java stack trace can follow it.
             err = next((line.removeprefix("error: ")[:400] for line in err.splitlines() if line.startswith("error: ")),
                        err[-400:])
-            ok = code == 0
-            said = "✓ " + html.escape(out).replace("\n", "<br>") if ok else "✕ " + html.escape(err)  # (a warning: its line)
-            self.test_result.setText(f"<span style='color:{'#1f8a4c' if ok else '#c0392b'}'>{said}</span>")
+            show(code == 0, out if code == 0 else err)
+
+        def show(ok, said):
+            sign, color = ("✓", "#1f8a4c") if ok else ("✕", "#c0392b")
+            said = html.escape(said).replace("\n", "<br>") if ok else html.escape(said)  # (a warning: its line)
+            self.test_result.setText(f"<span style='color:{color}'>{sign} {said}</span>")
             self.test_button.setEnabled(True)
 
         proc.finished.connect(done)
+        on_not_started(proc, lambda why: show(False, why))
         program, *args = runner_command()
         proc.start(program, args)
 
@@ -1418,8 +1424,14 @@ class PythonEnvDialog(QDialog):
         self.proc.setProcessChannelMode(QProcess.MergedChannels)
         self.proc.readyReadStandardOutput.connect(lambda: self._add_output(bytes(self.proc.readAllStandardOutput())))
         self.proc.finished.connect(self._finished)
+        on_not_started(self.proc, self._not_started)
         program, *rest = runner_command()
         self.proc.start(program, rest)
+        self._show_status()
+
+    def _not_started(self, why: str):
+        self.output.appendPlainText(why)
+        self.proc = self._then = None
         self._show_status()
 
     def _finished(self, code, _status):

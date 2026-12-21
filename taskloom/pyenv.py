@@ -17,7 +17,7 @@ import sys
 import threading
 from pathlib import Path
 
-from .launch import frozen
+from .launch import frozen, not_started
 
 # The helper's exit code (its sys.exit(3)) when a table among the inputs cannot be read as a pandas DataFrame.
 NO_PANDAS = 3
@@ -205,6 +205,8 @@ def python_version(python) -> str:
                               timeout=VERSION_SECONDS).stdout.strip()
     except subprocess.TimeoutExpired:
         return f"it did not say its version within {VERSION_SECONDS} s"
+    except OSError as e:
+        return not_started(python, e.strerror)
 
 
 def pip(home, args: list[str]) -> int:

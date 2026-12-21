@@ -1677,6 +1677,13 @@ class MainWindow(QMainWindow):
         if tab is self.current:
             self.bottom_tabs.setCurrentWidget(self.log)
 
+    def _say_not_started(self, tab: FlowTab, why: str):
+        """Why no run began: a line of no block, so no block stays selected (the Log would show its lines only)."""
+        tab.scene.clearSelection()
+        self._log(tab, {"ts": dt.datetime.now().isoformat(), "level": "ERROR", "message": why, "about": set()})
+        if tab is self.current:
+            self.bottom_tabs.setCurrentWidget(self.log)
+
     @staticmethod
     def _blocks_named(line: str) -> set[str]:
         """The blocks that a problem names, as `taskloom run` prints it (error: …, warning: …) or as it is."""
@@ -1990,6 +1997,8 @@ class MainWindow(QMainWindow):
         self._load_last_run(tab)
         if tab is self.current:
             self._refresh_history(tab)
+        if run.not_started:  # (after _load_last_run: it can read the tab's lines anew)
+            self._say_not_started(tab, run.not_started)
         if tab.queued and not tab.running:
             self.start_run(tab, *tab.queued.pop(0))
         self.flow_status.update_tab(tab)
