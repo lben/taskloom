@@ -13,4 +13,3 @@ lighter:
   - "gh, the program that asks GitHub which versions were released, is a stand-in in the tests; the real one runs only when CI makes the proof."
   - "That gh never answers is not tested on Windows; there the 30-second limit was only read in the code."
   - "The catch-up PDF of the five real releases was made and compared with them once, by hand; the tests use small PDFs of their own."
-  - "No test of its own checks that packaging/mutants.py can plant bugs in scripts such as these; a run that cannot fails on CI, as nothing is caught."
