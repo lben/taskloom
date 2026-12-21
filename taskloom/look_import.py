@@ -32,7 +32,7 @@ import css_inline
 import olefile
 
 from .blocks.stylizer import _LEVELS
-from .report import FONTS, SIDES, TABLE_LOOK
+from .report import FONTS, SIDES, TABLE_LOOK, _css, _drawn
 
 MAX_ROWS = 10  # rows kept of each part of a table: its look is in its first rows
 SCOPES = ("table", "header", "body", "stripes")  # what an import sets: the Stylizer's look settings but columns'
@@ -121,10 +121,27 @@ class Reference:
 @dataclass
 class Imported:
     """What an import takes: each scope's settings (only those set), what it did not take ({what: why}), and the
-    settings in words ("Taken: ...")."""
+    settings in words ("Taken: ..."). touching: the reference says that its cells have no space between them."""
     settings: dict
     not_taken: dict
     taken: str
+    touching: bool = False
+
+    def over(self, look: dict) -> "Imported":
+        """This look over the Table look in Settings `look` ({}: it is that look itself). What the reference says it has
+        none of is none whatever `look` sets: cells that touch have their 0 px set, now or later, in words only if
+        `look` sets a space; Borders: None has each side `look` sets by itself set to none too. Not taken has the lines
+        and the padding the table has from what lies under this look."""
+        settings, taken = {"table": {}, **self.settings}, self.taken
+        table = settings["table"] = dict(settings["table"])
+        if table.get("borders") == "none":
+            table.update({f"border_{side}": "none" for side in SIDES
+                          if any(f"border_{side}" in found for found in look.values())})
+        if self.touching:
+            table["cell_space"] = 0
+            taken = _in_words(settings) if look.get("table", {}).get("cell_space") else taken
+        return Imported({scope: found for scope, found in settings.items() if found},
+                        {**self.not_taken, **_beneath(settings, look)}, taken)
 
 
 class _No(str):
@@ -924,6 +941,7 @@ def look(reference: Reference, which: int = 0, scopes=SCOPES, no_columns: bool =
                 "body": {**_scope(body, [k for k in _keys(body) if k != "fill"], not_taken, why, (_ByColumn, _ByRow)),
                          "fill": fill},
                 "stripes": stripes}
+    space = _cell_space(reference.made_up, table, declared[:first + 1], settings, not_taken)
     for _, _, found in cells["footer"]:  # (the footer's own look: what its cells show that the body's do not)
         for key, (value, source) in found.items():
             if value != settings["body"].get(key):
@@ -936,7 +954,10 @@ def look(reference: Reference, which: int = 0, scopes=SCOPES, no_columns: bool =
     if not settings:
         raise Refused(f"Nothing imported from {reference.name}: nothing in it is a look a table here can have.",
                       not_taken)
-    return Imported(settings, _cleaned(not_taken), _in_words(settings))
+    if space:  # (after the refusal: what a browser draws unasked is no look of its own)
+        settings = {"table": {}, **settings}
+        settings["table"]["cell_space"] = space
+    return Imported(settings, _cleaned(not_taken), _in_words(settings), touching=space == 0)
 
 
 _BOX = {"background-color", *(f"padding-{s}" for s in SIDES),
@@ -951,7 +972,7 @@ def _not_looks(elements: list, declared: list, not_taken: dict, why: str | None)
     """What the table's elements say that is not a look a table here can have, and what holds it (`declared`: only
     what no setting reads), listed: a picture, what classic Outlook does not show, a cell's width or a
     <col>'s look (a column's), a fill, padding or border inside a cell, a text-decoration's line, style (but solid) or
-    colour past the line taken, the rest (mso-…, border-spacing…)."""
+    colour past the line taken, the rest (mso-…; the space between cells too, until _cell_space reads it)."""
     for e, found in zip(elements, declared):
         for prop, (value, source) in found.items():
             url = re.search(r"url\(\s*['\"]?([^'\")]*)", value)
@@ -1025,11 +1046,13 @@ def _cell_looks(table: Element, elements: list, declared: list, not_taken: dict)
     if not heads and rows and _cells(rows[0][1]) and all(c.tag == "th" for c in _cells(rows[0][1])):
         heads = [rows[0][1]]
     cells, count = {"header": [], "body": [], "footer": []}, Counter()
+    no_lines = _no_lines(table, declared[at[id(table)]])
     for part, row in _rows(table):
         scope = ("footer" if part.tag == "tfoot" else
                  "header" if any(row is h for h in heads) else "body")
         for column, cell in enumerate(_cells(row)):
             found = _cell_look(_line(cell, at), at[id(table)], at[id(cell)], declared)
+            found = {**found, **{side: none for side, none in no_lines.items() if side not in found}}
             if "font" in found:
                 prop, value, _ = found["font"][1]
                 not_taken.update(_family(_FONT.match(value).group(4) if prop == "font" else value)[1])
@@ -1041,6 +1064,17 @@ def _cell_looks(table: Element, elements: list, declared: list, not_taken: dict)
             cells[scope].append((count[scope], column, found))
         count[scope] += 1
     return cells
+
+
+def _no_lines(table: Element, own: dict) -> dict:
+    """The sides, {setting: ("none", where it is said)}, a cell that says nothing of its borders has none on as its
+    table says it has none: with border="0", or in its CSS, `own` (not beside border="1", which draws the cells')."""
+    if "border" in table.attrs:
+        none = re.match(r"\s*0+(?!\d)", table.attrs["border"])
+        return {f"border_{side}": ("none", ("border", table.attrs["border"], "table")) for side in SIDES if none}
+    found = {f"border_{side}": _border(own, side, None, 16.0) for side in SIDES
+             if {f"border-{side}-style", f"border-{side}-width"} & set(own)}
+    return {side: border for side, border in found.items() if border[0] == "none"}
 
 
 def _line(cell: Element, at: dict) -> list[int]:
@@ -1102,6 +1136,8 @@ def _border(own: dict, side: str, colour, size: float) -> tuple:
     if style[0].lower() in ("none", "hidden"):
         return "none", source
     px = _px(_WIDTHS.get(width[0].lower(), width[0]), size)
+    if px == 0:
+        return "none", source
     current = colour if isinstance(colour, str) and not isinstance(colour, _No) else "#000000"
     shade = current if color[0].lower() == "currentcolor" else _colour(color[0])
     if isinstance(shade, _No):
@@ -1205,10 +1241,65 @@ def _table_settings(table: Element, own: dict, not_taken: dict) -> dict:
         style = own.get(f"border-{side}-style")
         if style and style[0].lower() not in ("none", "hidden"):
             not_taken[_what(style[1])] = "a border around the table alone is not taken: its cells' borders are"
-    for attr in ("border", "cellspacing"):
-        if table.attrs.get(attr, "0").strip() not in ("", "0"):
-            not_taken[f"{attr}={table.attrs[attr]} on table"] = NOT_A_LOOK
+    if table.attrs.get("border", "0").strip() not in ("", "0"):
+        not_taken[f"border={table.attrs['border']} on table"] = NOT_A_LOOK
     return found
+
+
+BROWSERS_SPACE = 2  # px between a table's cells when its page says nothing of them
+MOST_SPACE = 20  # px (TS-21)
+
+
+def _cell_space(made_up: bool, table: Element, line: list, settings: dict, not_taken: dict) -> int | None:
+    """Puts in `settings` the px between the table's cells that the reference says: in its border-spacing, over its
+    cellspacing, or by setting its borders apart. Returns what is not put there: the px a browser draws unasked, 0 for
+    cells that touch (collapsed borders, or 0 said); None: nothing, or a .css says nothing. `line`: the declared looks
+    from the page down to the table. Listed: a space down other than the one across, one past MOST_SPACE, and the lines
+    of cells that touch and do not share them."""
+    own, size = line[-1], 16.0
+    for found in line:
+        size = _font_px(found["font-size"][0], size) or size if "font-size" in found else size
+    borders, borders_source = own.get("border-collapse", ("", None))
+    spacing, spacing_source = own.get("border-spacing", ("", None))
+    borders, spaces = borders.lower(), [_px(space, size) for space in spacing.split()[:2]]
+    in_css = bool(spaces) and all(px is not None and px >= 0 for px in spaces)  # (browsers pass over any other)
+    for source, read in ((borders_source, borders == "separate"), (spacing_source, in_css or borders == "collapse")):
+        if source and read:
+            not_taken.pop(_what(source), None)
+    attribute = re.match(r"\s*(\d+)", table.attrs.get("cellspacing", ""))
+    said = in_css or attribute is not None or borders == "separate"
+    if borders == "collapse":
+        return 0
+    if made_up and not said:
+        return None
+    if in_css:
+        across, down, what = _half_up(spaces[0]), _half_up(spaces[-1]), _what(spacing_source)
+    else:
+        across = down = int(attribute[1]) if attribute else BROWSERS_SPACE
+        what = f"cellspacing={table.attrs.get('cellspacing')} on table"
+    why = [f"one space between cells here: the {across} px across, not the {down} px down"] if across != down else []
+    why += [f"at most {MOST_SPACE} px between cells here: {MOST_SPACE} px taken"] if across > MOST_SPACE else []
+    if _doubled(settings, across, down):
+        why.append("a browser draws the lines of cells that touch doubled; cells here share one line")
+    if why:
+        not_taken[what] = "; ".join(why)
+    px = min(across, MOST_SPACE)
+    if said and px:
+        settings["table"]["cell_space"] = px
+        return None
+    return px
+
+
+def _doubled(settings: dict, across: int, down: int) -> bool:
+    """Whether two cells of the header or the body that touch, side by side or one under the other, both have a line
+    there."""
+    def line(scope: str, side: str) -> bool:
+        found = settings[scope].get(f"border_{side}") or "none"
+        return found != "none" and found[0] > 0
+
+    sides = [(scope, "right", scope, "left") for scope in ("header", "body")] if across == 0 else []
+    sides += [(scope, "bottom", "body", "top") for scope in ("header", "body")] if down == 0 else []
+    return any(line(one, side) and line(other, facing) for one, side, other, facing in sides)
 
 
 def _what(source: tuple) -> str:
@@ -1224,11 +1315,34 @@ def _cleaned(not_taken: dict) -> dict:
 
 
 _SCOPE_NAMES = {"table": "whole table", "header": "header row", "body": "body", "stripes": "stripes"}
+BROWSERS_PADDING = 1  # px in a table's cells when its page says nothing of it
+_BENEATH = "where the reference has none to take, this table has the {} of {} (change {} in {}, or each side in More…)"
+
+
+def _beneath(settings: dict, look: dict) -> dict:
+    """{what: why} for Not taken: the lines, and a padding over a browser's, that a table with the imported `settings`
+    has on a side they do not set, so from the Table look in Settings `look` or from Taskloom's own look."""
+    lines = padded = False
+    for scope in ("header", "body"):
+        layers = [found.get(part, {}) for found in (TABLE_LOOK, look, settings) for part in ("table", scope)]
+        whole = {key: value for layer in layers for key, value in layer.items()}
+        css = _css(layers, _drawn({**whole, "cell_space": 0}, True, True, True, True))
+        taken = {**layers[-2], **layers[-1]}
+        lines |= any(not css[f"border-{side}"].startswith(("none", "0px")) for side in SIDES
+                     if "border" not in taken and f"border_{side}" not in taken)
+        padded |= any(whole[f"padding_{side}"] > BROWSERS_PADDING for side in SIDES if f"padding_{side}" not in taken)
+
+    def whose(prop: str) -> str:
+        there = any(key.startswith(prop) for found in look.values() for key in found)
+        return "the Table look in Settings" if there else "Taskloom's own look"
+
+    said = {"borders": _BENEATH.format("lines", whose("border"), "them", "Borders")} if lines else {}
+    return said | ({"padding": _BENEATH.format("padding", whose("padding"), "it", "Padding")} if padded else {})
 
 
 def _said(key: str, value) -> str:
-    """A setting in words: "bold", "padding top 8 px", "border 1 px solid #000000", "fill #f2f2f2"."""
-    name = key.replace("_", " ")
+    """A setting in words: "bold", "padding top 8 px", "border 1 px solid #000000", "space between cells 4 px"."""
+    name = "space between cells" if key == "cell_space" else key.replace("_", " ")  # (as Table settings says it)
     if isinstance(value, bool):
         return name if value else f"not {name}"
     if isinstance(value, dict):

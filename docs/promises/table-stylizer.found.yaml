@@ -262,6 +262,53 @@ found:
     found_by: "the integrator (while explaining _past_rows 34)"
     fixed_in: b67fa82 (its tests, failing before it, in c0471db)
     guarded_by: tests/test_look_import_reading.py::test_a_cell_with_no_row_is_read_in_the_row_a_browser_implies
+  - what: >-
+      Red in every list of colours was a pale pink (#ffc7ce), and Green and Amber as pale (TS-18). It has been so
+      since the form was first written (61d9fac), with Excel's soft fills under plain names; that a name must be what
+      the colour looks like was not thought of then. Now the plain names are the full colours, and the soft fills are
+      Light red, Light amber and Light green; the colours in saved flows are the same.
+    found_by: the maintainer
+    fixed_in: a6e3fc5 (its tests, failing before it, in e5ba632)
+    guarded_by: tests/test_table_stylizer_fixes.py::test_every_colour_offered_by_name_is_that_colour_wherever_colours_are_offered
+  - what: >-
+      More… of a column, pressed under the list of columns, opened its options under the style bar, above Table
+      settings, out of sight (TS-19). 8d1e95a moved it there before the block's first release, when the style bar
+      came, so no release had it by the list.
+    found_by: the maintainer
+    fixed_in: a6e3fc5 (its tests, failing before it, in e5ba632)
+    guarded_by: tests/test_table_stylizer_fixes.py::test_a_columns_more_opens_right_under_the_list_of_columns_for_the_first_the_last_and_the_next_one
+  - what: >-
+      A column kept on one line could still be broken in Outlook, at a hyphen, its header too, when its Width was less
+      than its text (TS-20): only the spaces were unbreakable. nowrap, which classic Outlook reads, was never written.
+      Now each of the column's cells has it.
+    found_by: the maintainer
+    fixed_in: a6e3fc5 (its tests, failing before it, in e5ba632)
+    guarded_by: tests/test_table_stylizer_spacing.py::test_a_column_kept_on_one_line_says_so_to_outlook_in_its_header_and_every_cell
+  - what: >-
+      A reference whose cells stand apart was imported with its cells touching, the space listed under Not taken; one
+      that says nothing of it, which a browser draws 2 px apart, with no line about it (TS-21, TS-22). Cells apart
+      were never supported: the block wrote its table with none from the start (e717a93), and so the import took none
+      (017ac0a). Now Space between cells is a setting, the import takes it, and what it cannot take is listed with
+      why.
+    found_by: the maintainer
+    fixed_in: a6e3fc5 (its tests, failing before it, in e5ba632)
+    guarded_by: tests/test_table_stylizer_import_spacing.py::test_the_space_between_a_references_cells_is_taken_and_said
+  - what: >-
+      Table settings showed the padding of the left as every side's, also when an import or the flow file had set the
+      sides apart (TS-23), so a table with 6 px above and 10 px beside its text read 10 px, every side.
+    found_by: tracing the maintainer's report of the space inside the cells
+    fixed_in: a6e3fc5 (its tests, failing before it, in e5ba632)
+    guarded_by: tests/test_table_stylizer_fixes.py::test_table_settings_shows_one_padding_only_when_the_four_sides_have_it
+  - what: >-
+      A reference with border="0" on its table, or border: none there, was imported with the lines of the Table look in
+      Settings or of Taskloom's own look, and nothing said so; nor did it where a reference says nothing of its
+      borders, or of its padding, and the table kept Settings' or Taskloom's (TS-22). It has been so since the import
+      was first written (017ac0a), which read the table's cellpadding but not its border, and listed only what a
+      reference says. Now a reference that says it has no borders gives Borders: None, whatever Settings sets, and what
+      the table has of either where the reference has none is one line under Not taken.
+    found_by: tracing the space between cells that Settings sets over a reference whose cells touch
+    fixed_in: e79898e (its tests, failing before it, in 71a4d09)
+    guarded_by: tests/test_table_stylizer_import_spacing.py::test_a_reference_that_says_it_has_no_borders_gives_none_whatever_settings_sets
 lighter:
   - "Nobody opens real Outlook before the release: what the email shows there rests on caniemail's published tables for classic Outlook and Outlook.com, and dashed, dotted and double borders have no entry there."
   - "The sample is read as pixels, offscreen, as Qt draws it on the test's system; what it cannot show (mso-line-height-rule, the tr, th and td tags, cellpadding) is checked in the HTML only."
@@ -269,3 +316,4 @@ lighter:
   - "Validate is tried with each value on its lists and some values off them; no check tries every value a flow file could hold."
   - "The import (TS-12) is tried on references made up for the tests: pages, stylesheets, .eml files and .msg files whose RTF tests/table_stylizer_msg.py writes; no email saved by real Outlook is read."
   - "Send to server… (TS-17) is tried against the tests' own SSH servers on this computer (tests/sshserver.py) running this Taskloom, never a real server."
+  - "nowrap and cellspacing (TS-20, TS-21) are read in the email's HTML: caniemail has no entry for either, and nobody opens real Outlook before the release."

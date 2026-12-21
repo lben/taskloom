@@ -49,6 +49,7 @@ from tests.test_table_stylizer_totals import (DAY, EDITOR_CODE, NOTHING, TOTALS,
                                               bar_list, formats, in_form, offered, totals_now, type_in)
 from tests.test_table_stylizer_import import (IMPORT_WAIT, Importing, data_table, import_button,  # noqa: E402
                                               not_taken, open_flow, page, reference)
+from tests.test_table_stylizer_import_spacing import OWN_LINES, OWN_PADDING  # noqa: E402
 
 assert look_as_found  # (a fixture these tests use)
 
@@ -73,8 +74,10 @@ BODY = {"color": "#7f0000", "fill": "#fff2cc"}
 ONE_ROW = "the table has one body row: stripes fill the second, fourth… rows"
 NO_ROWS = "the table has no body rows"
 SHORT = {  # id: (the body's rows, the reference's name, its Not taken list)
-    "one-body-row": ("<tr><td>Ingest</td><td>1,240</td></tr>\n", "one-row.html", [("stripes", ONE_ROW)]),
-    "no-body-rows": ("", "no-rows.html", [("body", NO_ROWS), ("stripes", NO_ROWS)]),
+    "one-body-row": ("<tr><td>Ingest</td><td>1,240</td></tr>\n", "one-row.html",
+                     [("stripes", ONE_ROW), OWN_LINES, OWN_PADDING]),
+    "no-body-rows": ("", "no-rows.html",
+                     [("body", NO_ROWS), ("stripes", NO_ROWS), OWN_LINES, OWN_PADDING]),
 }
 
 
@@ -444,7 +447,7 @@ def test_what_an_import_took_wraps_in_properties_each_line_starting_under_its_ti
         at, labels = win.properties.widget(), [w for w in win.properties.findChildren(QLabel) if visible(w)]
         title = one([w for w in labels if plain(w).startswith(f"Imported the look of {one_table.name}")], QLabel)
         lines = [w for w in labels if plain(w).startswith(("Taken: ", "Not taken:", "• ")) or w.text() == FLOW_UNDO]
-        assert len(lines) == 4, [plain(w) for w in lines]
+        assert len(lines) == 6, [plain(w) for w in lines]
         left = title.mapTo(at, QPoint(0, 0)).x()
         assert {plain(w): w.mapTo(at, QPoint(0, 0)).x() for w in lines} == {plain(w): left for w in lines}
     finally:

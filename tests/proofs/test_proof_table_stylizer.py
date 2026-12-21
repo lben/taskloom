@@ -316,7 +316,8 @@ def table_in(document) -> QTextTable:
 
 def shown_cells(document) -> dict:
     """What a page shows of the Stylizer's table, cell by cell: text, fill, text colour, font, size, bold, italic,
-    line, letter spacing, line height, alignment, padding and borders; and its columns' and its own width and place."""
+    line, letter spacing, line height, alignment, padding and borders; and its columns' and its own width, its place and
+    the space between its cells."""
     table = table_in(document)
     cells = {}
     for r in range(table.rows()):
@@ -341,7 +342,7 @@ def shown_cells(document) -> dict:
     look = table.format()
     widths = [(w.type(), w.rawValue()) for w in look.columnWidthConstraints()]
     return {"cells": cells, "columns": widths, "table": (look.width().type(), look.width().rawValue(),
-                                                         look.alignment())}
+                                                         look.alignment(), look.cellSpacing())}
 
 
 def differences(sample_shows: dict, email_shows: dict) -> list[str]:
@@ -722,7 +723,8 @@ def test_one_table_using_every_look_setting_in_the_sample_and_the_email(proof, s
            "settings, so you can see what your own email programs show. With the one it lacks, a top border, "
            "added here by clicks, the table uses every look setting the block has.")
     p.idea("The sample in Properties and the email agree, cell by cell: the same text, fill, text colour, font, size, "
-           "bold, italic, line, letter spacing, line height, alignment, padding and borders, and the same widths.")
+           "bold, italic, line, letter spacing, line height, alignment, padding and borders, and the same widths and "
+           "space between cells.")
     p.why_simplest("The sample is the email's own page, made by the same code from the same settings, and drawn by "
                    "Qt's own HTML view: there is no second way of drawing the table to keep in step.")
     p.alternative("Check each setting only in tests, with no picture",
@@ -793,7 +795,8 @@ def test_one_table_using_every_look_setting_in_the_sample_and_the_email(proof, s
     for line in found[:10]:
         p.note(f"Sample / email: {line}")
     p.check("The sample and the email show the same table, cell by cell: text, fill, text colour, font, size, bold, "
-            "italic, line, letter spacing, line height, alignment, padding, borders, and the widths", not found)
+            "italic, line, letter spacing, line height, alignment, padding, borders, the widths and the space between "
+            "cells", not found)
     p.check("The email shows team, day, success, cost and note, in that order (id is hidden), and the first 3 of 4 "
             "rows with the note Showing 3 of 4 rows",
             [name.lower() for name in styled.names] == ["team", "day", "success", "cost", "note"]
