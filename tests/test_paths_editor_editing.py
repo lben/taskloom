@@ -2147,7 +2147,8 @@ def test_a_block_whose_type_is_not_installed_keeps_its_settings_when_the_flow_is
     data = saved(flow)
     assert data["blocks"]["export"] == {"type": "team.custom_export", "version": 3,
                                         "config": {"target": "x", "rows": [1, 2]},
-                                        "retry": {"policy": "fixed", "max_attempts": 2}, "ui": {"x": 0, "y": 100}}
+                                        "retry": {"policy": "fixed", "max_attempts": 2}, "ui": {"x": 0, "y": 100},
+                                        "id": "theirs"}  # (its old name: it keeps its earlier results)
     assert data["edges"] == ["export.result -> python.input"]
     clean(win)
 

@@ -10,6 +10,7 @@ import os
 import random
 import re
 import sys
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -36,10 +37,12 @@ OVERLAP_POLICIES = ("skip", "queue", "allow")
 # ui: where the canvas draws it (a Loop's or a Session's box: also its width and height, once you resized it);
 # inputs: its typed values, by the input each is for: {input: {type: one of params.TYPES, value: ...}}, each standing in
 # for a line into that input (engine._typed); safe_to_repeat: true when doing its work twice does no harm, so a try that
-# may already have done it is tried again like one that did nothing (left out when false).
-BLOCK_KEYS = {"type", "version", "config", "retry", "timeout", "ui", "inside", "inputs", "safe_to_repeat"}
+# may already have done it is tried again like one that did nothing (left out when false);
+# id: what its results are kept by (result_ids), written only for a block added, pasted or renamed in the editor.
+BLOCK_KEYS = {"type", "version", "config", "retry", "timeout", "ui", "inside", "inputs", "safe_to_repeat", "id"}
 ERROR_PORT = "error"
 _EDGE = re.compile(r"^\s*(\w+)\.(\w+)\s*->\s*(\w+)\.(\w+)\s*$")
+_ID = re.compile(r"[\w-]+")
 # Said after a problem only blocks that do not take part have: in a run, and in the flow as a whole (they take part in
 # no run).
 NOT_IN_RUN = "not taking part in this run"
@@ -87,6 +90,32 @@ def blocks_about(problem: str) -> set[str]:
     """The blocks a problem of a flow is about, by its words; none: it is about the whole flow."""
     found = _ABOUT.match(problem)
     return {name for names in found.groups() if names for name in re.split(", | and ", names)} if found else set()
+
+
+def new_id() -> str:
+    """The id of a new block (result_ids): never one that a block had before, nor a name that a block can have."""
+    return f"b-{uuid.uuid4().hex[:12]}"
+
+
+def _own_id(spec) -> str | None:
+    """The id written in a block's part of the flow file, if it is one."""
+    own = spec.get("id") if isinstance(spec, dict) else None
+    return own if isinstance(own, str) and _ID.fullmatch(own) else None
+
+
+def result_ids(blocks: dict) -> dict[str, str]:
+    """What the results of each block are kept by, for the blocks as the flow file has them: {name: id}. The id its
+    `id` line says; without one, its name. Results so follow a renamed block, and a new block has none, whatever its
+    name. Of two blocks with one id (e.g. a copy, made by hand, of a block's part of the file), the first keeps it and
+    the second is new: it gets one made of the id and its name, which the editor's next save writes."""
+    ids, taken = {}, set()
+    for block, spec in blocks.items():
+        own = _own_id(spec) or str(block)
+        while own in taken:
+            own = f"{own}-{block}"
+        ids[block] = own
+        taken.add(own)
+    return ids
 
 
 @dataclass
@@ -152,6 +181,10 @@ class BlockSpec:
     session: str | None = None  # the Session it is inside (also through a Loop inside it), see flow_from_data
     inputs: dict = field(default_factory=dict)  # its typed values: {input: {"type": ..., "value": ...}}
     safe_to_repeat: bool = False  # a try that may already have done its work is tried again all the same
+    kept_by: str = ""  # the id its results are kept by (result_ids)
+
+    def __post_init__(self):
+        self.kept_by = self.kept_by or self.id
 
 
 @dataclass
@@ -180,6 +213,10 @@ class Flow:
     version: str | None = None  # the Git blob id of the bytes it was loaded from (load_flow)
     sessions: dict = field(default_factory=dict)  # each Session: the Loop it is inside (None: in none)
     local_blocks: dict = field(default_factory=dict)  # its Local blocks' definitions, by name (registry.for_flow)
+
+    def result_ids(self) -> dict[str, str]:
+        """Each block's id its results are kept by, by its name (see result_ids)."""
+        return {block: spec.kept_by for block, spec in self.blocks.items()}
 
 
 class _FlowLoader(yaml.SafeLoader):
@@ -282,8 +319,9 @@ def flow_from_data(data, path: Path) -> Flow:
         else:
             flow_params[name] = spec
 
-    blocks = {}
-    for block_id, spec in _mapping(data.get("blocks"), "blocks", errors).items():
+    blocks, listed = {}, _mapping(data.get("blocks"), "blocks", errors)
+    ids = result_ids(listed)
+    for block_id, spec in listed.items():
         where = f"blocks.{block_id}"
         if not IDENTIFIER.match(str(block_id)) or block_id == ERROR_PORT:
             errors.append(f"{where}: not a valid block id")
@@ -295,6 +333,9 @@ def flow_from_data(data, path: Path) -> Flow:
         if spec.get("version") is not None and not isinstance(spec["version"], int):
             errors.append(f"{where}: version must be a whole number, got {spec['version']!r}")
             continue
+        if "id" in spec and _own_id(spec) is None:
+            errors.append(f"{where}: id must be text of letters, digits, _ and - (e.g. id: b-3f9a2c1b), got "
+                          f"{spec['id']!r}; or delete the line, and its results are kept by its name")
         inside = spec.get("inside")
         if inside is not None and not (isinstance(inside, str) and IDENTIFIER.match(inside)):
             errors.append(f"{where}: inside must be the name of the Loop or Session it is inside, got {inside!r}")
@@ -310,7 +351,7 @@ def flow_from_data(data, path: Path) -> Flow:
                 retry=Retry.parse(spec.get("retry")),
                 timeout=parse_duration(spec["timeout"]) if spec.get("timeout") is not None else None,
                 ui=dict(_mapping(spec.get("ui"), f"{where}.ui", errors)), inside=inside, inputs=dict(typed),
-                safe_to_repeat=_true_or_false(spec.get("safe_to_repeat", False)),
+                safe_to_repeat=_true_or_false(spec.get("safe_to_repeat", False)), kept_by=ids[block_id],
             )
         except (ValueError, TypeError) as e:
             errors.append(f"{where}: {e}")
@@ -383,7 +424,9 @@ def schedules_of(data: dict) -> tuple[list[Trigger], list[str]]:
         except ValueError as e:
             errors.append(f"triggers[{i}]: {e}")
     blocks = data.get("blocks")
-    for block_id, spec in (blocks.items() if isinstance(blocks, dict) else ()):  # else: flow_from_data says so
+    blocks = blocks if isinstance(blocks, dict) else {}  # (flow_from_data says so)
+    ids = result_ids(blocks)
+    for block_id, spec in blocks.items():
         if not isinstance(spec, dict) or spec.get("type") != "trigger.schedule":
             continue
         config = spec.get("config") or {}
@@ -395,7 +438,7 @@ def schedules_of(data: dict) -> tuple[list[Trigger], list[str]]:
                           "every (e.g. 5 minutes) or at (e.g. 2026-10-08 15:30)")
             continue
         try:
-            triggers.append(Trigger({"schedule": timing}, block=block_id))
+            triggers.append(Trigger({"schedule": timing}, block=block_id, kept_by=ids[block_id]))
         except ValueError as e:  # e.g. what is wrong with its cron line
             errors.append(f"blocks.{block_id}: {e}")
     return triggers, errors

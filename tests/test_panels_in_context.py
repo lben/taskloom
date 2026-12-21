@@ -556,6 +556,29 @@ def test_a_new_run_takes_the_output_of_the_run_before_out_of_the_preview(win, qt
 
 
 @pytest.mark.invariant("CX-4")
+def test_a_new_run_empties_the_preview_of_a_block_that_takes_no_part_in_it_too(win, qtbot, tmp_path):
+    """Two start blocks, each with a block of its own. Data preview shows what `first` gave, and you run the other
+    line: from then on the preview shows nothing of the run before, also when the new run has ended. Select `second`,
+    then `first`: each shows its own latest output."""
+    flow = write_blocks(tmp_path / "two_lines.yaml", placed({
+        "north": MANUAL, "first": gives("first gave"), "south": MANUAL, "second": gives("second gave")}),
+        ["north.start -> first.after", "south.start -> second.after"])
+    tab = win.open_flow(flow)
+    start_from(win, tab, "north")
+    wait_runs(qtbot, tab, 1)
+    select(win, qtbot, tab, "first")
+    assert preview_data(win) == "first gave"
+    start_from(win, tab, "south")
+    assert eventually(qtbot, lambda: nothing_in_the_preview(win) == "", timeout=6_000), nothing_in_the_preview(win)
+    wait_runs(qtbot, tab, 2)
+    assert tab.scene.selected_block_ids() == ["first"] and nothing_in_the_preview(win) == ""
+
+    for block in ("second", "first"):
+        select(win, qtbot, tab, block)
+        assert preview_data(win) == f"{block} gave"
+
+
+@pytest.mark.invariant("CX-4")
 def test_when_the_last_flow_is_closed_every_panel_is_empty(win, qtbot, tmp_path, monkeypatch):
     """Two flows with a parameter and a description have run. You close one: the panels show the other. You close that
     one: nothing in the window tells of either any more, and Run history lists no run."""

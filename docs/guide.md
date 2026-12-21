@@ -224,9 +224,14 @@ taskloom editor examples/daily-sales-report.yaml
   characters is shown as lines of 2,000, Find still finds a word across such a break and
   Copy gives the line back as one; a table
   inside a dict or list also on its own, by where it is, e.g. `output.combined`; for a block
-  that failed, its whole error, in a box that scrolls, to select and copy), and
+  that failed, its whole error, in a box that scrolls, to select and copy). It is empty with
+  no block or several selected, and from the start of a new run until the selected block has
+  a new output, or you select a block again. And
   **Run history** lists every run of the flow as its own row, newest first, whoever started
-  it (Run now, the scheduler service, a terminal): a run started while the flow is open
+  it (Run now, the scheduler service, a terminal). With a block selected, it lists the runs
+  that block took part in, with the block's own **Status**, **Duration**, **Tries** and
+  **Error** (a skipped block has no duration and no tries); **Show all**, or a click on an
+  empty spot of the canvas, lists the flow's runs again. A run started while the flow is open
   comes in as it goes, also while an older run is shown or one of yours is going. The run you
   select (click its row) stays selected as runs come in and finish (with Ctrl+F open, the
   current match stays on its run and the count follows), and the list stays where
@@ -256,9 +261,9 @@ taskloom editor examples/daily-sales-report.yaml
   long value its first 4,000 characters, then `… (4,830,112 characters)`; all of it is in
   Data preview);
   its bottom right says when that result was made, the time the block finished in its run (e.g.
-  `results from 2026-10-31 14:03:22`; none while the block runs). The canvas follows the runs of the flow, including scheduled ones: each block
-  shows its result from the latest run it took part in, and a run that starts clears only
-  its own blocks. Opening an older run from Run history shows only that run (the blocks not
+  `results from 2026-10-31 14:03:22`; none while the block runs). The canvas follows the runs
+  of the flow, including scheduled ones: each block shows its result from the latest run it
+  took part in, and a run that starts clears only its own blocks. Opening an older run from Run history shows only that run (the blocks not
   in it show nothing) until you start a run or open the newest one. A flow you open starts
   with no run's marks on the canvas; its latest run is in the Log.
 - **The Log** shows the lines of the block you select, and only that block's: what it
@@ -279,6 +284,14 @@ taskloom editor examples/daily-sales-report.yaml
   the block ended and its result or error. Select a row to see the values the block's
   outputs held in that run; **Show this run** (or double-click the row) puts that run on the
   canvas.
+- **A new block is new, a renamed one is the same block:** a block you add or paste has no
+  results, Log lines or runs, also when an earlier block of the flow had its name. A block you
+  rename keeps its own. For this, a block you add, paste or rename has an `id` line in the flow
+  file (a renamed one: the name it had, e.g. `id: load_sales`); a block without one goes by its
+  name. **Save as…** takes the ids into the copy, and the runs stay with the file they ran
+  from. If you copy a block's part of the file by hand, with its `id`, the first of the two
+  keeps the results; the second is new, and gets an `id` of its own when you save the flow in
+  the editor.
 - **Text on the canvas:** drag **Text** (under **Notes** in the blocks tree) onto the
   canvas, or right-click an empty spot → **Add text here**, for titles and remarks.
   Double-click it to write in it. When it is selected, drag the square past its corner to
@@ -1925,8 +1938,9 @@ rereads changed flow files, so a schedule applies within a second of saving it, 
 restarting the service.
 
 A new or changed schedule, or one turned back on (Active ticked again, the flow scheduled
-again), starts afresh: its times before then neither run nor count as missed. One on the
-clock starts when you save it, also while the service is off: its times after you save it
+again), starts afresh: its times before then neither run nor count as missed. A Schedule block
+you rename is not a new one: it goes on from its last time, and its waiting runs still run.
+One on the clock starts when you save it, also while the service is off: its times after you save it
 that come while the service is off are missed times when the service is back, and follow
 `misfire` like any others. An **Every N** schedule counts from when the service first sees it,
 so it has no missed times before then. Saving a flow with a schedule off makes the service

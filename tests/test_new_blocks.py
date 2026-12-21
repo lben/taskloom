@@ -26,7 +26,7 @@ from tests.test_lines import menu_action, start_from, wait_runs  # noqa: E402
 from tests.test_log_in_context import messages, run_now  # noqa: E402
 from tests.test_panels_in_context import (canvas_texts, places, preview_data, runs_listed, select_several,  # noqa: E402
                                           texts)
-from tests.test_paths_editor_editing import clean, field, menu, type_in  # noqa: E402
+from tests.test_paths_editor_editing import clean, field, menu, save_as, type_in  # noqa: E402
 from tests.test_paths_editor_running import MANUAL, open_the_editor, run_elsewhere, write_blocks  # noqa: E402
 from tests.test_rerun_carries_on import RUN_ONLY  # noqa: E402
 from tests.test_scheduler_held_times import check, clock  # noqa: E402
@@ -199,15 +199,40 @@ def test_only_a_block_that_is_added_or_renamed_gets_a_line_in_the_file(win, qtbo
 
 
 @pytest.mark.invariant("NB-3")
+def test_save_as_takes_the_ids_along_and_leaves_the_runs_with_the_file_they_ran_from(win, qtbot, tmp_path, monkeypatch):
+    """You rename a block, paste another, run the flow and choose File → Save as…: the copy has the ids of the
+    original. Opened again, the copy's blocks show nothing until it runs, and then that run only. The original file is
+    as it was, and its blocks have their results."""
+    flow, copy = flow_of(tmp_path / "original.yaml", "load", "clean"), tmp_path / "copy.yaml"
+    tab = win.open_flow(flow)
+    rename(win, tab, "clean", "tidy")
+    pasted = copy_and_paste(win, tab, "load")
+    run = run_now(win, qtbot, tab)
+    assert shows(win, tab, "tidy") == ran(run, text="clean")
+    original = flow.read_bytes()
+    save_as(monkeypatch, copy)
+    menu(win, "Save as…").trigger()
+
+    assert ids(copy) == ids(flow) and set(ids(copy)) == {"tidy", pasted}
+    assert flow.read_bytes() == original
+    tab = opened_again(win, tab, copy)
+    assert {block: shows(win, tab, block) for block in ("load", "tidy")} == {"load": NOTHING, "tidy": NOTHING}
+    again = run_now(win, qtbot, tab)
+    assert shows(win, tab, "tidy") == ran(again, text="clean")
+    win.close_tab(tab)
+    tab = with_run(win, win.open_flow(flow), run)
+    assert shows(win, tab, "tidy") == ran(run, text="clean")
+
+
+@pytest.mark.invariant("NB-3")
 def test_no_message_panel_or_name_shows_a_blocks_id(env, win, qtbot, tmp_path):
-    """A new block with a mistake in a setting runs in the editor and in a terminal, and `taskloom validate` checks its
-    flow: its id is in the file and in nothing you read, neither in the window with the block selected, nor in what the
-    commands print, nor in the run history's messages."""
+    """A new block fails in the editor and in a terminal; then it gets a mistake in a setting, and Validate and
+    `taskloom validate` check its flow: its id is in the file and in nothing you read, neither in the window with the
+    block selected, nor in Validate's message box, nor in what the commands print, nor in the run history's messages."""
     flow = flow_of(tmp_path / "hidden.yaml", "load")
     tab = win.open_flow(flow)
     new = add(win, tab, "logic.python")
     tab.doc.set_block_values(new, {"code": "print('it speaks')\nraise ValueError('it broke')", **NO_ENVIRONMENT})
-    tab.doc.set_block_value(new, "colour", 3)
     tab.doc.connect("manual", "start", new, "after")
     assert win.save(tab)
     assert set(ids(flow)) == {new}, "the added block has no id in the file"
@@ -217,15 +242,21 @@ def test_no_message_panel_or_name_shows_a_blocks_id(env, win, qtbot, tmp_path):
     wait_runs(qtbot, tab, 1)
 
     read = {}
+    for command in ("run", "validate"):
+        if command == "validate":
+            tab.doc.set_block_value(new, "colour", 3)  # (a flow with such a mistake does not start)
+            menu(win, "Validate").trigger()
+            read["Validate"] = str(win.message_boxes)
+            win.message_boxes.clear()
+        done = env.taskloom(command, flow)
+        read[f"taskloom {command}"] = done.stdout + done.stderr
     for selected in ((new,), ()):
         select_several(tab, *selected)
         read.update({f"{place} with {selected} selected": texts(widget) for place, widget in places(win).items()
                      if widget is not None})
         read[f"the canvas with {selected} selected"] = canvas_texts(tab)
-    for command in ("validate", "run"):
-        done = env.taskloom(command, flow)
-        read[f"taskloom {command}"] = done.stdout + done.stderr
-    assert "it broke" in read["taskloom run"] and new in read["taskloom validate"], read["taskloom validate"]
+    assert "it broke" in read["taskloom run"], read["taskloom run"]
+    assert all(f"{new}: unknown setting" in read[place] for place in ("Validate", "taskloom validate")), read
     for sql in ("SELECT message FROM logs", "SELECT error FROM blocks", "SELECT summary FROM blocks",
                 "SELECT started_by FROM runs"):
         read[sql] = "\n".join(str(value) for (value,) in env.query(sql))
@@ -555,5 +586,7 @@ def test_after_an_earlier_block_is_renamed_a_later_one_runs_again_with_its_input
     again = wait_runs(qtbot, tab, count)
 
     assert again is not None and tab.runs[-1].status == "success", messages(win)
-    assert shows(win, tab, "clean") == Shown("success", [], "load gave, cleaned", [again, first])
+    its = shows(win, tab, "clean")
+    assert its == Shown("success", its.log, "load gave, cleaned", [again, first])
+    assert len(its.log) == 1 and f"with the inputs it got in run #{first} " in its.log[0], its.log
     assert shows(win, tab, "load_sales") == ran(first, text="load")._replace(log=shows(win, tab, "load_sales").log)

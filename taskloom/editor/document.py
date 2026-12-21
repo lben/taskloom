@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import copy
-import datetime as dt
 import re
+from collections.abc import MutableMapping
+from dataclasses import dataclass
 from pathlib import Path
 
 import yaml
@@ -13,11 +14,43 @@ from PySide6.QtCore import QObject, Signal
 from ..block import IDENTIFIER
 from ..blocks.logic import PythonCode
 from ..engine import lines as start_lines
-from ..flow import (_EDGE, ONE_AFTER_ANOTHER, FlowError, flow_from_data, keep_source_names, lines_run, per_line,
-                    read_flow_file, splitter_lines)
+from ..flow import (_EDGE, ONE_AFTER_ANOTHER, FlowError, flow_from_data, keep_source_names, lines_run, new_id,
+                    per_line, read_flow_file, result_ids, splitter_lines)
 from ..registry import LOCAL, for_flow
 
 UNDO_LIMIT = 200
+
+
+@dataclass(frozen=True)
+class ById:
+    """A block by the id its results are kept by, in place of its name: one a run speaks of that is not in the flow
+    now. What is kept of it (ByBlock) shows again if Undo brings the block back."""
+    kept_by: str
+
+
+class ByBlock(MutableMapping):
+    """What is kept of each block (e.g. its result), found by the name it has now (or ById): a renamed block keeps it,
+    and a new block that takes another's name has none of it."""
+
+    def __init__(self, doc: "FlowDocument", kept: dict | None = None):
+        self.doc = doc
+        self._kept = {doc.kept_by(block): value for block, value in (kept or {}).items()}
+
+    def __getitem__(self, block):
+        return self._kept[self.doc.kept_by(block)]
+
+    def __setitem__(self, block, value):
+        self._kept[self.doc.kept_by(block)] = value
+
+    def __delitem__(self, block):
+        del self._kept[self.doc.kept_by(block)]
+
+    def __iter__(self):
+        now = {kept_by: block for block, kept_by in self.doc.result_ids().items()}
+        return iter([now.get(kept_by) or ById(kept_by) for kept_by in self._kept])
+
+    def __len__(self):
+        return len(self._kept)
 
 
 DEFAULT_NAME = "untitled"  # a new flow's, until it is saved as a file
@@ -71,7 +104,6 @@ class FlowDocument(QObject):
         self.path = path
         self.dirty = False
         self.renamed: dict[str, str] = {}  # old block name -> new, until the canvas has followed it
-        self._renames: list[tuple[str, str, str]] = []  # (when, old name, new name) of each, also by Undo and Redo
         # The blocks folder's block types (registry.discover), once a tab shows the flow: then `registry` holds them and
         # the flow's own Local blocks, and connecting, removing, renaming and pasting also keep the names a block gives
         # what is connected into it (fields.SourceNames) in step, in the same step.
@@ -85,6 +117,11 @@ class FlowDocument(QObject):
         """`params:`, `blocks:` or `edges:` with nothing after it (YAML reads None): none, as the runner reads it."""
         for key, empty in (("params", {}), ("blocks", {}), ("edges", [])):
             self.data[key] = self.data.get(key) or empty
+        # Of blocks with one id in the file (written by hand), all but the first get their own (see result_ids): saved
+        # with the next change.
+        for block, kept_by in result_ids(self.blocks).items():
+            if self.kept_by(block) != kept_by:
+                self.blocks[block]["id"] = kept_by
 
     def _place_unpositioned(self):
         """Give blocks without a saved position one, in columns by how far along the flow they are."""
@@ -156,34 +193,34 @@ class FlowDocument(QObject):
         if self._undo:
             self._redo.append(self.data)
             self.data = self._undo.pop()
-            self._note_renames(self._redo[-1]["blocks"])
             self._done()
 
     def redo(self):
         if self._redo:
             self._undo.append(self.data)
             self.data = self._redo.pop()
-            self._note_renames(self._undo[-1]["blocks"])
             self._done()
-
-    def _note_renames(self, before: dict):
-        """After a step that may have renamed a block (another name in the same place): when, for name_now."""
-        now = dt.datetime.now().isoformat()
-        self._renames += [(now, old, new) for old, new in _port_changes(list(before), list(self.blocks))[0].items()]
-
-    def name_now(self, block: str, when: str) -> str:
-        """The name today of the block that was called `block` at the moment `when` (since the flow was opened). A name
-        no block has any more is also followed later: a run still going, or of the flow as it was saved, says it."""
-        for renamed, old, new in self._renames:
-            if block == old and (when <= renamed or old not in self.blocks):
-                block = new
-        return block
 
     # --- reading -----------------------------------------------------------------
 
     @property
     def blocks(self) -> dict:
         return self.data["blocks"]
+
+    def kept_by(self, block: str | ById) -> str:
+        """The id the block's results are kept by: its `id` line, or its name (flow.result_ids)."""
+        if isinstance(block, ById):
+            return block.kept_by
+        own = (self.blocks.get(block) or {}).get("id")
+        return own if isinstance(own, str) else block
+
+    def result_ids(self) -> dict[str, str]:
+        """Each block's id its results are kept by, by its name now."""
+        return {block: self.kept_by(block) for block in self.blocks}
+
+    def block_kept_by(self, kept_by: str) -> str | ById:
+        """The block whose results are kept by the id `kept_by`, by its name now."""
+        return next((block for block, own in self.result_ids().items() if own == kept_by), None) or ById(kept_by)
 
     def edges(self) -> list[tuple[str, str, str, str]]:
         return [e for e in (parse_edge(t) for t in self.data["edges"]) if e]
@@ -383,7 +420,7 @@ class FlowDocument(QObject):
         self._change()
         block_id = self.new_block_id(type_id)
         self.blocks[block_id] = {"type": type_id, "config": dict(config or {}), "ui": {"x": round(x), "y": round(y)},
-                                 **({"inside": inside} if inside else {})}
+                                 **({"inside": inside} if inside else {}), "id": new_id()}
         self._done()
         return block_id
 
@@ -403,13 +440,14 @@ class FlowDocument(QObject):
             spec = copy.deepcopy(spec)
             if str(spec.get("type")).startswith(LOCAL) and spec["type"][len(LOCAL):] in kept_as:
                 spec["type"] = f"{LOCAL}{kept_as[spec['type'][len(LOCAL):]]}"
-            new_id = self.new_block_id(old_id)
+            spec["id"] = new_id()  # (a new block: nothing of the copied one's runs)
+            copy_id = self.new_block_id(old_id)
             ui = spec.setdefault("ui", {})
             ui["x"], ui["y"] = round(ui.get("x", 0) + dx), round(ui.get("y", 0) + dy)
-            self.blocks[new_id] = spec
-            renamed[old_id] = new_id
-        for new_id in renamed.values():
-            spec = self.blocks[new_id]
+            self.blocks[copy_id] = spec
+            renamed[old_id] = copy_id
+        for copy_id in renamed.values():
+            spec = self.blocks[copy_id]
             if "inside" in spec:
                 if spec["inside"] in renamed:
                     spec["inside"] = renamed[spec["inside"]]
@@ -520,7 +558,7 @@ class FlowDocument(QObject):
         moved = {f"{old}.{port}": f"{new}.{port}" for src, port, _, _ in self.edges() if src == old}
         self.renamed[old] = new  # (the canvas keeps it selected under its new name)
         self.data["blocks"] = {(new if k == old else k): v for k, v in self.blocks.items()}
-        self._note_renames(self._undo[-1]["blocks"])
+        self.blocks[new].setdefault("id", old)  # (its results are found by it: see result_ids)
         for spec in self.blocks.values():  # (a Loop: the blocks inside it are inside it under its new name)
             if spec.get("inside") == old:
                 spec["inside"] = new

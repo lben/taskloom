@@ -16,7 +16,17 @@
   revisit_if: flows whose runs write several MB each are usual, and people look for them with Earlier runs too.
 - chosen: Clear log remembers when you pressed it, for as long as the flow is open; nothing said until then comes back into the Log, with Earlier runs too neither. A run you open from Run history shows whole, as you asked for that run.
   revisit_if: people clear the Log by mistake and want it back without opening the flow again.
-- chosen: A renamed block keeps its lines by the names the flow's document remembers since it was opened (its own renames, Undo and Redo), not in Run history.
-  revisit_if: blocks get an id of their own (NB-3), which then says it also after the flow was closed.
+- chosen: "A block's results are kept by an id, its `id` line in the flow file, in place of its name: the Log, Data preview, Run history, a run again, Check Table's comparison and a Schedule's count all find a block by it (decided 2026-12-20). The line is written only for a block that is added, pasted or renamed; a block without one has its name as id, so a flow of today opens, runs and saves as it is and its old runs still match, with nothing to convert."
+  revisit_if: people edit flow files by hand so often that they meet the line and take it for a setting.
+- chosen: "What a block was called in a run stays as it was in that run (its folder, its messages, its rows in Run history); beside it, the run keeps the ids of the blocks that had another than their name. Read with today's names, a renamed block's files are found and a new block's never are."
+  revisit_if: a run's files get looked up by something else than Taskloom, which would need the names of today in them.
+- chosen: Of two blocks with one id in the flow file (a copy made by hand), the first keeps its results and the second is new; it gets an id of its own, written with the next save. The runner says nothing of it, as no id is ever shown.
+  revisit_if: people copy blocks by hand in the file and expect the copy's results at both.
+- chosen: "Save as writes the ids into the copy, as it does the saved versions; the runs stay with the file they ran from, so the copy starts with no runs."
+  revisit_if: people want the copy to go on with the original's results.
+- chosen: A new run empties Data preview as it starts, whichever block is selected, also one that takes no part in that run; the block's latest output is there again when the run gives it one, when you click the block, or, marked (old), once a block before it has run again.
+  revisit_if: people run one line of a flow while they read an output of another, and lose it.
+- chosen: "With a block selected, Run history has columns of its own (Tries and Error in place of Parameters) and says whose runs they are, with Show all beside it, as the Log does; Status and Duration are the block's."
+  revisit_if: people look for the run's own status there, which is one click away (Show all).
 - chosen: A flow opens with no run's marks on its canvas, whether you saw its last run or not, so the editor no longer remembers in editor.ini which runs you saw. Only a flow that had a run's state loaded when Taskloom closed opens with that state (LS-9), or, if its run was cleaned up, with the newest results.
   revisit_if: people miss at a glance how the night's run went; its result is on the flow's tab, in Run history and in the Log.

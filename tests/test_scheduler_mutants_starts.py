@@ -71,7 +71,8 @@ def recorded_as_begun(home: Path, run, path: Path) -> int:
     record = History(home / "history.db")
     try:
         run_id = record.start_run(run.flow, str(real_path(path)), {}, "2026-01-05T07:00:00",
-                                  started_by=run.block or "", schedule=run.args[run.args.index("--scheduled") + 1])
+                                  started_by=run.block or "", counts_for=[run.block] if run.block else [],
+                                  schedule=run.args[run.args.index("--scheduled") + 1])
     finally:
         record.close()
     with contextlib.closing(sqlite3.connect(home / "history.db", timeout=30)) as db:

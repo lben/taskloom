@@ -53,12 +53,13 @@ def run_lines(history: History, run_id: int, since: str = "") -> list[dict]:
     if run is None:
         return []
     said = [{**line, "run_id": run_id} for line in history.logs(run_id)]
-    tables = [_block_line(run_id, block, result["finished"], result)
-              for block, result in history.finished_blocks(run_id) if result["tables"]]
+    tables = [_block_line(run_id, result["block"], result["finished"], result)
+              for result in history.finished_blocks(run_id) if result["tables"]]
     lines = [_started_line(run_id, run["started"]), *heapq.merge(said, tables, key=lambda line: line["ts"])]
     if run["finished"]:
         lines.append(_finished_line(run_id, run["status"], run["finished"]))
-    return [line for line in lines if line["ts"] > since]
+    ids = history.block_ids(run_id)
+    return [with_ids(line, ids) for line in lines if line["ts"] > since]
 
 
 def earlier_lines(open_history, flow_path: str, but: set[int], since: str, room: int):
@@ -81,9 +82,16 @@ def earlier_lines(open_history, flow_path: str, but: set[int], since: str, room:
         yield lines
 
 
+def with_ids(line: dict, ids: dict[str, str]) -> dict:
+    """The line, with the ids of the blocks that had another id than their name when it was said ({name then: id})."""
+    return {**line, "ids": ids} if ids else line
+
+
 def about(line: dict) -> set[str]:
-    """The blocks a line is about, as they were called then: the one that said it, else those the problem it tells
-    of names; none: the line is about the run or the whole flow."""
+    """The blocks a line is about, by the ids their results are kept by: the one that said it, else those the problem
+    it tells of names; none: the line is about the run or the whole flow."""
     if line.get("block"):
-        return {line["block"]}
-    return blocks_about(line.get("message", "")) if line.get("level") in ("WARNING", "ERROR") else set()
+        named = {line["block"]}
+    else:
+        named = blocks_about(line.get("message", "")) if line.get("level") in ("WARNING", "ERROR") else set()
+    return {line.get("ids", {}).get(block, block) for block in named}
