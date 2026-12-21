@@ -117,6 +117,12 @@ def log_text(win) -> str:
     return win.log.text.toPlainText()
 
 
+def earlier_runs_too(win):
+    """Press the Log's Earlier runs too: it shows the runs before the latest one as well."""
+    (button,) = [b for b in win.log.findChildren(QAbstractButton) if b.text() == "Earlier runs too"]
+    button.click()
+
+
 def visible_ask(qtbot, win) -> AskDialog:
     """The Ask User question on screen now."""
     qtbot.waitUntil(lambda: any(d.isVisible() for d in win.findChildren(AskDialog)), timeout=60_000)
@@ -241,6 +247,7 @@ def test_a_run_of_another_line_that_ends_while_yours_is_going_is_shown(win, qtbo
     expected = {"manual": ("success", yours), "yours": ("success", yours),
                 "nightly": ("success", scheduled_id), "nightly_job": ("success", scheduled_id)}
     assert eventually(qtbot, lambda: shown(tab) == expected), shown(tab)
+    earlier_runs_too(win)  # (yours ended last)
     assert "the nightly job says hello" in log_text(win), log_text(win)
 
 
@@ -260,6 +267,7 @@ def test_a_run_of_another_line_that_started_and_ended_just_before_run_now_is_sho
     expected = {"manual": ("success", yours), "yours": ("success", yours),
                 "nightly": ("success", scheduled), "nightly_job": ("success", scheduled)}
     assert eventually(qtbot, lambda: shown(tab) == expected), shown(tab)
+    earlier_runs_too(win)  # (yours ended last)
     text = log_text(win)
     assert "the nightly job says hello" in text and "your job says hello" in text, text
 
@@ -300,12 +308,14 @@ def test_a_scheduled_run_that_failed_while_the_flow_was_closed_shows_when_you_op
 
     tab = win.open_flow(flow)
 
-    assert shown(tab, ["job"]) == {"job": ("failed", failed)}
-    assert "the disk is full" in tab.scene.nodes["job"].status_text
+    assert shown(tab, ["job"]) == {"job": (None, None)}  # (the canvas is as if the flow had never run)
     text = log_text(win)
     assert "job (Python Code) failed" in text and "the disk is full" in text, text
     assert tab_icon_is(win, tab, "failed")
     assert any(re.match(rf"nightly: failed {WHEN}", line) for line in tooltip_lines(win, tab)), tooltip_lines(win, tab)
+    win.show_history_run(failed)  # you open that run (double-click in Run history)
+    assert shown(tab, ["job"]) == {"job": ("failed", failed)}
+    assert "the disk is full" in tab.scene.nodes["job"].status_text
 
 
 def test_a_run_from_a_terminal_whose_process_is_killed_is_shown_failed_and_no_longer_running(win, qtbot, tmp_path):
@@ -686,6 +696,7 @@ def test_the_log_keeps_your_earlier_runs_above_the_next_run_now_and_a_rerun(win,
     menu_action(win, tab, "count", "Run only this block, with the same inputs").trigger()
     third = wait_runs(qtbot, tab, 3)
 
+    earlier_runs_too(win)
     text = log_text(win)
     order = [f"run #{first} · ", "this is pass 1", f"run #{second} · ", "this is pass 2",
              f"run #{third} · ", "this is pass 3"]
@@ -721,7 +732,7 @@ def test_the_log_shows_the_selected_blocks_messages_until_show_all_and_copies_th
 
     tab.scene.nodes["second"].setSelected(True)  # select a block: its messages
     text = log_text(win)
-    assert "second speaks" in text and message not in text and f"run #{run_id} · " in text
+    assert "second speaks" in text and message not in text and f"run #{run_id} " not in text
 
     win.log.clear_filter.click()  # Show all
     assert message in log_text(win) and "second speaks" in log_text(win)

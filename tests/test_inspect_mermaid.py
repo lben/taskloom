@@ -33,6 +33,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 from taskloom.history import History  # noqa: E402
 from taskloom.report import MAX_IMAGE_WIDTH  # noqa: E402
 
+WHEN = r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d"  # how each line of the Log starts
 REPO = Path(__file__).resolve().parents[1]
 PHASE_1_NOTE = "Mermaid diagrams are shown as text"
 ENGINE = {"mmdr", "novasvg"}  # the Mermaid engine and the library it draws its pictures with
@@ -103,8 +104,8 @@ def entry(message: str, show=None, block="look", second=0) -> dict:
 
 
 def header(message: str = "", block="look", second=0) -> str:
-    """How the Log writes an entry's line: HH:MM:SS [block] LEVEL message (a Markdown entry's has no message)."""
-    return f"09:00:{second:02d} [{block}] INFO" + (f" {message}" if message else "")
+    """How the Log writes an entry's line: <date> HH:MM:SS [block] LEVEL message (a Markdown entry's has no message)."""
+    return f"2026-10-28 09:00:{second:02d} [{block}] INFO" + (f" {message}" if message else "")
 
 
 def show_log(win, entries):
@@ -261,7 +262,7 @@ def test_a_mermaid_fence_in_an_inspect_message_is_drawn_in_the_log(win, qtbot, t
 
     edit = win.log.text
     found = lines(win)
-    [at] = [i for i, line in enumerate(found) if re.fullmatch(r"\d\d:\d\d:\d\d \[look\] INFO", line)]
+    [at] = [i for i, line in enumerate(found) if re.fullmatch(rf"{WHEN} \[look\] INFO", line)]
     assert found[at + 1] == "Run nightly", found
     pictures = images(edit)
     assert len(pictures) == 1, found
@@ -528,7 +529,7 @@ def test_a_run_keeps_the_markdown_source_and_reopened_from_history_draws_it(win,
 
     assert len(images(edit)) == 2, found
     assert "    check --> send" not in found
-    [plain_at] = [i for i, line in enumerate(found) if re.fullmatch(r"\d\d:\d\d:\d\d \[plain\] INFO Steps:", line)]
+    [plain_at] = [i for i, line in enumerate(found) if re.fullmatch(rf"{WHEN} \[plain\] INFO Steps:", line)]
     assert found[plain_at:plain_at + 6] == [found[plain_at], "", "```mermaid", "graph TD", "    load --> report", "```"]
     assert found.count("    load --> report") == 1, found  # only the plain one: the drawn one is a picture
     assert "(could not draw" not in plain(win) and PHASE_1_NOTE not in plain(win)

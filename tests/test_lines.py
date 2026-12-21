@@ -535,7 +535,7 @@ def test_a_scheduled_run_leaves_the_other_lines_results_on_the_canvas(win, qtbot
     assert not any("which started this run" in node.status_text for node in tab.scene.nodes.values())
 
 
-def test_opening_a_flow_shows_each_lines_runs_you_have_not_seen(win, tmp_path):
+def test_opening_a_flow_shows_no_lines_runs_on_the_canvas_also_ones_you_have_not_seen(win, tmp_path):
     flow = write_flow(tmp_path / "unseen.yaml", TWO_LINES)
     win.close_tab(win.open_flow(flow))  # you saw it: no runs yet
     manual = run_elsewhere(win, flow)
@@ -543,16 +543,11 @@ def test_opening_a_flow_shows_each_lines_runs_you_have_not_seen(win, tmp_path):
 
     tab = win.open_flow(flow)
 
-    assert shown(tab) == {"manual": ("success", manual), "load": ("success", manual),
-                          "compute": ("success", manual), "nightly": ("success", nightly),
-                          "job": ("success", nightly), "shared": ("success", nightly)}  # its most recent
-    win.close_tab(tab)
-
-    later = run_elsewhere(win, flow, "--trigger", "nightly")
-    tab = win.open_flow(flow)  # only that run is new to you: the runs you saw do not come back
-
-    assert shown(tab) == {"manual": (None, None), "load": (None, None), "compute": (None, None),
-                          "nightly": ("success", later), "job": ("success", later), "shared": ("success", later)}
+    assert set(shown(tab).values()) == {(None, None)}
+    win.show_history_run(manual)  # each is there when you open it (double-click in Run history)
+    assert shown(tab, ["load", "job"]) == {"load": ("success", manual), "job": (None, None)}
+    win.show_history_run(nightly)
+    assert shown(tab, ["nightly", "job", "shared"]) == {b: ("success", nightly) for b in ("nightly", "job", "shared")}
 
 
 def test_showing_an_older_run_shows_only_it_and_following_again_shows_each_blocks_latest(win, qtbot, tmp_path):

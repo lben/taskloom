@@ -192,8 +192,9 @@ def test_a_line_a_library_wrote_shows_in_the_log_and_after_show_all_in_data_prev
     under = next(i for i, text in enumerate(log) if text.rstrip().endswith(L.SHOW_ALL))
 
     # The short line is whole in the Log, and the Log's next line is the next thing the run wrote.
-    assert re.fullmatch(r"\d\d:\d\d:\d\d OUTPUT " + re.escape(short), log[at]), f"the Log shows {log[at]!r}"
-    assert re.match(r"\d\d:\d\d:\d\d OUTPUT row 00001 ", log[at + 1]), f"after it the Log shows {log[at + 1][:60]!r}"
+    when = r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d"
+    assert re.fullmatch(when + r" OUTPUT " + re.escape(short), log[at]), f"the Log shows {log[at]!r}"
+    assert re.match(when + r" OUTPUT row 00001 ", log[at + 1]), f"after it the Log shows {log[at + 1][:60]!r}"
     # Under the long line's start the Log counts the line's own characters, and the run's next line follows.
     assert log[under].strip() == "… (25,000 characters in all) · show all"
     assert L.ENTRY.match(log[under + 1]), f"after it the Log shows {log[under + 1][:60]!r}"

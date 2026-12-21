@@ -1,10 +1,11 @@
 """What a re-run says is on screen: two things the proof pictures of docs/promises/reruns.yaml showed (the flows and
 the ways of driving the editor are those of tests/test_rerun_carries_on.py).
 
-RR-8, RR-6: a block run again that is refused says why in the Log whichever block is selected. A click on a block
-makes the Log show that block's lines only, and a right-click leaves the selection as it is: the refusal has to be
-among the lines on screen all the same, without pressing Show all. Here a block is clicked and right-clicked on the
-canvas itself, with the mouse, and the entry is chosen in the menu that opens.
+RR-8, RR-6: a block run again that is refused says why in the Log, as a line of that block. A click on a block makes
+the Log show that block's lines only, and a right-click leaves the selection as it is: the refusal is on screen with
+the refused block selected and with none, without pressing Show all; with another block selected the Log goes on
+showing that block's lines only (docs/promises/panels-in-context.yaml, LG-1). Here a block is clicked and right-clicked
+on the canvas itself, with the mouse, and the entry is chosen in the menu that opens.
 
 RR-4: the window of "Run only this block, with inputs I choose…" names the run it is filled in from in its
 introduction. When the window opens, the whole introduction is on screen: each label that says it is as tall as its
@@ -94,7 +95,7 @@ def the_log(win) -> tuple:
     return showing, on_screen, log_text(win)
 
 
-# --- RR-8, RR-6: a refusal is on screen in the Log whichever block is selected ---------------------------------------------
+# --- RR-8, RR-6: a refusal is on screen in the Log, unless you look at another block's lines ----------------------
 
 @pytest.mark.invariant("RR-8")
 @SELECTED
@@ -110,7 +111,8 @@ def test_a_block_refused_past_an_old_one_says_so_in_the_log_whichever_block_is_s
     showing, on_screen, whole = the_log(win)
     assert step.status != "success" and received(tmp_path, "report") == ["10"]  # it did not run
     assert OLD_BETWEEN.format("clean") in whole  # the Log holds why
-    assert OLD_BETWEEN.format("clean") in on_screen, f"the Log ({showing}) ends with {on_screen.splitlines()[-2:]}"
+    assert (OLD_BETWEEN.format("clean") in on_screen) == (clicked != "load_orders"), \
+        f"the Log ({showing}) ends with {on_screen.splitlines()[-2:]}"
 
 
 @pytest.mark.invariant("RR-6")
@@ -127,7 +129,8 @@ def test_a_block_refused_after_a_rerun_that_failed_again_says_so_in_the_log_whic
     showing, on_screen, whole = the_log(win)
     assert step.status != "success" and received(tmp_path, "clean") == []  # it did not run
     assert BEFORE_IT_FAILED in whole  # the Log holds why
-    assert BEFORE_IT_FAILED in on_screen, f"the Log ({showing}) ends with {on_screen.splitlines()[-2:]}"
+    assert (BEFORE_IT_FAILED in on_screen) == (clicked != "load_orders"), \
+        f"the Log ({showing}) ends with {on_screen.splitlines()[-2:]}"
 
 
 # --- RR-4: the window of "inputs I choose" opens with its whole introduction on screen ----------------------------------

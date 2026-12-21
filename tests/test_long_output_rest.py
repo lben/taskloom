@@ -484,7 +484,7 @@ def test_a_table_in_the_log_is_its_count_its_first_5_and_last_5_rows_with_cells_
     run(win, qtbot, tab)
 
     text = log_text(win)
-    assert re.search(r"^\d\d:\d\d:\d\d \[inspect_orders\] INFO 12 rows × 3 columns$", text, re.M), text
+    assert re.search(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \[inspect_orders\] INFO 12 rows × 3 columns$", text, re.M), text
     table = text[text.index("12 rows × 3 columns"):]
     assert [f"pen {i:02d}" for i in range(1, 13) if f"pen {i:02d}" in table] == [
         "pen 01", "pen 02", "pen 03", "pen 04", "pen 05", "pen 08", "pen 09", "pen 10", "pen 11", "pen 12"], table
