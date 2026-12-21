@@ -1,0 +1,18 @@
+# The design decisions of what a release's proof calls new, one line each (read by packaging/proof_pdf.py): what was
+# chosen, and when to look at it again.
+- chosen: Which versions were released is asked of GitHub when the PDF is made, with its gh program, which its machines already have; no list of releases is kept in the repository, where it could be forgotten.
+  revisit_if: releases are published somewhere else than on the repository's GitHub page.
+- chosen: The base is the nearest version tag before the commit built whose version was released; git walks the tags back from that commit, passing over each one that was not, so a release made from an older line of commits is compared with its own past.
+  revisit_if: versions are released from more than one line of commits at a time.
+- chosen: When GitHub cannot be asked, or has not answered in 30 seconds, the PDF is made all the same, against the nearest version tag, and its cover names that tag and says that it could not check whether the version was released.
+  revisit_if: a released proof is ever published saying that it could not check; its run should then fail instead.
+- chosen: A repository's first release says that it is the first, and marks nothing as new, instead of comparing with a tag that was never released.
+  revisit_if: people expect every change of a first release to be marked new.
+- chosen: The catch-up PDF copies the pages of the released PDFs as they are, with the pypdf package, so their text stays searchable and their pictures the same; no test runs again and no page is drawn again.
+  revisit_if: a released PDF is made in a way pypdf cannot copy.
+- chosen: pypdf is only among the packages the project is built and tested with; the app never imports it, so no build of the app has it.
+  revisit_if: the app itself must read or join PDFs.
+- chosen: A change's pages are found by what the PDF itself says, from where the link of its number goes, the pages with its footer; a change with no such page stops the script, which names it, rather than leaving it out.
+  revisit_if: the footer of the proof's pages changes; the script reads those of the PDFs already released.
+- chosen: On a copied page, "Back to the list" goes to that release's part of the first pages; the page numbers printed on it stay those of its own release's PDF, and the first pages say so.
+  revisit_if: readers take the printed numbers for those of the catch-up PDF.

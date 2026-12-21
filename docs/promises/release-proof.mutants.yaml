@@ -1,0 +1,44 @@
+# Mutation testing of what a release's proof calls new, and of the catch-up PDF (read by packaging/mutants.py
+# --explained). scope: what the bugs are planted in, the functions the change added or changed, in groups: each group's
+# bugs run the tests that can see them (each line of tests: is one pytest run, a file with -k words or without).
+# catch_up_pdf.py is new: every function in it is tested whole. Only the bugs in the asking of gh run the test in which
+# gh never answers, as it takes 30 seconds; and none runs the test that reads .github/workflows/build.yml, which is not
+# in the copy the bugs are planted in. The functions of proof_pdf.py in which the change touched a line or two are
+# under not_tested: their bugs are planted and counted, not run, and the reason names the tests that check the changed
+# lines. The words of the catch-up PDF's first pages (OPENING, RELEASE, CHANGE) are in no function, so nothing is
+# planted in them. The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants it
+# explains) or one by one (mutant name: why it changes nothing a user could notice), once CI has listed them.
+scope:
+  mutate:
+    - mutate:
+        - packaging/proof_pdf.py released
+      tests:
+        - tests/test_proof_released_base.py -k "not the_job_that_makes_the_pdf"
+    - mutate:
+        - packaging/proof_pdf.py git
+        - packaging/proof_pdf.py scenarios
+        - packaging/proof_pdf.py news
+      tests:
+        - tests/test_proof_released_base.py -k "not the_job_that_makes_the_pdf and not never"
+        - tests/test_proof_pdf_new.py -k "each_new_change or nothing_new or without_history or by_default"
+    - mutate:
+        - packaging/catch_up_pdf.py
+      tests:
+        - tests/test_catch_up_pdf.py
+    - mutate:
+        - packaging/proof_pdf.py lists
+        - packaging/proof_pdf.py new_pdf
+        - packaging/proof_pdf.py build
+      tests:
+        - tests/test_proof_released_base.py
+not_tested:
+  packaging/proof_pdf.py lists: >-
+    The cover's lists, to which this change added a note under the first list's name and whose heading news now gives
+    whole: tests/test_proof_released_base.py reads both on the cover. The rest is as it was.
+  packaging/proof_pdf.py new_pdf: >-
+    The empty PDF, its paper and its margins: the lines were in build before and are now also used by the catch-up
+    PDF. They are as they were, and every test of a proof PDF reads the pages painted on it.
+  packaging/proof_pdf.py build: >-
+    The whole PDF as it is built, in which this change touched the two lines that ask news which changes are new: every
+    test in tests/test_proof_released_base.py and tests/test_proof_pdf_new.py that looks for a mark or a link checks
+    them.

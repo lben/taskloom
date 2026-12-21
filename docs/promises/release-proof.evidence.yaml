@@ -1,0 +1,42 @@
+# How each agreed row of docs/promises/release-proof.yaml is kept, and why a row is not green (read by
+# packaging/ledger.py; the reviewer checks these words against the code). A small feature has no model to check: its
+# rows are amber, checked by tests only, and not_green says what the tests leave out.
+PF-1:
+  enforced: >-
+    released (packaging/proof_pdf.py) asks gh, in the repository's folder, for the tags of the versions released, and
+    gives None when gh is not installed, ends with an error or has not answered in 30 seconds. news takes git's
+    nearest version tag before the commit built and passes over each one that is not among them; the changes whose
+    scenario was not there at that tag are the new ones, which the cover lists and whose pages are marked. With no
+    version released before, the cover says that this is the first release. When gh gave no answer, the nearest tag is
+    taken and the cover names it and says that it could not check. In .github/workflows/build.yml the job proof may
+    read the repository (contents: read) and its step Proof PDF has GitHub's token, without which gh does not answer
+    there.
+  not_green: >-
+    Tests make the PDF of a repository of their own, for a release and for a build that is none, with the tag before
+    released, failed, and two failed in a row; the first release, also after a failed tag; and gh not installed, with
+    no network and never answering (tests/test_proof_released_base.py). gh is a stand-in there: the real one, asking
+    GitHub, runs only when CI makes the proof. That gh never answers is not tested on Windows, and no check tries
+    every history of tags.
+PF-2:
+  enforced: >-
+    packaging/catch_up_pdf.py takes each release, its released PDF and the last version released before it. new_titles
+    reads with git which changes were not there at that version, and their titles at the release; new_pages finds
+    their pages in the PDF by their footers; first_pages names them, release by release, each a link to its page; and
+    main copies the pages as they are and points their "Back to the list" at that release's part of the first pages.
+    A PDF that is missing, cut short or another file, a tag the repository does not have, or a change with no page
+    stops it with nothing written, saying which and how to get it right. The script only reads the released PDFs and
+    writes one new file.
+  not_green: >-
+    Tests make it from five releases of a repository of their own, with the five versions' numbers, and compare each
+    copied page with the released one, its text and its picture, and each link with where it should go
+    (tests/test_catch_up_pdf.py). The five real PDFs, too large for the tests, were tried once by hand: every copied
+    page had the same text and picture as the released one. That the file is added to this release and to those five,
+    and nothing published is replaced, is done and checked by hand.
+
+# The checker of this feature: mutation testing of the functions the change touched, which are the scope in
+# release-proof.mutants.yaml. CI runs it in the checkers-features job (.github/workflows/build.yml).
+checkers:
+  - name: Mutation testing
+    kind: mutation
+    command: python packaging/mutants.py . --run --explained docs/promises/release-proof.mutants.yaml --out {out}/mutants.json
+    key: '^(PASSED|FAILED): mutation score'
