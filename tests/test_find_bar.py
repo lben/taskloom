@@ -380,15 +380,21 @@ def started(run_id: int) -> datetime:
 
 
 def record_runs(win, flow_path: str, runs: list[dict]):
-    """Finished runs of the flow file, in history.db as runs record them (run i started i - 1 hours after START)."""
+    """Finished runs of the flow file, in history.db as runs record them (run i started i - 1 hours after START), each
+    with the end of its "blocks"."""
     history = History(win.home.history_db)
     try:
         for run in runs:
             begun = started(len(history.runs()) + 1)
             run_id = history.start_run("nightly", flow_path, run.get("params", {}), begun.isoformat(),
                                        started_by=run.get("by", "manual"))
-            history({"event": "run_finished", "run_id": run_id, "status": run.get("status", "success"),
-                     "ts": (begun + timedelta(seconds=run.get("seconds", 1.0))).isoformat()})
+            ended = {"run_id": run_id, "status": run.get("status", "success"),
+                     "ts": (begun + timedelta(seconds=run.get("seconds", 1.0))).isoformat()}
+            for block in run.get("blocks", ()):
+                history({"event": "block_started", "run_id": run_id, "block": block, "attempt": 1,
+                         "ts": begun.isoformat()})
+                history({"event": "block_finished", "block": block, "attempts": 1, **ended})
+            history({"event": "run_finished", **ended})
     finally:
         history.close()
 

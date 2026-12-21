@@ -172,6 +172,8 @@ def test_the_editor_names_each_setting_as_properties_shows_it(win, tmp_path):
     assert [(kind, title) for kind, (title, _) in said] == [("warning", "The flow has problems")] * 2
     for _, (_, text) in said:
         assert_named_as_shown(text)
+    tab.scene.clearSelection()  # (with code selected, the Log shows only its lines)
+    settle()
     assert_named_as_shown(win.log.text.toPlainText())
     assert not tab.runs  # refused before it starts
 
