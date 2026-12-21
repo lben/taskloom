@@ -54,9 +54,11 @@ STORY = {"idea": "the idea (p.idea)", "why_simplest": "why it is the simplest (p
 _PROOF = pytest.StashKey()
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="package")
 def qapp():
-    """The application, on an offscreen screen bigger than the editor's window, with fonts on Windows too."""
+    """The application, on an offscreen screen bigger than the editor's window, with fonts on Windows too. After the
+    last proof it has its own font again: other tests may follow in the same process, and some compare what the editor
+    shows with an editor started anew."""
     app = QApplication.instance()
     if app is None:
         if sys.platform == "win32":  # Qt's offscreen platform finds no fonts there unless pointed at them
@@ -73,12 +75,14 @@ def qapp():
         finally:
             os.chdir(cwd)
             shutil.rmtree(screen.parent, ignore_errors=True)  # read once, when the application starts
-        if sys.platform == "win32" and "Segoe UI" in QFontDatabase.families():
-            app.setFont(QFont("Segoe UI", 9))  # what the editor uses on Windows
-        elif sys.platform == "linux" and "DejaVu Sans" in QFontDatabase.families():
-            app.setFont(QFont("DejaVu Sans", 9))  # Linux's usual one: not whichever font fontconfig picks for "Sans"
     assert QFontDatabase.families(), "Qt found no fonts: the screenshots would show no text"
+    own = app.font()
+    if sys.platform == "win32" and "Segoe UI" in QFontDatabase.families():
+        app.setFont(QFont("Segoe UI", 9))  # what the editor uses on Windows
+    elif sys.platform == "linux" and "DejaVu Sans" in QFontDatabase.families():
+        app.setFont(QFont("DejaVu Sans", 9))  # Linux's usual one: not whichever font fontconfig picks for "Sans"
     yield app
+    app.setFont(own)
 
 
 @pytest.fixture
