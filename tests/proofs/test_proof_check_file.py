@@ -183,12 +183,12 @@ def to_the_end(win):
     QTest.qWait(50)
 
 
-def run_log(win, run) -> list[str]:
-    """The Log's lines of `run`, from the line that says it started to the one that says how it ended."""
+def run_log(win, block: str) -> list[str]:
+    """The Log's lines of `block`, the one selected, in the run that ended last (Latest run is on)."""
     lines = log_text(win).splitlines()
-    first = next(i for i, line in enumerate(lines) if f"run #{run.run_id} · " in line)
-    last = next(i for i in range(first, len(lines)) if re.search(rf"\brun #{run.run_id} (success|failed)$", lines[i]))
-    return lines[first:last + 1]
+    entries = [line for line in lines if re.match(r"\d{4}-\d\d-\d\d ", line)]  # (a message can go on under its line)
+    assert win.log.latest.isChecked() and entries and all(f" [{block}] " in entry for entry in entries), lines
+    return lines
 
 
 def said(log: list[str], block: str, level: str, *texts: str, but=()) -> bool:
@@ -203,14 +203,13 @@ def lists(log: list[str], block: str, shown: str, path: Path) -> bool:
     return said(log, block, "INFO", shown, f"{size:,} bytes", f"last changed {shown_time(changed)}")
 
 
-def log_span(win, run, first: str, last: str) -> QRect:
-    """The Log's lines of `run` from the one showing `first` to the one showing `last`, as far as the longest of them
-    goes (within the Log), in the window."""
+def log_span(win, first: str, last: str) -> QRect:
+    """The Log's lines from the one showing `first` to the one showing `last`, as far as the longest of them goes
+    (within the Log), in the window."""
     box = win.log.text
-    begin = box.document().find(f"run #{run.run_id} · ")
-    a = box.document().find(first, begin)
+    a = box.document().find(first)
     b = box.document().find(last, a)
-    assert not a.isNull() and not b.isNull(), f"the Log of run #{run.run_id} shows no {first!r} then {last!r}"
+    assert not a.isNull() and not b.isNull(), f"the Log shows no {first!r} then {last!r}"
     right, block = 0, a.block()
     while block.isValid() and block.position() <= b.position():  # (each line is a block of its own)
         end = QTextCursor(block)
@@ -429,7 +428,7 @@ def test_check_file_checks_the_files_a_flow_is_about_to_use(proof, win, qtbot, t
         click(tab, "check_inbox")
         click_bottom_tab(win, win.log)
         to_the_end(win)
-        log = run_log(win, run)
+        log = run_log(win, "check_inbox")
         p.shot(win, "① check_inbox failed: it is red, and the line under it starts with why, Not empty, the first "
                     "check that failed. list_files did not run: it is grey, skipped, as something before it failed.",
                highlight=[line], badges=True, zoom=line)
@@ -437,7 +436,7 @@ def test_check_file_checks_the_files_a_flow_is_about_to_use(proof, win, qtbot, t
                     "was last changed; then a line per check: It is there passed; Not empty, Modified since and Size "
                     "failed, each naming the files that break it, with their size or their time.",
                highlight=[log_lines(win, "found 3 file(s)", "(Check File) failed")], badges=[2],
-               zoom=[log_span(win, run, "found 3 file(s)", "Size: failed")])
+               zoom=[log_span(win, "found 3 file(s)", "Size: failed")])
         p.check("The run failed: check_inbox failed, the line under it starting with Not empty; list_files did not "
                 "run: skipped, as something before it failed",
                 run.status == "failed" and tab.scene.nodes["check_inbox"].status == "failed"
@@ -480,14 +479,14 @@ def test_check_file_checks_the_files_a_flow_is_about_to_use(proof, win, qtbot, t
         click(tab, "check_inbox")
         click_bottom_tab(win, win.log)
         to_the_end(win)
-        log = run_log(win, run)
+        log = run_log(win, "check_inbox")
         p.shot(win, "① check_inbox succeeded, and list_files ran: both are green. Under check_inbox, its files, the "
                     "list of the files it found; under list_files, its output, the list it got.",
                highlight=[line], badges=True, zoom=line)
         p.shot(win, "② In the Log, the same three checks now only warn, their lines in the warnings' colour, naming "
                     "the same files.",
                highlight=[log_lines(win, *(f"{c}: warned" for c in CHECKS))], badges=[2],
-               zoom=[log_span(win, run, "found 3 file(s)", "Size: warned")])
+               zoom=[log_span(win, "found 3 file(s)", "Size: warned")])
         p.check("The run succeeded: check_inbox and list_files show success, under them the list of files, starting "
                 "with sales_1.csv",
                 run.status == "success" and all(tab.scene.nodes[b].status == "success" for b in line[1:])
@@ -525,14 +524,14 @@ def test_check_file_checks_the_files_a_flow_is_about_to_use(proof, win, qtbot, t
         click(tab, "check_inbox")
         click_bottom_tab(win, win.log)
         to_the_end(win)
-        log = run_log(win, run)
+        log = run_log(win, "check_inbox")
         p.shot(win, "① check_inbox failed: it is red, and the line under it starts with why: “It is there: no file "
                     "at”, then the start of the Path. list_files did not run: it is grey, skipped.",
                highlight=[line], badges=True, zoom=line)
         p.shot(win, "② The Log says It is there failed: no file at inbox/returns_*.csv. Not empty, Modified since and "
                     "Size passed: there was no file for them to check.",
                highlight=[(win.log.text, "It is there: failed")], badges=[2],
-               zoom=[log_span(win, run, "found 0 file(s)", "(Check File) failed")])
+               zoom=[log_span(win, "found 0 file(s)", "(Check File) failed")])
         p.check("The run failed: check_inbox failed, saying “It is there: failed: no file at inbox/returns_*.csv”; "
                 "list_files was skipped",
                 run.status == "failed" and tab.scene.nodes["check_inbox"].status == "failed"
@@ -546,13 +545,13 @@ def test_check_file_checks_the_files_a_flow_is_about_to_use(proof, win, qtbot, t
         click(tab, "check_inbox")
         click_bottom_tab(win, win.log)
         to_the_end(win)
-        log = run_log(win, run)
+        log = run_log(win, "check_inbox")
         p.shot(win, "① check_inbox only warned, and succeeded: it is green, its files [], an empty list. list_files "
                     "ran, green, with no files: its output is [].",
                highlight=[line], badges=True, zoom=line)
         p.shot(win, "② The Log's warning: no file at inbox/returns_*.csv.",
                highlight=[(win.log.text, "It is there: warned")], badges=[2],
-               zoom=[log_span(win, run, "found 0 file(s)", "Size: passed")])
+               zoom=[log_span(win, "found 0 file(s)", "Size: passed")])
         p.check("The run succeeded, with a WARNING: “It is there: warned: no file at inbox/returns_*.csv”",
                 run.status == "success" and tab.scene.nodes["check_inbox"].status == "success"
                 and said(log, "check_inbox", "WARNING", "It is there: warned: no file at inbox/returns_*.csv"))
@@ -601,7 +600,7 @@ def test_check_file_checks_the_files_a_flow_is_about_to_use(proof, win, qtbot, t
         click(tab, "wait_for_orders")
         click_bottom_tab(win, win.log)
         to_the_end(win)
-        log = run_log(win, run)
+        log = run_log(win, "wait_for_orders")
         p.shot(win, "① wait_for_orders and read_orders succeeded: both are green, and under read_orders is the table "
                     "it read, 20 rows × 4 columns.",
                highlight=[late], badges=True, zoom=late)
@@ -609,7 +608,7 @@ def test_check_file_checks_the_files_a_flow_is_about_to_use(proof, win, qtbot, t
                     "attempt found the file and every check passed.",
                highlight=[log_lines(win, f"attempt 1/{ATTEMPTS} failed", waiting),
                           log_lines(win, "found 1 file(s)", "more than 0 bytes")], badges=[2, 3],
-               zoom=[log_span(win, run, "found 0 file(s)", "more than 0 bytes")])
+               zoom=[log_span(win, "found 0 file(s)", "more than 0 bytes")])
         p.check("The run succeeded: wait_for_orders and read_orders show success",
                 run.status == "success" and all(tab.scene.nodes[b].status == "success" for b in late))
         p.check("inbox/orders.csv was not there when the first attempt was made", arrived)
@@ -740,7 +739,7 @@ def test_check_file_on_the_server_of_an_ssh_connection(proof, win, qtbot, tmp_pa
         click(tab, "check_exports")
         click_bottom_tab(win, win.log)
         to_the_end(win)
-        log = run_log(win, run)
+        log = run_log(win, "check_exports")
         p.shot(win, "① check_exports succeeded, and list_files ran: both are green. Under check_exports, its files, "
                     "the list of the files it found on appserver; under list_files, its output, the list it got.",
                highlight=[line], badges=True, zoom=line)
@@ -748,7 +747,7 @@ def test_check_file_on_the_server_of_an_ssh_connection(proof, win, qtbot, tmp_pa
                     "orders_archive, which the pattern matches too, does not count; each file with its size and when "
                     "it was last changed; every check passed.",
                highlight=[(win.log.text, "found 2 file(s)")], badges=[2],
-               zoom=[log_span(win, run, "found 2 file(s)", "Modified since: passed")])
+               zoom=[log_span(win, "found 2 file(s)", "Modified since: passed")])
         p.check("The run succeeded: check_exports and list_files show success, under them the list of files, "
                 "starting with orders_1.csv",
                 run.status == "success" and all(tab.scene.nodes[b].status == "success" for b in line)

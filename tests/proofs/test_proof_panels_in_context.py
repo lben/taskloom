@@ -45,7 +45,7 @@ def run_it(win, qtbot, tab, n: int) -> int:
     press_run_now(win)
     run = wait_runs(qtbot, tab, n)
     qtbot.waitUntil(lambda: run in runs_listed(win) and history_rows(win)[0]["Status"] != "running"
-                    and win.running_flows.text() == "No flows running", timeout=10_000)
+                    and win.running_flows.text() == "No flows running or scheduled", timeout=10_000)
     return run
 
 
