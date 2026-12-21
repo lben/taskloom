@@ -435,7 +435,7 @@ def test_a_warning_about_the_whole_flow_shows_once_and_under_all_blocks_only(win
     win.home.calendars_dir.mkdir(parents=True, exist_ok=True)
     (win.home.calendars_dir / "plant.yaml").write_text("add: [2001-01-01]\n")
     flow = one_job(tmp_path / "calendar.yaml")
-    flow.write_text("calendar: plant\n" + flow.read_text())
+    flow.write_text("calendar: plant\n" + flow.read_text(encoding="utf-8"), encoding="utf-8")
     tab = win.open_flow(flow)
     run_id = run_now(win, qtbot, tab)
 

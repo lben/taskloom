@@ -185,7 +185,7 @@ def test_only_a_block_that_is_added_or_renamed_gets_a_line_in_the_file(win, qtbo
     """You add a block and rename another, and save: the file has an id for these two and is as it was for the rest.
     The renamed one's says its old name; the new one's is no name a block of this flow has or had."""
     flow = flow_of(tmp_path / "lines.yaml", "load", "clean", "report")
-    before = yaml.safe_load(flow.read_text())["blocks"]
+    before = yaml.safe_load(flow.read_text(encoding="utf-8"))["blocks"]
     tab = win.open_flow(flow)
     new = add(win, tab, "logic.python")
     rename(win, tab, "clean", "tidy")
@@ -195,7 +195,7 @@ def test_only_a_block_that_is_added_or_renamed_gets_a_line_in_the_file(win, qtbo
     assert set(found) == {new, "tidy"}, found
     assert found["tidy"] == ["clean"] and len(found[new]) == 1, found
     assert found[new][0] not in {new, *before, "tidy"}
-    after = yaml.safe_load(flow.read_text())["blocks"]
+    after = yaml.safe_load(flow.read_text(encoding="utf-8"))["blocks"]
     assert {block: after[block] for block in ("manual", "load", "report")} == {
         block: before[block] for block in ("manual", "load", "report")}
 

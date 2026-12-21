@@ -154,7 +154,7 @@ def test_a_run_the_scheduler_service_starts_comes_into_the_open_flows_log_while_
     """The scheduler service itself starts the flow you have open: what it says is in the Log within 3 seconds, before
     the run ends."""
     flow = nightly_flow(tmp_path / "service.yaml")
-    flow.write_text(flow.read_text().replace("cron: 0 2 * * *", "every: 1 minute"))
+    flow.write_text(flow.read_text(encoding="utf-8").replace("cron: 0 2 * * *", "every: 1 minute"), encoding="utf-8")
     tab = win.open_flow(flow)
     assert win.save(tab)  # saved with its Schedule block: listed for the scheduler service
     with scheduler_service(win, qtbot):
@@ -211,7 +211,8 @@ def test_the_lines_of_a_run_of_elsewhere_are_those_of_a_run_started_here(win, qt
                                                      "code": "raise ValueError('no sales')"}},
         "spare": {"type": "logic.python", "config": {"code": "output = 1", "colour": 3}},
     }, ["manual.start -> load.after", "load.rows -> pause.value", "pause.value -> check.rows"])
-    flow.write_text("params:\n  month: {type: text, value: '2026-11'}\n" + flow.read_text())
+    flow.write_text("params:\n  month: {type: text, value: '2026-11'}\n"
+                    + flow.read_text(encoding="utf-8"), encoding="utf-8")
     monkeypatch.setattr(RunDialog, "exec", lambda dialog: True)  # (Run now asks the parameters: as they are)
     tab = win.open_flow(flow)
     run_now(win, qtbot, tab)
@@ -320,7 +321,8 @@ def test_two_runs_of_elsewhere_of_the_same_block_at_once_keep_their_lines_apart(
     flow = write_blocks(tmp_path / "alongside.yaml", {
         "manual": MANUAL, "greet": {"type": "logic.python", "config": {"inputs": [], "outputs": [], "code": code}}},
         ["manual.start -> greet.after"])
-    flow.write_text("overlap: allow\nparams:\n  who: {type: text, value: nobody}\n" + flow.read_text())
+    flow.write_text("overlap: allow\nparams:\n  who: {type: text, value: nobody}\n"
+                    + flow.read_text(encoding="utf-8"), encoding="utf-8")
     win.open_flow(flow)
     with going(win, flow, "--param", "who=ana", gates=("ana", "ben")) as ana:
         wait_without_the_editor(lambda: written(win, "ana begins"))
