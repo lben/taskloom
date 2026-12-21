@@ -20,6 +20,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from taskloom.editor.dialogs import RunDialog  # noqa: E402
+from taskloom.history import History  # noqa: E402
 from tests.test_history_list_scheduled import double_click, scheduler_service  # noqa: E402
 from tests.test_lines import run_elsewhere, shown, wait_runs  # noqa: E402
 from tests.test_log_in_context import (EARLIER, LATEST, all_blocks, button, log_lines, messages, press,  # noqa: E402
@@ -55,9 +56,9 @@ SAID = ["one speaks", "two begins", "two ends"]  # what its blocks say
 def query(win, sql: str, *args) -> list:
     if not win.home.history_db.exists():
         return []
+    History(win.home.history_db).close()  # (the first run of all makes the file, then its tables one by one: all there)
     with contextlib.closing(sqlite3.connect(win.home.history_db, timeout=30)) as db:
-        # (the first run of all makes the file, and then its tables)
-        return db.execute(sql, args).fetchall() if db.execute("SELECT * FROM sqlite_master").fetchone() else []
+        return db.execute(sql, args).fetchall()
 
 
 def written(win, message: str) -> list[float]:
