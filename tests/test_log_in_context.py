@@ -760,6 +760,7 @@ def test_with_ten_thousand_lines_and_the_find_bar_open_a_new_line_still_comes_at
         written = time.monotonic()
         (tmp_path / f"{name}.txt").write_text("")
         qtbot.waitUntil(lambda: f"line {name}" in win.log.text.toPlainText(), timeout=30_000)
+        # The find bar counts anew a moment after the text changes.
+        assert eventually(qtbot, lambda: bar.total() == 10_000 + number, timeout=5_000), bar.total()
         assert time.monotonic() - written < 2, f"{time.monotonic() - written:.1f} s"
-        assert bar.total() == 10_000 + number
     wait_runs(qtbot, tab, 1)
