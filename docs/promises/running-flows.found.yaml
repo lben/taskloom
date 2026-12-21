@@ -1,0 +1,16 @@
+# The bugs the bar at the bottom left had, each fixed and guarded by a test since (the proof PDF counts and lists them
+# before the details; tests/test_promises_found.py checks each test exists), and where it is checked more lightly.
+found:
+  - what: "The bar listed only the flows running at that moment: with flows scheduled and none running it said “No flows running”, and nothing there showed that they are scheduled or when they come next. Never worked, not a regression: it lists the running flows only since it was made (c441745, v0.16.0)."
+    found_by: the maintainer
+    fixed_in: 851f9a2
+    guarded_by: tests/test_running_flows_bar.py::test_a_scheduled_flow_waits_in_grey_with_the_clock_and_its_next_time
+  - what: "On Windows a run whose process this user may not look into, such as one of another account, was taken for one whose process is gone, and marked as crashed while it still went. Found by reading the code, not met by a user."
+    found_by: the main session
+    fixed_in: 851f9a2
+    guarded_by: tests/test_running_flows_bar.py::test_a_run_you_may_not_look_into_is_running_not_crashed
+lighter:
+  - "A run this user may not look into is tried on Windows only, with one process of the system; a run of another account is not started."
+  - "A run that began, or waits for its turn, since an earlier day shows its date: that was checked by hand and has no test of its own."
+  - "A flow's file on a slow network drive was measured by hand (half a second for each file, six files: the window was never held up for more than 0.03 s), and has no test of its own."
+  - "200 runs and 50 scheduled flows were measured by hand (the list opens in 0.12 s); no test has a bound for it."

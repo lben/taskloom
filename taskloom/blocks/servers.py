@@ -25,7 +25,7 @@ from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 import polars as pl
 
 from .. import failkind, ssh
-from ..block import Block, fields, ports, setting_label
+from ..block import Block, connection_type, fields, ports, setting_label
 from ..config import SECRET_PREFIX
 from ..engine import Failed, HiddenStr
 from ..flow import API_REQUEST, SESSION, parse_duration
@@ -399,7 +399,9 @@ def api_connection(home, name: str | None) -> dict | None:
         raise Failed(f"API Connection: no connection named '{name}' in connections.yaml")
     conn, where = conns[name], f"connection '{name}'"
     if conn["kind"] != "api":
-        raise Failed(f"API Connection: {where} is {conn['kind']}, not an API connection")
+        raise Failed(f"API Connection: {where} is of type {connection_type(conn['kind'])[0]}, and an API Request needs "
+                     "one of type Web API: choose one, or write one in connections.yaml, like "
+                     "shop: {kind: api, base_url: https://api.example.com/v1}")
     unknown = set(conn) - {"kind", "base_url", *FROM_CONNECTION}
     if unknown:
         raise Failed(f"{where}: unknown setting(s) {sorted(unknown)}; an API connection has base_url, "
@@ -470,8 +472,8 @@ def _call(c: dict, conn: dict | None, secret, given=NOTHING) -> _Call:
         url = joined_url(conn["base_url"], url)
     parts = urlsplit(url)
     if parts.scheme.lower() not in ("http", "https") or not parts.netloc:
-        raise Failed(f"URL: {url!r} is not a web address: write it whole, from http:// or https:// (or relative to the "
-                     "base URL of the connection you choose in API Connection)")
+        raise Failed(f"URL: {url!r} is not a web address: write it whole, like https://api.example.com/v1/orders, or "
+                     "like /orders with an API Connection whose base URL is https://api.example.com/v1")
     auth = own["auth"]
     missing = [setting_label(k, ApiRequest.config[k]) for k, kinds in AUTH_NEEDS.items() if auth in kinds and not own[k]]
     if missing:

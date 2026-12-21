@@ -76,7 +76,7 @@ class _Run:
     flow: str
     as_of: dt.datetime | None  # the moment it is for (None: a run going from before the service restarted)
     proc: subprocess.Popen
-    block: str | None = None  # the Schedule block it is for
+    block: str | None = None  # the Schedule block it is for, by the id its state is kept by (flow.result_ids)
     schedule: str = ""  # that schedule as it was when it started, e.g. "cron 0 7 * * *"
     run_id: int | None = None
     status: str | None = None
@@ -95,7 +95,7 @@ class _Waiting:
     id: int  # (in the order they came)
     flow: str
     as_of: dt.datetime  # the moment it is for
-    block: str | None
+    block: str | None  # its Schedule block, as in _Run
     schedule: str
     # What it waits for. "slot": a free slot (max_concurrent_runs); "flow": its flow's runs going; "missed": your answer
     # about the schedule's missed runs (it is one of them); "answer": that answer too (it is not missed: it runs after
@@ -271,7 +271,7 @@ class Scheduler:
                 continue
             flow = listed.get(run["flow_path"], run["flow_path"])
             if run["scheduled"]:
-                self.runs.append(_Run(flow, None, _Adopted(run["pid"], run["began"]), run["started_by"] or None,
+                self.runs.append(_Run(flow, None, _Adopted(run["pid"], run["began"]), run["counts_for"] or None,
                                       run["schedule"], run_id=run["id"]))
             else:
                 self.yours.add(flow)
@@ -397,14 +397,14 @@ class Scheduler:
             for i, trigger in enumerate(flow.triggers):
                 key = schedule_key(path, i, trigger)
                 on.add(key)
-                schedules.add((str(path), trigger.block, trigger.text))
+                schedules.add((str(path), trigger.kept_by, trigger.text))
                 if str(path) in self._needing:
                     self._hold(str(path), flow, trigger, key, now)
                 elif str(path) not in loading:
                     checks.append((str(path), flow, trigger, key))
         # The times due again are decided first: the runs of their flows that came after them wait for that
         # (_may_start), and none of this check's new times starts before those that came earlier.
-        checks.sort(key=lambda check: (check[0], check[2].block, check[2].text) not in self.again)
+        checks.sort(key=lambda check: (check[0], check[2].kept_by, check[2].text) not in self.again)
         for path, flow, trigger, key in checks:
             self._check(path, flow, trigger, key, now)
         if paths is not None:
@@ -473,7 +473,7 @@ class Scheduler:
         with self._changes():
             self._drop_gone()
             last = self._first_last(key, trigger, now)
-            schedule = (path, trigger.block, trigger.text)
+            schedule = (path, trigger.kept_by, trigger.text)
             again = self.again.pop(schedule, [])
             self._forget(again)  # (each due again, with the times after it: saved anew as planned now)
             due = sorted({*trigger.due(last, now), *(entry.as_of for entry in again)})
@@ -491,7 +491,7 @@ class Scheduler:
                     flow.overlap == "allow" and now - due[0] >= ON_TIME_GRACE and self._catching_up(schedule)))
                 came = {entry.as_of: entry.id for entry in again}  # (a time due again keeps its place: _request)
                 for as_of in planned:  # (one on time starts for its time; a missed one waits its turn)
-                    self._request(path, flow, as_of, trigger.block, trigger.text, behind, now - as_of < ON_TIME_GRACE,
+                    self._request(path, flow, as_of, trigger.kept_by, trigger.text, behind, now - as_of < ON_TIME_GRACE,
                                   came.get(as_of))
             if due[-1] > last:  # (the newest time handled; an every-N schedule counts on from it, one of its times)
                 self._set_last(key, due[-1])
@@ -507,8 +507,8 @@ class Scheduler:
 
     def _misfire(self, path: str, flow, trigger, due: list, now: dt.datetime) -> list:
         """The times to run of those due, as the schedule's Misfire says."""
-        held = (path, trigger.block, trigger.text) in self._held  # (times held while the server was locked are due)
-        self._held.discard((path, trigger.block, trigger.text))
+        held = (path, trigger.kept_by, trigger.text) in self._held  # (times held while the server was locked are due)
+        self._held.discard((path, trigger.kept_by, trigger.text))
         if trigger.misfire == "run_once":
             return due[-1:]  # one run, for the most recent
         if trigger.misfire == "catch_up":
@@ -533,7 +533,7 @@ class Scheduler:
                                            "the PC unlocks the server")
         if due:
             self._told_held[key] = due[-1]
-            self._held.add((path, trigger.block, trigger.text))
+            self._held.add((path, trigger.kept_by, trigger.text))
 
     def _backlog(self, schedule: tuple, missed: list, later: list):
         """More than ASK_OVER missed times of a Catch up schedule: they wait (saved) for your answer, and so do its
@@ -677,7 +677,10 @@ class Scheduler:
         # this epoch, as its process started now (--if-scheduled: see claim_time). It records its schedule in its run
         # history (--scheduled), and goes on if the service stops: only a request on its stdin stops it.
         # --start-at with its UTC offset: one moment, also when this PC's clock shows that time twice.
-        path, as_of, block, schedule = saved.flow, saved.as_of, saved.block, saved.schedule
+        path, as_of, schedule = saved.flow, saved.as_of, saved.schedule
+        flow = self._load(Path(path))  # (its Schedule block by the name it has now; not there now: it does not claim)
+        block = next((t.block for t in flow.triggers if (t.kept_by, t.text) == (saved.block, schedule)), None
+                     ) if flow is not None else None
         started = dt.datetime.now(UTC)
         command = runner_command() + ["run", path, "--json-events", "--notify", "--scheduled", schedule,
                                       "--as-of", f"{as_of.astimezone():%Y-%m-%d %H:%M:%S}",
@@ -701,7 +704,7 @@ class Scheduler:
             self._tell(self._load(Path(path)), "failure", f"{name} could not start",
                        f"{name}: the system could not start its run ({e.strerror or e})")
             return
-        run = _Run(path, as_of, proc, block, schedule, waiting=saved, started=started)
+        run = _Run(path, as_of, proc, saved.block, schedule, waiting=saved, started=started)
         run.reader = threading.Thread(target=self._read, args=(run,), daemon=True)
         run.reader.start()
         if not credentials.ON_A_PC:  # its cards, its first line, from a thread: a full pipe never holds the check up
@@ -903,7 +906,7 @@ class Scheduler:
             return True
         flow = self._load(Path(entry.flow))
         return (flow is not None and entry.flow in map(str, listed)
-                and (entry.block, entry.schedule) in {(t.block, t.text) for t in flow.triggers})
+                and (entry.block, entry.schedule) in {(t.kept_by, t.text) for t in flow.triggers})
 
     def _tell(self, flow, event: str, title: str, message: str):
         """A desktop notification, plus an email if the flow's notify settings ask for this event (see tell)."""
@@ -1252,7 +1255,7 @@ def _unlock(handle):
 def schedule_key(path, i: int, trigger) -> str:
     """The row of schedule_state that holds the state of the scheduled flow `path`'s schedule flow.triggers[i]:
     changed, or turned off and on again, a schedule is a new one."""
-    return f"{path}#{trigger.block or i}#{trigger.text}"
+    return f"{path}#{trigger.kept_by or i}#{trigger.text}"
 
 
 def counted_from(home: Home, path, triggers: list) -> list[dt.datetime | None]:
@@ -1260,18 +1263,23 @@ def counted_from(home: Home, path, triggers: list) -> list[dt.datetime | None]:
     every N minutes or hours: one of its times, the newest that ran (or was handled otherwise, e.g. missed), on this
     PC's clock (as the editor shows times). None for the others, and while the service has not seen that schedule as
     it is now."""
-    keys = [schedule_key(path, i, t) if t.every else None for i, t in enumerate(triggers)]
-    if not any(keys) or not home.history_db.exists():
-        return [None] * len(keys)
+    keys = [schedule_key(path, i, t) for i, t in enumerate(triggers) if t.every]
+    if not keys or not home.history_db.exists():
+        return [None] * len(triggers)
     db = history_connect(home.history_db)
     try:
-        rows = [db.execute("SELECT last FROM schedule_state WHERE trigger=?", (key,)).fetchone() if key else None
-                for key in keys]
+        rows = {key: db.execute("SELECT last FROM schedule_state WHERE trigger=?", (key,)).fetchone() for key in keys}
     except sqlite3.OperationalError:  # no service has made its table yet
-        rows = [None] * len(keys)
+        rows = {}
     finally:
         db.close()
-    return [_moment(row[0]).astimezone().replace(tzinfo=None) if row else None for row in rows]
+    return counts_from(path, triggers, {key: row[0] for key, row in rows.items() if row})
+
+
+def counts_from(path, triggers: list, handled: dict[str, str]) -> list[dt.datetime | None]:
+    """counted_from, with what schedule_state says read already (History.running_and_waiting)."""
+    last = [handled.get(schedule_key(path, i, t)) if t.every else None for i, t in enumerate(triggers)]
+    return [_moment(text).astimezone().replace(tzinfo=None) if text else None for text in last]
 
 
 def claim_time(home: Home, path: Path, block: str | None, schedule: str, when: dt.datetime, service: str, row: int,
@@ -1401,7 +1409,7 @@ def forget_schedules(home: Home, path, triggers: list):
     history database cannot be opened or written: then nothing is changed."""
     if not triggers and not home.history_db.exists():
         return
-    keys, on = {schedule_key(path, i, t): t for i, t in enumerate(triggers)}, {(t.block, t.text) for t in triggers}
+    keys, on = {schedule_key(path, i, t): t for i, t in enumerate(triggers)}, {(t.kept_by, t.text) for t in triggers}
     saved = dt.datetime.now(UTC).isoformat()
     with _saved_state(home) as db:
         stored = {key for (key,) in db.execute("SELECT trigger FROM schedule_state").fetchall()}

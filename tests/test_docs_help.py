@@ -525,6 +525,7 @@ def card_problems(row: Row, card: QLabel, target, pages: Pages, drop=()) -> list
         return out + [f"{where}: the card is not its label, what it is for, examples and {LEARN_MORE!r}: {lines}"]
     label, what, third = lines[0], lines[1], "\n".join(lines[2:-1])
     third = third.split("\nOnly when ")[0]  # (a setting shown only for some values of another says so after it)
+    third = third.split("\nIn the list: ")[0]  # (and the line a list of connections shows, if it is cut there)
     if label != row.label:
         out.append(f"{where}: the card's label is {label!r}")
     if not label_is_bold(card):
@@ -1167,7 +1168,8 @@ def test_values_written_by_hand_and_a_fresh_home_leave_the_choices_and_connectio
             assert item in [combo.itemText(i) for i in range(combo.count())]
             problems += check_rows(qtbot, win, [row], pages)
             card = hover(qtbot, win, combo, "Database Connection", f"Run Query ({block}) › Connection")
-            assert card_lines(card)[2:-1] == [line], card_lines(card)
+            # (An item the list has no room for is said whole after it: how much room there is depends on the font.)
+            assert [said for said in card_lines(card)[2:-1] if said != f"In the list: {item}"] == [line], card_lines(card)
         dismiss(qtbot, win)
         assert problems == [], "\n".join(problems)
     finally:

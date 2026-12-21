@@ -17,6 +17,22 @@ found:
     found_by: the test writer
     fixed_in: d8473d3
     guarded_by: tests/test_connection_lists.py::test_a_connections_file_that_cannot_be_opened_is_said_to_be_so
+  - what: "A line longer than the list has room for made Properties wider than its place, and pushed New… and the end of every other field out of sight: what is wrong with connections.yaml, that no Database connection is configured, or a long name. A long name did so since the first editor (a07687f); the two sentences since d8473d3, not released."
+    found_by: the reviewer
+    fixed_in: c9aa7cf
+    guarded_by: tests/test_connection_lists.py::test_no_line_of_a_list_makes_properties_wider_and_new_stays_in_sight
+  - what: "A connection name longer than Properties made it wider in an API Request also by the note under its list, which has the name as one long word. Never thought of: the note came with the block (c8f666d)."
+    found_by: the test writer
+    fixed_in: c9aa7cf
+    guarded_by: tests/test_connection_lists.py::test_no_line_of_a_list_makes_properties_wider_and_new_stays_in_sight
+  - what: "With a wrong entry in connections.yaml, Send them with in Tools > Settings was an empty list and said nothing; with a file that cannot be opened, Settings did not open. Never thought of: so since the list was made (3fe3a75)."
+    found_by: the reviewer
+    fixed_in: c9aa7cf
+    guarded_by: tests/test_connection_lists.py::test_settings_says_what_is_wrong_with_the_connections_file_as_a_blocks_list_does
+  - what: "An API Request whose connection is of another type, or whose URL is no web address, said so without showing how to write it right. Never thought of: both sentences came with the block (c8f666d)."
+    found_by: the reviewer
+    fixed_in: c9aa7cf
+    guarded_by: tests/test_api_request.py::test_a_connection_of_another_type_is_said_to_be_so_with_an_entry_to_write
 lighter:
   - "A connections.yaml changed by hand while its block stays selected shows in the list once the block is clicked again; that is not tried."
   - "A file that cannot be opened is tried as a folder of that name, not as a file without permission or one another program holds on Windows."

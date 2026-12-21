@@ -9,6 +9,7 @@ service) on the test's own Taskloom folder. The list is opened with a click and 
 import contextlib
 import ctypes
 import datetime as dt
+import html
 import os
 import re
 import sqlite3
@@ -29,9 +30,11 @@ from tests.flow_list import Row, click_flow, listed, open_list, rows, the_row  #
 from tests.test_editor import REAL_START_SCHEDULER  # noqa: E402
 from tests.test_history_list_scheduled import scheduler_service  # noqa: E402
 from tests.test_lines import shown, wait_runs  # noqa: E402
+from tests.test_new_blocks import rename  # noqa: E402
+from tests.test_outcomes_hand import Unreadable  # noqa: E402
 from tests.test_paths_editor_running import (MANUAL, YEARLY, eventually, gated, open_the_editor,  # noqa: E402
-                                             printing, right_click, running_run, start_elsewhere, stop_elsewhere,
-                                             write_blocks)
+                                             printing, right_click, running_run, runs_of, start_elsewhere,
+                                             stop_elsewhere, write_blocks)
 from tests.test_theme import as_found, choose, in_place, is_dark, most_common, strongest  # noqa: E402
 
 assert as_found  # (a fixture these tests use: each leaves the look as it found it)
@@ -262,6 +265,32 @@ def test_a_scheduled_flow_waits_in_grey_with_the_clock_and_its_next_time(win, qt
 
 
 @pytest.mark.invariant("RF-2")
+@pytest.mark.invariant("NB-3")
+def test_a_flow_whose_schedule_block_you_rename_keeps_its_next_time(win, qtbot, tmp_path):
+    """The scheduler service has run a flow of every hour, and its row says when it runs next. You rename its Schedule
+    block and save: the row goes on saying the same time, also when the service has read the file again, and the flow
+    does not run once more."""
+    flow = scheduled(win, tmp_path / "hourly.yaml", HOURLY)
+    tab = win.open_flow(flow)
+
+    def its_row() -> str:
+        return the_row(listed(win, qtbot), "hourly").says
+
+    def ended() -> list[str]:
+        return [run["status"] for run in runs_of(win, flow)] if win.home.history_db.exists() else []
+
+    with scheduler_service(win, qtbot):
+        assert eventually(qtbot, lambda: ended() == ["success"], STARTED), ended()
+        assert eventually(qtbot, lambda: "next run" in its_row(), SOON), its_row()
+        before = its_row()
+        rename(win, tab, "timer", "each_hour")
+        assert win.save(tab)
+        assert its_row() == before
+        qtbot.wait(3_000)  # (the service looks at its flows every second)
+        assert its_row() == before and ended() == ["success"]
+
+
+@pytest.mark.invariant("RF-2")
 def test_with_the_scheduler_off_the_rows_say_so_instead_of_a_time(win, qtbot, tmp_path):
     """No service runs; then one that you turned off, still there until the runs you let finish are done: a flow that
     waits for its time, on the clock or every hour, has no next time: its row says the scheduler service is off."""
@@ -359,6 +388,33 @@ def test_a_scheduled_run_that_waits_for_its_turn_is_a_grey_row_then_a_running_on
 
 
 @pytest.mark.invariant("RF-2")
+@pytest.mark.invariant("RF-3")
+def test_several_runs_of_a_flow_that_wait_for_their_turn_share_a_row_that_says_how_many(win, qtbot, tmp_path):
+    """You run a flow in a terminal; the times of its three schedules come meanwhile and its Overlap is queue: its one
+    row under Waiting says that three runs wait for their turn, and since when the first does. The button counts the
+    flow, not its runs. The scheduler service ends: the row says that in place of the time."""
+    timers = ("one", "two", "three")
+    flow = tmp_path / "in_turn.yaml"
+    flow.write_text("overlap: queue\n" + write_blocks(tmp_path / "plain.yaml", {
+        "manual": MANUAL, "yours": gated("yours.go"), "timed": printing("hi"), **dict.fromkeys(timers, HOURLY)},
+        ["manual.start -> yours.after", *(f"{timer}.start -> timed.after" for timer in timers)]).read_text())
+
+    def waiting() -> list[str]:
+        return [row.says for row in listed(win, qtbot) if row.under == "Waiting"]
+
+    with from_a_terminal(win, flow):
+        qtbot.waitUntil(lambda: running_run(win, flow) is not None, timeout=STARTED)
+        win.home.set_scheduled(flow.resolve(), True)
+        with scheduler_service(win, qtbot):
+            assert eventually(qtbot, lambda: "3 runs" in " ".join(waiting()), STARTED), waiting()
+            (says_now,) = waiting()
+            since = re.fullmatch(r"3 runs wait for their turn, the first since (\d\d:\d\d:\d\d)", says_now)
+            assert since and just_now(since[1]), says_now
+            assert win.running_flows.text() == "1 running · 1 scheduled"
+        assert eventually(qtbot, lambda: waiting() == [f"3 runs wait for their turn  ·  {OFF}"], SOON), waiting()
+
+
+@pytest.mark.invariant("RF-2")
 def test_a_scheduled_run_that_waits_for_a_free_place_says_it_waits_for_its_turn(win, qtbot, tmp_path):
     """Only one scheduled run may go at a time (max_concurrent_runs) and two flows are due: one runs, the other's row
     says that it waits for its turn."""
@@ -372,9 +428,10 @@ def test_a_scheduled_run_that_waits_for_a_free_place_says_it_waits_for_its_turn(
         row = the_row(listed(win, qtbot), "second")
         assert re.fullmatch(r"waiting for its turn since \d\d:\d\d:\d\d", row.says), row.says
         (tmp_path / "both.go").write_text("")
-        # Both done, each waits for its time an hour after its first.
+        # Both done (the second begins a moment after the first ends), each waits for its time an hour after its first.
+        qtbot.waitUntil(lambda: all([run["status"] for run in runs_of(win, flow)] == ["success"] for flow in flows),
+                        timeout=STARTED)
         says(win, qtbot, "2 scheduled")
-        qtbot.waitUntil(lambda: not any(running_run(win, flow) for flow in flows), timeout=STARTED)
         for row in listed(win, qtbot):
             assert re.fullmatch(rf"next run {A_DATE} \d\d:\d\d:\d\d", row.says), row.says
             left = dt.datetime.fromisoformat(row.says.removeprefix("next run ")) - dt.datetime.now()
@@ -417,6 +474,91 @@ def test_a_flow_whose_file_is_gone_says_so_and_the_list_still_opens(win, qtbot, 
     assert re.search(GONE, the_row(found, "going").says) and "running since" in the_row(found, "going").says
     assert re.search(GONE, the_row(found, "waiting").says) and not re.search(A_DATE, the_row(found, "waiting").says)
     assert the_row(found, "there").says == f"next run {next_yearly()}"
+
+
+@pytest.mark.invariant("RF-2")
+@pytest.mark.parametrize("wrong", ["blocks: [oops", "cron: every day at two"], ids=["not a flow", "a wrong time"])
+def test_a_scheduled_flow_whose_file_has_a_mistake_says_so_and_the_others_stay_listed(win, qtbot, tmp_path, wrong):
+    """A scheduled flow's file is broken by hand (it is no flow any more, or its Schedule's time is not one), so the
+    scheduler service cannot run it: its row says that and, when you point at it, what is wrong, and gives no time. The
+    other flows are listed as ever. Once the file is right again, the row says the next time."""
+    broken = scheduled(win, tmp_path / "broken.yaml")
+    scheduled(win, tmp_path / "there.yaml")
+    right = broken.read_text(encoding="utf-8")
+    (as_it_was,) = [line.strip() for line in right.splitlines() if line.strip().startswith("cron:")]
+    broken.write_text(right.replace(as_it_was, wrong) if wrong.startswith("cron:") else wrong, encoding="utf-8")
+    with service_on(win):
+        says(win, qtbot, "2 scheduled")
+        found = listed(win, qtbot)
+        assert names(found, "Waiting") == ["broken", "there"]
+        row = the_row(found, "broken")
+        assert "mistake in its file" in row.says and not re.search(A_DATE, row.says), row.says
+        assert ("every day at two" if wrong.startswith("cron:") else "line 1") in row.tips, row.tips
+        assert the_row(found, "there").says == f"next run {next_yearly()}"
+
+        broken.write_text(right, encoding="utf-8")
+        assert eventually(qtbot, lambda: the_row(listed(win, qtbot), "broken").says == f"next run {next_yearly()}",
+                          SOON), the_row(listed(win, qtbot), "broken").says
+
+
+@contextlib.contextmanager
+def its_drive_away(flow: Path):
+    """The drive the flow is on is not connected: the folder that is on it is not there."""
+    away = flow.parent.rename(flow.parent.with_name("away"))
+    try:
+        yield
+    finally:
+        away.rename(flow.parent)
+
+
+@contextlib.contextmanager
+def closed_to_reading(flow: Path):
+    """You may not read the flow's file (on Windows: another program that has just written it holds it)."""
+    if os.name == "nt":
+        flow.touch()
+    locked = Unreadable(flow)
+    try:
+        yield
+    finally:
+        locked.release()
+
+
+@pytest.mark.invariant("RF-2")
+@pytest.mark.parametrize("taken_away, why", [(its_drive_away, "there is no folder {folder}"), (closed_to_reading, "")],
+                         ids=["its drive is not connected", "no permission"])
+def test_a_scheduled_flow_whose_file_cannot_be_read_now_says_so_and_what_to_do(win, qtbot, tmp_path, taken_away, why):
+    """The drive of a scheduled flow is no longer connected, or you may no longer read its file: its row says that the
+    file cannot be read now and what to check, not that it is gone nor that it has a mistake; when you point at it, it
+    says which file, why, and what to do. The other flows are listed as ever. The editor opened again meanwhile says the
+    same. Once the file can be read again, the row says the next time."""
+    (tmp_path / "share").mkdir()
+    flow = scheduled(win, tmp_path / "share" / "far.yaml")
+    scheduled(win, tmp_path / "there.yaml")
+    comes = f"next run {next_yearly()}"
+
+    def far() -> Row:
+        return the_row(listed(win, qtbot), "far")
+
+    with service_on(win):
+        says(win, qtbot, "2 scheduled")
+        assert eventually(qtbot, lambda: far().says == comes, SOON), far().says
+        with taken_away(flow):
+            assert eventually(qtbot, lambda: far().says != comes, SOON), "it still says its next time"
+            found = listed(win, qtbot)
+            row = the_row(found, "far")
+            assert row.under == "Waiting"
+            assert row.says == "its file cannot be read now: check its drive and permissions"
+            tip = html.unescape(re.sub(r"<[^>]+>", "", row.labels[-1].toolTip()))
+            assert str(flow) in tip and why.format(folder=flow.parent) in tip, tip
+            assert all(word in tip for word in ("connect", "permissions", "scheduled.yaml")), tip
+            assert the_row(found, "there").says == comes
+            assert win.running_flows.text() == "2 scheduled"
+
+            second = open_the_editor(qtbot, win.home)  # (it has never read the file)
+            says(second, qtbot, "2 scheduled")
+            assert the_row(listed(second, qtbot), "far").says == row.says
+            second.close()
+        assert eventually(qtbot, lambda: far().says == comes, SOON), far().says
 
 
 @pytest.mark.invariant("RF-1")

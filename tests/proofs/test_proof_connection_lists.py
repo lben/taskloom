@@ -53,9 +53,8 @@ def shoot_list(p, win, qtbot, label: str, caption: str):
     combo.showPopup()
     view = combo.view()
     qtbot.waitUntil(view.isVisible, timeout=5_000)
-    lines = [(view, i) for i in range(combo.count())]
-    p.shot(view.window(), caption, over=win, highlight=[setting(win, label)[0], lines], badges=True,
-           zoom=[properties_row(win, label), lines])
+    p.shot(view.window(), caption, over=win, highlight=[setting(win, label)[0], view], badges=True,
+           zoom=[properties_row(win, label), view])  # (the list, not its lines: Qt says they reach over New…)
     combo.hidePopup()
     qtbot.waitUntil(lambda: not view.isVisible(), timeout=5_000)
 
@@ -166,6 +165,18 @@ def test_a_blocks_list_of_connections_says_which_type_it_needs(proof, env, win, 
                "Open the list: ② under that line it shows how to write an entry. Neither line can be chosen.")
     p.check("The list says that connections.yaml's entry mailer cannot be read, and how to write one, and not that no "
             "connection is configured (CN-2)", choices(combo) == [said, example] and combo.currentText() == said)
+    p.step("With the mistake still there, choose Tools > Settings….")
+
+    def email_list(dialog):
+        activate(qtbot, dialog)
+        box = row(dialog, "Send them with")[1]
+        p.shot(dialog, "① Send them with, the email connection of the notifications, says the same. Before, it was an "
+                       "empty list.", highlight=[box], badges=True, zoom=list(row(dialog, "Send them with")))
+        p.check("Send them with, in Settings, says the same two lines (CN-2)",
+                choices(box) == [said, example] and box.currentText() == said)
+        press(dialog, "Cancel")
+
+    p.while_open(lambda: menu_action(win, "&Tools", "Settings…").trigger(), email_list)
 
     # --- 5. New… in Tools > Connections (CN-4) ------------------------------------------------------------------------
     file.write_text(SERVERS, encoding="utf-8")

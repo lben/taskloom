@@ -408,20 +408,19 @@ def test_l17_double_clicking_a_run_still_shows_it_once_and_loads_no_state(win, q
 
 
 @pytest.mark.invariant("LS-1")
-def test_l1_with_no_flow_open_load_run_state_on_a_run_still_listed_does_nothing(win, qtbot, tmp_path):
-    """L1: run #1 of the orders flow; its tab closed (File → Close flow), the last one: Run history still lists run #1,
-    as it did before Load run state. Its Load run state, chosen there, has no tab to load it into: it opens no tab,
-    asks nothing and does nothing else (an error would show a message)."""
+def test_l1_with_no_flow_open_run_history_lists_no_run_to_load(win, qtbot, tmp_path):
+    """L1: run #1 of the orders flow; its tab closed (File → Close flow), the last one: Run history is empty (CX-4 of
+    docs/promises/panels-in-context.yaml), so there is no run whose state could be loaded without a tab. The flow
+    opened again, run #1 is listed and its state loads."""
     tab, first = full_run(win, qtbot, tmp_path, rows=10)
-    assert first.status == "success", first.log
+    assert first.status == "success" and row_of(win, first.run) is not None, first.log
     menu(win, "Close flow").trigger()
-    assert win.tabs.count() == 0
-
-    with answering() as asked:
-        right_click_run(win, qtbot, first.run, (LOAD,))
     QApplication.processEvents()
 
-    assert asked == [] and win.tabs.count() == 0
+    assert (win.tabs.count(), win.history_panel.table.rowCount()) == (0, 0)
+    tab = win.open_flow(tab.doc.path)
+    right_click_run(win, qtbot, first.run, (LOAD,))
+    assert bar(tab) is not None
 
 
 # --- LS-2: re-runs take their inputs from the loaded state and become it -------------------------------------------

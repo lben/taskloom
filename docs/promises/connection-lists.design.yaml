@@ -12,5 +12,9 @@
   revisit_if: people edit the file by hand often enough to want it opened from there.
 - chosen: The whole of connections.yaml counts as wrong when one entry is, for the lists as for a run; no list is made of the entries that can be read.
   revisit_if: one wrong entry stops people who have many connections, who would then rather run with the others.
+- chosen: Send them with, in Settings, is the same list as a block's (ConnectionList), so it says the same things; a name can no longer be typed there, as in a block.
+  revisit_if: people set the email connection before they register it, or keep settings.yaml for another computer's connections.
+- chosen: A line that the list has no room for is cut there and whole when the list is open or the mouse rests on it; Properties never gets wider for it.
+  revisit_if: people choose the wrong one of two long names that start the same.
 - chosen: The type is asked in a menu under New…, before the name, with none chosen for you.
   revisit_if: there are more types than a short menu holds.

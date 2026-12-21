@@ -126,7 +126,7 @@ def add_lines(win, qtbot, *lines: str):
 
 def settled(win, qtbot, run):
     """`run`, once the window has seen it end: the bottom left says no flow is running."""
-    qtbot.waitUntil(lambda: win.running_flows.text() == "No flows running", timeout=10_000)
+    qtbot.waitUntil(lambda: win.running_flows.text() == "No flows running or scheduled", timeout=10_000)
     return run
 
 

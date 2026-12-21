@@ -1,5 +1,6 @@
-"""A block's list of connections in Properties, and New… beside it and in Tools > Connections: through the real editor
-window, on a connections.yaml the user wrote or the Connections window saved. The rules it checks are in
+"""A block's list of connections in Properties, the one in Tools > Settings (Send them with), and New… beside a block's
+and in Tools > Connections: through the real editor window, on a connections.yaml the user wrote or the Connections
+window saved. The rules it checks are in
 docs/promises/connection-lists.yaml (CN-1 to CN-4).
 
 What the tests take as given:
@@ -11,6 +12,9 @@ What the tests take as given:
   lines of its own.
 - Path on, Source on and Destination on always offer This computer; with no server connection their list also says that
   none is configured, in a line that cannot be chosen.
+- A line longer than its list has room for is cut there; what resting the mouse on the list shows (a card or a tooltip)
+  and the open list have it whole.
+- Send them with, in Settings, is a list as a block's optional connection is: its line for no connection is none.
 - New… in the Connections window asks for the type in a window or a menu of its own: a menu, a list, a drop-down list,
   radio buttons or a button per type, each named as in the window (Database (JDBC), Server (SSH), ...)."""
 
@@ -24,15 +28,17 @@ import yaml
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import Qt, QTimer  # noqa: E402
+from PySide6.QtCore import QPoint, Qt, QTimer  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QDialogButtonBox, QFormLayout,  # noqa: E402
                                QLabel, QLineEdit, QListWidget, QMenu, QToolButton)
 
 from taskloom.block import fields  # noqa: E402
 from taskloom.config import Home  # noqa: E402
-from tests.test_docs_help import clean_all, shown_tip, window_with_blocks  # noqa: E402
-from tests.test_paths_editor_editing import flow_file, menu, press, select_only, settle, taskloom  # noqa: E402
+from tests.test_docs_help import (card_lines, clean_all, dismiss, native_tips, rest_mouse_on, shown_tip,  # noqa: E402
+                                  text_width, visible_cards, window_with_blocks)
+from tests.test_paths_editor_editing import (flow_file, labelled, menu, press, select_only, settle,  # noqa: E402
+                                             taskloom)
 
 TYPES = {"jdbc": "Database", "ssh": "Server", "smtp": "Email server", "api": "Web API"}
 LABELS = {"jdbc": "Database Connection", "ssh": "Server Connection", "smtp": "Email Connection",
@@ -97,6 +103,9 @@ WRONG_ENTRY = {
     "a character no text has": GOOD + "mailer: {kind: smtp, host: mail\x07.example.com}\nshop: {kind: api}\n",
     "lines not under each other": GOOD + "mailer:\n  kind: smtp\n    host: mail.example.com\nshop:\n  kind: api\n",
 }
+
+# A name longer than the list has room for, in one word.
+LONG = "the_sales_warehouse_of_the_northern_region_read_only_for_the_nightly_reports"
 
 
 # --- helpers ----------------------------------------------------------------------------------------------------------
@@ -440,6 +449,206 @@ def test_a_chosen_connection_stays_when_the_connections_file_cannot_be_opened(wi
         (row,) = rows_of(win, tab, block)
         assert row.list.currentText() == "main", (block, row.lines())
         assert [line for line in row.lines() if "connections.yaml" in line], (block, row.lines())
+
+
+# --- a line longer than the list has room for -------------------------------------------------------------------------
+
+LONG_LINES = {  # what makes a list's line long: (connections.yaml, the connection chosen)
+    "none configured": ("", None),
+    "a wrong entry": (WRONG_ENTRY["a bracket never closed"], None),
+    "a wrong entry of a long name": (f"{LONG}: {{host: mail.example.com}}\n", None),
+    "a long name of another type": (yaml.safe_dump({LONG: CONNECTIONS["files_ftp"]}), LONG),
+    "a long name": (yaml.safe_dump({LONG: CONNECTIONS["mailer"], "second": CONNECTIONS["mailer"]}), LONG),
+    "a long name that was removed": (yaml.safe_dump({"second": CONNECTIONS["mailer"]}), LONG)}
+
+
+@pytest.mark.invariant("CN-1")
+@pytest.mark.invariant("CN-2")
+@pytest.mark.invariant("CN-3")
+@pytest.mark.parametrize("written, chosen", [*LONG_LINES.values(), ("", f"{LONG}_and_{LONG}")],
+                         ids=[*LONG_LINES, "a name longer than Properties"])
+def test_no_line_of_a_list_makes_properties_wider_and_new_stays_in_sight(mine, tmp_path, written, chosen):
+    """The user clicks every block there is that takes a connection, blocks of their own included, whose list has a
+    line longer than it has room for: that none is configured, what is wrong with connections.yaml, or a connection of
+    a long name, also one so long that the note under an API Request's list has no room for it. Properties does not get
+    wider than its place in the window, so New… and the end of every other field stay in sight, without scrolling
+    sideways."""
+    connections_file(mine).write_text(written, encoding="utf-8")
+    tab, classes = every_block_with_a_connection(mine, tmp_path, chosen=chosen)
+    room, wrong = mine.properties.viewport().width, []
+    for _, _, _, row, where in walk(mine, tab, classes):
+        body = mine.properties.widget()
+        ends = row.new.mapTo(body, QPoint(row.new.width(), 0)).x()
+        if body.width() > room() or ends > room():
+            wrong.append(f"{where}: Properties is {body.width()} px wide and New… ends at {ends}, where there is room "
+                         f"for {room()}: {row.list.currentText()}")
+    assert wrong == [], "\n".join(wrong)
+
+
+def on_hover(qtbot, win, widget) -> str:
+    """What resting the mouse on the widget shows, a card or a tooltip, as it reads; none of its lines is cut."""
+    dismiss(qtbot, win)
+    rest_mouse_on(win, widget)
+    qtbot.waitUntil(lambda: bool(visible_cards(win) or native_tips()), timeout=3_000)
+    said = []
+    for tip in visible_cards(win) + native_tips():
+        needs, has = text_width(tip)
+        assert needs <= has + 1, f"a line of it is cut: it needs {needs:.0f} px and has {has}"
+        said += card_lines(tip)
+    dismiss(qtbot, win)
+    return " ".join(" ".join(said).split())
+
+
+@pytest.fixture(params=["as here", "Windows"])
+def style(request):
+    """The look of the lists: this system's, and one whose open list is only as wide as the list itself (as on
+    Windows), whichever system the test runs on."""
+    app = QApplication.instance()
+    here = app.style().name()
+    if request.param == "Windows":
+        app.setStyle("Windows")
+    yield request.param
+    app.setStyle(here)
+
+
+@pytest.mark.invariant("CN-1")
+@pytest.mark.invariant("CN-2")
+@pytest.mark.parametrize("written, chosen", LONG_LINES.values(), ids=LONG_LINES)
+def test_a_line_too_long_for_its_list_is_whole_on_hover_and_in_the_open_list(win, qtbot, tmp_path, style, written,
+                                                                             chosen):
+    """The user clicks a Send Email whose list has a line longer than it has room for. Resting the mouse on the list
+    shows the whole of it, and how to write an entry if one is wrong; the list, opened, is wide enough for each of its
+    lines, on the screen."""
+    connections_file(win).write_text(written, encoding="utf-8")
+    config = {"connection": chosen} if chosen else {}
+    tab = win.open_flow(flow_file(tmp_path / "mail.yaml", {"email": {"type": "email.send", "config": config}}))
+    (row,) = rows_of(win, tab, "email")
+    said = on_hover(qtbot, win, row.list)
+    assert row.list.currentText() in said, said
+    if "wrong entry" in " ".join(k for k, v in LONG_LINES.items() if v == (written, chosen)):
+        assert usable_example([said], written, tmp_path / "example"), said
+
+    QTest.mouseClick(row.list, Qt.LeftButton)
+    view = row.list.view()
+    qtbot.waitUntil(view.isVisible, timeout=3_000)
+    room, screen = view.viewport().width(), row.list.screen().availableGeometry()
+    cut = [line for line in row.lines() if view.fontMetrics().horizontalAdvance(line) > room]
+    where = view.window().geometry()
+    row.list.hidePopup()
+    assert cut == [], f"the open list is {room} px wide"
+    assert screen.left() <= where.left() and where.right() <= screen.right(), (where, screen)
+
+
+@pytest.mark.invariant("CN-1")
+def test_a_line_with_room_enough_is_not_said_again_on_hover(win, qtbot, tmp_path):
+    """The user chose the connection mailer in a Send Email: resting the mouse on its list shows what the setting is
+    for, as on any other, and not the name again."""
+    configure(win, CONNECTIONS)
+    tab = win.open_flow(flow_file(tmp_path / "mail.yaml", {"email": {"type": "email.send",
+                                                                     "config": {"connection": "mailer"}}}))
+    (row,) = rows_of(win, tab, "email")
+    assert row.list.currentText() == "mailer"
+    assert "mailer" not in on_hover(qtbot, win, row.list)
+
+
+# --- Send them with, in Settings --------------------------------------------------------------------------------------
+
+def in_settings(win, do):
+    """Chooses Tools > Settings… and calls do(the window), which leaves it as it likes; it opened, and nothing else."""
+    assert answering(menu(win, "Settings…").trigger, do) == 1
+    assert win.message_boxes == []
+
+
+def lines_of(box: QComboBox) -> list[tuple[str, bool, str]]:
+    """Each line of a list: its text, whether it can be chosen and its tooltip."""
+    return [(box.itemText(i), box.model().item(i).isEnabled(), box.itemData(i, Qt.ToolTipRole) or "")
+            for i in range(box.count())]
+
+
+def settings_file(win):
+    return win.home.root / "settings.yaml"
+
+
+@pytest.mark.invariant("CN-2")
+@pytest.mark.parametrize("chosen", [None, "mailer"])
+@pytest.mark.parametrize("written", [*WRONG_ENTRY.values(), "- appserver\n- mailer\n", None],
+                         ids=[*WRONG_ENTRY, "a list", "a folder of its name"])
+def test_settings_says_what_is_wrong_with_the_connections_file_as_a_blocks_list_does(win, tmp_path, written, chosen):
+    """With a mistake in connections.yaml, or a file that cannot be opened, the user opens Tools > Settings: the list
+    Send them with says it in the words of a Send Email's list, neither to be chosen. A connection chosen before stays
+    chosen, and Save writes the same one, or none, never the message."""
+    if written is None:
+        connections_file(win).mkdir()
+    else:
+        connections_file(win).write_text(written, encoding="utf-8")
+    before = {"notify_email": "me@example.com", **({"smtp_connection": chosen} if chosen else {})}
+    settings_file(win).write_text(yaml.safe_dump(before), encoding="utf-8")
+    config = {"connection": chosen} if chosen else {}
+    tab = win.open_flow(flow_file(tmp_path / "mail.yaml", {"email": {"type": "email.send", "config": config}}))
+    (row,) = rows_of(win, tab, "email")
+    seen = []
+
+    def look(window):
+        box = labelled(window, "Send them with")
+        seen.append((box.currentText(), lines_of(box)))
+        press(window, "Save")
+
+    in_settings(win, look)
+    assert seen == [(row.list.currentText(), lines_of(row.list))]
+    assert any("connections.yaml" in line for line, _, _ in seen[0][1]), seen
+    assert yaml.safe_load(settings_file(win).read_text(encoding="utf-8")) == before
+
+
+@pytest.mark.invariant("CN-1")
+def test_settings_lists_the_email_connections_as_a_blocks_list_does(win):
+    """The user opens Tools > Settings with no connections, one of each type alone, then all: Send them with holds the
+    email servers after none, or the one line that none is configured. A connection chosen before that is of another
+    type now, or removed, is shown so and stays chosen on Save; none, chosen, takes it away."""
+    for conns in ({}, *({name: conn} for name, conn in CONNECTIONS.items()), CONNECTIONS):
+        configure(win, conns)
+        for chosen in (None, "mailer", "appserver"):
+            settings_file(win).write_text(yaml.safe_dump({"smtp_connection": chosen} if chosen else {}),
+                                          encoding="utf-8")
+            wanted = ["none", "mailer"] if "mailer" in conns else [none_configured("smtp")]
+            shown = wanted[0]
+            if chosen:
+                shown = ("mailer" if chosen == "mailer" and "mailer" in conns else
+                         "appserver (Server)" if chosen in conns else f"{chosen} (missing)")
+                wanted = wanted if shown in wanted else [*wanted, shown]
+
+            def look(window, then=None):
+                box = labelled(window, "Send them with")
+                assert ([line for line, _, _ in lines_of(box)], box.currentText()) == (wanted, shown), list(conns)
+                if then is not None:
+                    box.setCurrentIndex(then)
+                press(window, "Save")
+
+            in_settings(win, look)
+            assert win.home.settings()["smtp_connection"] == chosen
+            in_settings(win, lambda window: look(window, 0))
+            assert win.home.settings()["smtp_connection"] is None
+
+
+@pytest.mark.invariant("CN-2")
+def test_a_long_line_does_not_make_the_settings_window_wider_and_is_whole_on_hover(win, qtbot):
+    """The user opens Tools > Settings with a wrong entry of a long name in connections.yaml: the window is as wide as
+    with a right file, the list has room for the start of its line, and resting the mouse on it shows the whole of it,
+    with how to write an entry."""
+    seen = []
+
+    def look(window):
+        box = labelled(window, "Send them with")
+        seen.append((window.width(), box.mapTo(window, QPoint(box.width(), 0)).x(), box.width()))
+        if len(seen) == 2:
+            seen.append((box.currentText(), on_hover(qtbot, win, box)))
+
+    configure(win, {"mailer": CONNECTIONS["mailer"]})
+    in_settings(win, look)
+    connections_file(win).write_text(f"{LONG}: {{host: mail.example.com}}\n", encoding="utf-8")
+    in_settings(win, look)
+    (usual, _, _), (width, ends, room), (line, said) = seen
+    assert width == usual and ends < width and room > 100, seen
+    assert LONG in line and line in said and usable_example([said], "", win.home.root / "example"), seen
 
 
 # --- the Connections window -------------------------------------------------------------------------------------------

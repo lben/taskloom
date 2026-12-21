@@ -1259,6 +1259,8 @@ def test_the_settings_dialog_writes_the_scheduler_settings_the_service_reads(win
     from taskloom.editor.dialogs import SettingsDialog
 
     monkeypatch.setenv("APPDATA", str(tmp_path / "AppData"))  # (on Windows it also sets starting at login)
+    win.home.root.mkdir(parents=True, exist_ok=True)
+    (win.home.root / "connections.yaml").write_text("mailer: {kind: smtp, host: mail.example.com}\n", encoding="utf-8")
     dialog = SettingsDialog(win.home, win)
     dialog.max_runs.setValue(2)
     dialog.notify_email.setText("me@example.com")

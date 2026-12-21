@@ -1253,17 +1253,21 @@ def test_when_run_finds_problems_the_status_bar_no_longer_says_no_problems_found
     clean(win)
 
 
+WHEN = r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d"  # (docs/promises/panels-in-context.yaml, LG-3)
+
+
 def log_lines(win) -> list[str]:
-    """The lines the Log shows (HH:MM:SS [block] LEVEL message)."""
+    """The lines the Log shows (YYYY-MM-DD HH:MM:SS [block] LEVEL message)."""
     return [line for line in win.log.text.toPlainText().splitlines() if line.strip()]
 
 
-def test_when_validate_finds_problems_the_log_lists_them_with_their_time_whichever_block_it_shows(win, tmp_path,
-                                                                                                  monkeypatch):
+def test_when_validate_finds_problems_the_log_lists_each_with_its_time_under_the_block_it_is_about(win, tmp_path,
+                                                                                                   monkeypatch):
     """One block selected (the Log shows only its lines) and Data preview in front, Validate a flow with a problem
     (an If with no condition) and a warning (a block connected to nothing, its input not connected): the box opens
-    over the window, the Log comes to the front and shows the problem and the warning, each with its time, though
-    neither is the selected block's."""
+    over the window and says the problem, and the Log comes to the front. Neither is the selected block's, so the Log
+    shows none (docs/promises/panels-in-context.yaml, LG-1); it shows each, with its date and time, once you select
+    the block it is about, and both with Show all."""
     flow = flow_file(tmp_path / "checked.yaml", {"start": {"type": "trigger.manual"}, "work": PYTHON,
                                                  "branch": {"type": "logic.if"},
                                                  "spare": {"type": "data.polars", "config": {"code": "df"}}},
@@ -1282,16 +1286,27 @@ def test_when_validate_finds_problems_the_log_lists_them_with_their_time_whichev
     win.message_boxes.clear()
     assert over == [win]
     assert win.bottom_tabs.currentWidget() is win.log and win.log.showing.text() == "Showing <b>work</b>"
-    lines = log_lines(win)
-    assert any(re.fullmatch(r"\d\d:\d\d:\d\d ERROR branch: Condition is required", line) for line in lines), lines
-    assert any(re.fullmatch(r"\d\d:\d\d:\d\d WARNING blocks\.spare: required input 'table' is not connected .*", line)
-               for line in lines), lines
+    problem = f"{WHEN} ERROR branch: Condition is required"
+    warning = rf"{WHEN} WARNING blocks\.spare: required input 'table' is not connected .*"
+
+    def shows(*wanted: str) -> bool:
+        lines = log_lines(win)
+        return len(lines) == len(wanted) and all(re.fullmatch(w, line) for w, line in zip(wanted, lines))
+
+    assert shows(), log_lines(win)
+    select_only(tab, "branch")
+    assert shows(problem), log_lines(win)
+    select_only(tab, "spare")
+    assert shows(warning), log_lines(win)
+    win.log.clear_filter.click()  # Show all
+    settle()
+    assert shows(warning, problem), log_lines(win)
 
 
 def test_when_validate_finds_problems_in_how_the_file_is_written_the_box_lists_12_and_the_log_each(win, tmp_path):
     """A flow file written by hand, each of its 13 blocks with a key this version does not know ("retries" for
     "retry"): Validate's box lists the first 12 problems, one per line, and the Log each of the 13 on a line of its
-    own, with its time."""
+    own, with its date and time."""
     flow = flow_file(tmp_path / "by-hand.yaml", {f"step{n:02d}": {**PYTHON, "retries": 2} for n in range(1, 14)})
     win.open_flow(flow)
     problems = [f"blocks.step{n:02d}: unknown key 'retries'" for n in range(1, 14)]
@@ -1301,13 +1316,13 @@ def test_when_validate_finds_problems_in_how_the_file_is_written_the_box_lists_1
     assert win.message_boxes == [("warning", ("The flow has problems", "\n".join(problems[:12])))]
     win.message_boxes.clear()
     lines = log_lines(win)
-    assert len(lines) == 13 and all(re.fullmatch(rf"\d\d:\d\d:\d\d ERROR {re.escape(problem)}", line)
+    assert len(lines) == 13 and all(re.fullmatch(f"{WHEN} ERROR {re.escape(problem)}", line)
                                     for line, problem in zip(lines, problems)), lines
 
 
 def test_when_validate_finds_problems_in_connections_yaml_the_box_says_which(win, tmp_path):
     """A connection written by hand in connections.yaml without its kind: Validate's box says which, and so does the
-    Log, with its time."""
+    Log, with its date and time."""
     (win.home.root / "connections.yaml").write_text("warehouse:\n  url: jdbc:h2:mem:sales\n", encoding="utf-8")
     flow = flow_file(tmp_path / "sales.yaml", {"start": {"type": "trigger.manual"}, "work": PYTHON},
                      ["start.start -> work.after"])
@@ -1318,7 +1333,7 @@ def test_when_validate_finds_problems_in_connections_yaml_the_box_says_which(win
 
     assert win.message_boxes == [("warning", ("The flow has problems", problem))]
     win.message_boxes.clear()
-    assert [line for line in log_lines(win) if re.fullmatch(rf"\d\d:\d\d:\d\d ERROR {re.escape(problem)}", line)]
+    assert [line for line in log_lines(win) if re.fullmatch(f"{WHEN} ERROR {re.escape(problem)}", line)]
 
 
 def test_validate_on_a_new_flow_you_have_not_changed_asks_where_to_save_it_then_checks_it(win, tmp_path, monkeypatch):
@@ -1962,6 +1977,8 @@ def test_settings_saved_in_the_dialog_are_the_settings_taskloom_uses_and_cancel_
     monkeypatch.setenv("APPDATA", str(tmp_path / "AppData"))
     win.home.root.mkdir(parents=True, exist_ok=True)
     (win.home.root / "settings.yaml").write_text("python_env: envs/mine\n", encoding="utf-8")
+    (win.home.root / "connections.yaml").write_text("mailer: {kind: smtp, host: mail.example.com}\n",
+                                                    encoding="utf-8")
     seen = []
 
     def fill_in_and_save(dialog):
@@ -2147,7 +2164,8 @@ def test_a_block_whose_type_is_not_installed_keeps_its_settings_when_the_flow_is
     data = saved(flow)
     assert data["blocks"]["export"] == {"type": "team.custom_export", "version": 3,
                                         "config": {"target": "x", "rows": [1, 2]},
-                                        "retry": {"policy": "fixed", "max_attempts": 2}, "ui": {"x": 0, "y": 100}}
+                                        "retry": {"policy": "fixed", "max_attempts": 2}, "ui": {"x": 0, "y": 100},
+                                        "id": "theirs"}  # (its old name: it keeps its earlier results)
     assert data["edges"] == ["export.result -> python.input"]
     clean(win)
 

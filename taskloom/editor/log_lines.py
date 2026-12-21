@@ -50,8 +50,8 @@ def event_line(e: dict) -> dict | None:
 
 class RunSoFar:
     """A run as the run history has it, read a look at a time while it goes: a run started elsewhere (the scheduler
-    service, a terminal). `began`, `running` and `run_id` as a RunProcess has them; `part`: the blocks it takes part in;
-    `blocks`: what each has done until the last look (see History.blocks)."""
+    service, a terminal). `began`, `running` and `run_id` as a RunProcess has them; `part`: the blocks that take part in
+    it, by the ids their results are kept by; `blocks`: what each has done until the last look (see History.blocks)."""
 
     def __init__(self, run_id: int, began: str = "", part=()):
         self.run_id, self.began, self.part = run_id, began, part
@@ -80,7 +80,8 @@ class RunSoFar:
         if run["finished"] and not self.more:
             lines.append(_finished_line(self.run_id, run["status"], run["finished"]))
             self.running = False
-        return [line for line in lines if line["ts"] > since]
+        ids = history.block_ids(self.run_id)
+        return [with_ids(line, ids) for line in lines if line["ts"] > since]
 
 
 def _in_order(said: list[dict], tables: list[dict]) -> list[dict]:
@@ -123,11 +124,18 @@ def earlier_lines(open_history, flow_path: str, but: set[int], since: str, room:
         yield lines
 
 
+def with_ids(line: dict, ids: dict[str, str]) -> dict:
+    """The line, with the ids of the blocks that had another id than their name when it was said ({name then: id})."""
+    return {**line, "ids": ids} if ids else line
+
+
 def about(line: dict) -> set[str]:
-    """The blocks a line is about, as they were called then: the one that said it, else those the problem it tells
-    of names (`about`: already read from it); none: the line is about the run or the whole flow."""
+    """The blocks a line is about, by the ids their results are kept by: the one that said it, else those the problem
+    it tells of names (`about`: already read from it); none: the line is about the run or the whole flow."""
     if line.get("block"):
-        return {line["block"]}
-    if "about" in line:
-        return line["about"]
-    return blocks_about(line.get("message", "")) if line.get("level") in ("WARNING", "ERROR") else set()
+        named = {line["block"]}
+    elif "about" in line:
+        named = line["about"]
+    else:
+        named = blocks_about(line.get("message", "")) if line.get("level") in ("WARNING", "ERROR") else set()
+    return {line.get("ids", {}).get(block, block) for block in named}

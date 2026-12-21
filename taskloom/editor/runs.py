@@ -33,6 +33,7 @@ class RunProcess(QObject):
         self.extra_args = list(extra_args)
         self.began = dt.datetime.now().isoformat()
         self.run_id: int | None = None
+        self.ids: dict[str, str] = {}  # its blocks whose results are kept by another id than their name then
         self.status: str | None = None
         self.asking: dict = {}  # ask_id -> the box of its question, while it waits for your answer
         self._pieces = []  # of the line being read: what came of it so far
@@ -98,7 +99,7 @@ class RunProcess(QObject):
                 self.output.emit("OUTPUT", line.removesuffix(b"\r").decode(errors="replace"))
                 continue
             if event.get("event") == "run_started":
-                self.run_id = event["run_id"]
+                self.run_id, self.ids = event["run_id"], event["ids"]
             elif event.get("event") == "run_finished":
                 self.status = event["status"]
             self.event.emit(event)

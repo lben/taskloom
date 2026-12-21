@@ -1,0 +1,56 @@
+# How each agreed row of docs/promises/running-flows.yaml is kept, and why a row is not green (read by
+# packaging/ledger.py; the reviewer checks these words against the code). A small change of the editor has no model to
+# check: its rows are amber, checked by tests only, and not_green says what the tests leave out.
+RF-1:
+  enforced: >-
+    Every run is recorded by History.start_run (taskloom/history.py), from its own process, whoever started it; cmd_run
+    (taskloom/cli.py), which every way to start a flow goes through, gives it started_from: schedule when the scheduler
+    service started it, editor when the editor did, else terminal. MainWindow._show_running_flows
+    (taskloom/editor/window.py) reads the runs in progress with History.running_and_waiting, leaves out those whose
+    process is gone, and flow_rows (taskloom/editor/running_flows.py) makes a row of each, the newest first, with the
+    time it began; ICONS gives the drawing of its started_from.
+  not_green: >-
+    Tests start flows from the editor, a terminal and a schedule, the same flow twice, and one block again, and tell
+    the icons apart by their drawing. A flow run from Python code of your own (run_flow) records no started_from: it is
+    listed without an icon, as a run from before is, and only the latter is tried.
+RF-2:
+  enforced: >-
+    _show_running_flows gives flow_rows the flows of scheduled.yaml, what their files say (FlowFiles), the runs the
+    scheduler service saved until they begin, and the newest time it handled of each schedule. _upcoming takes the
+    soonest next_after of the flow's schedules, counted by scheduler.counts_from as the tabs count it; without the
+    service it gives “scheduler service off” in place of a time. _waits says that a saved run waits for its turn, since
+    when, or how many of the flow do and since when the first does. The saved runs and the runs in progress are read in
+    one transaction, so a run that begins is never both. A file that cannot be read now (_read: the system refuses it,
+    or its folder is not there, as when its drive is not connected) is told from one that is gone and from a mistake.
+  not_green: >-
+    Tests read rows with the service on, off, paused and starting, with one run and three that wait for another of their
+    flow and one that waits for a free place, with a time that passes, with a Schedule block that is renamed, and with
+    files that are gone, wrong or not to be read now. The text for missed runs you are asked about is not tried. A drive
+    that is not connected is tried as a folder that is not there: a file right at the top of a drive that Linux keeps
+    as an empty folder reads as gone. On Windows, a file that you may no longer read, and that did not change
+    otherwise, keeps its next run until the editor is opened again.
+RF-3:
+  enforced: >-
+    FlowsButton.show_rows counts the rows it is given, those that run and the others, so the text and the list cannot
+    disagree; the tooltip is one fixed text.
+  not_green: >-
+    Tests read the text with none, only running, only scheduled and both. That the tooltip is true is read by people:
+    a test finds its words, and that a flow scheduled on a server is not in the list.
+RF-4:
+  enforced: >-
+    MainWindow._refresh_statuses calls _show_running_flows every 2 seconds; a flow's file is read in FlowFiles' thread,
+    which has the list shown again as soon as one says something new. FlowList.show_rows changes an open list where it
+    is, scrolled as it was.
+  not_green: >-
+    Tests let a run and a scheduled flow come and go with the list open, each within 3 seconds (0.9 more for a slow
+    test machine). A window held up by something else, or a file that a network drive takes longer to give, shows later:
+    that is not tried.
+RF-5:
+  enforced: >-
+    launch._to_look_into tells a process that Windows does not let this user open (error 5) from one that is gone.
+    pid_alive then says that it is there, and process_began takes the moment it began from the list of all processes
+    (_began_in_the_list), so that another program that has the run's number since is still told from the run.
+  not_green: >-
+    One test, on Windows only, closes a run's process to everybody, as another user's is, and lets the editor look at
+    it for 5 seconds; no test starts a run as a second user, nor gives the number of an ended run to a process that
+    may not be looked into.

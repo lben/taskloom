@@ -192,8 +192,9 @@ def clock_moment(wall: dt.datetime) -> dt.datetime:
 
 
 class Trigger:
-    def __init__(self, data: dict, block: str | None = None):
+    def __init__(self, data: dict, block: str | None = None, kept_by: str | None = None):
         self.block = block  # the Schedule block it comes from, or None for a flow-level trigger
+        self.kept_by = kept_by  # the id that block's state is kept by (flow.result_ids)
         spec = data.get("schedule") if isinstance(data, dict) else None
         if not isinstance(spec, dict) or len({"cron", "every", "at"} & set(spec)) != 1:
             raise ValueError("a trigger looks like {schedule: {cron: '0 7 * * MON-FRI'}}, {schedule: {every: 5 minutes}} "

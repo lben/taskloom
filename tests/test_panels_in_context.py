@@ -26,9 +26,10 @@ from taskloom.editor.dialogs import RunDialog  # noqa: E402
 from tests.test_history_list_scheduled import double_click  # noqa: E402
 from tests.test_lines import menu_action, start_from, wait_runs  # noqa: E402
 from tests.test_log_in_context import messages, one_job, run_now, runs_shown  # noqa: E402
-from tests.test_log_runs_from_elsewhere import going, written  # noqa: E402
+from tests.test_log_runs_from_elsewhere import TWO_LOOKS, going, open_gate, speaks_twice, written  # noqa: E402
 from tests.test_paths_editor_editing import clean  # noqa: E402
-from tests.test_paths_editor_running import MANUAL, eventually, printing, write_blocks  # noqa: E402
+from tests.test_paths_editor_running import (MANUAL, eventually, printing, wait_without_the_editor,  # noqa: E402
+                                             write_blocks)
 from tests.test_rerun_carries_on import RUN_ONLY, plain  # noqa: E402
 from tests.test_rerun_refusal_seen import select  # noqa: E402
 
@@ -553,6 +554,97 @@ def test_a_new_run_takes_the_output_of_the_run_before_out_of_the_preview(win, qt
     else:
         with going(win, flow, gates=("one", "job")):
             goes_on()
+
+
+def says_what_the_file_says(path: Path) -> Path:
+    """manual -> first -> job -> last: `first` and `last` wait for their files; `job` gives the text in says.txt."""
+    return write_blocks(path, placed({
+        "manual": MANUAL, "first": speaks_twice("first"),
+        "job": {"type": "logic.python", "config": {"inputs": [], "code": "output = open('says.txt').read()"}},
+        "last": speaks_twice("last")}),
+        ["manual.start -> first.after", "first.done -> job.after", "job.done -> last.after"])
+
+
+def ran_with(win, qtbot, tab, *texts: str) -> list[int]:
+    """The flow of says_what_the_file_says ran once for each text, and its next run will wait; the runs' numbers."""
+    folder, runs = tab.doc.path.parent, []
+    for gate in ("first", "last"):
+        open_gate(tab.doc.path, gate)
+    for text in texts:
+        (folder / "says.txt").write_text(text)
+        runs.append(run_now(win, qtbot, tab))
+    for gate in ("first", "last"):
+        (folder / f"{gate}.txt").unlink()
+    return runs
+
+
+@pytest.mark.invariant("CX-4")
+def test_back_from_an_older_run_the_preview_shows_what_the_canvas_does_while_a_run_goes_elsewhere(win, qtbot, tmp_path):
+    """The flow ran twice. You open the first run from Run history and look at what `job` gave in it, while a terminal
+    runs the flow a third time. You double-click the second, the newest that has ended, so that the canvas follows the
+    latest again, and `job` still waits in the third: neither the canvas nor the preview shows what the second gave.
+    Then comes what `job` gives in the third, as soon as it has, and it stays while the run goes on."""
+    flow = says_what_the_file_says(tmp_path / "back.yaml")
+    tab = win.open_flow(flow)
+    first, second = ran_with(win, qtbot, tab, "run 1 gave", "run 2 gave")
+    double_click(win, first)
+    select(win, qtbot, tab, "job")
+    assert preview_data(win) == "run 1 gave"
+    (tmp_path / "says.txt").write_text("run 3 gave")
+
+    with going(win, flow, gates=("first", "last")):
+        assert eventually(qtbot, lambda: len(written(win, "first begins")) == 3, timeout=30_000)
+        qtbot.wait(TWO_LOOKS)
+        assert preview_data(win) == "run 1 gave"  # (the run you opened stays)
+        double_click(win, second)
+        assert tab.scene.selected_block_ids() == ["job"]
+        assert (tab.scene.nodes["job"].status, preview_data(win)) == (None, "")
+        open_gate(flow, "first")
+        assert eventually(qtbot, lambda: preview_data(win) == "run 3 gave", timeout=30_000), preview_data(win)
+        qtbot.wait(TWO_LOOKS)
+        assert preview_data(win) == "run 3 gave" and tab.scene.nodes["last"].status == "running"
+
+
+@pytest.mark.invariant("CX-4")
+def test_what_a_run_of_elsewhere_gave_before_the_editor_saw_it_begin_stays_in_the_preview(win, qtbot, tmp_path):
+    """Data preview shows what `job` gave. A terminal runs the flow, and `job` has already given its output when the
+    editor first sees that run: the new output is in the preview, and stays while the run goes on."""
+    flow = says_what_the_file_says(tmp_path / "quick.yaml")
+    tab = win.open_flow(flow)
+    ran_with(win, qtbot, tab, "run 1 gave")
+    select(win, qtbot, tab, "job")
+    assert preview_data(win) == "run 1 gave"
+    (tmp_path / "says.txt").write_text("run 2 gave")
+    open_gate(flow, "first")
+
+    with going(win, flow, gates=("last",)):
+        wait_without_the_editor(lambda: len(written(win, "last begins")) == 2)
+        assert eventually(qtbot, lambda: preview_data(win) == "run 2 gave", timeout=6_000), preview_data(win)
+        qtbot.wait(TWO_LOOKS)
+        assert preview_data(win) == "run 2 gave" and tab.scene.nodes["last"].status == "running"
+
+
+@pytest.mark.invariant("CX-4")
+def test_a_new_run_empties_the_preview_of_a_block_that_takes_no_part_in_it_too(win, qtbot, tmp_path):
+    """Two start blocks, each with a block of its own. Data preview shows what `first` gave, and you run the other
+    line: from then on the preview shows nothing of the run before, also when the new run has ended. Select `second`,
+    then `first`: each shows its own latest output."""
+    flow = write_blocks(tmp_path / "two_lines.yaml", placed({
+        "north": MANUAL, "first": gives("first gave"), "south": MANUAL, "second": gives("second gave")}),
+        ["north.start -> first.after", "south.start -> second.after"])
+    tab = win.open_flow(flow)
+    start_from(win, tab, "north")
+    wait_runs(qtbot, tab, 1)
+    select(win, qtbot, tab, "first")
+    assert preview_data(win) == "first gave"
+    start_from(win, tab, "south")
+    assert eventually(qtbot, lambda: nothing_in_the_preview(win) == "", timeout=6_000), nothing_in_the_preview(win)
+    wait_runs(qtbot, tab, 2)
+    assert tab.scene.selected_block_ids() == ["first"] and nothing_in_the_preview(win) == ""
+
+    for block in ("second", "first"):
+        select(win, qtbot, tab, block)
+        assert preview_data(win) == f"{block} gave"
 
 
 @pytest.mark.invariant("CX-4")

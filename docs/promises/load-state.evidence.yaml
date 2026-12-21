@@ -15,9 +15,9 @@ LS-1:
     Tests (L1, L4, L8, L10, L11, L17) load a failed run (the bar read word for word), a second run over a first, a
     Loop over 5 items, a Merger set to each line, a request in a Session, re-runs that carried blocks over (also
     inside a Loop: a carried block whose run was cleaned up says so word for word, naming that run, while a block the
-    re-run ran itself still shows its result) and the oldest of the 200 runs listed, double-click a run, and choose
-    Load run state with no flow open, the last tab closed
-    (test_l1_with_no_flow_open_load_run_state_on_a_run_still_listed_does_nothing: no tab opens, nothing is asked);
+    re-run ran itself still shows its result) and the oldest of the 200 runs listed, double-click a run, and close
+    the last tab: with no flow open, Run history lists no run to load
+    (test_l1_with_no_flow_open_run_history_lists_no_run_to_load);
     no check tries every shape of flow, e.g. a Loop inside a Loop, or every chain of re-runs.
 LS-2:
   enforced: >-
