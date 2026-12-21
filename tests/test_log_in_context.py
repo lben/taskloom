@@ -19,15 +19,16 @@ import yaml
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QPointF, QRectF, QSizeF, Qt, QTimer  # noqa: E402
-from PySide6.QtGui import QContextMenuEvent  # noqa: E402
+from PySide6.QtGui import QContextMenuEvent, QPalette  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QAbstractButton, QApplication  # noqa: E402
 
 from taskloom.block import all_ports  # noqa: E402
+from taskloom.editor import theme  # noqa: E402
 from taskloom.history import History  # noqa: E402
 from taskloom.registry import discover  # noqa: E402
 from tests.ports import closed_port  # noqa: E402
-from tests.test_find_bar import open_find  # noqa: E402
+from tests.test_find_bar import look_kept, open_find  # noqa: E402
 from tests.test_history_list_scheduled import double_click, rows  # noqa: E402
 from tests.test_lines import menu_action, shown, start_from, wait_runs  # noqa: E402
 from tests.test_load_state import keep_last, load_state  # noqa: E402
@@ -37,6 +38,7 @@ from tests.test_paths_editor_running import (MANUAL, eventually, gated, printing
 from tests.test_rerun_carries_on import RUN_ONLY, full_run, load_orders_alone, orders_flow, plain  # noqa: E402
 from tests.test_rerun_refusal_seen import right_click_and_choose, select  # noqa: E402
 
+assert look_kept  # (a fixture these tests use)
 LATEST, EARLIER = "Latest run", "Earlier runs too"  # the switch
 ENTRY = re.compile(r"(?:(\d{4}-\d\d-\d\d) )?(\d\d:\d\d:\d\d)(?: \[([^\]]+)\])? ([A-Z]+)(?: (.*))?")
 RUN_LINE = re.compile(r"run #(\d+) ")  # how a run's first and last lines start
@@ -561,6 +563,30 @@ def test_the_log_shows_the_latest_run_and_earlier_runs_too_adds_the_others(win, 
 
     press(win, LATEST)
     assert log_lines(win) == latest
+
+
+def framed(shown: QAbstractButton) -> bool:
+    """Whether the button is drawn with a frame round it, not as text on the panel."""
+    image = shown.grab().toImage()
+    side = [image.pixelColor(x, image.height() // 2) for x in range(round(4 * image.devicePixelRatio()))]
+    return any(colour != shown.palette().color(QPalette.Window) for colour in side)
+
+
+@pytest.mark.invariant("LG-4")
+@pytest.mark.usefixtures(look_kept.__name__)
+@pytest.mark.parametrize("name", ["Light", "Dark"])
+def test_the_switch_shows_which_side_is_pressed_in_light_and_dark(win, qtbot, tmp_path, name):
+    """In the theme chosen, only the pressed one of Latest run and Earlier runs too has a frame, whichever you press,
+    as the find bar's .* and Aa: with both framed, their shades hardly differed in Dark."""
+    theme.apply(name)
+    win.open_flow(one_job(tmp_path / "job.yaml"))
+    bar = open_find(win, qtbot, win.log.text)
+    assert (framed(button(win, ".*")), framed(button(win, "Aa"))) == (True, False)
+    bar.key(Qt.Key_Escape)
+
+    for pressed, other in ((LATEST, EARLIER), (EARLIER, LATEST), (LATEST, EARLIER)):
+        press(win, pressed)
+        assert (framed(button(win, pressed)), framed(button(win, other))) == (True, False), pressed
 
 
 @pytest.mark.invariant("LG-4")

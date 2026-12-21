@@ -2687,11 +2687,11 @@ class LogPanel(QWidget):
         bar.addWidget(self.showing)
         bar.addWidget(self.clear_filter)
         bar.addStretch()
-        self.latest = QToolButton(text="Latest run", checkable=True, checked=True,
+        self.latest = QToolButton(text="Latest run", checkable=True, checked=True, autoRaise=True,
                                   toolTip="The runs going now, or else the one that ended last")
-        self.earlier = QToolButton(text="Earlier runs too", checkable=True,
+        self.earlier = QToolButton(text="Earlier runs too", checkable=True, autoRaise=True,
                                    toolTip="Above it, this flow's earlier runs, as far back as Run history keeps them")
-        switch = QHBoxLayout()  # (a switch of two places, side by side)
+        switch = QHBoxLayout()  # (a switch of two places, side by side: only the pressed one is framed)
         switch.setSpacing(0)
         for button, earlier in ((self.latest, False), (self.earlier, True)):
             button.clicked.connect(lambda _=False, earlier=earlier: self.runs_chosen.emit(earlier))
