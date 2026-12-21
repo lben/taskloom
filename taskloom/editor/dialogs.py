@@ -27,7 +27,7 @@ from ..launch import ARGS_VARIABLE, runner_command
 from ..scheduler import ASK_OVER
 from ..table import Table
 from .canvas import STATUS_COLORS
-from .panels import MONO
+from .panels import MONO, ConnectionList
 from .stylizer import LookWindow
 from .theme import THEMES
 from .zoom import mark
@@ -820,12 +820,8 @@ class SettingsDialog(QDialog):
         form.addRow("Windows", entries_row)
         self.notify_email = QLineEdit(", ".join(self.settings["notify_email"]) if isinstance(self.settings["notify_email"], list)
                                       else self.settings["notify_email"] or "", placeholderText="you@example.com")
-        self.smtp = QComboBox(editable=True)
-        try:
-            self.smtp.addItems([""] + [n for n, c in home.connections().items() if c.get("kind") == "smtp"])
-        except ValueError:
-            pass
-        self.smtp.setCurrentText(self.settings["smtp_connection"] or "")
+        self.smtp = ConnectionList(home, "smtp", self.settings["smtp_connection"], "none")
+        self.smtp.setMinimumContentsLength(30)
         events = QWidget()
         events_row = QHBoxLayout(events)
         events_row.setContentsMargins(0, 0, 0, 0)
@@ -890,7 +886,7 @@ class SettingsDialog(QDialog):
                 "max_concurrent_runs": self.max_runs.value() or None,
                 "java_home": self.java_home.text().strip() or None, "keeper": keeper,
                 "notify_email": self.notify_email.text().strip() or None,
-                "smtp_connection": self.smtp.currentText().strip() or None,
+                "smtp_connection": self.smtp.currentData() or None,
                 "notify_on": [e for e, box in self.events.items() if box.isChecked()]}
         data = {k: v for k, v in data.items() if v != SETTINGS_DEFAULTS[k]}
         self.home.root.mkdir(parents=True, exist_ok=True)
