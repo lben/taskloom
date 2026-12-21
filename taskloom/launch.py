@@ -38,6 +38,12 @@ def windowed_command() -> list[str]:
     return [str(pythonw if pythonw.exists() else sys.executable), "-m", "taskloom.cli"]
 
 
+def not_started(program, said: str) -> str:
+    """What to tell when `program` could not be started; `said`: the system's reason."""
+    return (f"{program} could not be started. The system said: {said.strip().rstrip('.')}. Check that the file is "
+            "there and may be run; an antivirus program may have blocked it.")
+
+
 # (taskloom/relay.py by itself, as the module it is: not the package, whose start takes long)
 _RELAY_START = ("import importlib.util, sys; "
                 "spec = importlib.util.spec_from_file_location('taskloom.relay', sys.argv[1]); "

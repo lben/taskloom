@@ -13,9 +13,20 @@ from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, Signa
 
 from ..config import Home
 from ..history import History
-from ..launch import ARGS_VARIABLE, runner_command
+from ..launch import ARGS_VARIABLE, not_started, runner_command
 
 KILL_AFTER_MS = 6000  # after asking a run to stop, kill it if it is still going
+
+
+def on_not_started(proc: QProcess, then):
+    """`then(why)` if the program of `proc` cannot be started (its file is gone, blocked, ...): Qt says so as an error,
+    and never that the program finished. It is told once start() has returned: on Windows Qt says it inside start()."""
+    def failed(error):
+        if error == QProcess.FailedToStart:
+            said = proc.errorString().rpartition(": ")[2]  # (after Qt's own words: "Process failed to start: ...")
+            QTimer.singleShot(0, proc, lambda: then(not_started(proc.program(), said)))
+
+    proc.errorOccurred.connect(failed)
 
 
 class RunProcess(QObject):
@@ -35,6 +46,7 @@ class RunProcess(QObject):
         self.run_id: int | None = None
         self.ids: dict[str, str] = {}  # its blocks whose results are kept by another id than their name then
         self.status: str | None = None
+        self.not_started: str | None = None  # why its program could not be started: it is no run then, and has no lines
         self.asking: dict = {}  # ask_id -> the box of its question, while it waits for your answer
         self._pieces = []  # of the line being read: what came of it so far
         self.proc = QProcess(self)
@@ -45,6 +57,7 @@ class RunProcess(QObject):
         self.proc.readyReadStandardOutput.connect(self._read_stdout)
         self.proc.readyReadStandardError.connect(self._read_stderr)
         self.proc.finished.connect(self._on_finished)
+        on_not_started(self.proc, self._on_not_started)
 
     def start(self):
         program, *args = runner_command()
@@ -109,6 +122,10 @@ class RunProcess(QObject):
         # them when it refuses a run); anything else is what the blocks' libraries print.
         for line in bytes(self.proc.readAllStandardError()).decode(errors="replace").splitlines():
             self.output.emit("ERROR" if line.startswith(("error: ", "warning: ")) else "OUTPUT", line)
+
+    def _on_not_started(self, why: str):
+        self.not_started, self.status = why, "failed"
+        self.finished.emit(self.status)
 
     def _on_finished(self, exit_code, exit_status):
         self._read_stdout()
