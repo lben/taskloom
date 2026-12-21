@@ -1,6 +1,7 @@
 """The space between cells that the Table Stylizer's import takes from a reference (stage 8c, TS-22 of
 docs/promises/table-stylizer.yaml): the table's cellspacing, its border-spacing, or, when its borders are not collapsed
-and it says no size, the 2 px a browser draws; named under Taken; nothing the reference shows dropped in silence.
+and it says no size, the 2 px a browser draws; named under Taken; nothing the reference shows dropped in silence. At its end, each property the import
+can take, whatever the Table look in Settings sets of it (STATED).
 
 Driven as tests/test_table_stylizer_import.py drives the import: the real editor window, the file picker patched to give
 a made-up reference; what was taken is read in the words Properties shows, in the flow, in the sample, and in the Html a
@@ -18,6 +19,7 @@ import re
 
 import pytest
 
+from taskloom.blocks.stylizer import _LEVELS, LOOK_SCOPES
 from tests.table_stylizer_msg import write_msg
 from tests.table_stylizer_output import STYLIZE, run_here
 from tests.test_paths_editor_editing import clean, menu, settle
@@ -26,8 +28,8 @@ from tests.test_table_look import (IMPORT, buttons_reading, finish, in_look_wind
 from tests.test_table_look import said as look_said
 from tests.test_table_stylizer_editor import (QUICK, click, config_of, data_table as sample_table, look_as_found,
                                               wait_for)
-from tests.test_table_stylizer_import import (Importing, all_have, eml, listed, not_taken, open_flow, page, reference,
-                                              run_look)
+from tests.test_table_stylizer_import import (DATA, Importing, all_have, cells, eml, listed, not_taken, open_flow,
+                                              page, reference, run_look)
 from tests.test_table_stylizer_spacing import Table, is_apart
 
 assert look_as_found and this_computer  # (fixtures: `this_computer` runs by itself, the Taskloom folder a made-up one)
@@ -489,3 +491,144 @@ def test_the_table_look_window_says_which_lines_and_padding_are_its_own(win, tmp
 
     in_look_window(win, do)
     listed_exactly(got["said"], [OWN_LINES, OWN_PADDING])
+
+
+# --- each property the import can take, whatever the Table look in Settings sets --------------------------------------
+
+SAID = "1px dashed #123456"
+LISTED = "a line under Not taken"  # (for what a table here cannot have)
+
+
+def styled(*props: str):
+    """These CSS properties of each of `found`, a table's cells."""
+    return lambda look, found: {cell.style.get(prop) for cell in found for prop in props}
+
+
+def attribute(name: str):
+    """This attribute of the table."""
+    return lambda look, found: {look.table.get(name)}
+
+
+def written_in(look, found) -> set:
+    """How the texts of `found` are written: as typed, in capitals, or neither."""
+    typed = [*DATA, *DATA["team"]]
+    texts = [cell.text for cell in found if cell.text.isalpha()]
+    return {"as typed" if text in typed else "capitals" if text.isupper() else text for text in texts}
+
+
+# {property: (where the block's Html has it, [(what the Table look in Settings sets, what a reference says instead: the
+# style of its cells, of its table ("table …") or of its rows ("tr…"), or an attribute of its table ("<table …>"); what
+# the table then has: that value, or none)])}. A property the table look can set is a setting of its cells or of the
+# whole table, or the stripes' fill.
+STATED = {
+    "font": (styled("font-family"), [("Georgia", "font-family: Verdana", "Verdana, Geneva, sans-serif")]),
+    "size": (styled("font-size"), [(22, "font-size: 15px", "15px")]),
+    "letter_spacing": (styled("letter-spacing"), [
+        (3, "letter-spacing: 1.5px", "1.5px"), (3, "letter-spacing: 0", "0px"), (3, "letter-spacing: normal", "0px")]),
+    "color": (styled("color"), [("#c00000", "color: #123456", "#123456")]),
+    "fill": (styled("background-color"), [
+        ("#ffd0d0", "background-color: #123456", "#123456"), ("#ffd0d0", "background-color: transparent", None),
+        ("#ffd0d0", "background: none", None)]),
+    "bold": (styled("font-weight"), [(True, "font-weight: normal", "normal"), (False, "font-weight: bold", "bold")]),
+    "italic": (styled("font-style"), [
+        (True, "font-style: normal", "normal"), (False, "font-style: italic", "italic")]),
+    "line": (styled("text-decoration"), [
+        ("underline", "text-decoration: line-through", "line-through"),
+        ("underline", "text-decoration: none", "none")]),
+    "case": (written_in, [("lower", "text-transform: uppercase", "capitals"),
+                          ("upper", "text-transform: none", "as typed")]),
+    "line_height": (styled("line-height"), [
+        (40, "line-height: 20px", "20px"), (40, "line-height: normal", LISTED)]),
+    "align": (styled("text-align"), [("center", "text-align: right", "right"), ("right", "text-align: left", "left")]),
+    "valign": (styled("vertical-align"), [
+        ("bottom", "vertical-align: top", "top"), ("top", "vertical-align: middle", "middle")]),
+    **{f"padding_{side}": (styled(f"padding-{side}"), [(9, "padding: 4px", "4px"), (9, "padding: 0", "0px")])
+       for side in SIDES},
+    "border": (styled(*(f"border-{side}" for side in SIDES)), [
+        (RED, f"border: {SAID}", SAID), (RED, "border: none", "none"), (RED, "border: 0", "none")]),
+    **{f"border_{side}": (styled(f"border-{side}"), [
+        (RED, f"border: {SAID}", SAID), (RED, f"border-{side}: {SAID}", SAID), (RED, f"border-{side}: none", "none")])
+       for side in SIDES},
+    "borders": (styled(*(f"border-{side}" for side in SIDES)), [
+        ("none", f"border: {SAID}", SAID), ("rows", f"border: {SAID}", SAID), ("outside", f"border: {SAID}", SAID),
+        ("grid", "border: none", "none"), ("rows", "border: none", "none"), ("outside", "border: none", "none")]),
+    "cell_space": (attribute("cellspacing"), [
+        (4, "table { border-spacing: 2px; }", "2"), (4, '<table cellspacing="2">', "2"),
+        (4, "table { border-collapse: collapse; }", "0"), (4, '<table cellspacing="0">', "0")]),
+    "width": (attribute("width"), [
+        ("fit", "table { width: 100%; }", "100%"), ("full", "table { width: auto; }", None)]),
+    "position": (attribute("align"), [
+        ("left", "table { margin: 0 auto; }", "center"), ("center", '<table align="left">', None)]),
+    "stripes fill": (lambda look, found: {cell.style.get("background-color") for cell in look.rows[1]}, [
+        ("#ffd0d0", "tr:nth-child(odd) td { background-color: #123456; }", "#123456"),
+        ("#ffd0d0", "td { background-color: #123456; }", "#123456"),
+        ("#ffd0d0", "tr:nth-child(odd) td { background: none; }", None),
+        ("#ffd0d0", "td { background: none; }", None)]),
+}
+ALONE = ("fill", "borders")  # (what the header row or the body has of these depends on the whole table's setting)
+PROPERTIES = [f"stripes {key}" if scope == "stripes" else key for scope in LOOK_SCOPES for key in _LEVELS[scope]
+              if scope == "stripes" or scope == "table" or key not in _LEVELS["table"]]
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.invariant("TS-22")
+@pytest.mark.invariant("TS-17")
+@pytest.mark.parametrize("name", PROPERTIES)
+def test_the_table_has_what_the_reference_says_whatever_settings_sets(env, win, monkeypatch, tmp_path, name):
+    """Each property the import can take (every setting of the table look: a new one fails here until STATED says it):
+    the Table look in Settings sets it for the whole table, the header row and the body, and a reference says another
+    value, or none of it (a fill and borders also of its header row alone and of its body alone). After the import, the
+    block's Html has what the reference says; where a table here cannot have it, Not taken names it."""
+    assert name in STATED, f"no reference here says anything of {name!r}"
+    read, said = STATED[name]
+    key, wrong = name.removeprefix("stripes "), []
+    scopes = ["stripes"] if key != name else [scope for scope in LOOK_SCOPES[:3] if key in _LEVELS[scope]]
+    said = [(there, says, shown, where) for there, says, shown in said
+            for where in ("th, td", "th", "td") if where == "th, td" or name in ALONE]
+    for n, (there, says, shown, where) in enumerate(said):
+        write_look(win.home.root, {scope: {key: there} for scope in scopes})
+        attrs = says[len("<table "):-1] if says.startswith("<") else ""
+        css = "" if attrs else says if "{" in says else f"{where} {{ {says}; }}"
+        tab = open_flow(win, tmp_path, name=f"report-{n}.yaml")
+        text = imported(win, monkeypatch, reference(tmp_path, f"look-{n}.html", page(PADDED + css, table(attrs))))
+        look = run_look(env, win, tab)
+        has = read(look, [cell for part, tag in (("header", "th"), ("body", "td")) if tag in where
+                          for cell in cells(look, part)])
+        if shown == LISTED and f"• {says.replace(':', '')} on " in text:
+            has = {LISTED}
+        if has != {shown}:
+            wrong.append(f"{there!r} in Settings, {css or says} in the reference: the table has {has}, not {shown!r}")
+    assert not wrong, f"{name}:\n" + "\n".join(wrong)
+
+
+@pytest.mark.invariant("TS-22")
+@pytest.mark.invariant("TS-17")
+@pytest.mark.parametrize("where, parts", [("th, td", ("header", "body")), ("th", ("header",))],
+                         ids=["all-the-cells", "the-header-row"])
+def test_borders_settings_sets_later_leave_the_references_lines(env, win, monkeypatch, tmp_path, where, parts):
+    """A reference with a line on every side of its cells, or of its header row's, imported with no Table look set.
+    Borders: None set in Settings after the import, or on the computer the flow then runs on, leaves those lines."""
+    tab = open_flow(win, tmp_path)
+    imported(win, monkeypatch, made_up(tmp_path, "html", f"{PADDED} {where} {{ border: {SAID}; }}"))
+    write_look(win.home.root, {"table": {"borders": "none"}})
+    look = run_look(env, win, tab)
+    for part in parts:
+        lines_are(look, part, **dict.fromkeys(SIDES, SAID))
+
+
+@pytest.mark.invariant("TS-22")
+@pytest.mark.parametrize("settings, css, part", [
+    ({}, "table { background-color: transparent; }", "header"),
+    ({"body": {"fill": "#123456", "color": "#ffffff"}}, "td { background: none; }", "body"),
+], ids=["the-header-row", "the-body-over-settings"])
+def test_text_whose_fill_the_reference_takes_away_can_still_be_read(
+        env, win, monkeypatch, tmp_path, settings, css, part):
+    """The white text of Taskloom's own header row, or of the body as Settings has it, is there for the fill under it.
+    A reference that says its cells have no fill, and no colour of their text, has it black, as a browser draws it:
+    so has the table, and Taken says so."""
+    write_look(win.home.root, settings)
+    tab = open_flow(win, tmp_path)
+    text = imported(win, monkeypatch, made_up(tmp_path, "html", "th, td { padding: 6px; } " + css))
+    assert re.search(r"Taken: .*color #000000", text), text
+    look = run_look(env, win, tab)
+    assert {(c.style.get("background-color"), c.style["color"]) for c in cells(look, part)} == {(None, "#000000")}
