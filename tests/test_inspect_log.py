@@ -510,8 +510,9 @@ def table_csv(folder: Path) -> Path:
 
 def test_an_inspected_table_shows_in_the_log_as_its_tooltip_shows_it(win, qtbot, tmp_path):
     """Spec 3, 1b and 12 (protects them through the Log's rework): after a Read file → Inspect run, the Log has
-    "<date> HH:MM:SS [look] INFO 15 rows × 4 columns" and under it the same text table the hover tooltip shows, each row at
-    the left edge, in a fixed-width font, its column separators at one x per column; copying gives ordinary spaces."""
+    "<date> HH:MM:SS [look] INFO 15 rows × 4 columns" and under it the same text table the hover tooltip shows, each
+    row at the left edge, in a fixed-width font, its column separators at one x per column; copying gives ordinary
+    spaces."""
     table_csv(tmp_path)
     flow = write_flow(tmp_path / "articles.yaml", {
         "manual": {"type": "trigger.manual"},
@@ -864,8 +865,8 @@ def plain_index(edit, text: str) -> int:
 
 
 def test_a_markdown_entry_draws_headings_lists_tables_and_code_under_its_line(win):
-    """Spec 14: a show="markdown" entry is the line "<date> HH:MM:SS [look] INFO" and under it, starting under "[look]", the
-    message drawn as GitHub Markdown: a bold heading, bold and italic, bullet, numbered and task lists, a quote, a
+    """Spec 14: a show="markdown" entry is the line "<date> HH:MM:SS [look] INFO" and under it, starting under "[look]",
+    the message drawn as GitHub Markdown: a bold heading, bold and italic, bullet, numbered and task lists, a quote, a
     table with borders and column alignment, code in a fixed-width font with its spaces kept while body text is
     not fixed-width, and raw HTML as it is written. No Mermaid note without a Mermaid fence."""
     show_log(win, [entry(MARKDOWN, "markdown"), entry("next", second=1)])
