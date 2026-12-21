@@ -279,8 +279,9 @@ def show_pane(win, folder: Path, kind: str) -> Pane:
         finally:
             history.close()
         if not recorded:
-            record_runs(win, str(tab.doc.path), [{"status": "failed" if i % 5 == 0 else "success"}
-                                                  for i in range(RUNS)])
+            # (python runs in each: with it selected, its code box showing, Run history lists its runs)
+            record_runs(win, str(tab.doc.path), [{"status": "failed" if i % 5 == 0 else "success",
+                                                  "blocks": ["python"]} for i in range(RUNS)])
         table = win.history_panel.table
         wait_until(lambda: table.rowCount() == RUNS, what=f"Run history to list the {RUNS} runs")
         win.bottom_tabs.setCurrentWidget(win.history_panel)
