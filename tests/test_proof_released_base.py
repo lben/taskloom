@@ -6,8 +6,9 @@ repository has a release of that name.
 Each PDF is built by the real script from proof records, in a test repository made with the real git program, and read
 back with QtPdf, as in tests/test_proof_pdf_new.py. gh is a stand-in, the only one on PATH: it knows the releases the
 test gives it and answers as the real one does, `gh release list --json ...`, `gh release view <tag>` and `gh api
-repos/<owner>/<name>/releases[/tags/<tag>]`; it writes down what it was asked. On Windows it is a gh.cmd, which a
-program finds with shutil.which("gh"), not by the bare name. Nothing here reaches GitHub."""
+repos/<owner>/<name>/releases[/tags/<tag>]`, refusing an option of `gh release list` that the real one does not have;
+it writes down what it was asked. On Windows it is a gh.cmd, which a program finds with shutil.which("gh"), not by the
+bare name. Nothing here reaches GitHub."""
 
 import json
 import os
@@ -63,6 +64,13 @@ if named != known["repository"]:
     end(1, error=f"no git remotes found, or not a repository of this test: {named!r}")
 listed, tags = known["releases"], [release["tagName"] for release in known["releases"]]
 path = api.partition("?")[0]
+if args[:2] == ["release", "list"]:  # (its options, as `gh release list --help` has them)
+    given = args[2:]
+    while given:
+        alone = given[0] in ("--exclude-drafts", "--exclude-pre-releases")
+        if not alone and given[0] not in ("--json", "--jq", "-q", "--limit", "-L", "--order", "-O", "--repo", "-R"):
+            end(1, error=f'unknown command or flag "{given[0]}" for "gh release list"')
+        given = given[1 if alone else 2:]
 if args[:2] == ["release", "list"] and option("--json"):
     answer = [{field: release[field] for field in option("--json").split(",")}
               for release in listed][:int(option("-L", "--limit") or 30)]
@@ -164,7 +172,8 @@ def test_what_is_new_is_told_against_the_last_released_version(tmp_path, qapp, m
     questions = asked.read_text(encoding="utf-8") if asked.is_file() else "nothing"
     assert named == new, f"new against {base}: {new}; the cover names {named}: {before}\ngh was asked: {questions}"
     heading = (f"new in {__version__}" if release else f"new since {base}") if new else f"nothing new since {base}"
-    assert re.search(loose(heading), before), f"no {heading!r} on the cover: {before}"
+    then = rf"\s*\d\s*{loose(new[0])}" if new else r"\s*$"
+    assert re.search(loose(heading) + then, before), f"no {heading!r} with its changes at once under it: {before}"
     assert not re.search(loose(COULD_NOT), before), f"GitHub answered: {before}\ngh was asked: {questions}"
     assert_marked(pdf, CHANGES, heading, set(new))
 
@@ -172,7 +181,8 @@ def test_what_is_new_is_told_against_the_last_released_version(tmp_path, qapp, m
 @pytest.mark.parametrize("failed_before", [False, True], ids=["no tag before it", "a tag before it, which failed"])
 def test_the_first_release_ever_says_that_it_is_the_first(tmp_path, qapp, monkeypatch, failed_before):
     """The first version that is released has nothing to be compared with, also when a tag before it failed: its cover
-    says that it is the first release, not that something, or nothing, is new since a tag nobody could install."""
+    says that it is the first release, not that something, or nothing, is new since a tag nobody could install; and no
+    more than that."""
     github(tmp_path / "gh", monkeypatch)
     repo = on_the_remote(new_repo(tmp_path / "repo"))
     everything = {A: proofs("test_old", "test_added"), B: proofs("test_new")}
@@ -180,7 +190,8 @@ def test_the_first_release_ever_says_that_it_is_the_first(tmp_path, qapp, monkey
     commit(repo, {"repair.txt": "The test no longer waits for a clock.\n"}, tag=f"v{__version__}")
     before, _ = said(build(tmp_path, as_ci_records(tmp_path), "--repo", repo))
 
-    assert re.search(loose("first release"), before), f"it does not say it is the first release: {before}"
+    first = "their proof. The first release: there is none before it to compare with"
+    assert re.search(loose(first) + r"\s*$", before), f"after the results it does not say only {first[13:]!r}: {before}"
     assert not re.search(loose("new since"), before), before
     assert not re.search(loose(COULD_NOT), before), f"GitHub answered: {before}"
 
@@ -190,7 +201,8 @@ def test_when_github_does_not_answer_the_cover_says_what_it_compared_with_and_th
         tmp_path, qapp, monkeypatch, why):
     """GitHub cannot be asked, or does not answer in the time the script waits (well under a minute): the PDF is made
     all the same, against the nearest tag before (v0.1.0), as it always was. Its cover lists what is new since that
-    tag, names the tag, and says that it could not check whether that version was released."""
+    tag, names the tag, and says that it could not check whether that version was released. gh's own error is not
+    shown among what the script says, as if it had failed."""
     if why == "gh is not installed":
         no_gh(tmp_path / "bin", monkeypatch)
     elif why == "gh has no network":
@@ -200,12 +212,17 @@ def test_when_github_does_not_answer_the_cover_says_what_it_compared_with_and_th
     else:  # (it does answer at last: a script that waits for it does not say it could not check)
         github(tmp_path / "gh", monkeypatch, "v0.1.0", after=90)
     repo = on_the_remote(releases(tmp_path / "repo", release=True))
-    before, named = said(build(tmp_path, as_ci_records(tmp_path), "--repo", repo))
+    pdf = build(tmp_path, as_ci_records(tmp_path), "--repo", repo)
+    before, named = said(pdf)
 
     assert named == [LATE, ADDED], f"new since the tag before, v0.1.0: {before}"
     assert re.search(loose(f"new in {__version__}"), before), before
-    assert re.search(loose(COULD_NOT), before), f"it does not say that it could not check: {before}"
-    assert re.search(loose("v0.1.0"), before), f"it does not say which tag it compared with: {before}"
+    note = ("Compared with v0.1.0, the version tag before this build: could not check on GitHub whether that version "
+            "was released.")
+    letters = r"\s*".join(re.escape(letter) for letter in "".join(note.split()))
+    assert re.search(rf"{letters}\s*1", pdf.written[0]), \
+        f"it does not say {note!r} over what is new: {pdf.written[0]}"
+    assert "error connecting" not in pdf.printed, pdf.printed
 
 
 def test_the_job_that_makes_the_pdf_on_github_can_ask_which_versions_were_released():
