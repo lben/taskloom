@@ -38,7 +38,8 @@ rows:
   LG-4: >-
     The Log opens on the latest run: the runs going now, or else the one that ended last. A switch, Latest run or
     Earlier runs too, adds the lines of the flow's earlier runs, as far back as Run history keeps them. Opening a flow
-    shows its latest run in the Log; its canvas stays clean until you run it or open a run.
+    shows its latest run in the Log. The canvas shows the flow's blocks without the marks of an earlier run (ticks,
+    crosses, times, outputs) until you run it or open a run.
   LG-5: >-
     Right-click, Clear log empties what the Log shows for this flow. It deletes nothing from Run history, and lines
     written after it still come. The command's help says so.
