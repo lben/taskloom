@@ -30,8 +30,10 @@ from tests.test_paths_editor_editing import clean, field, menu, type_in  # noqa:
 from tests.test_paths_editor_running import MANUAL, open_the_editor, run_elsewhere, write_blocks  # noqa: E402
 from tests.test_rerun_carries_on import RUN_ONLY  # noqa: E402
 from tests.test_scheduler_held_times import check, clock  # noqa: E402
-from tests.test_scheduler_mutants_times import began, fake_runs, told  # noqa: E402,F401
+from tests.test_scheduler_mutants_times import began, fake_runs, told  # noqa: E402
 from tests.test_scheduler_new_promises import flow_yaml, schedule  # noqa: E402
+
+assert fake_runs  # (a fixture these tests use)
 
 FILE_OF_TODAY = {"type", "version", "config", "retry", "timeout", "ui", "inside", "inputs", "safe_to_repeat"}
 NO_ENVIRONMENT = {"use_environment": None}  # (a new Python Code block runs in your own environment: none in the tests)
@@ -503,7 +505,7 @@ def test_of_two_blocks_with_one_id_in_the_file_the_first_keeps_it_and_the_second
 
 
 @pytest.mark.invariant("NB-3")
-def test_a_renamed_schedule_block_keeps_its_count_and_its_waiting_run_starts_once(env, win, fake_runs):  # noqa: F811
+def test_a_renamed_schedule_block_keeps_its_count_and_its_waiting_run_starts_once(env, win, fake_runs):
     """A flow runs every 10 minutes from 07:00, one run at a time. Its 07:00 run is still going at 07:10, so that one
     waits its turn. You rename the Schedule block at 07:14: the waiting run starts once when the first ends, and the
     next comes at 07:20, not anew from the rename."""
