@@ -704,8 +704,9 @@ def test_clear_log_clears_this_flows_log_only(win, qtbot, tmp_path):
 
 @pytest.mark.invariant("LG-4")
 def test_with_ten_thousand_lines_and_the_find_bar_open_a_new_line_still_comes_at_once(win, qtbot, tmp_path):
-    """A run has written 10,000 lines and the find bar is open on a word of them. The block writes one line more: it is
-    in the Log within 2 seconds, and the find bar counts it. With the block selected, the same."""
+    """A run writes 10,000 lines: all the while the window goes on answering. Then the find bar is open on a word of
+    them, and the block writes one line more: it is in the Log within 2 seconds, and the find bar counts it. With the
+    block selected, the same."""
     code = ("import os, time\nfor n in range(10_000):\n    print('line', n)\n"
             "for name in ('one', 'two'):\n    while not os.path.exists(f'{name}.txt'):\n        time.sleep(0.02)\n"
             "    print('line', name)\n")
@@ -713,8 +714,16 @@ def test_with_ten_thousand_lines_and_the_find_bar_open_a_new_line_still_comes_at
         "manual": MANUAL, "talk": {"type": "logic.python", "config": {"inputs": [], "outputs": [], "code": code}}},
         ["manual.start -> talk.after"])
     tab = win.open_flow(flow)
+    answered = [time.monotonic()]
+    ticking = QTimer(win, interval=50)
+    ticking.timeout.connect(lambda: answered.append(time.monotonic()))
+    ticking.start()
     win.run_action.trigger()
-    assert eventually(qtbot, lambda: "line 9999" in win.log.text.toPlainText(), timeout=60_000)
+    # The run saves each line to Run history as it comes: on Windows CI 5 ms a line, about a minute for all of them.
+    assert eventually(qtbot, lambda: "line 9999" in win.log.text.toPlainText(), timeout=240_000)
+    ticking.stop()
+    waited = max(b - a for a, b in zip(answered, [*answered[1:], time.monotonic()]))
+    assert waited < 2, f"the window did not answer for {waited:.1f} s while the lines came"
     bar = open_find(win, qtbot, win.log.text)
     bar.type("line")
     assert bar.total() == 10_000
