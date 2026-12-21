@@ -75,9 +75,9 @@ class FlowError(Exception):
 
 # How a problem of a flow (validate, load_flow, FlowError) names the blocks it is about: "clean: …", "blocks.clean…",
 # a connection's two ends, or, of several blocks together, all of them. Any other block it names is only part of why.
+# No problem of the whole flow begins as one of these: a block may be called edges, params or taskloom.
 _ABOUT = re.compile(
-    r"(?:error: |warning: )?+(?:"  # (as `taskloom run` prints it)
-    r"edge (\w+)\.\w+ -> (\w+)\.\w+:|blocks\.(\w+)|(\w+): "
+    r"(?:edge (\w+)\.\w+ -> (\w+)\.\w+:|blocks\.(\w+)(?=[.:])|(\w+): "
     r"|(\w+) (?:is not connected to anything|takes from the lines of|would run once per line of)\b"
     r"|the flow has a cycle through: (\w+(?:, \w+)*)|the lines of (\w+(?: and \w+)*) feed each other"
     r"|the Local block \w+ \(used by (\w+(?:, \w+)*)\):)")
@@ -264,15 +264,14 @@ def flow_from_data(data, path: Path) -> Flow:
     errors = []
     version = data.get("taskloom", FORMAT_VERSION)
     if not isinstance(version, int):
-        errors.append(f"taskloom: {version!r} is not a flow format: write it as a number (this version reads "
-                      f"taskloom: {FORMAT_VERSION})")
+        errors.append(f"the flow format {version!r} is not a number: write it as taskloom: {FORMAT_VERSION}")
     elif version != FORMAT_VERSION:
         errors.append(f"unsupported flow format taskloom: {version} (this version reads {FORMAT_VERSION})")
     errors += [f"unknown top-level key '{k}'" for k in data if k not in FLOW_KEYS]
 
-    local_blocks = dict(_mapping(data.get("local_blocks"), "local_blocks", errors))  # (each checked by validate)
+    local_blocks = dict(_mapping(data.get("local_blocks"), "the flow's local_blocks", errors))  # (validate checks each)
     flow_params = {}
-    for name, spec in _mapping(data.get("params"), "params", errors).items():
+    for name, spec in _mapping(data.get("params"), "the flow's params", errors).items():
         if not IDENTIFIER.match(str(name)):
             errors.append(f"params.{name}: not a valid name")
         elif not isinstance(spec, dict) or spec.get("type") not in P.TYPES:
@@ -283,7 +282,7 @@ def flow_from_data(data, path: Path) -> Flow:
             flow_params[name] = spec
 
     blocks = {}
-    for block_id, spec in _mapping(data.get("blocks"), "blocks", errors).items():
+    for block_id, spec in _mapping(data.get("blocks"), "the flow's blocks", errors).items():
         where = f"blocks.{block_id}"
         if not IDENTIFIER.match(str(block_id)) or block_id == ERROR_PORT:
             errors.append(f"{where}: not a valid block id")
@@ -346,7 +345,8 @@ def flow_from_data(data, path: Path) -> Flow:
         if match:
             edges.append(Edge(*match.groups()))
         else:
-            errors.append(f"edges: cannot read {text!r} (expected 'block.port -> block.port')")
+            errors.append(f"cannot read {text!r} in edges (expected 'block.port -> block.port', e.g. load.rows -> "
+                          "report.table)")
 
     if errors:
         raise FlowError(errors)

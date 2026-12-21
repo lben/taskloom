@@ -20,3 +20,13 @@
   revisit_if: blocks get an id of their own (NB-3), which then says it also after the flow was closed.
 - chosen: A flow opens with no run's marks on its canvas, whether you saw its last run or not, so the editor no longer remembers in editor.ini which runs you saw. Only a flow that had a run's state loaded when Taskloom closed opens with that state (LS-9), or, if its run was cleaned up, with the newest results.
   revisit_if: people miss at a glance how the night's run went; its result is on the flow's tab, in Run history and in the Log.
+- chosen: "A run of elsewhere is read from Run history, which every run writes as it goes, whoever started it; the editor looks every 2 seconds for what is new since its last look, so a line is there within 3 (50 flows open and nothing new: 3 ms a look; 10,000 lines at once: 0.5 s in all, the window answering at least every 0.14 s)."
+  revisit_if: people want such lines sooner than in 3 seconds, or keep Run history on a network drive, where a look takes long.
+- chosen: "Run history keeps, for each block of a run, what it does now (how far a Loop is, until when a Wait block waits, that another item is still running), and for each run which blocks take part in it, so that the canvas shows a run of elsewhere as one started here."
+  revisit_if: a block shows something new while it runs that is not in Run history.
+- chosen: When two runs of a flow go at once, each block on the canvas shows the newest run that takes it, and the Log the lines of both; it is left with the one that ended last.
+  revisit_if: people run flows alongside themselves often and cannot tell the runs' lines apart.
+- chosen: While you look at an older run that you opened, or at a run's state that you loaded, a run of elsewhere that starts changes neither the canvas nor the Log; Latest run shows it.
+  revisit_if: people miss that a scheduled run has started because they had an older run open.
+- chosen: What a library or a database driver prints by itself is kept nowhere, as before, so a run of elsewhere does not show it (decided 2026-12-20); the guide says so.
+  revisit_if: the reason of a failure is often in that text only.

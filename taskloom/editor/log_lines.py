@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-import heapq
+import json
+from bisect import bisect_left
 from contextlib import closing
+from operator import itemgetter
 
 from ..engine import finished_text
 from ..flow import blocks_about
@@ -17,9 +19,9 @@ LINES_AHEAD = 20_000
 MAX_LOG_CHARACTERS = 50_000_000
 
 
-def _started_line(run_id: int, ts: str, params: str = "") -> dict:
+def _started_line(run_id: int, ts: str, params: dict) -> dict:
     return {"ts": ts, "run_id": run_id, "level": "INFO", "header": True,
-            "message": f"{run_label(run_id, ts)} started" + (f" {params}" if params else "")}
+            "message": " ".join([f"{run_label(run_id, ts)} started", *(f"{k}={v}" for k, v in params.items())])}
 
 
 def _finished_line(run_id: int, status: str, ts: str) -> dict:
@@ -38,7 +40,7 @@ def event_line(e: dict) -> dict | None:
     if kind == "log":
         return e
     if kind == "run_started":
-        return _started_line(e["run_id"], e["ts"], " ".join(f"{k}={v}" for k, v in e.get("params", {}).items()))
+        return _started_line(e["run_id"], e["ts"], e.get("params", {}))
     if kind == "block_finished" and e.get("tables") and not e.get("item"):  # (inside a Loop: once, over its items)
         return _block_line(e["run_id"], e["block"], e["ts"], e)
     if kind == "run_finished":
@@ -46,25 +48,61 @@ def event_line(e: dict) -> dict | None:
     return None
 
 
+class RunSoFar:
+    """A run as the run history has it, read a look at a time while it goes: a run started elsewhere (the scheduler
+    service, a terminal). `began`, `running` and `run_id` as a RunProcess has them; `part`: the blocks it takes part in;
+    `blocks`: what each has done until the last look (see History.blocks)."""
+
+    def __init__(self, run_id: int, began: str = "", part=()):
+        self.run_id, self.began, self.part = run_id, began, part
+        self.running, self.blocks = True, {}
+        self.more = False  # the last look did not read all there was
+        self._read = 0  # the last line read (its place, see History.look)
+        self._told: set[str] = set()  # the blocks whose tables' line was given
+        self._told_start = False
+
+    def look(self, history: History, since: str = "", limit: int = -1) -> list[dict]:
+        """What it has said since the last look, and after the moment `since`: that it started, its messages, at most
+        `limit` of them, and the tables its blocks made, each where the run had it, and how it ended, if it has."""
+        run, self.blocks, said, self._read = history.look(self.run_id, self._read, limit)
+        if run is None:  # (its history was cleaned up)
+            self.running = self.more = False
+            return []
+        self.more = len(said) == limit
+        tables = [_block_line(self.run_id, block, result["finished"], result) for block, result in self.blocks.items()
+                  if block not in self._told and result["tables"] and result["status"] != "running"
+                  and "items" not in result.get("doing", {})  # (inside a Loop: once, over its items)
+                  and not (self.more and result["finished"] >= said[-1]["ts"])]  # (after lines still to be read)
+        self._told.update(line["block"] for line in tables)
+        lines = [] if self._told_start else [_started_line(self.run_id, run["started"], json.loads(run["params"]))]
+        lines += _in_order([{**line, "run_id": self.run_id} for line in said], tables)
+        self._told_start = True
+        if run["finished"] and not self.more:
+            lines.append(_finished_line(self.run_id, run["status"], run["finished"]))
+            self.running = False
+        return [line for line in lines if line["ts"] > since]
+
+
+def _in_order(said: list[dict], tables: list[dict]) -> list[dict]:
+    """A run's messages with the lines of its blocks' tables among them, as the run told them: in the millisecond in
+    which a block finished, its line follows what the block said, before what the blocks after it say."""
+    own = {(line["block"], line["ts"]): place for place, line in enumerate(said, 1)}
+    placed = [(own.get((line["block"], line["ts"])) or bisect_left(said, line["ts"], key=itemgetter("ts")), 0, line)
+              for line in sorted(tables, key=itemgetter("ts"))]
+    return [line for *_, line in sorted([*placed, *((place, 1, line) for place, line in enumerate(said))],
+                                        key=itemgetter(0, 1))]
+
+
 def run_lines(history: History, run_id: int, since: str = "") -> list[dict]:
-    """What a run has said after the moment `since`, from the run history: that it started, its messages and the
-    tables its blocks made, each where the run had it, and how it ended, if it has."""
-    run = history.run(run_id)
-    if run is None:
-        return []
-    said = [{**line, "run_id": run_id} for line in history.logs(run_id)]
-    tables = [_block_line(run_id, block, result["finished"], result)
-              for block, result in history.finished_blocks(run_id) if result["tables"]]
-    lines = [_started_line(run_id, run["started"]), *heapq.merge(said, tables, key=lambda line: line["ts"])]
-    if run["finished"]:
-        lines.append(_finished_line(run_id, run["status"], run["finished"]))
-    return [line for line in lines if line["ts"] > since]
+    """What a run has said after the moment `since`, from the run history (see RunSoFar)."""
+    return RunSoFar(run_id).look(history, since)
 
 
 def earlier_lines(open_history, flow_path: str, but: set[int], since: str, room: int):
     """What the flow's runs, all `but` those, have said after the moment `since` (see run_lines), a piece at a time:
-    whole runs, together LINES_AT_ONCE lines or more, the newest piece first, the oldest line of each first. It ends
-    before the first run whose messages do not fit in `room` characters with those of the newer ones."""
+    whole runs, together LINES_AT_ONCE lines or more, the newest piece first, the oldest line of each first. The first
+    run whose messages do not fit in `room` characters with those of the newer ones ends it: the oldest line then says
+    where that run and those before it are."""
     with closing(open_history()) as history:
         left = [run["id"] for run in reversed(history.runs(flow_path, limit=-1))  # (-1: all it keeps)
                 if run["id"] not in but and (run["finished"] is None or run["finished"] > since)]
@@ -74,16 +112,22 @@ def earlier_lines(open_history, flow_path: str, but: set[int], since: str, room:
             while left and len(lines) < LINES_AT_ONCE:
                 said = run_lines(history, left.pop(), since)
                 room -= sum(len(line["message"]) for line in said)
-                if room < 0:
-                    left = []
-                else:
+                if room >= 0:
                     lines = said + lines
+                elif said:
+                    left, first = [], said[0]
+                    lines = [{"ts": first["ts"], "level": "INFO", "message":
+                              f"The Log is full ({MAX_LOG_CHARACTERS // 1_000_000} million characters); run "
+                              f"#{first['run_id']} and the runs before it are in Run history: double-click one there "
+                              "to read it here."}, *lines]
         yield lines
 
 
 def about(line: dict) -> set[str]:
     """The blocks a line is about, as they were called then: the one that said it, else those the problem it tells
-    of names; none: the line is about the run or the whole flow."""
+    of names (`about`: already read from it); none: the line is about the run or the whole flow."""
     if line.get("block"):
         return {line["block"]}
+    if "about" in line:
+        return line["about"]
     return blocks_about(line.get("message", "")) if line.get("level") in ("WARNING", "ERROR") else set()

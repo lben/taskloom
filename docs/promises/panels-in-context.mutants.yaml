@@ -9,6 +9,23 @@
 scope:
   mutate:
     - mutate:
+        - taskloom/history.py History._now_doing
+        - taskloom/history.py History._logs
+        - taskloom/history.py History.look
+        - taskloom/editor/log_lines.py RunSoFar.__init__
+        - taskloom/editor/log_lines.py RunSoFar.look
+        - taskloom/editor/log_lines.py _in_order
+        - taskloom/editor/window.py MainWindow._look_elsewhere
+        - taskloom/editor/window.py MainWindow._join_runs
+        - taskloom/editor/window.py MainWindow._leave_ended
+        - taskloom/editor/window.py MainWindow._show_blocks
+        - taskloom/editor/window.py MainWindow._show_running
+        - taskloom/editor/window.py MainWindow._taken_since
+      tests:
+        - tests/test_log_runs_from_elsewhere.py
+        - tests/test_load_state.py
+        - tests/test_lines.py
+    - mutate:
         - taskloom/flow.py blocks_about
         - taskloom/editor/log_lines.py about
         - taskloom/editor/panels.py LogPanel._shown
@@ -24,6 +41,7 @@ scope:
         - taskloom/editor/log_lines.py event_line
         - taskloom/editor/log_lines.py run_lines
         - taskloom/editor/window.py MainWindow._refuse
+        - taskloom/editor/window.py MainWindow._blocks_named
         - taskloom/editor/window.py MainWindow._on_output
         - taskloom/editor/window.py MainWindow._log
       tests:
@@ -100,8 +118,9 @@ not_tested:
     The window as it is built, to which this change added two lines (the Log's switch and Clear log): without them the
     tests that press them fail.
   taskloom/editor/window.py MainWindow.add_tab: >-
-    A flow's tab as it opens, to which this change added one line (its latest run comes into the Log):
-    test_opening_a_flow_shows_its_latest_run_in_the_log_and_no_marks_on_the_canvas.
+    A flow's tab as it opens, to which this change added two lines (its latest run comes into the Log, and a run of it
+    that goes): test_opening_a_flow_shows_its_latest_run_in_the_log_and_no_marks_on_the_canvas and
+    test_a_flow_opened_while_it_runs_elsewhere_shows_all_the_runs_lines_from_the_first.
   taskloom/editor/window.py MainWindow._on_tab_changed: >-
     A change of tab, in which this change touched two lines (the Log is the other flow's, with its blocks' names):
     test_clear_log_clears_this_flows_log_only goes from one to the other.
@@ -117,10 +136,41 @@ not_tested:
     test_l6_the_loaded_runs_files_cleaned_up_by_keep_runs_the_bar_says_so_and_a_rerun_is_refused.
   taskloom/editor/window.py MainWindow._on_event: >-
     What the editor does with a run's events, in which this change touched the lines of the Log (event_line and
-    _keep_latest, tested above): test_a_run_you_open_from_run_history_is_the_one_the_log_shows_until_the_next_run.
+    _keep_latest, tested above) and one line for a block that a newer run took (_taken_since, tested above):
+    test_a_run_you_open_from_run_history_is_the_one_the_log_shows_until_the_next_run.
   taskloom/editor/window.py MainWindow._on_finished: >-
-    The end of a run, in which this change touched the lines that let earlier messages go:
+    The end of a run, in which this change touched the lines that let earlier messages go, and that a block of another
+    run going on is not one that died: test_your_run_and_a_scheduled_one_at_once_both_show_each_line_once_and_in_its_own_run,
     test_past_50_million_characters_the_oldest_runs_messages_leave_the_log_the_newest_is_whole_and_run_history_has_them_all.
   taskloom/editor/window.py MainWindow._mark_seen: >-
     The newest run whose results are on the canvas, no longer remembered after the flow is closed: with it remembered,
     test_opening_a_flow_shows_its_latest_run_in_the_log_and_no_marks_on_the_canvas fails.
+  taskloom/editor/window.py MainWindow._refresh_statuses: >-
+    What the editor does every 2 seconds, to which this change added one line (_look_elsewhere, tested above).
+  taskloom/editor/window.py MainWindow._show_results: >-
+    The newest results on the canvas, to which this change added the states of the runs going elsewhere (_show_blocks,
+    tested above): test_two_lines_that_run_elsewhere_at_once_each_keep_their_blocks_on_the_canvas.
+  taskloom/editor/panels.py LogPanel.append: >-
+    Lines at the end of the Log, several at once since this change: every test of a run that goes reads them.
+  taskloom/history.py History.__init__: >-
+    The run history's file as it is opened, to which this change added two columns: without them no run is recorded.
+  taskloom/history.py History.start_run: >-
+    A run as it is recorded, to which this change added its blocks:
+    test_the_canvas_follows_a_run_of_elsewhere_as_one_started_here.
+  taskloom/history.py History.__call__: >-
+    What a run writes to the run history as it goes, to which this change added what each block does now (_now_doing,
+    tested above).
+  taskloom/history.py History.blocks: >-
+    A run's blocks, read from the run history, to which this change added what each does now:
+    test_a_wait_block_of_a_run_of_elsewhere_counts_down_on_the_canvas.
+  taskloom/history.py History.logs: >-
+    A run's messages, whose reading this change moved to _logs, tested above.
+  taskloom/history.py History.running: >-
+    The runs going now, to which this change added their blocks:
+    test_the_canvas_follows_a_run_of_elsewhere_as_one_started_here.
+  taskloom/engine.py run_flow: >-
+    A run of a flow, in which this change touched the parameters it records and starts the Log with:
+    test_the_lines_of_a_run_of_elsewhere_are_those_of_a_run_started_here.
+  taskloom/flow.py flow_from_data: >-
+    A flow read from its file, in which this change touched the words of five problems, so that none begins as one of a
+    block does: test_a_problem_is_under_its_own_block_whatever_the_blocks_are_called.

@@ -25,8 +25,8 @@ from tests.test_lines import run_elsewhere, shown, wait_runs  # noqa: E402
 from tests.test_log_in_context import (EARLIER, LATEST, all_blocks, button, log_lines, messages, press,  # noqa: E402
                                        run_now, runs_shown, under)
 from tests.test_paths_editor_running import (MANUAL, NIGHTLY, eventually, gated, open_the_editor,  # noqa: E402
-                                             printing, running_run, start_elsewhere, stop_elsewhere, wait_without_the_editor,
-                                             write_blocks)
+                                             printing, running_run, start_elsewhere, stop_elsewhere,
+                                             wait_without_the_editor, write_blocks)
 from tests.test_wait_countdown import counting, line, seconds_left  # noqa: E402
 
 SOON = 3 + 0.9  # the promise's 3 seconds, and what a busy Windows runner pauses
@@ -56,7 +56,8 @@ def query(win, sql: str, *args) -> list:
     if not win.home.history_db.exists():
         return []
     with contextlib.closing(sqlite3.connect(win.home.history_db, timeout=30)) as db:
-        return db.execute(sql, args).fetchall()
+        # (the first run of all makes the file, and then its tables)
+        return db.execute(sql, args).fetchall() if db.execute("SELECT * FROM sqlite_master").fetchone() else []
 
 
 def written(win, message: str) -> list[float]:
@@ -338,6 +339,71 @@ def test_two_runs_of_elsewhere_of_the_same_block_at_once_keep_their_lines_apart(
     for run_id, who in ((first, "ana"), (first + 1, "ben")):
         double_click(win, run_id)
         assert (runs_shown(win), said(win)) == ([run_id], [f"{who} begins", f"{who} ends"])
+
+
+@pytest.mark.invariant("LG-6")
+def test_two_lines_that_run_elsewhere_at_once_each_keep_their_blocks_on_the_canvas(win, qtbot, tmp_path):
+    """The night line goes, at its second block. The day line, of the same flow, starts and ends in a terminal before
+    the editor looks again: its block shows its result, and the night line's blocks stay as they were: done, running,
+    and nothing yet, not the result of the run before. The Log stays with the run that goes. A flow opened now, whose
+    newest finished run is newer than the one going, shows the one going too."""
+    flow = write_blocks(tmp_path / "lines.yaml", {
+        "nightly": NIGHTLY, "one": printing("one speaks"), "two": speaks_twice("two"),
+        "three": printing("three speaks"), "daily": NIGHTLY, "day": printing("day speaks")},
+        ["nightly.start -> one.after", "one.done -> two.after", "two.done -> three.after", "daily.start -> day.after"])
+    tab = win.open_flow(flow)
+    open_gate(flow)
+    before = run_elsewhere(win, flow, "--trigger", "nightly")
+    night_line = ("one", "two", "three")
+    assert eventually(qtbot, lambda: shown(tab, night_line) == {b: ("success", before) for b in night_line}), shown(tab)
+    (tmp_path / "two.txt").unlink()
+    with going(win, flow, "--trigger", "nightly") as proc:
+        assert eventually(qtbot, lambda: (runs_shown(win), said(win)) == (
+            [running_run(win, flow)], ["one speaks", "two begins"]), timeout=30_000), messages(win)
+        night = running_run(win, flow)
+        day = run_elsewhere(win, flow, "--trigger", "daily")
+        assert eventually(qtbot, lambda: shown(tab, ["day"]) == {"day": ("success", day)}), shown(tab)
+        assert shown(tab, night_line) == {"one": ("success", night), "two": ("running", night), "three": (None, None)}
+        assert (runs_shown(win), said(win)) == ([night], ["one speaks", "two begins"])
+
+        win.close_tab(tab)
+        tab = win.open_flow(flow)
+        assert eventually(qtbot, lambda: said(win) == ["one speaks", "two begins"], timeout=SOON * 1000), messages(win)
+        assert shown(tab, night_line) == {"one": ("success", night), "two": ("running", night), "three": (None, None)}
+        open_gate(flow)
+        assert proc.wait(60) == 0
+    assert eventually(qtbot, lambda: shown(tab, night_line) == {b: ("success", night) for b in night_line}), shown(tab)
+    assert (runs_shown(win), said(win)) == ([night], ["one speaks", "two begins", "two ends", "three speaks"])
+
+
+@pytest.mark.invariant("LG-6")
+def test_a_loop_of_a_run_of_elsewhere_counts_its_items_on_the_canvas_as_they_go(win, qtbot, tmp_path):
+    """A Loop over a, b and c, two at a time, whose inner block waits for each item's file and makes a table. When a has
+    ended the Loop says 1 of 3 with 2 running, and the block inside it is still running. At the end it says 3 of 3, and
+    the line about the inner block's table is in the Log once, not once per item."""
+    code = ("import os, time\nprint(item, 'begins')\nwhile not os.path.exists(f'{item}.txt'):\n    time.sleep(0.05)\n"
+            "output = pl.DataFrame({'who': [item]})\n")
+    flow = write_blocks(tmp_path / "loop.yaml", {
+        "manual": MANUAL,
+        "names": {"type": "logic.python", "config": {"inputs": [], "code": "output = ['a', 'b', 'c']"}},
+        "each": {"type": "logic.loop", "config": {"at_the_same_time": 2}},
+        "make": {"type": "logic.python", "inside": "each", "config": {"inputs": ["item"], "code": code}}},
+        ["manual.start -> names.after", "names.output -> each.items", "each.item -> make.item",
+         "make.output -> each.result"])
+    tab = win.open_flow(flow)
+    with going(win, flow, gates=("a", "b", "c")) as proc:
+        assert eventually(qtbot, lambda: tab.scene.progress.get("each") == (0, 3, 2), timeout=30_000), messages(win)
+        open_gate(flow, "a")
+        assert eventually(qtbot, lambda: tab.scene.progress.get("each") == (1, 3, 2)), tab.scene.progress
+        assert tab.scene.nodes["make"].status == tab.scene.nodes["each"].status == "running"
+        open_gate(flow, "b")
+        open_gate(flow, "c")
+        assert proc.wait(60) == 0
+
+    assert eventually(qtbot, lambda: len(run_ends(win)) == 1), messages(win)
+    assert tab.scene.progress["each"] == (3, 3, 0)
+    assert tab.scene.nodes["make"].status == tab.scene.nodes["each"].status == "success"
+    assert len([entry for entry in log_lines(win) if entry.block == "make" and "begins" not in entry.message]) == 1
 
 
 # --- LG-6: its end ----------------------------------------------------------------------------------------------------

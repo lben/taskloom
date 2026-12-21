@@ -2725,10 +2725,9 @@ class LogPanel(QWidget):
         self.earlier.setChecked(earlier is True)
         self._render()
 
-    def append(self, entry: dict):
-        self.entries.append(entry)
-        if self._shown(entry):
-            self._write([entry])
+    def append(self, *entries: dict):
+        self.entries += entries
+        self._write([entry for entry in entries if self._shown(entry)])
 
     def _shown(self, e: dict) -> bool:
         return self.block is None or any(self.name_now(block, e.get("ts", "")) == self.block for block in about(e))

@@ -8,6 +8,7 @@ import copy
 import datetime as dt
 import decimal
 import http.cookiejar
+import json
 import os
 import pickle
 import shutil
@@ -487,8 +488,9 @@ def run_flow(flow: Flow, registry, home, overrides: dict | None = None, sinks=()
         before_start()
 
     history = History(home.history_db)
-    run_id = history.start_run(flow.name, str(flow.path), redact(values), _now(), started_by, counts_for, keeps,
-                               flow.version, scheduled, claim, inputs_from)
+    recorded = json.loads(json.dumps(redact(values), default=str))  # (its Log starts with them, also read from there)
+    run_id = history.start_run(flow.name, str(flow.path), recorded, _now(), started_by, counts_for, keeps,
+                               flow.version, scheduled, claim, inputs_from, sorted(part))
     all_sinks = (history, *sinks)
     running: dict = {}  # block -> attempt, for the blocks started and not finished
     # Lines run at the same time tell their events one at a time, each whole and in the order they happen.
@@ -509,7 +511,7 @@ def run_flow(flow: Flow, registry, home, overrides: dict | None = None, sinks=()
                 told_end.append(True)
 
     try:
-        emit({"event": "run_started", "flow": flow.name, "params": {k: str(v) for k, v in values.items()},
+        emit({"event": "run_started", "flow": flow.name, "params": {k: str(v) for k, v in recorded.items()},
               "blocks": sorted(part), "started_by": started_by})
         for message in registry.warnings + warnings:
             emit({"event": "log", "level": "WARNING", "message": message})

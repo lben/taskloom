@@ -36,8 +36,9 @@ LG-4:
     then as seen, so _show_results puts none of them on the canvas.
   not_green: >-
     Tests go back over 30 runs, and over 12,000 and 20,050 messages, with what you look at kept in its place; runs
-    whose messages do not fit in 50 million characters together stay in Run history only (NC-10). A run of elsewhere
-    is in the Log once it has ended (LG-6 is not built yet).
+    whose messages do not fit in 50 million characters together stay in Run history only (NC-10), and the Log's first
+    line then says so and which. A run that is short enough to start and end between two looks of the editor is in the
+    Log once it has ended.
 LG-5:
   enforced: >-
     MainWindow._clear_log empties the flow's lines and remembers when; earlier_lines and run_lines then leave out
@@ -46,6 +47,22 @@ LG-5:
   not_green: >-
     Tests clear during a run, after it and with another flow open, and count the messages in the run history before
     and after; a line said in the same thousandth of a second as the click is not tried.
+LG-6:
+  enforced: >-
+    Every run writes its lines, and what each of its blocks does, to Run history as it goes (History.__call__).
+    MainWindow._look_elsewhere (taskloom/editor/window.py), every 2 seconds and as a flow opens, takes from there the
+    runs of the open flows that this window did not start and that are going, and of each what is new since its last
+    look: RunSoFar (log_lines.py) remembers the last line it read, so none is read twice, and History.look reads the
+    run, its blocks and its lines in one transaction, so the last lines of a run are there when it says that it has
+    ended. The lines are made by the functions that make those of a run started here. _show_blocks puts the blocks'
+    states on the canvas, each block's from the newest run that takes it. After 2,000 lines the window answers before
+    it reads on.
+  not_green: >-
+    Tests run flows with taskloom run, as the service and a terminal do, and once by the service itself, and measure
+    each line's delay: a run going when the flow opens, two at once, one that crashes, one that ends between two looks.
+    How long the window is held up is measured by hand, with 50 flows and 10,000 lines, not by a test. A run whose
+    process dies is known to have ended up to 4 seconds later. While you look at an older run you opened, or at a
+    state you loaded, a run of elsewhere waits behind Latest run.
 LG-7:
   enforced: >-
     A run says its warnings itself, so MainWindow._ready_to_run writes the warnings of its check only for Validate,
@@ -54,3 +71,11 @@ LG-7:
   not_green: >-
     Tests count each warning of one run, of two runs after one another and of two side by side, and of a run read
     from Run history.
+LG-8:
+  enforced: >-
+    Nothing that takes in a run of elsewhere (_look_elsewhere, _load_last_run, _show_log) chooses a tab. The Log comes
+    to the front only by what you do: a run you start, a run you open from Run history, a block that is refused when
+    you run it again.
+  not_green: >-
+    Tests watch every change of tab while a run of elsewhere starts, goes on and ends, with Data preview and with Run
+    history in front, and while a flow opens that ran when it was closed. A run that crashes is not tried.

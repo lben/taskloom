@@ -270,10 +270,21 @@ taskloom editor examples/daily-sales-report.yaml
   runs going now, or else the one that ended last. **Earlier runs too** (top right) puts the
   flow's earlier runs above it, as far back as Run history keeps them: 2,000 lines at a time
   while you go on working, and after 20,000 lines the next ones as you scroll up to the first
-  (up to 50 million characters in all: runs that do not fit are in Run history, to open there).
-  A run you open from Run history is there on its own, until you press one of the two or a
-  run starts. Right-click → **Clear log** empties the Log of this flow until you open the
-  flow again; lines written after it still come, and Run history keeps every run.
+  (up to 50 million characters in all: runs that do not fit are in Run history, to open there,
+  and the Log's first line then says which). A run you open from Run history is there on its
+  own, until you press one of the two or start a run. Right-click → **Clear log** empties the
+  Log of this flow until you open the flow again; lines written after it still come, and Run
+  history keeps every run.
+- **A run you did not start here** (the scheduler service did, or a terminal, or another window
+  of Taskloom) comes into the Log of its open flow while it goes: each line at most 3 seconds
+  after it was written, and the canvas shows which blocks have ended and which one runs now, as
+  for a run you start with Run now. When you open a flow while such a run goes, its lines are
+  there from the first on. If one of yours goes at the same time, the Log shows the lines of
+  both; when both have ended, it shows the one that ended last (**Earlier runs too** adds the
+  other). The tab you look at, such as Data preview, stays in front. Only the text that a
+  library or a database driver prints by itself (a line marked `OUTPUT`) is not there: Taskloom
+  keeps it nowhere, so you see it only while a run you started here goes on, or in the terminal
+  that runs the flow. What your code prints with `print()` is kept, and is there.
 - **A block's earlier results:** right-click it → **Results of this block…**: one row per
   run it took part in, newest first, with the run, when it started, what started it, how
   the block ended and its result or error. Select a row to see the values the block's

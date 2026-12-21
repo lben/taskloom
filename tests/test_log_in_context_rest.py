@@ -1,6 +1,7 @@
 """The Log shows where you are, the rest (docs/promises/panels-in-context.yaml, LG-1 and LG-4): each way a problem of a
-flow names its blocks, a rename made again with Redo, and what you look at in the Log while the lines of a long history
-are written above it. The main cases, and how the Log is read, are in tests/test_log_in_context.py."""
+flow names its blocks, whatever they are called, a rename made again with Redo, what you look at in the Log while the
+lines of a long history are written above it, and what it says where that history no longer fits in it. The main cases,
+and how the Log is read, are in tests/test_log_in_context.py."""
 
 import os
 
@@ -12,8 +13,8 @@ from PySide6.QtCore import QPoint  # noqa: E402
 
 from taskloom.history import History  # noqa: E402
 from tests.test_find_bar import open_find  # noqa: E402
-from tests.test_log_in_context import (EARLIER, PLACES, all_blocks, log_lines, one_job, press, run_now,  # noqa: E402
-                                       under)
+from tests.test_log_in_context import (EARLIER, PLACES, all_blocks, log_lines, one_job, press, recorded,  # noqa: E402
+                                       run_now, runs_shown, under)
 from tests.test_paths_editor_editing import field, menu, type_in  # noqa: E402
 from tests.test_paths_editor_running import MANUAL, write_blocks  # noqa: E402
 from tests.test_theme import system  # noqa: E402
@@ -72,6 +73,40 @@ def test_validate_says_each_problem_once_under_the_blocks_it_is_about(win, qtbot
     (line,) = [line for line in all_blocks(win) if words in line.message]
     shown = {block: under(win, qtbot, tab, block) for block in blocks}
     assert {block for block, lines in shown.items() if line in lines} == about, shown
+
+
+TYPO = {"type": "logic.python", "config": {"code": "output = 1", "colour": 3}}  # a setting the block does not have
+CALLED = {  # what a block is called, what else is in the flow file, words of the line about the problem there
+    # A problem of the whole flow, and a block called as the part of the file it is in.
+    "edges": ("edges: [manual.start => edges.after]", "cannot read 'manual.start => edges.after'"),
+    "taskloom": ("taskloom: one", "'one'"),
+    "local_blocks": ("local_blocks: [clean]", "expected a mapping"),
+    "my": ("blocks: {my: {type: logic.python}, my-block: {type: logic.python}}", "blocks.my-block: not a valid"),
+    # A problem of a block called as the words before a printed problem, and as part of another block's name.
+    "warning": ("blocks: {warning: %s, warnings: %s}" % (TYPO, {**TYPO, "config": {}}), "colour"),
+    "load": ("blocks: {load: %s, load_sales: %s}" % (TYPO, {**TYPO, "config": {}}), "colour"),
+}
+
+
+@pytest.mark.invariant("LG-1")
+@pytest.mark.parametrize("name", CALLED)
+def test_a_problem_is_under_its_own_block_whatever_the_blocks_are_called(win, qtbot, tmp_path, name):
+    """You press Validate on a flow with a block called `edges` and a connection that cannot be read (or `taskloom` or
+    `local_blocks` and a problem of that part of the file; `my` beside a block with a name that is not allowed): the
+    line about it is under All blocks, not under that block. With a block called `warning`, or `load` beside
+    `load_sales`, that has a setting it does not know: the line is under it, and not under the other block."""
+    written, words = CALLED[name]
+    flow = tmp_path / "called.yaml"
+    block = "" if written.startswith("blocks:") else f"blocks: {{{name}: {{type: logic.python}}}}\n"
+    flow.write_text(f"{block}{written}\n")
+    tab = win.open_flow(flow)
+
+    menu(win, "Validate").trigger()
+    win.message_boxes.clear()  # (errors are said in a box too)
+
+    (line,) = [line for line in all_blocks(win) if words in line.message]
+    shown = {block for block in tab.doc.blocks if line in under(win, qtbot, tab, block)}
+    assert shown == ({name} if words == "colour" else set()), line
 
 
 @pytest.mark.invariant("LG-1")
@@ -146,6 +181,35 @@ def test_while_a_long_history_comes_what_you_look_at_stays_where_it_is(win, qtbo
     assert (bar.total(), bar.total() - bar.current()) == (matches, from_the_end)
     messages = [line.message for line in log_lines(win) if line.block == "job"]
     assert messages == [f"old {n}" for n in range(1, MANY + 1)] + [f"new {n}" for n in range(1, 301)]
+
+
+@pytest.mark.invariant("LG-4")
+def test_where_the_earlier_runs_no_longer_fit_the_oldest_line_says_where_the_older_ones_are(win, qtbot, tmp_path):
+    """The flow's first two runs each wrote over 25 million characters, more together than the 50 million the Log holds;
+    the third one line. Earlier runs too shows the third and the second, and above them, as its oldest line, that the
+    first run and those before it are in Run history; no line of a run says so while a block is selected, and with every
+    run in the Log none does."""
+    flow = one_job(tmp_path / "wide.yaml")
+    page = "x" * 5_100_000
+    first, second = (recorded(win, flow, [(f"2026-11-0{day}T07:00:0{n}.000", f"day {day} page {n} {page}")
+                                          for n in range(1, 6)])
+                     for day in (1, 2))
+    third = recorded(win, flow, [("2026-11-03T07:00:00.000", "day 3")])
+    tab = win.open_flow(flow)
+
+    press(win, EARLIER)
+    qtbot.waitUntil(lambda: runs_shown(win) == [second, third], timeout=30_000)
+    oldest = log_lines(win)[0]
+    assert "Run history" in oldest.message and f"run #{first}" in oldest.message, oldest.message[:200]
+    assert oldest.block is None and oldest.date == "2026-11-01"
+    assert not any("Run history" in line.message for line in under(win, qtbot, tab, "job"))
+
+    other = one_job(tmp_path / "narrow.yaml")
+    fits = [recorded(win, other, [(f"2026-11-0{day}T07:00:00.000", f"day {day}")]) for day in (4, 5)]
+    win.open_flow(other)
+    press(win, EARLIER)
+    qtbot.waitUntil(lambda: runs_shown(win) == fits, timeout=30_000)
+    assert not any("Run history" in line.message for line in log_lines(win))
 
 
 @pytest.mark.invariant("LG-4")
