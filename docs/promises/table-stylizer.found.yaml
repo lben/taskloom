@@ -321,6 +321,16 @@ found:
     found_by: tracing the borders a reference has none of, against each pattern of the Table look in Settings
     fixed_in: e92a000 (its tests, failing before it, in 59549cd)
     guarded_by: tests/test_table_stylizer_import_spacing.py::test_the_table_has_what_the_reference_says_whatever_settings_sets
+  - what: >-
+      A reference that fills its header row and gives the text there no colour, which a browser draws black, was
+      imported with that fill under the white text of Taskloom's own header row, hardly to be read on a light one; its
+      body's text had the colour of Taskloom's own look or of the Table look in Settings in the same way (TS-22). A
+      colour said to be inherited was read as none said, so that of the page was lost. Both since the import was first
+      written (017ac0a), which took what a reference says and never what it leaves to the browser. Now that text is
+      black, under Taken, and a colour the reference gives its table or its page wins.
+    found_by: closing the case of the text whose fill a reference takes away
+    fixed_in: 625d7ea (its tests, failing before it, in 61c70e4)
+    guarded_by: tests/test_table_stylizer_import_spacing.py::test_text_on_a_fill_the_reference_gives_no_colour_is_black
 lighter:
   - "Nobody opens real Outlook before the release: what the email shows there rests on caniemail's published tables for classic Outlook and Outlook.com, and dashed, dotted and double borders have no entry there."
   - "The sample is read as pixels, offscreen, as Qt draws it on the test's system; what it cannot show (mso-line-height-rule, the tr, th and td tags, cellpadding) is checked in the HTML only."

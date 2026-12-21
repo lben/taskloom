@@ -1517,8 +1517,9 @@ borders are collapsed, also where the Table look in Settings sets a space, and 2
 `.html` page or an email says nothing about it (a `.css` that says nothing leaves what the
 Table look sets). A reference that says it has no borders (`border="0"`, `border: none`) or no
 padding (`cellpadding="0"`, `padding: 0`) has none here either, whatever the Table look sets.
-Nor has one that says its cells have no fill (`background: none`): where that takes a fill away,
-their text is black unless the reference gives it a colour. Properties then says
+Nor has one that says its cells have no fill (`background: none`). Where a reference says what
+fill the header row, the body or its stripes have, or that they have none, and gives the text
+there no colour, the text is black, as a browser draws it. Properties then says
 `Imported the look of report.html` and, under **Not taken:**, lists each thing left out with
 why:
 
