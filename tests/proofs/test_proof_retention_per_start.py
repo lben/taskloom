@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
 
 from proofs.conftest import choose, right_click
 from proofs.test_proof_retention import set_back
+from proofs.test_proof_scheduler_start import click_empty
 from tests.test_editor import write_flow
 
 FLOW = """
@@ -345,7 +346,9 @@ def test_each_start_block_chooses_how_long_its_runs_are_kept(proof, win, qtbot, 
     p.check(f"The {len(ORDER)} runs ran, numbered 1 to {len(ORDER)}; run {FAILS} failed, the others succeeded",
             ran == [(n, "failed" if n == FAILS else "success") for n in range(1, len(ORDER) + 1)])
 
-    p.step("Click the Run history tab, under the canvas, and drag the edge above it up a little, to see more runs.")
+    p.step("Click an empty spot of the canvas, so that Run history lists every run of the flow. Click the Run history "
+           "tab, under the canvas, and drag the edge above it up a little, to see more runs.")
+    click_empty(tab)
     click_tab(win.bottom_tabs, win.history_panel)
     drag_up(win, win.output, 120)
     table = win.history_panel.table
@@ -365,22 +368,27 @@ def test_each_start_block_chooses_how_long_its_runs_are_kept(proof, win, qtbot, 
     p.check("The files of runs 1 and 4 are deleted with them; the kept runs keep theirs",
             run_folders(home) == [2, 3, 5, 6, 7, 8])
 
-    p.step("Untick every_minute's Always keep failed runs.")
+    p.step("Click every_minute, and untick its Always keep failed runs.")
+    click_block(win, "every_minute")
     click_tick(failed_box(win))
     box = keep_box(win)
-    p.shot(win, "① Always keep failed runs is unticked. Nothing is deleted yet: a change counts from when the flow's "
-                "next run ends, so Run history, below, still lists the same six runs.",
-           highlight=[box], badges=True, zoom=[box])
+    p.shot(win, "① Always keep failed runs is unticked.", highlight=[box], badges=True, zoom=[box])
     p.check("① Always keep failed runs is unticked", not failed_box(win).isChecked())
+    p.step("Click an empty spot of the canvas: with no block selected, Run history lists every run of the flow.")
+    click_empty(tab)
+    p.shot(win, "Nothing is deleted yet: a change counts from when the flow's next run ends, so Run history still "
+                "lists the same six runs.",
+           highlight=history_lines(table), zoom=[table.item(0, 0), table.item(table.rowCount() - 1, 4)])
     p.check("Nothing is deleted yet: Run history still lists runs 8, 7, 6, 5, 3 and 2",
             [r[0] for r in history_rows(win)] == ["8", "7", "6", "5", "3", "2"]
             and run_folders(home) == [2, 3, 5, 6, 7, 8])
 
-    p.step(f"Start line ② once more, from every_minute's menu: run {len(ORDER) + 1}. Then click Run history again "
-           "(a run brings the Log to the front).")
+    p.step(f"Start line ② once more, from every_minute's menu: run {len(ORDER) + 1}. Then click an empty spot of "
+           "the canvas and Run history again (a run brings the Log to the front).")
     start_schedule_line(p, tab)
     qtbot.waitUntil(lambda: len(tab.runs) == len(ORDER) + 1 and not tab.running and tab.runs[-1].status is not None,
                     timeout=60_000)
+    click_empty(tab)
     click_tab(win.bottom_tabs, win.history_panel)
     rows = history_rows(win)
     assert all_shown(table), "Run history does not show all its runs"
@@ -395,7 +403,8 @@ def test_each_start_block_chooses_how_long_its_runs_are_kept(proof, win, qtbot, 
                                              ("7", "every_minute"), ("5", "by_hand"), ("2", "by_hand")]
             and run_folders(home) == [2, 5, 7, 8, len(ORDER) + 1])
 
-    p.step("Click every_minute's Keep runs list, and choose For a time.")
+    p.step("Click every_minute, then its Keep runs list, and choose For a time.")
+    click_block(win, "every_minute")
     p.while_open(lambda: open_list(keep_list(win)), lambda popup: pick(popup, "For a time"))
     box = keep_box(win)
     p.shot(win, "② every_minute now keeps its runs for a time: 90 days, to begin with. Its runs are no longer counted: "
@@ -404,7 +413,8 @@ def test_each_start_block_chooses_how_long_its_runs_are_kept(proof, win, qtbot, 
     p.check("② every_minute's Keep runs says For a time: 90 days",
             (keep_list(win).currentText(), *kept_for(win)) == ("For a time", 90, "days"))
 
-    p.step("Start line ② once more, from every_minute's menu: run 10. Then click Run history again.")
+    p.step("Start line ② once more, from every_minute's menu: run 10. Then click an empty spot of the canvas "
+           "and Run history again.")
     p.note("Taskloom keeps runs by when they started, and a proof cannot wait 45 days, let alone 6 years. So before "
            "run 10, run 7 was made to have started 45 days earlier, and run 2 6 years earlier, by changing their start "
            "time in the run history (how long they took stays the same). Nothing else in the run history is changed.")
@@ -413,6 +423,7 @@ def test_each_start_block_chooses_how_long_its_runs_are_kept(proof, win, qtbot, 
     start_schedule_line(p, tab)
     qtbot.waitUntil(lambda: len(tab.runs) == 10 and not tab.running and tab.runs[-1].status is not None,
                     timeout=60_000)
+    click_empty(tab)
     click_tab(win.bottom_tabs, win.history_panel)
     rows = history_rows(win)
     assert all_shown(table), "Run history does not show all its runs"
@@ -428,7 +439,8 @@ def test_each_start_block_chooses_how_long_its_runs_are_kept(proof, win, qtbot, 
     p.check("① Run 2 is older than Settings' Keep runs for, 5 years: by_hand's All of them keeps it",
             home.settings()["keep_runs_for"] == "5 years" and ago[2] > 5 * 366)
 
-    p.step("Type 30 in every_minute's For, and press Enter.")
+    p.step("Click every_minute, type 30 in its For, and press Enter.")
+    click_block(win, "every_minute")
     count = keep_box(win).findChild(QSpinBox)
     count.selectAll()
     QTest.keyClicks(count, "30")
@@ -438,10 +450,12 @@ def test_each_start_block_chooses_how_long_its_runs_are_kept(proof, win, qtbot, 
     p.check("② every_minute keeps its runs for 30 days",
             (keep_list(win).currentText(), *kept_for(win)) == ("For a time", 30, "days"))
 
-    p.step("Start line ② once more, from every_minute's menu: run 11. Then click Run history again.")
+    p.step("Start line ② once more, from every_minute's menu: run 11. Then click an empty spot of the canvas "
+           "and Run history again.")
     start_schedule_line(p, tab)
     qtbot.waitUntil(lambda: len(tab.runs) == 11 and not tab.running and tab.runs[-1].status is not None,
                     timeout=60_000)
+    click_empty(tab)
     click_tab(win.bottom_tabs, win.history_panel)
     rows = history_rows(win)
     assert all_shown(table), "Run history does not show all its runs"

@@ -220,6 +220,9 @@ def test_ask_users_box_shows_the_default_as_a_grey_placeholder(proof, win, qtbot
     click(box, "OK")
     second = wait_runs(qtbot, tab, 2)
     QTest.qWait(300)
+    p.step(f"Press Earlier runs too, at the top of the Log: run #{first}'s lines are above run #{second}'s again.")
+    QTest.mouseClick(win.log.earlier, Qt.LeftButton)
+    qtbot.waitUntil(lambda: log_has(win, f"run #{first} · "), timeout=10_000)
     p.shot(win, "① show_answer got South. The Log says nothing about a default this time.",
            highlight=[(log, "[show_answer] INFO South")], badges=True,
            zoom=[(log, f"run #{second} "), (log, "[show_answer] INFO South")])

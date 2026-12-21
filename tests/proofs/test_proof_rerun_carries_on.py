@@ -339,6 +339,8 @@ def test_what_was_made_from_older_data_is_marked_old_and_never_passed_on_silentl
             win.log.block == "report" and [n.block_id for n in tab.scene.selectedItems()] == ["report"]
             and win.log.clear_filter.isVisible())
     p.check(f"② The Log says “{REFUSED}”", REFUSED in win.log.text.toPlainText())
+    p.step("Click an empty spot of the canvas: with no block selected, Run history lists every run of the flow.")
+    click_empty(tab)
     p.check("report did not run: no run was recorded, and report still reads “old · ✓ text: '10 orders'”",
             refused is None and win.history_panel.table.rowCount() == 2
             and under(tab, "report") == "old · " + TEN["report"])

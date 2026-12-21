@@ -10,7 +10,7 @@ import pytest
 from PySide6.QtCore import QPoint, QRect
 from PySide6.QtWidgets import QComboBox, QFileDialog, QLabel, QToolBar
 
-from proofs.test_proof_scheduler_start import click_block, click_tab, file_menu
+from proofs.test_proof_scheduler_start import click_block, click_empty, click_tab, file_menu
 from taskloom import __version__
 from taskloom.scheduler import Scheduler, acquire_lock
 from tests.test_scheduler_new_promises import clock_shows
@@ -220,7 +220,8 @@ def test_catch_up_keeps_every_missed_time_behind_a_run_still_going(proof, env, w
     p.step("Put the computer to sleep until 06:33:00, then let the 06:31 run end: create go.txt. On waking, the "
            "scheduler service checks: 06:32 and 06:33 came while it slept, and the 06:31 run is still going. Once "
            "that run has ended, the service's next checks, at 06:33:15 and 06:33:30, start the 06:32 run, then the "
-           "06:33 run. Then click the Run history tab.")
+           "06:33 run. Then click an empty spot of the canvas, so that Run history lists every run of the flow, and "
+           "the Run history tab.")
     service.check(at("06:33:00"))
     p.note("The editor shows a run once it has begun, not while it waits in the service's queue, as the 06:32 and "
            "06:33 runs do here until the 06:31 run has ended.")
@@ -232,6 +233,7 @@ def test_catch_up_keeps_every_missed_time_behind_a_run_still_going(proof, env, w
         service.check(at(next_check))
     service.wait_for_its_runs_to_end()
     qtbot.waitUntil(lambda: editor_shows(env, tab) and len(finished(env, "catch-up")) == 3, timeout=20_000)
+    click_empty(tab)
     click_tab(win.bottom_tabs, win.history_panel)
     done = finished(env, "catch-up")
     p.shot(win, "① Three runs, one for each time, oldest first: when 06:31, 06:32 and 06:33 (newest at the top). "

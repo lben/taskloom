@@ -747,7 +747,9 @@ def test_inspect_shows_tables_pictures_and_markdown_in_the_log(jdbc_env, proof, 
     edit.moveCursor(QTextCursor.End)  # (the selection goes)
 
     # --- the run history ----------------------------------------------------------------------------------------
-    p.step("Click the Run history tab, under the canvas.")
+    p.step("Press Show all, at the top of the Log: with no block selected, Run history lists every run of the flow. "
+           "Then click the Run history tab, under the canvas.")
+    show_all(win)
     click_tab(win, win.history_panel)
     runs = history_rows(win)
     table_view = win.history_panel.table
@@ -759,7 +761,6 @@ def test_inspect_shows_tables_pictures_and_markdown_in_the_log(jdbc_env, proof, 
 
     p.step(f"Double-click run {second.run_id}, the Markdown run, and click summary: the run, reopened from the run "
            "history.")
-    show_all(win)
     double_click_run(win, second.run_id)
     p.check(f"The Log shows run {second.run_id} only", win.bottom_tabs.currentWidget() is win.log
             and f"run #{second.run_id} · " in plain(win) and f"run #{first.run_id} · " not in plain(win))
