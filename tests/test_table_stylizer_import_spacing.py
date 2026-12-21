@@ -11,7 +11,8 @@ What the implementer must give:
   "space between cells 4 px".
 - Under "Not taken:", as "• <what> – <why>": of two spacings, the one down; of a space over 20 px, that 20 px was taken
   for it (there or under Taken); of cells that touch without sharing their lines (cellspacing="0", not collapsed, each
-  cell with its own lines), the doubled lines."""
+  cell with its own lines), the doubled lines; and the lines, or the padding, of the table look where the reference has
+  none ("borders" and "padding", at the end of this file)."""
 
 import re
 
@@ -25,7 +26,8 @@ from tests.test_table_look import (IMPORT, buttons_reading, finish, in_look_wind
 from tests.test_table_look import said as look_said
 from tests.test_table_stylizer_editor import (QUICK, click, config_of, data_table as sample_table, look_as_found,
                                               wait_for)
-from tests.test_table_stylizer_import import Importing, eml, listed, open_flow, page, reference
+from tests.test_table_stylizer_import import (Importing, all_have, eml, listed, not_taken, open_flow, page, reference,
+                                              run_look)
 from tests.test_table_stylizer_spacing import Table, is_apart
 
 assert look_as_found and this_computer  # (fixtures: `this_computer` runs by itself, the Taskloom folder a made-up one)
@@ -33,6 +35,11 @@ assert look_as_found and this_computer  # (fixtures: `this_computer` runs by its
 GRID = "th, td { border: 1px solid #000000; padding: 6px 8px; }"
 ROWS = "".join(f"<tr><td>{team}</td><td>{runs}</td></tr>\n"
                for team, runs in (("Ingest", 12), ("Billing", 7), ("Ads", 3)))
+# Under Not taken: what the table has of Taskloom's own look where the reference has none of it.
+OWN_LINES = ("borders", "where the reference has none to take, this table has the lines of Taskloom's own look "
+             "(change them in Borders, or each side in More…)")
+OWN_PADDING = ("padding", "where the reference has none to take, this table has the padding of Taskloom's own look "
+               "(change it in Padding, or each side in More…)")
 SPACE_LINE = re.compile(r"(?i)spac|collaps|separate|doubl")  # a line that says something about the space between cells
 
 
@@ -194,11 +201,12 @@ def test_cells_that_touch_without_sharing_their_lines_are_taken_together_and_the
 
 @pytest.mark.invariant("TS-22")
 def test_cells_that_touch_and_have_no_lines_are_taken_with_no_word_of_doubled_ones(env, win, monkeypatch, tmp_path):
-    """cellspacing="0", borders not collapsed, and no lines at all: nothing is doubled, so nothing is listed."""
+    """cellspacing="0", borders not collapsed, and no lines at all: nothing is doubled, so nothing says so; the
+    lines, and the header row's padding, which the reference has not, are listed as Taskloom's own."""
     tab = open_flow(win, tmp_path)
     css = "th { background-color: #1f4e79; color: #ffffff; } td { padding: 6px; }"
     text = imported(win, monkeypatch, made_up(tmp_path, "html", css, table('cellspacing="0"')))
-    assert "Not taken:" not in text, text
+    assert not_taken(text) == [OWN_LINES, OWN_PADDING], text
     in_the_html(env, win, tab, 0)
 
 
@@ -317,3 +325,167 @@ def test_the_sample_shows_the_space_an_import_took(win, qtbot, monkeypatch, tmp_
     wait_for(lambda: round(sample_table(win).format().cellSpacing()) == 5, QUICK,
              lambda: f"the sample's cells are {sample_table(win).format().cellSpacing()} px apart, not 5")
     clean(win)
+
+
+# --- the lines and the padding the reference has not ------------------------------------------------------------------
+
+SIDES = ("top", "right", "bottom", "left")
+RED = {"width": 3, "style": "solid", "color": "#c00000"}
+HEAD = "th { background-color: #1f4e79; color: #ffffff; } "
+PADDED = HEAD + "th, td { padding: 6px; } "
+LINED_LOOK = {"table": {"borders": "grid", "border": RED}, "header": {"border_bottom": RED}}
+
+
+def of_settings(line: tuple[str, str]) -> tuple[str, str]:
+    """That line where the lines or the padding are the Table look's in Settings."""
+    return line[0], line[1].replace("Taskloom's own look", "the Table look in Settings")
+
+
+def listed_exactly(text: str, lines: list):
+    """The lines under Not taken are these, or there is no such list when there are none."""
+    assert (not_taken(text) if "Not taken:" in text else []) == lines, text
+
+
+def lines_are(look, where: str, **sides: str):
+    """The header's or the body's cells have these lines, and none on the sides not named."""
+    for side in SIDES:
+        all_have(look, where, f"border-{side}", sides.get(side, "none"))
+
+
+@pytest.mark.invariant("TS-22")
+@pytest.mark.invariant("TS-17")
+@pytest.mark.parametrize("kind, css, attrs", [
+    ("html", "", 'border="0"'), ("eml", "", 'border="0" cellspacing="0" style="border: 1px solid #000000"'),
+    ("html", "", 'style="border: none"'), ("html", "table { border-width: 0; }", ""),
+    ("css", "table { border: 0; }", ""), ("css", "th, td { border: none; }", ""),
+    ("eml", "th, td { border-style: none; }", ""), ("html", "th, td { border-width: 0; }", ""),
+    ("css", "th, td { border: 0 solid #cccccc; }", ""),
+], ids=["border-0", "border-0-and-a-frame", "the-tables-style", "the-tables-width-0", "css-of-the-table", "css-none",
+        "style-none", "width-0", "0-solid"])
+def test_a_reference_that_says_it_has_no_borders_gives_none_whatever_settings_sets(
+        env, win, monkeypatch, tmp_path, kind, css, attrs):
+    """border="0" on the table, or border none, 0, border-width: 0 or border-style: none in its style or a style sheet,
+    of the table or its cells: Borders is None in the flow and under Taken, and no cell of the email has a line, though
+    the Table look in Settings sets a red grid and a line of its own under the header row."""
+    write_look(win.home.root, LINED_LOOK)
+    tab = open_flow(win, tmp_path)
+    path = (reference(tmp_path, "look.css", PADDED + css) if kind == "css" else
+            made_up(tmp_path, kind, PADDED + css, table(attrs)))
+    text = imported(win, monkeypatch, path)
+    assert "borders none" in taken_line(text), text
+    assert config_of(tab)["table"].get("borders") == "none", config_of(tab)
+    assert not [line for line in text.splitlines() if line.startswith("• borders")], text
+    look = run_look(env, win, tab)
+    lines_are(look, "header")
+    lines_are(look, "body")
+
+
+@pytest.mark.invariant("TS-22")
+def test_border_0_leaves_only_the_lines_the_cells_say(env, win, monkeypatch, tmp_path):
+    """border="0" on the table and a line under each cell of the body: the email has that line, no other, and nothing
+    is listed."""
+    tab = open_flow(win, tmp_path)
+    css = PADDED + "td { border-bottom: 1px solid #cccccc; }"
+    text = imported(win, monkeypatch, made_up(tmp_path, "html", css, table('border="0" cellspacing="0"')))
+    assert "Not taken:" not in text, text
+    look = run_look(env, win, tab)
+    lines_are(look, "header")
+    lines_are(look, "body", bottom="1px solid #cccccc")
+
+
+@pytest.mark.invariant("TS-22")
+@pytest.mark.parametrize("css, attrs", [(HEAD, 'cellpadding="0"'), (HEAD + "th, td { padding: 0; }", "")],
+                         ids=["cellpadding-0", "css"])
+def test_a_padding_of_0_is_taken_whatever_settings_sets(env, win, monkeypatch, tmp_path, css, attrs):
+    """cellpadding="0", or padding: 0 in a style sheet, over a padding of 9 px in the Table look in Settings: the
+    email's cells have none, and no line speaks of the Table look's."""
+    write_look(win.home.root, {"table": {f"padding_{side}": 9 for side in SIDES}})
+    tab = open_flow(win, tmp_path)
+    text = imported(win, monkeypatch, made_up(tmp_path, "html", css, table(attrs)))
+    assert not [line for line in text.splitlines() if line.startswith("• padding")], text
+    look = run_look(env, win, tab)
+    for where in ("header", "body"):
+        for side in SIDES:
+            all_have(look, where, f"padding-{side}", "0px")
+
+
+@pytest.mark.invariant("TS-22")
+@pytest.mark.parametrize("kind", ["html", "css", "eml"])
+def test_lines_and_padding_the_reference_has_not_are_listed_as_taskloom_s_own(env, win, monkeypatch, tmp_path, kind):
+    """A reference that says nothing of borders nor of padding: the email's table keeps Taskloom's own, as before, and
+    Not taken has one line for each, saying whose they are and what to press."""
+    tab = open_flow(win, tmp_path)
+    css = "table { border-collapse: collapse; } " + HEAD
+    path = reference(tmp_path, "look.css", css) if kind == "css" else made_up(tmp_path, kind, css)
+    text = imported(win, monkeypatch, path)
+    listed_exactly(text, [OWN_LINES, OWN_PADDING])
+    look = run_look(env, win, tab)
+    grey = look.header[0].style["border-top"]
+    assert grey.startswith("1px solid #"), grey
+    for where in ("header", "body"):
+        lines_are(look, where, **dict.fromkeys(SIDES, grey))
+        all_have(look, where, "padding-left", "10px")
+
+
+@pytest.mark.invariant("TS-22")
+@pytest.mark.invariant("TS-17")
+@pytest.mark.parametrize("settings, lines", [
+    ({"table": {"border": RED, "size": 15}}, [of_settings(OWN_LINES), OWN_PADDING]),
+    ({"table": {"borders": "outside", "cell_space": 4}}, [of_settings(OWN_LINES), OWN_PADDING]),
+    ({"table": {"borders": "none"}, "header": {"border_bottom": RED}}, [of_settings(OWN_LINES), OWN_PADDING]),
+    ({"header": {"border_bottom": RED, "padding_top": 9}}, [of_settings(OWN_LINES), of_settings(OWN_PADDING)]),
+    ({"table": {"borders": "none", "padding_left": 9}}, [of_settings(OWN_PADDING)]),
+    ({"table": {"border": {**RED, "width": 0}, **{f"padding_{side}": 1 for side in SIDES}}}, []),
+    ({"table": {"borders": "none", **{f"padding_{side}": 0 for side in SIDES}}}, []),
+], ids=["a-border", "outside", "under-the-header-alone", "the-header-rows-too", "no-lines-and-a-padding",
+        "0-px-lines-and-a-browsers-padding", "none-of-either"])
+def test_the_lines_and_padding_kept_from_settings_are_said_to_be_its_own_and_none_when_it_has_none(
+        win, monkeypatch, tmp_path, settings, lines):
+    """The same reference over a Table look in Settings: a line for its borders and one for its padding, each only when
+    the table has some the reference does not show (a browser gives a cell 1 px of padding unasked)."""
+    write_look(win.home.root, settings)
+    open_flow(win, tmp_path)
+    css = "table { border-collapse: collapse; } " + HEAD
+    text = imported(win, monkeypatch, made_up(tmp_path, "html", css))
+    listed_exactly(text, lines)
+    clean(win)
+
+
+@pytest.mark.invariant("TS-22")
+@pytest.mark.parametrize("css, attrs, lines", [
+    ("th, td { padding: 6px; border-bottom: 1px solid #cccccc; }", "", [OWN_LINES]),
+    ("td { border: 1px solid #cccccc; padding: 6px; }", "", [OWN_LINES, OWN_PADDING]),
+    ("td { border: none; padding: 0; }", "", [OWN_LINES, OWN_PADDING]),
+    ("th, td { padding: 6px; border: 1px solid #cccccc; }", "", []),
+    ("th, td { padding: 6px; }", 'border="1"',
+     [("border=1 on table", "not one of the looks a table here can have"), OWN_LINES]),
+], ids=["a-line-under-each-row", "the-body-alone", "none-in-the-body-alone", "all-four", "a-kind-not-had-here"])
+def test_a_reference_with_some_lines_says_whose_the_others_are(win, monkeypatch, tmp_path, css, attrs, lines):
+    """A line under each cell only, or the body's lines and padding only: Not taken says that the others are Taskloom's
+    own. Also where the reference's lines are not of a kind a table here can have (border="1"); not when all the cells
+    have their four lines and their padding."""
+    open_flow(win, tmp_path)
+    css = "table { border-collapse: collapse; } " + HEAD + css
+    text = imported(win, monkeypatch, made_up(tmp_path, "html", css, table(attrs)))
+    listed_exactly(text, lines)
+    clean(win)
+
+
+@pytest.mark.invariant("TS-22")
+@pytest.mark.invariant("TS-17")
+def test_the_table_look_window_says_which_lines_and_padding_are_its_own(win, tmp_path, monkeypatch, look_as_found):
+    """The same import in the Table look window, whose look had red lines: it takes the place of that look, so the lines
+    and the padding the reference has not are Taskloom's own, and the window lists both."""
+    write_look(win.home.root, LINED_LOOK)
+    picks(monkeypatch, made_up(tmp_path, "html", "table { border-collapse: collapse; } " + HEAD))
+    got = {}
+
+    def do(window):
+        showing(window)
+        click(buttons_reading(window, IMPORT)[0])
+        wait_for(lambda: "Imported the look of" in look_said(window), 90, lambda: look_said(window))
+        got["said"] = look_said(window)
+        finish(window, "OK")
+
+    in_look_window(win, do)
+    listed_exactly(got["said"], [OWN_LINES, OWN_PADDING])
