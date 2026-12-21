@@ -1,0 +1,16 @@
+# The design decisions of the connection lists, one line each (read by packaging/proof_pdf.py): what was chosen, and
+# when to look at it again.
+- chosen: A connection setting is named by the type it needs only where the block calls it connection and gives it no name of its own; one with a name of its own (Path on, Source on, Destination on, a block of your own's FTP site) keeps it.
+  revisit_if: a block takes two connections of two types and one name is not enough to tell them apart.
+- chosen: The names of the four types (Database, Server, Email server, Web API), what each speaks and the setting's name are kept in one table, block.py's CONNECTION_TYPES, which the setting's name, the list, New…'s menu and Kind in the Connections window all read; a type only a block of your own takes is named as the block writes it, and its setting is Connection.
+  revisit_if: blocks can add a type of connection with a form of its own, so that they give its name too.
+- chosen: The list holds the connections the block can use and nothing about the others (decided 2026-12-20); a connection of another type is shown only when the block already names it, with its type, e.g. app1 (Server).
+  revisit_if: people look for a connection in the wrong block's list and do not see from the setting's name why it is not there.
+- chosen: Path on, Source on and Destination on always offer This computer, so with no server registered their second line says that no server connection is configured; it is grey and cannot be chosen.
+  revisit_if: people take the grey line for a mistake to put right, as This computer needs no connection.
+- chosen: When connections.yaml cannot be read, the list names the entry in one line and shows how to write one in the next; what YAML said, with its line and column, is seen on resting the mouse on them. A connection the block names stays as it is, without missing.
+  revisit_if: people edit the file by hand often enough to want it opened from there.
+- chosen: The whole of connections.yaml counts as wrong when one entry is, for the lists as for a run; no list is made of the entries that can be read.
+  revisit_if: one wrong entry stops people who have many connections, who would then rather run with the others.
+- chosen: The type is asked in a menu under New…, before the name, with none chosen for you.
+  revisit_if: there are more types than a short menu holds.

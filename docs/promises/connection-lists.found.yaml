@@ -1,0 +1,24 @@
+# The bugs the connection lists had, each fixed and guarded by a test since (the proof PDF counts and lists them before
+# the details; tests/test_promises_found.py checks each test exists), and where it is checked more lightly.
+found:
+  - what: "A block's Connection list said “(no connections yet: click New…)” although connections were registered: it looked only at those of the type the block needs, and never said so. Never thought of, not a regression: the list is filtered by type since the first editor (a07687f), and the sentence came in v0.6.0 (101d18a)."
+    found_by: the maintainer
+    fixed_in: d8473d3
+    guarded_by: tests/test_connection_lists.py::test_with_only_server_connections_an_api_request_says_that_no_web_api_is_configured
+  - what: "A connection the block names, whose type had been changed in Tools > Connections, was shown as “(missing)”, although it was registered."
+    found_by: the main session
+    fixed_in: d8473d3
+    guarded_by: tests/test_connection_lists.py::test_a_chosen_connection_that_changed_type_is_shown_with_its_type_and_a_removed_one_as_missing
+  - what: "One wrong entry in connections.yaml made every block's list look as if there were no connections, and the one the block names as missing; nothing in Properties said that the file could not be read."
+    found_by: the main session
+    fixed_in: d8473d3
+    guarded_by: tests/test_connection_lists.py::test_every_blocks_list_names_the_wrong_entry_of_the_connections_file_and_how_to_write_it
+  - what: "With a connections.yaml that cannot be opened (e.g. no permission to read it), Properties stopped half built: the block's Connection setting was not there, and Tools > Connections did not open or say why."
+    found_by: the test writer
+    fixed_in: d8473d3
+    guarded_by: tests/test_connection_lists.py::test_a_connections_file_that_cannot_be_opened_is_said_to_be_so
+lighter:
+  - "A connections.yaml changed by hand while its block stays selected shows in the list once the block is clicked again; that is not tried."
+  - "A file that cannot be opened is tried as a folder of that name, not as a file without permission or one another program holds on Windows."
+  - "A wrong file is tried with seven wrong entries and three wrong files, not with every mistake YAML can meet."
+  - "An entry that can be read but whose fields are wrong, such as a misspelt host, is not named in the list: Save and test connection, or a run, says it."

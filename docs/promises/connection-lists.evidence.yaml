@@ -1,0 +1,47 @@
+# How each agreed row of docs/promises/connection-lists.yaml is kept, and why a row is not green (read by
+# packaging/ledger.py; the reviewer checks these words against the code). A small change of the editor has no model to
+# check: its rows are amber, checked by tests only, and not_green says what the tests leave out.
+CN-1:
+  enforced: >-
+    setting_label (taskloom/block.py) names a fields.Connection whose key is connection and that has no label of its
+    own by connection_type(kind), which reads CONNECTION_TYPES; Properties, Validate, a run's errors and the block's
+    help page all take a setting's name from setting_label. PropertiesPanel._connection_widget
+    (taskloom/editor/panels.py) fills the list with the names of the connections whose kind is the setting's; with
+    none it holds the one line "(no … connection type configured yet)", with the type's name from connection_type. A
+    connection the block names that is not among them is added as "main (Web API)", its own type, or as "main
+    (missing)" when no connection has the name.
+  not_green: >-
+    Tests read the lists with no file, an empty one, one connection of each type alone, one of every type and a type
+    of a block of your own, and a chosen connection as each type and removed. A
+    connections.yaml changed by hand, outside the Connections window, shows in the list once the block is clicked
+    again; that is not tried while the block stays selected.
+CN-2:
+  enforced: >-
+    PropertiesPanel._connection_kinds reads Home.connections and gives what is wrong instead of letting it pass for no
+    connections; _connection_widget puts its first line in the list and under it how to write an entry (A_CONNECTION),
+    neither to be chosen, and the whole message in their tooltip. Home.connections (taskloom/config.py) names an entry
+    without a kind, with an empty one or that is no mapping; _load_yaml names the entry YAML could not read
+    (_unreadable: the last one that starts at or before the mistake, or where a bracket or a quote was opened), and says
+    to save a file that is not UTF-8 as UTF-8. A file that cannot be opened is said to be so, with the system's reason
+    and no example. open_dialog (taskloom/editor/dialogs.py) says the same in a box and opens no Connections window.
+  not_green: >-
+    Tests write seven wrong entries, two files with no entries, one in UTF-16 and one that cannot be opened (a folder of
+    its name); other mistakes YAML can meet are not tried, and an entry that is read but whose fields are wrong (a
+    host misspelt) is only met on Save and test connection or in a run.
+CN-3:
+  enforced: >-
+    No block has a list of its own: PropertiesPanel._field_widget gives every fields.Connection, and fields.Server,
+    which Path on, Source on and Destination on are, to _connection_widget, whatever the block or its file. For a
+    fields.Server the list starts with This computer, and the line that none is configured cannot be chosen.
+  not_green: >-
+    The tests walk every block in the registry and three blocks of the test's own, each setting with each set of
+    connections above; a block that builds its own form (Table Stylizer's) has no connection setting to walk.
+CN-4:
+  enforced: >-
+    ConnectionsDialog._new (taskloom/editor/dialogs.py) shows the four types of KINDS in a menu under New… and calls
+    _add with the one chosen, which asks the name; with none chosen nothing is added. New… beside a list calls
+    PropertiesPanel._open_connections with new_kind, the setting's kind, so the window asks the name alone and shows
+    that type; the block's setting then takes the connection, and Properties is built again for the same block.
+  not_green: >-
+    Tests press New… beside the list of every block, and in the Connections window for each type, with the type and
+    the name cancelled too; that the menu shows whole at the edge of a small screen is Qt's own work.

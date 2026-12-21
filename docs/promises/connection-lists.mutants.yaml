@@ -1,0 +1,56 @@
+# Mutation testing of the connection lists, stage 8c (read by packaging/mutants.py --explained). scope: what the bugs
+# are planted in, the functions the change added or mostly rewrote, in groups: each group's bugs run the tests that can
+# see them (each line of tests: is one pytest run, a file with -k words or without). A function in which the change
+# touched a line or two, among much that was there before, is under not_tested: its bugs are planted and counted, not
+# run, and its reason names the tests that check the changed lines, or says that none does. The change's other lines
+# are not functions of their own, so nothing is planted in them: block.py's CONNECTION_TYPES, panels.py's A_CONNECTION,
+# ConnectionsDialog.KINDS, the help of API Request and of its URL, the comment a new Run Query starts with, and the
+# imports. PropertiesPanel._api_note changed in its docstring only. The mutants the tests let through are explained
+# here, by kind (kinds: a kind, its why, the mutants it explains) or one by one, once a run on CI has listed them.
+scope:
+  mutate:
+    - mutate:
+        - taskloom/block.py connection_type
+        - taskloom/block.py setting_label
+        - taskloom/editor/panels.py PropertiesPanel._connection_widget
+      tests:
+        - tests/test_connection_lists.py
+        - tests/test_settings_wording_and_drivers.py
+    - mutate:
+        - taskloom/editor/panels.py PropertiesPanel._connection_kinds
+        - taskloom/config.py _unreadable
+        - taskloom/config.py Home.connections
+      tests:
+        - tests/test_connection_lists.py
+        - tests/test_paths_editor_editing.py -k validate_finds_problems_in_connections_yaml
+    - mutate:
+        - taskloom/editor/dialogs.py ConnectionsDialog._new
+        - taskloom/editor/dialogs.py ConnectionsDialog._add
+        - taskloom/editor/dialogs.py open_dialog
+      tests:
+        - tests/test_connection_lists.py -k "connections_window or new_beside"
+        - tests/test_settings_wording_and_drivers.py
+not_tested:
+  taskloom/config.py _load_yaml: >-
+    The reading of any of Taskloom's own YAML files, in which this change touched two messages (what is wrong goes
+    first, in a line of its own; a file that is not UTF-8 is said to be saved as UTF-8) and kept the text read, for
+    _unreadable, tested above: test_every_blocks_list_names_the_wrong_entry_of_the_connections_file_and_how_to_write_it
+    and test_a_connections_file_saved_in_another_encoding_is_said_to_be_so read both. The rest is its second look at a
+    file being replaced, on Windows, checked by the tests of the credentials and the schedules.
+  taskloom/editor/dialogs.py ConnectionsDialog.__init__: >-
+    The Connections window as it is built, in which this change touched one line (New… asks for the type):
+    test_new_in_the_connections_window_asks_for_the_type_before_anything_else presses it.
+  taskloom/blocks/servers.py HealthCheck.run: >-
+    Health Check, in which this change touched the setting's name in one message:
+    test_health_check_configuration_mistakes_fail_clearly reads it.
+  taskloom/blocks/servers.py api_connection: >-
+    An API Request's connection as a run reads it, in which this change touched the setting's name in two messages:
+    test_the_note_under_connection_says_word_for_word_what_the_connection_gives_or_why_it_cannot reads the first;
+    none reads the second, for a connection of another type.
+  taskloom/blocks/servers.py _call: >-
+    What an API Request sends, in which this change touched the setting's name in one message, for a URL that is no
+    web address: no test reads those words.
+  taskloom/blocks/servers.py connection_note: >-
+    What Properties shows under a chosen API connection, to which this change added one word (a connections.yaml that
+    cannot be opened is said, as one that cannot be read is):
+    test_a_chosen_connection_stays_when_the_connections_file_cannot_be_opened checks it.
