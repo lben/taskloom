@@ -204,14 +204,6 @@ def preview_table(win) -> QRect:
     return in_window(win, win.preview.label) | in_window(win, view.viewport(), last)
 
 
-def run_lines(win, run, width: int = 720) -> QRect:
-    """The Log's lines of `run`, from the line that says it started to the one that says how it ended, as far as
-    `width` pixels from their start (a line may go on far to the right), in the window."""
-    first = span(win, win.log.text, f"run #{run.run_id} · ")
-    last = span(win, win.log.text, f"DONE run #{run.run_id} ")
-    return QRect(in_window(win, win.log.text.viewport()).left(), first.top(), width, last.bottom() - first.top() + 1)
-
-
 def pick(combo: QComboBox, text: str):
     """Open the list of a choice box and click `text` in it, as you would (Properties may then be built again)."""
     view, places = theme_list(combo)
@@ -491,7 +483,7 @@ def test_api_request_is_postman_in_a_block(proof, win, qtbot, tmp_path, monkeypa
             p.shot(win, f"① list_orders is green: it ran on its own, and its response is a table of 3 rows. ② The "
                         f"Log says what it sent, {sent}, and what came back: 200 OK, its size and how long it took.",
                    highlight=["list_orders", [(win.log.text, sent), (win.log.text, "200 OK: ")]], badges=True,
-                   zoom=[run_lines(win, run)])
+                   zoom=[win.log.showing, (win.log.text, sent), (win.log.text, "200 OK: ")])
             log = log_text(win)
             answered = re.search(r"200 OK: (\d+) bytes in (\d+) ms", log)
             p.check("The run succeeded, and ran list_orders only", run.status == "success"
@@ -538,8 +530,10 @@ def test_api_request_is_postman_in_a_block(proof, win, qtbot, tmp_path, monkeypa
                     from_input.text() == "The body comes from the body input (new_order.output): a dict or list is "
                                          "sent as JSON, a table as JSON records, text as it is.")
 
-            p.step("Press ▶ Run now.")
+            p.step("Press ▶ Run now. Then press Show all, at the top of the Log: create_order is selected, and the Log "
+                   "shows only its lines.")
             run = run_now(win, qtbot, tab)
+            QTest.mouseClick(win.log.clear_filter, Qt.LeftButton)
             posted = [r for r in api.got("/orders") if r["method"] == "POST"]
             p.shot(win, "① new_order made the dict and ② create_order sent it: the server answered 201 Created, "
                         "as the Log's lines above say, with the new order, id 4, which create_order's response shows.",
@@ -675,7 +669,7 @@ def test_api_request_is_postman_in_a_block(proof, win, qtbot, tmp_path, monkeypa
             sent = f"GET {api.base}/v1/orders"
             p.shot(win, f"① shop_orders called the base URL with its /orders added: the Log says {sent}, and 200 OK.",
                    highlight=["shop_orders", [(win.log.text, sent), (win.log.text, "200 OK: ")]], badges=[1, 1],
-                   zoom=[run_lines(win, run)])
+                   zoom=[win.log.showing, (win.log.text, sent), (win.log.text, "200 OK: ")])
             p.check("The run succeeded", run.status == "success" and tab.scene.nodes["shop_orders"].status == "success")
             p.check("The server got one GET /v1/orders with X-Version: 2 (the block's, not the connection's 1) and "
                     "the connection's token as its Bearer token",
