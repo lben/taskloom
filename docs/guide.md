@@ -214,8 +214,9 @@ taskloom editor examples/daily-sales-report.yaml
   First the flows running now, each with since when and an icon that says how it was started: a play
   sign for the editor, a clock for a schedule, `>_` for a terminal (a run started before 0.48.0 has none).
   Then, in grey, the scheduled flows with their next run, those waiting for their turn, and those that cannot
-  run because their file is gone or has a mistake. A flow scheduled on a server is not in the list. While the
-  scheduler service is off, the tabs and this list say so instead of a next run.
+  run because their file is gone, cannot be read now (e.g. its drive is not connected) or has a mistake. A flow
+  scheduled on a server is not in the list. While the scheduler service is off, the tabs and this list say so
+  instead of a next run.
 - **Run now** (it first says what it will run; you can turn that off) saves, checks and
   runs the flow in a separate process: blocks show their
   status live, the **Log** shows the selected block's messages (see below; when a block finishes, its line

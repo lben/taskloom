@@ -19,12 +19,16 @@ RF-2:
     scheduler service saved until they begin, and the newest time it handled of each schedule. _upcoming takes the
     soonest next_after of the flow's schedules, counted by scheduler.counts_from as the tabs count it; without the
     service it gives “scheduler service off” in place of a time. _waits says that a saved run waits for its turn, since
-    when. The saved runs and the runs in progress are read in one transaction, so a run that begins is never both.
+    when, or how many of the flow do and since when the first does. The saved runs and the runs in progress are read in
+    one transaction, so a run that begins is never both. A file that cannot be read now (_read: the system refuses it,
+    or its folder is not there, as when its drive is not connected) is told from one that is gone and from a mistake.
   not_green: >-
-    Tests read rows with the service on, off, paused and starting, with a run that waits for another of its flow and
-    one that waits for a free place, with a time that passes, with a Schedule block that is renamed, and with files
-    that are gone or wrong. The texts for several saved runs of one flow and for missed runs you are asked about are
-    not tried.
+    Tests read rows with the service on, off, paused and starting, with one run and three that wait for another of their
+    flow and one that waits for a free place, with a time that passes, with a Schedule block that is renamed, and with
+    files that are gone, wrong or not to be read now. The text for missed runs you are asked about is not tried. A drive
+    that is not connected is tried as a folder that is not there: a file right at the top of a drive that Linux keeps
+    as an empty folder reads as gone. On Windows, a file that you may no longer read, and that did not change
+    otherwise, keeps its next run until the editor is opened again.
 RF-3:
   enforced: >-
     FlowsButton.show_rows counts the rows it is given, those that run and the others, so the text and the list cannot

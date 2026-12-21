@@ -11,6 +11,6 @@ found:
     guarded_by: tests/test_running_flows_bar.py::test_a_run_you_may_not_look_into_is_running_not_crashed
 lighter:
   - "A run this user may not look into is tried on Windows only, with one process of the system; a run of another account is not started."
-  - "Several runs of one flow that wait for their turn at once show as one row; that is not tried with more than one."
+  - "A run that began, or waits for its turn, since an earlier day shows its date: that was checked by hand and has no test of its own."
   - "A flow's file on a slow network drive was measured by hand (half a second for each file, six files: the window was never held up for more than 0.03 s), and has no test of its own."
   - "200 runs and 50 scheduled flows were measured by hand (the list opens in 0.12 s); no test has a bound for it."

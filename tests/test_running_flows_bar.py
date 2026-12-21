@@ -9,6 +9,7 @@ service) on the test's own Taskloom folder. The list is opened with a click and 
 import contextlib
 import ctypes
 import datetime as dt
+import html
 import os
 import re
 import sqlite3
@@ -30,6 +31,7 @@ from tests.test_editor import REAL_START_SCHEDULER  # noqa: E402
 from tests.test_history_list_scheduled import scheduler_service  # noqa: E402
 from tests.test_lines import shown, wait_runs  # noqa: E402
 from tests.test_new_blocks import rename  # noqa: E402
+from tests.test_outcomes_hand import Unreadable  # noqa: E402
 from tests.test_paths_editor_running import (MANUAL, YEARLY, eventually, gated, open_the_editor,  # noqa: E402
                                              printing, right_click, running_run, runs_of, start_elsewhere,
                                              stop_elsewhere, write_blocks)
@@ -386,6 +388,33 @@ def test_a_scheduled_run_that_waits_for_its_turn_is_a_grey_row_then_a_running_on
 
 
 @pytest.mark.invariant("RF-2")
+@pytest.mark.invariant("RF-3")
+def test_several_runs_of_a_flow_that_wait_for_their_turn_share_a_row_that_says_how_many(win, qtbot, tmp_path):
+    """You run a flow in a terminal; the times of its three schedules come meanwhile and its Overlap is queue: its one
+    row under Waiting says that three runs wait for their turn, and since when the first does. The button counts the
+    flow, not its runs. The scheduler service ends: the row says that in place of the time."""
+    timers = ("one", "two", "three")
+    flow = tmp_path / "in_turn.yaml"
+    flow.write_text("overlap: queue\n" + write_blocks(tmp_path / "plain.yaml", {
+        "manual": MANUAL, "yours": gated("yours.go"), "timed": printing("hi"), **dict.fromkeys(timers, HOURLY)},
+        ["manual.start -> yours.after", *(f"{timer}.start -> timed.after" for timer in timers)]).read_text())
+
+    def waiting() -> list[str]:
+        return [row.says for row in listed(win, qtbot) if row.under == "Waiting"]
+
+    with from_a_terminal(win, flow):
+        qtbot.waitUntil(lambda: running_run(win, flow) is not None, timeout=STARTED)
+        win.home.set_scheduled(flow.resolve(), True)
+        with scheduler_service(win, qtbot):
+            assert eventually(qtbot, lambda: "3 runs" in " ".join(waiting()), STARTED), waiting()
+            (says_now,) = waiting()
+            since = re.fullmatch(r"3 runs wait for their turn, the first since (\d\d:\d\d:\d\d)", says_now)
+            assert since and just_now(since[1]), says_now
+            assert win.running_flows.text() == "1 running · 1 scheduled"
+        assert eventually(qtbot, lambda: waiting() == [f"3 runs wait for their turn  ·  {OFF}"], SOON), waiting()
+
+
+@pytest.mark.invariant("RF-2")
 def test_a_scheduled_run_that_waits_for_a_free_place_says_it_waits_for_its_turn(win, qtbot, tmp_path):
     """Only one scheduled run may go at a time (max_concurrent_runs) and two flows are due: one runs, the other's row
     says that it waits for its turn."""
@@ -470,6 +499,66 @@ def test_a_scheduled_flow_whose_file_has_a_mistake_says_so_and_the_others_stay_l
         broken.write_text(right, encoding="utf-8")
         assert eventually(qtbot, lambda: the_row(listed(win, qtbot), "broken").says == f"next run {next_yearly()}",
                           SOON), the_row(listed(win, qtbot), "broken").says
+
+
+@contextlib.contextmanager
+def its_drive_away(flow: Path):
+    """The drive the flow is on is not connected: the folder that is on it is not there."""
+    away = flow.parent.rename(flow.parent.with_name("away"))
+    try:
+        yield
+    finally:
+        away.rename(flow.parent)
+
+
+@contextlib.contextmanager
+def closed_to_reading(flow: Path):
+    """You may not read the flow's file (on Windows: another program that has just written it holds it)."""
+    if os.name == "nt":
+        flow.touch()
+    locked = Unreadable(flow)
+    try:
+        yield
+    finally:
+        locked.release()
+
+
+@pytest.mark.invariant("RF-2")
+@pytest.mark.parametrize("taken_away, why", [(its_drive_away, "there is no folder {folder}"), (closed_to_reading, "")],
+                         ids=["its drive is not connected", "no permission"])
+def test_a_scheduled_flow_whose_file_cannot_be_read_now_says_so_and_what_to_do(win, qtbot, tmp_path, taken_away, why):
+    """The drive of a scheduled flow is no longer connected, or you may no longer read its file: its row says that the
+    file cannot be read now and what to check, not that it is gone nor that it has a mistake; when you point at it, it
+    says which file, why, and what to do. The other flows are listed as ever. The editor opened again meanwhile says the
+    same. Once the file can be read again, the row says the next time."""
+    (tmp_path / "share").mkdir()
+    flow = scheduled(win, tmp_path / "share" / "far.yaml")
+    scheduled(win, tmp_path / "there.yaml")
+    comes = f"next run {next_yearly()}"
+
+    def far() -> Row:
+        return the_row(listed(win, qtbot), "far")
+
+    with service_on(win):
+        says(win, qtbot, "2 scheduled")
+        assert eventually(qtbot, lambda: far().says == comes, SOON), far().says
+        with taken_away(flow):
+            assert eventually(qtbot, lambda: far().says != comes, SOON), "it still says its next time"
+            found = listed(win, qtbot)
+            row = the_row(found, "far")
+            assert row.under == "Waiting"
+            assert row.says == "its file cannot be read now: check its drive and permissions"
+            tip = html.unescape(re.sub(r"<[^>]+>", "", row.labels[-1].toolTip()))
+            assert str(flow) in tip and why.format(folder=flow.parent) in tip, tip
+            assert all(word in tip for word in ("connect", "permissions", "scheduled.yaml")), tip
+            assert the_row(found, "there").says == comes
+            assert win.running_flows.text() == "2 scheduled"
+
+            second = open_the_editor(qtbot, win.home)  # (it has never read the file)
+            says(second, qtbot, "2 scheduled")
+            assert the_row(listed(second, qtbot), "far").says == row.says
+            second.close()
+        assert eventually(qtbot, lambda: far().says == comes, SOON), far().says
 
 
 @pytest.mark.invariant("RF-1")

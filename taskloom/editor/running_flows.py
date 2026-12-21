@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import datetime as dt
 import html
+import os
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -14,7 +15,7 @@ from PySide6.QtGui import QColor, QKeyEvent, QPainter, QPalette, QPixmap
 from PySide6.QtWidgets import (QFrame, QGridLayout, QLabel, QLayout, QScrollArea, QStyleOptionToolButton,
                                QToolButton, QVBoxLayout, QWidget)
 
-from ..flow import FlowError, load_flow, real_path
+from ..flow import FlowError, flow_from_data, read_flow_file, real_path
 from ..history import run_label
 from ..schedule import Trigger
 from ..scheduler import counts_from
@@ -34,30 +35,38 @@ ICONS = {  # how a run was started (History.start_run's started_from): its icon,
 @dataclass(frozen=True)
 class FlowFile:
     path: Path  # as its runs are recorded
-    stamp: object  # its time and size (another one: it changed); None: it is gone
+    stamp: object  # its times and size (others: it changed); None: it is gone, or cannot be read now
     triggers: tuple[Trigger, ...] = ()
-    wrong: str = ""  # why the scheduler service cannot run it
+    wrong: str = ""  # its mistakes: the scheduler service cannot run it
+    unread: str = ""  # why it cannot be read now
+
+    @property
+    def away(self) -> str:
+        """What the row of its flow says of a file that is not there to read; nothing if it is."""
+        if self.unread:
+            return "its file cannot be read now: check its drive and permissions"
+        return "its file is gone" if self.stamp is None else ""
 
 
 def _read(path: Path, known: FlowFile | None) -> FlowFile:
-    """What the flow's file says now; `known`, what it said before, is that if it has not changed. (A file that could
-    not be read is tried again: another program may have held it.)"""
-    real = real_path(path)
+    """What the flow's file says now; `known`, what it said before, is that if it has not changed."""
+    real = path
     try:
+        real = real_path(path)  # (Windows may refuse this too, with no network)
         now = real.stat()
-        stamp = (now.st_mtime_ns, now.st_size)
-    except (FileNotFoundError, NotADirectoryError):
-        stamp = None
-    except OSError as e:  # e.g. its folder is closed to you
-        return FlowFile(real, str(e), wrong=str(e))
-    if known is not None and not known.wrong and (known.path, known.stamp) == (real, stamp):
-        return known
-    if stamp is None:
-        return FlowFile(real, None)
-    try:
-        return FlowFile(real, stamp, tuple(load_flow(path).triggers))
+        stamp = (now.st_mtime_ns, now.st_ctime_ns, now.st_size)  # (st_ctime: also when who may read it changes)
+        if known is not None and (known.path, known.stamp) == (real, stamp):
+            return known
+        return FlowFile(real, stamp, tuple(flow_from_data(read_flow_file(path), path).triggers))
     except FlowError as e:
         return FlowFile(real, stamp, wrong="\n".join(e.errors))
+    except ValueError as e:
+        return FlowFile(real, stamp, wrong=f"cannot read {path}: {e}")
+    except OSError as e:
+        if not isinstance(e, (FileNotFoundError, NotADirectoryError)):
+            return FlowFile(real, None, unread=e.strerror or str(e))
+        # Its folder is not there either: as when the drive it is on is not connected.
+        return FlowFile(real, None, unread="" if os.path.isdir(real.parent) else f"there is no folder {real.parent}")
 
 
 class FlowFiles:
@@ -114,9 +123,15 @@ def _upcoming(path: Path, file: FlowFile, handled: dict[str, str], service: str,
               ) -> tuple[dt.datetime | None, str, str]:
     """(When the soonest of a scheduled flow's schedules comes next, what its row says of it, that on hover). It says
     nothing if none ever comes again."""
+    if file.unread:
+        return None, file.away, (
+            f"Taskloom cannot read the file {path} now ({file.unread}), so the scheduler service cannot run the flow. "
+            "If its drive or network is not connected, connect it. If you may not read the file, change its "
+            "permissions. If it was moved or deleted, put it back, or take its line out of scheduled.yaml in the "
+            "Taskloom folder.")
     if file.stamp is None:
-        return None, "its file is gone", (f"There is no file {path} any more, so the scheduler service cannot run it. "
-                                          "Put it back, or take its line out of scheduled.yaml in the Taskloom folder.")
+        return None, file.away, (f"There is no file {path} any more, so the scheduler service cannot run it. "
+                                 "Put it back, or take its line out of scheduled.yaml in the Taskloom folder.")
     if file.wrong:
         return None, "mistake in its file: the scheduler service cannot run it", file.wrong
     comes = min((t for t in (trigger.next_after(now, start) for trigger, start in
@@ -135,9 +150,10 @@ def _waits(runs: list[dict], service: str, now: dt.datetime) -> str:
     nothing if it has none."""
     turn = [run for run in runs if run["waits"] in ("slot", "flow")]
     if turn:
-        since = dt.datetime.fromisoformat(turn[0]["due"]).astimezone().replace(tzinfo=None)
-        says = ("waiting for its turn" + (f" since {_clock(since, now)}" if service == "on" else "")
-                + (f" ({len(turn)} runs)" if len(turn) > 1 else ""))
+        says, since = (("waiting for its turn", " since ") if len(turn) == 1 else
+                       (f"{len(turn)} runs wait for their turn", ", the first since "))
+        if service == "on":
+            says += since + _clock(dt.datetime.fromisoformat(turn[0]["due"]).astimezone().replace(tzinfo=None), now)
     elif any(run["waits"] in ("missed", "answer") for run in runs):
         says = "waiting for your answer about its missed runs"
     else:  # ("now": it begins as soon as its program has loaded, unless the service is off)
@@ -162,8 +178,8 @@ def flow_rows(running: list[dict], waiting: list[dict], handled: dict[str, str],
         after = tip = ""
         if path in listed:
             _, after, tip = _upcoming(listed[path], files[listed[path]], handled, service, now)
-        elif path in files and files[path].stamp is None:
-            after = "its file is gone"
+        elif path in files:
+            after = files[path].away
         rows.append(Row(path, says + (after and BETWEEN + after), run["started_from"], True, tip))
     waits = []
     for path in scheduled:
