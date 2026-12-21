@@ -269,9 +269,9 @@ def test_double_braces_are_filled_in_every_setting_and_single_braces_stay_as_typ
         click(tab, "mail")
         click_bottom_tab(win, win.log)
         plain = (win.log.text, "sent 'Sales of {region}'")
-        p.shot(win, "The Log warns again as the run starts, and ① the run sent the Subject as typed, as plain text: "
+        p.shot(win, "The Log warns again in this run, and ① the run sent the Subject as typed, as plain text: "
                     "sent 'Sales of {region}'.",
-               highlight=[plain], badges=True, zoom=[(win.log.text, "INFO run #2 "), plain])
+               highlight=[plain], badges=True, zoom=[win.log.showing, plain])
         p.check("The run ended with success", second > first and tab.runs[-1].status == "success")
         p.check("The mail server's second email has the subject Sales of {region}, as typed (BR-4, BR-2)",
                 [m["Subject"] for m in smtp.messages] == ["Sales of North", SLIP])

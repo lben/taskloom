@@ -414,12 +414,9 @@ def test_a_block_added_after_a_run_runs_on_that_runs_results(proof, win, qtbot, 
             shows(tab, "read_sales")[:2] == ("success", first) and shows(tab, "total_sales")[:2] == ("success", first))
     p.check("The new block was saved before it ran", not tab.doc.dirty)
     alone = (win.log.text, f"running only biggest_sale, with the inputs it got in run #{first}")
-    p.shot(win, f"③ The Log, under the canvas: run #{second} started, ran only biggest_sale, with the inputs it got "
-                f"in run #{first}, and ended with success. (The Log shows the lines of the selected block, "
-                "biggest_sale, and each run's first and last lines.)",
-           highlight=[alone], badges=[3],
-           zoom=[win.log.showing, win.log.clear_filter, (win.log.text, f"run #{first} "),
-                 (win.log.text, f"run #{second} ")])
+    p.shot(win, f"③ The Log, under the canvas: run #{second} ran only biggest_sale, with the inputs it got in run "
+                f"#{first}. (The Log shows the lines of the selected block, biggest_sale.)",
+           highlight=[alone], badges=[3], zoom=[win.log.showing, win.log.clear_filter, alone])
     p.check(f"③ The Log says run #{second} ran only biggest_sale, with the inputs it got in run #{first}",
             alone[1] in win.log.text.toPlainText())
 

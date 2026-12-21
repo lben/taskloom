@@ -173,8 +173,7 @@ def test_run_history_keeps_the_run_you_selected_as_new_runs_come_in(proof, env, 
 
     p.step("Turn the scheduler service on: here, from a command line, with taskloom scheduler --headless. It sees "
            "every_minute's schedule and starts its first run at once, which takes 5 seconds. Watch Run history while "
-           "it goes. When it has ended, the Log, under the canvas, comes to the front with its messages: click the "
-           "Run history tab again.")
+           "it goes.")
     p.note("The Scheduler service button starts the same service, with an icon in the tray. It is started from a "
            "command line here so that the proof can stop it again once its run has ended.")
     service = start_service(env, tray=False)
@@ -188,7 +187,6 @@ def test_run_history_keeps_the_run_you_selected_as_new_runs_come_in(proof, env, 
         stop_service(env, service)
         wait_until_finished(env)
     qtbot.waitUntil(lambda: f"run #{scheduled} success" in win.log.text.toPlainText(), timeout=10_000)
-    click_tab(win.bottom_tabs, win.history_panel)
     ended = eventually(qtbot, lambda: listed(win) == recorded(win, flow))
     after = in_view(table)
     p.shot(win, f"Run {scheduled} has come and ended, above what you see. ① Run {choice} is still highlighted, and "

@@ -435,12 +435,15 @@ def test_a_block_run_again_reports_the_inputs_it_received(proof, win, qtbot, tmp
     scroll_log_to(win, None, refused)
     line = in_the_log(win, None, [refused])
     p.shot(win, "The outlined line: Taskloom refuses. The password was never saved, so there is no “same input” to "
-                "give upload_report, and no run starts.", highlight=[line], zoom=[line])
+                "give upload_report, and no run starts. The editor selected upload_report, whose line it is.",
+           highlight=[line], zoom=[line])
     p.check("It is refused: the Log says the password was not kept, and no run is recorded",
             refused in log_text(win) and upload.runs[-1].run_id is None and recorded(win) == before)
 
-    p.step(f"Right-click ask_password and choose “{SAME}”. ask_password asks again: type the password and press OK. "
+    p.step(f"Click Show all, above the Log. Then right-click ask_password and choose “{SAME}”. "
+           "ask_password asks again: type the password and press OK. "
            "make_report does not run again: its text of the first run is used.")
+    QTest.mouseClick(win.log.clear_filter, Qt.LeftButton)
     p.while_open(lambda: right_click(upload, "ask_password"), lambda menu: choose(menu, SAME))
     answer_password(qtbot, win)
     second = finished(qtbot, upload, 3)

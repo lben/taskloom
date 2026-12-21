@@ -590,10 +590,10 @@ def test_inspect_shows_tables_pictures_and_markdown_in_the_log(jdbc_env, proof, 
     p.shot(win, "① look_at_chart's line ends with the full path of chart's picture; ② the picture is under it, "
                 "starting under [look_at_chart].",
            highlight=[cut(line_at, view), hugged(picture_area(win, *found[0]))], badges=True, zoom=view)
-    p.check("① look_at_chart's line is its time, [look_at_chart], INFO and the full path of chart's picture",
-            re.fullmatch(rf"\d\d:\d\d:\d\d \[look_at_chart\] INFO {re.escape(path)}", path_line) and show == "image"
-            and Path(path).is_absolute() and Path(path).resolve() == Path(tab.block_info["chart"]["previews"]["image"])
-            .resolve())
+    p.check("① look_at_chart's line is its date and time, [look_at_chart], INFO and the full path of chart's picture",
+            re.fullmatch(rf"\d{{4}}-\d\d-\d\d \d\d:\d\d:\d\d \[look_at_chart\] INFO {re.escape(path)}", path_line)
+            and show == "image" and Path(path).is_absolute()
+            and Path(path).resolve() == Path(tab.block_info["chart"]["previews"]["image"]).resolve())
     p.check("② Under it is the picture, 640 × 360 pixels: the chart's 1280 × 720, scaled down to fit",
             [size_of(fmt) for _, fmt in found] == [(640, 360)] and found[0][0] > find(win, path_line))
     p.check("② It starts under [look_at_chart], where the block's name starts on the line above",
@@ -636,29 +636,27 @@ def test_inspect_shows_tables_pictures_and_markdown_in_the_log(jdbc_env, proof, 
     p.check("summary's Show as Markdown is ticked", box.isChecked()
             and tab.doc.blocks["summary"]["config"].get("markdown") is True)
 
-    p.step("Press ▶ Run now again, and click summary. The Log shows its lines of both runs: scroll down to the "
-           "second run's.")
+    p.step("Press ▶ Run now again, and click summary. The Log shows its lines of this run, the latest.")
     second = run_now(win, tab, qtbot, runs=2)
     p.check("The second run ended with success", second.status == "success")
     click(tab, "summary")
-    run_2 = find(win, f"run #{second.run_id} · ")
     [(markdown, md_show), (path_2, path_2_show)] = run_entries(win, "summary", second.run_id)
-    markdown_line = lines(win, run_2)[1]
-    scroll_to(win, find(win, markdown_line, run_2))
+    markdown_line = lines(win)[0]
+    scroll_to(win, find(win, markdown_line))
     heading = block_of(edit, "Weekly sales check")
     cells = QTextCursor(block_of(edit, "Step")).currentTable()
-    code = find(win, "keep   these   spaces", run_2)
+    code = find(win, "keep   these   spaces")
     p.shot(win, "summary's message, drawn as Markdown under its line: ① a heading, bold, code and a list, ② a table "
                 "with borders, ③ a code block in the fixed-width font, its spaces kept, and the HTML as written.",
-           highlight=[hugged(area(win, heading.position(), find(win, "its part of the sales", run_2))),
+           highlight=[hugged(area(win, heading.position(), find(win, "its part of the sales"))),
                       hugged(area(win, cells.firstPosition(), cells.lastPosition())).adjusted(0, 0, 16, 0),
-                      hugged(area(win, code, find(win, "PS-101    19", run_2))).adjusted(0, 0, 24, 0)],
-           badges=True, zoom=area(win, find(win, markdown_line, run_2), find(win, "not bold: written", run_2)))
+                      hugged(area(win, code, find(win, "PS-101    19"))).adjusted(0, 0, 24, 0)],
+           badges=True, zoom=area(win, find(win, markdown_line), find(win, "not bold: written")))
     p.check("summary logged its message marked as Markdown, then the picture's path marked as a picture",
             (markdown, md_show, path_2_show) == (MESSAGE, "markdown", "image") and Path(path_2).name == "chart.png")
-    p.check("summary's line is its time, [summary] and INFO, with its message drawn under it",
-            re.fullmatch(r"\d\d:\d\d:\d\d \[summary\] INFO", markdown_line)
-            and lines(win, run_2)[2] == "Weekly sales check")
+    p.check("summary's line is its date and time, [summary] and INFO, with its message drawn under it",
+            re.fullmatch(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d \[summary\] INFO", markdown_line)
+            and lines(win)[1] == "Weekly sales check")
     p.check("① “Weekly sales check” is a heading, in bold",
             heading.blockFormat().headingLevel() == 1 and char_at(edit, heading.position()).fontWeight() >= 600)
     body = block_of(edit, BODY).position()
@@ -671,16 +669,16 @@ def test_inspect_shows_tables_pictures_and_markdown_in_the_log(jdbc_env, proof, 
             and [[cells.cellAt(r, c).firstCursorPosition().block().text() for c in range(3)] for r in range(3)] == CELLS
             and bool(cells.cellAt(1, 2).firstCursorPosition().block().blockFormat().alignment() & Qt.AlignRight))
     p.check("③ The code block keeps its spaces, in the fixed-width font; the text around it is not fixed-width",
-            "keep   these   spaces" in lines(win, run_2) and fixed_pitch_at(edit, code)
+            "keep   these   spaces" in lines(win) and fixed_pitch_at(edit, code)
             and not fixed_pitch_at(edit, body))
-    p.check("The HTML <b>…</b> shows as written, not in bold", "<b>not bold: written as it is</b>" in lines(win, run_2))
+    p.check("The HTML <b>…</b> shows as written, not in bold", "<b>not bold: written as it is</b>" in lines(win))
 
     p.step("Scroll down the Log: the Mermaid block, drawn as its diagram, then the picture's path and the picture.")
-    html_at = find(win, "not bold: written", run_2)
+    html_at = find(win, "not bold: written")
     scroll_to(win, html_at)
-    path_2_line = next(line for line in lines(win, run_2) if line.endswith(f"[summary] INFO {path_2}"))
-    path_2_at = find(win, path_2_line, run_2)
-    [diagram] = [(pos, fmt) for pos, fmt in images(edit) if run_2 < pos < path_2_at]
+    path_2_line = next(line for line in lines(win) if line.endswith(f"[summary] INFO {path_2}"))
+    path_2_at = find(win, path_2_line)
+    [diagram] = [(pos, fmt) for pos, fmt in images(edit) if pos < path_2_at]
     after = [(pos, fmt) for pos, fmt in images(edit) if pos > path_2_at]
     picture_2 = picture_area(win, *after[0])
     view = log_part(win, area(win, html_at, html_at).top(), picture_2.top() + 140)
@@ -691,7 +689,7 @@ def test_inspect_shows_tables_pictures_and_markdown_in_the_log(jdbc_env, proof, 
            badges=True, zoom=view)
     p.note("This proof shows the diagram only briefly: the proof of the Mermaid change (Inspect draws Mermaid "
            "diagrams in the Log) shows in detail how diagrams are drawn.")
-    later = plain(win)[run_2:]
+    later = plain(win)
     p.check("① The Mermaid block is drawn where it was, after the HTML line: a picture in place of its text, and no "
             "note that it could not be drawn",
             html_at < diagram[0] and "graph LR" not in later and "sales --> chart" not in later
@@ -711,7 +709,7 @@ def test_inspect_shows_tables_pictures_and_markdown_in_the_log(jdbc_env, proof, 
         QApplication.setPalette(dark)
         click(tab, "look_at_sales")  # (the Log is drawn again, in the new colours)
         click(tab, "summary")
-        scroll_to(win, find(win, markdown_line, find(win, f"run #{second.run_id} · ")))
+        scroll_to(win, find(win, markdown_line))
         p.shot(win.output, "In dark colours the Markdown's text is drawn light, as the rest of the Log's text is, and "
                            "the grey times stay readable; the Mermaid diagram is drawn for the dark background, and "
                            "the chart keeps its own white background.")
@@ -726,6 +724,8 @@ def test_inspect_shows_tables_pictures_and_markdown_in_the_log(jdbc_env, proof, 
            "Ctrl+C.")
     click(tab, "look_at_chart")
     win.activateWindow()
+    [(path, _)] = run_entries(win, "look_at_chart", second.run_id)
+    path_line = next(line for line in lines(win) if line.endswith(f"[look_at_chart] INFO {path}"))
     scroll_to(win, find(win, path_line))
     [(pos, fmt), *_] = images(edit)
     begin, picture = rect_at(edit, find(win, path_line)), picture_area(win, pos, fmt)
@@ -759,10 +759,11 @@ def test_inspect_shows_tables_pictures_and_markdown_in_the_log(jdbc_env, proof, 
 
     p.step(f"Double-click run {second.run_id}, the Markdown run, and click summary: the run, reopened from the run "
            "history.")
+    show_all(win)
     double_click_run(win, second.run_id)
-    click(tab, "summary")
     p.check(f"The Log shows run {second.run_id} only", win.bottom_tabs.currentWidget() is win.log
             and f"run #{second.run_id} · " in plain(win) and f"run #{first.run_id} · " not in plain(win))
+    click(tab, "summary")
     p.check("summary's lines are as they were live: its message marked as Markdown, then the picture's path",
             run_entries(win, "summary", second.run_id) == [(markdown, "markdown"), (path_2, "image")])
     scroll_to(win, find(win, markdown_line))
@@ -781,12 +782,14 @@ def test_inspect_shows_tables_pictures_and_markdown_in_the_log(jdbc_env, proof, 
             and "graph LR" not in plain(win))
 
     p.step("Double-click run 1, the run from version 0.24, and click look_at_sales.")
+    show_all(win)
     double_click_run(win, 1)
+    p.check("The old run opens", "run #1 · " in plain(win))
     click(tab, "look_at_sales")
     p.shot(win, "① The old run's line shows as it always did.", highlight=[(edit, OLD_LINE)], badges=True,
-           zoom=[(edit, "run #1 · "), (edit, OLD_LINE)])
-    p.check("The old run opens, and its line shows as plain text", "run #1 · " in plain(win)
-            and any(line.endswith(f"[look_at_sales] INFO {OLD_LINE}") for line in lines(win)) and images(edit) == [])
+           zoom=(edit, OLD_LINE))
+    p.check("Its line shows as plain text",
+            any(line.endswith(f"[look_at_sales] INFO {OLD_LINE}") for line in lines(win)) and images(edit) == [])
     p.check("The run history file now has the new column: the old line has nothing in it, the new picture lines say "
             "“image”", "show" in log_columns(history) and stored(history, 1) == [(OLD_LINE, None)]
             and (path_2, "image") in stored(history, second.run_id))

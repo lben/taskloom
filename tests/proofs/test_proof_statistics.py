@@ -562,7 +562,7 @@ def test_statistics_of_a_table_as_numbers_and_charts(proof, env, smtp, win, qtbo
         click(tab, "order_stats")
         click_bottom_tab(win, win.log)
         report = report_of(win, first)
-        start = find(win, f"run #{first} · ")
+        start = 0  # (the Log holds the latest run's lines only)
         at, end = entry_at(win, "Overview", start)
         overview = lines(win, at, end)
         p.shot(win, "① The overview: 25 rows and 5 columns, 6 missing cells of 125, and 1 fully repeated row (order "
@@ -724,7 +724,7 @@ def test_statistics_of_a_table_as_numbers_and_charts(proof, env, smtp, win, qtbo
         p.check("It succeeded, and only order_stats ran: read_orders still shows its result from run 1",
                 run.status == "success" and shown_in(tab, "order_stats") == ("success", grouped)
                 and shown_in(tab, "read_orders") == ("success", first))
-        start = find(win, f"run #{grouped} · ")
+        start = 0  # (the Log holds the latest run's lines only)
         at, end = entry_at(win, "region: north", start)
         north = lines(win, at, end)
         p.shot(win, "① In the report, a section per region; here north's: its 10 rows, then Numbers, Text (no text "
@@ -791,7 +791,7 @@ def test_statistics_of_a_table_as_numbers_and_charts(proof, env, smtp, win, qtbo
         run = run_only(p, win, qtbot, tab, "order_stats")
         estimated = run.run_id
         report = report_of(win, estimated)
-        start = find(win, f"run #{estimated} · ")
+        start = 0  # (the Log holds the latest run's lines only)
         at, _ = entry_at(win, "region: north", start)
         north = lines(win, at, find(win, "Text", at) - 1)
         p.shot(win, "① North's numbers: distinct, 25%, median and 75% are now estimated, each marked ≈. The rest "
@@ -845,7 +845,7 @@ def test_statistics_of_a_table_as_numbers_and_charts(proof, env, smtp, win, qtbo
         broken = run.run_id
         centre(tab, "order_stats")
         error = next((e["message"] for e in run_entries(win, broken) if e.get("level") == "ERROR"), "")
-        start = find(win, f"run #{broken} · ")
+        start = 0  # (the Log holds the latest run's lines only)
         said_at = find(win, f"Custom statistics: {BROKEN[0]} = ", start)
         scroll_log(win, said_at, 60)
         p.shot(win, "① order_stats failed: its foot says why in red, cut short to fit (“Custom statistics: "
@@ -884,7 +884,7 @@ def test_statistics_of_a_table_as_numbers_and_charts(proof, env, smtp, win, qtbo
         run = run_only(p, win, qtbot, tab, "order_stats")
         dark = run.run_id
         click(tab, "order_stats")
-        start = find(win, f"run #{dark} · ")
+        start = 0  # (the Log holds the latest run's lines only)
         picture = picture_in_sight(win, 0, start)
         p.shot(win, "In Dark: ① the Log is dark, and the chart order_stats drew in this run is on white, as in an "
                     "email.",

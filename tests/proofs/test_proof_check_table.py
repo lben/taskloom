@@ -731,7 +731,7 @@ def test_check_table_checks_a_table_before_the_flow_uses_it(proof, win, qtbot, t
         p.shot(win, f"① check_fresh succeeded: the latest day is today, {day(0)}, as ② the Log says (written out "
                     "above).",
                highlight=["check_fresh", (win.log.text, f"{FRESHNESS}: passed")], badges=True,
-               zoom=[log_start(win, f"run #{run.run_id} · ", f"DONE run #{run.run_id} ")])
+               zoom=[log_line(win, f"{FRESHNESS}: passed")])
         p.text("check_fresh's line in the Log", "\n".join(said))
         p.check(f"check_fresh succeeded, and the Log says “{FRESHNESS}: passed: the latest day is {day(0)}, at or "
                 f"after {day(1)} (today() - days(1))”",

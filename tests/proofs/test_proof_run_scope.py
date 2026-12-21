@@ -188,15 +188,15 @@ def test_a_run_refuses_only_for_problems_in_the_blocks_it_runs(proof, win, qtbot
 
     warned = [(log, NO_CONDITION), (log, NO_TABLE)]
     p.shot(win, "The outlined lines of the Log, under the canvas. It warns that check_region has no Condition and that "
-                "by_region's table input is not connected, each “not taking part in this run”: first as ▶ Run now "
-                f"checks the run, then again in the run's own lines, after “run #{first} … started”. The last line: "
-                "the run ended with success.",
+                "by_region's table input is not connected, each “not taking part in this run”, once, in the run's "
+                f"own lines, after “run #{first} … started”. The last line: the run ended with success.",
            highlight=[warned, (log, f"run #{first} success")], zoom=[*warned, (log, f"run #{first} success")])
     warnings = log_lines(win, "WARNING")
     p.check("The Log warns that check_region has no Condition, and is not taking part in this run",
             any(f"{NO_CONDITION} {NOT_IN_RUN}" in line for line in warnings))
     p.check("The Log warns that by_region's table input is not connected, and it is not taking part in this run",
             any(f"{NO_TABLE} {NOT_IN_RUN}" in line for line in warnings))
+    p.check("Each of the two warnings is there once", len(warnings) == 2)
     p.check("The Log has no ERROR line", log_lines(win, "ERROR") == [])
     kept = history(win, lambda h: [e["message"] for e in h.logs(first) if e["level"] == "WARNING"])
     p.check(f"The history of run #{first} keeps both warnings",

@@ -136,14 +136,11 @@ def printed(win, run_id: int) -> list[str]:
 
 
 def in_log(win, run_id: int, lines: list[str]) -> QRect:
-    """The Log's lines of run #`run_id` that show `lines` (the first of each after that run's first line), in the
-    window's pixels, for an outline on their edges. The Log keeps every run's lines, so the same text can be on
-    several of them."""
+    """The Log's lines that show `lines`, in that order, in the window's pixels, for an outline on their edges: of run
+    #`run_id`, the latest, the only one the Log then holds."""
     box = win.log.text
     doc = box.document()
-    found = doc.find(f"run #{run_id} · ")
-    assert not found.isNull(), f"the Log has no run #{run_id}"
-    rect = QRect()
+    found, rect = QTextCursor(doc), QRect()
     for text in lines:
         found = doc.find(text, found)
         assert not found.isNull(), f"run #{run_id} has no line {text!r} in the Log"

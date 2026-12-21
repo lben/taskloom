@@ -134,11 +134,11 @@ def test_each_start_block_runs_its_own_line(proof, win, qtbot, tmp_path, monkeyp
                     timeout=60_000)
     third = tab.runs[2].run_id
     run_3 = (win.log.text, f"run #{third} ")  # its lines in the Log: it started, it ended
-    p.shot(win, "③ The Log, under the canvas, shows the third run, just after the second one failed: it started, and "
+    p.shot(win, "③ The Log, under the canvas, shows the third run, the latest: it started, and "
                 "ended with success. ① The Manual Start line ran again and made the same results, so it looks just as "
                 "before. ② clean_up still shows its failure: a line that succeeds does not clear another line's "
                 "failure either.",
-           highlight=[*LINES, run_3], badges=True, zoom=[(win.log.text, f"run #{second} failed"), run_3])
+           highlight=[*LINES, run_3], badges=True, zoom=run_3)
     log = win.log.text.toPlainText()
     p.check("③ The Log shows that the third run started and ended with success",
             f"run #{third} · " in log and f"DONE run #{third} success" in log)

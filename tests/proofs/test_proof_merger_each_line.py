@@ -664,7 +664,7 @@ def test_failed_runs_run_again_from_the_merger_in_the_order_you_choose_and_valid
                     "failed; load_stock and load_sales arrived); once all three had been dealt with, it failed, listing "
                     "each failure. That last line goes on past the close-up: the whole error is above.",
                highlight=[in_log(win, said, inset=4)],
-               zoom=[in_log(win, [f"run #{first} · ", *said, "lines ← load_stock.output"])])
+               zoom=[in_log(win, [*said, "lines ← load_stock.output"])])
         p.text("The Merger's error, in full (as the run history keeps it; a failure on two lines here, and the run "
                "not run)",
                error.replace("; ", ";\n"))
@@ -687,12 +687,13 @@ def test_failed_runs_run_again_from_the_merger_in_the_order_you_choose_and_valid
         why = ("error: merge would not run: load_costs, before it, failed: run the whole flow instead, or choose its "
                "inputs")
         p.shot(win, f"The Log: ① “{why}”. load_costs failed in run #{first}: it gave the Merger nothing to carry on "
-                    "with, and the Merger does not run lines again.",
-               highlight=[(log, why)], badges=True, zoom=[(log, f"run #{first} failed"), (log, why)])
+                    "with, and the Merger does not run lines again. The editor has selected merge, whose line it is.",
+               highlight=[(log, why)], badges=True, zoom=[win.log.showing, (log, why)])
         p.check(f"The Log says “{why}”, and no run was started", why in log.toPlainText() and refused is None
                 and [r["id"] for r in kept(win, lambda h: h.runs())] == [first])
 
-        p.step("As the Log says, run the whole flow: press ▶ Run now.")
+        p.step("As the Log says, run the whole flow: click Show all above the Log, and press ▶ Run now.")
+        QTest.mouseClick(win.log.clear_filter, Qt.LeftButton)
         press(win, win.run_action)
         second = run_ended(qtbot, tab, 3)
         lines, ended = log_of(win, second), ends(win, second)

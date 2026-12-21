@@ -169,8 +169,8 @@ def test_run_history_lists_every_run_scheduled_ones_too_as_they_come(proof, env,
     p.fits("The canvas works as before: each block shows its latest result, unless you double-clicked an older run. "
            "Then the canvas stays on that run while the list goes on taking in the new runs, until you double-click "
            "the newest run or start one.")
-    p.fits("While the canvas follows the newest results, each new run's messages come into the Log as before, and "
-           "the Log comes to the front with them (step 3).")
+    p.fits("While the canvas follows the newest results, each new run's messages come into the Log as before. A "
+           "run you did not start here leaves the tab you look at in front (step 3).")
     p.fits("The rows are what Run history always showed: Run, Started, Started by (the start block, or “only …” and "
            "“from …” for Run only and Run from), Status, Duration and Parameters. A run from a terminal comes in "
            "the same way (step 8).")
@@ -211,8 +211,8 @@ def test_run_history_lists_every_run_scheduled_ones_too_as_they_come(proof, env,
             first_time.startswith("ran at ") and second_time.startswith("ran at ") and first_time != second_time)
 
     p.step("Turn the scheduler service on: here, from a command line, with taskloom scheduler --headless. It sees "
-           "every_minute's schedule and starts its first run at once, then one every minute. When that run has "
-           "come, the Log, under the canvas, comes to the front with its messages: click the Run history tab again.")
+           "every_minute's schedule and starts its first run at once, then one every minute. Leave the Run "
+           "history tab in front.")
     p.note("The Scheduler service button starts the same service, with an icon in the tray. It is started from a "
            "command line here so that the proof can stop it again at the end.")
     service = start_service(env, tray=False)
@@ -221,8 +221,7 @@ def test_run_history_lists_every_run_scheduled_ones_too_as_they_come(proof, env,
         qtbot.waitUntil(lambda: len(scheduled(win, flow)) == 1, timeout=60_000)
         (third,) = scheduled(win, flow)
         qtbot.waitUntil(lambda: f"run #{third} success" in win.log.text.toPlainText(), timeout=10_000)
-        log_to_front = win.bottom_tabs.currentWidget() is win.log
-        click_tab(win.bottom_tabs, win.history_panel)
+        in_front = win.bottom_tabs.currentWidget()
         eventually(qtbot, lambda: lists_them_all(win, flow))
         # The countdown under every_minute catches up with the service a moment after the toolbar does.
         qtbot.waitUntil(lambda: countdown(tab, "every_minute").startswith("next run in"), timeout=5_000)
@@ -231,7 +230,8 @@ def test_run_history_lists_every_run_scheduled_ones_too_as_they_come(proof, env,
                     "under it. ③ The scheduler service is on.",
                highlight=[rows(win, [0]), rows(win, [1, 2]), service_button(win)], badges=True,
                zoom=rows(win, [0, 1, 2]))
-        p.check("The Log came to the front with the scheduled run's messages", log_to_front)
+        p.check("Run history, which you were looking at, stayed in front; the scheduled run's messages are in the Log",
+                in_front is win.history_panel)
         p.check("Every run of the flow in the run history is a row of Run history, newest first, each with its own "
                 f"number: {', '.join(r[0] for r in recorded(win, flow))}",
                 lists_them_all(win, flow) and len(listed(win)) == 3)
@@ -351,13 +351,11 @@ def test_run_history_lists_every_run_scheduled_ones_too_as_they_come(proof, env,
             whole_rows(win) == last and lists_them_all(win, flow))
 
     p.step("From a terminal in the folder that holds Sales Reports, run load_sales on its own, with the flow's path "
-           "typed yet another way: taskloom run \"SALES REPORTS/NIGHTLY-SALES.YAML\" --only load_sales. When the "
-           "Log comes to the front with its messages, click the Run history tab again.")
+           "typed yet another way: taskloom run \"SALES REPORTS/NIGHTLY-SALES.YAML\" --only load_sales.")
     done = env.taskloom("run", Path(flow.parent.name.upper()) / flow.name.upper(), "--only", "load_sales")
     assert done.returncode == 0, done.stdout + done.stderr
     seventh = recorded(win, flow)[0][0]
     qtbot.waitUntil(lambda: f"run #{seventh} success" in win.log.text.toPlainText(), timeout=10_000)
-    click_tab(win.bottom_tabs, win.history_panel)
     eventually(qtbot, lambda: lists_them_all(win, flow))
     p.text("The terminal printed", (done.stdout + done.stderr).strip())
     assert all_shown(table), "Run history does not show all its runs: drag its edge higher"

@@ -545,7 +545,8 @@ def see_it_working(p, env, win, qtbot, monkeypatch):
     p.check("Validate lists four problems, each “… is required”: " + "; ".join(REQUIRED),
             said == ["\n".join(REQUIRED)])
 
-    p.step("Press ▶ Run now.")
+    p.step("Press ▶ Run now. Then press Show all, at the top of the Log: run_query is selected, and the Log shows only "
+           "its lines.")
     refused = []
 
     def look_at_the_refusal(box):
@@ -557,6 +558,7 @@ def see_it_working(p, env, win, qtbot, monkeypatch):
         p.while_open(lambda: press_run_now(win), look_at_the_refusal)
     QTest.qWait(100)
     p.check("▶ Run now is refused with the same box, the same four problems", refused == said)
+    QTest.mouseClick(win.log.clear_filter, Qt.LeftButton)
     log = win.log.text
     errors = [(log, f"ERROR {problem}") for problem in REQUIRED]
     p.shot(win, "The Log, under the canvas, keeps the problems: four ERROR lines from Validate, then the same four "

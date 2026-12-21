@@ -322,21 +322,22 @@ def test_what_was_made_from_older_data_is_marked_old_and_never_passed_on_silentl
             preview.label.text() == "clean.result (old): 10 rows × 3 columns")
 
     p.step("Click the Log tab. clean is still selected, so the Log shows clean's lines only. Right-click report and "
-           "choose “Run only this block, with the same inputs”, without running clean first. Taskloom refuses, and "
-           "the Log says so with the block still selected.")
+           "choose “Run only this block, with the same inputs”, without running clean first. Taskloom refuses, "
+           "selects report, the block refused, and the Log says why.")
     click_tab(win.bottom_tabs.tabBar(), "Log")
     run_only(p, tab, "report")
     refused = finished(qtbot, tab, 3)  # (what was refused is the third the editor started; it has no number)
     scroll_log_to(win, None, REFUSED)
     showing = plain(win.log.showing.text())
-    p.shot(win, f"① The Log still shows one block's lines only: “{showing}”. ② The refusal is there all the same: "
+    p.shot(win, f"① The Log shows the lines of the block refused: “{showing}”. ② Why it was refused is there: "
                 f"“{REFUSED}”. report did not run: on the canvas it still reads “old · ”.",
            highlight=[[win.log.showing, win.log.clear_filter], (win.log.text, REFUSED)], badges=True,
            zoom=[win.log.showing, in_the_log(win, None, [REFUSED], upto=REFUSED)])
     p.text("That line of the Log, in full",
            next(text for text in win.log.text.toPlainText().splitlines() if REFUSED in text))
-    p.check(f"① A block is still selected, and the Log shows that block's lines only (“{showing}”)",
-            win.log.block is not None and bool(tab.scene.selectedItems()) and win.log.clear_filter.isVisible())
+    p.check(f"① report is now the selected block, and the Log shows its lines only (“{showing}”)",
+            win.log.block == "report" and [n.block_id for n in tab.scene.selectedItems()] == ["report"]
+            and win.log.clear_filter.isVisible())
     p.check(f"② The Log says “{REFUSED}”", REFUSED in win.log.text.toPlainText())
     p.check("report did not run: no run was recorded, and report still reads “old · ✓ text: '10 orders'”",
             refused is None and win.history_panel.table.rowCount() == 2
@@ -494,7 +495,7 @@ def test_a_run_opened_from_run_history_is_used_as_it_is(proof, win, qtbot, tmp_p
     said = win.log.text.toPlainText()
     p.check(f"The Log says “{took}”", took in said)
     p.check(f"clean got run #{full}'s 10 rows: it printed “10 orders in”, as in run #{full}",
-            said.count("[clean] INFO 10 orders in") == 2 and "12 orders in" not in said)
+            said.count("[clean] INFO 10 orders in") == 1 and "12 orders in" not in said)
     p.note(f"Once that run has started, the canvas shows each block's latest result again: load_orders the 12 rows of "
            f"run #{alone}, and clean the 10 rows it has just made from run #{full}'s. clean is not marked old: its "
            "result is the newest on the canvas.")
