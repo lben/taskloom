@@ -121,27 +121,43 @@ class Reference:
 @dataclass
 class Imported:
     """What an import takes: each scope's settings (only those set), what it did not take ({what: why}), and the
-    settings in words ("Taken: ..."). touching: the reference says that its cells have no space between them."""
+    settings in words ("Taken: ..."). touching: the reference says that its cells have no space between them.
+    normal: ("body", "line-height normal on td") for each part of the table and what says so of its lines."""
     settings: dict
     not_taken: dict
     taken: str
     touching: bool = False
+    normal: list = field(default_factory=list)
 
     def over(self, look: dict) -> "Imported":
-        """This look over the Table look in Settings `look` ({}: it is that look itself). What the reference says it has
-        none of is none whatever `look` sets: cells that touch have their 0 px set, now or later, in words only if
-        `look` sets a space; Borders: None has each side `look` sets by itself set to none too. Not taken has the lines
-        and the padding the table has from what lies under this look."""
-        settings, taken = {"table": {}, **self.settings}, self.taken
-        table = settings["table"] = dict(settings["table"])
+        """This look over the Table look in Settings `look` ({}: it is that look itself): what the reference says is
+        what the table has whatever `look` sets, now or later. Cells that touch have their 0 px set, in words only if
+        `look` sets a space. Which sides one line for the four is on, the borders pattern says, the whole table's: so
+        it is the grid when the header row and the body have all their lines, and a line all round one of them alone is
+        set side by side. Borders: None has each side `look` sets by itself set to none too. Not taken has the lines,
+        the padding and the line height the table has from what lies under this look."""
+        settings = {scope: dict(self.settings.get(scope, {})) for scope in SCOPES}
+        table = settings["table"]
+        _readable(settings, look)
+        if self.touching and look.get("table", {}).get("cell_space"):
+            table["cell_space"] = 0
+        taken = _in_words({scope: found for scope, found in settings.items() if found})
+        if self.touching:
+            table["cell_space"] = 0
+        if all("border" in found or f"border_{side}" in found for side in SIDES
+               for found in ({**table, **settings["header"]}, {**table, **settings["body"]})):
+            table["borders"] = "grid"
+        for scope in ("header", "body") if "borders" not in table else ():
+            line = settings[scope].pop("border", None)
+            settings[scope].update({f"border_{side}": line for side in SIDES
+                                    if line and f"border_{side}" not in settings[scope]})
         if table.get("borders") == "none":
             table.update({f"border_{side}": "none" for side in SIDES
                           if any(f"border_{side}" in found for found in look.values())})
-        if self.touching:
-            table["cell_space"] = 0
-            taken = _in_words(settings) if look.get("table", {}).get("cell_space") else taken
+        height = {what: _NORMAL for scope, what in self.normal if scope != "footer" and "line_height" not in
+                  {**table, **settings[scope]} and "line_height" in {**look.get("table", {}), **look.get(scope, {})}}
         return Imported({scope: found for scope, found in settings.items() if found},
-                        {**self.not_taken, **_beneath(settings, look)}, taken)
+                        {**self.not_taken, **_beneath(settings, look), **_cleaned(height)}, taken)
 
 
 class _No(str):
@@ -933,7 +949,7 @@ def look(reference: Reference, which: int = 0, scopes=SCOPES, no_columns: bool =
     _past(table, declared, not_taken)
     if reference.made_up:
         _unmatched(rules, matched, declared, not_taken, why)
-    cells = _cell_looks(table, elements, declared, not_taken)
+    cells, normal = _cell_looks(table, elements, declared, not_taken)
     header, body = cells["header"], cells["body"]
     fill, stripes = _fills(body, not_taken, why)
     settings = {"table": _table_settings(table, declared[first], not_taken),
@@ -944,7 +960,7 @@ def look(reference: Reference, which: int = 0, scopes=SCOPES, no_columns: bool =
     space = _cell_space(reference.made_up, table, declared[:first + 1], settings, not_taken)
     for _, _, found in cells["footer"]:  # (the footer's own look: what its cells show that the body's do not)
         for key, (value, source) in found.items():
-            if value != settings["body"].get(key):
+            if value != settings["body"].get(key) and not _unfilled(key, value, settings["body"].get(key)):
                 not_taken.setdefault(_what(source), ONE_CELL.format(source[0]))
     settings = _joined(settings)
     for scope in [s for s in settings if s not in scopes]:
@@ -957,7 +973,7 @@ def look(reference: Reference, which: int = 0, scopes=SCOPES, no_columns: bool =
     if space:  # (after the refusal: what a browser draws unasked is no look of its own)
         settings = {"table": {}, **settings}
         settings["table"]["cell_space"] = space
-    return Imported(settings, _cleaned(not_taken), _in_words(settings), touching=space == 0)
+    return Imported(settings, _cleaned(not_taken), _in_words(settings), space == 0, normal)
 
 
 _BOX = {"background-color", *(f"padding-{s}" for s in SIDES),
@@ -1037,15 +1053,16 @@ def _in_cell(e: Element) -> bool:
     return False
 
 
-def _cell_looks(table: Element, elements: list, declared: list, not_taken: dict) -> dict:
+def _cell_looks(table: Element, elements: list, declared: list, not_taken: dict) -> tuple[dict, list]:
     """The header's, the body's and the footer's cells: (their row, column, look) each, look {setting: (value,
-    source)}. A value a table here cannot have is listed, not kept; so are the fonts named before the one taken."""
+    source)}. A value a table here cannot have is listed, not kept; so are the fonts named before the one taken. And
+    what says that a line height is normal: (header, body or footer; it in words) each."""
     at = {id(e): i for i, e in enumerate(elements)}
     rows = [(part, row) for part, row in _rows(table) if part.tag != "tfoot"]
     heads = [row for part, row in rows if part.tag == "thead"]
     if not heads and rows and _cells(rows[0][1]) and all(c.tag == "th" for c in _cells(rows[0][1])):
         heads = [rows[0][1]]
-    cells, count = {"header": [], "body": [], "footer": []}, Counter()
+    cells, count, normal = {"header": [], "body": [], "footer": []}, Counter(), []
     no_lines = _no_lines(table, declared[at[id(table)]])
     for part, row in _rows(table):
         scope = ("footer" if part.tag == "tfoot" else
@@ -1061,9 +1078,11 @@ def _cell_looks(table: Element, elements: list, declared: list, not_taken: dict)
                     not_taken[_what(source)] = str(value)
                 if value is None or isinstance(value, _No):
                     del found[key]
+                if key == "line_height" and source[1].strip().lower() == "normal":
+                    normal.append((scope, _what(source)))
             cells[scope].append((count[scope], column, found))
         count[scope] += 1
-    return cells
+    return cells, normal
 
 
 def _no_lines(table: Element, own: dict) -> dict:
@@ -1096,8 +1115,8 @@ def _line(cell: Element, at: dict) -> list[int]:
 
 def _cell_look(line: list[int], table: int, cell: int, declared: list) -> dict:
     """A cell's look as settings, {setting: (value, source)}: its text's (the deepest element of the line saying
-    it), its fill (the deepest from the table to the cell), its padding and borders (the cell's own); a value a table
-    here cannot have as a _No, why; a value as if not set as None."""
+    it), its fill (the deepest from the table to the cell; "none" when all that say one say none), its padding and
+    borders (the cell's own); a value a table here cannot have as a _No, why; a value as if not set as None."""
     t, k = line.index(table), line.index(cell)
     found, size, sizes = {}, 16.0, []
     for i in line:
@@ -1113,10 +1132,13 @@ def _cell_look(line: list[int], table: int, cell: int, declared: list) -> dict:
             value, source = declared[line[saying[-1]]][prop]
             found[key] = (_setting(prop, value, sizes[saying[-1]]), source)
     for i in reversed(line[t:k + 1]):
-        fill = _colour(declared[i].get("background-color", ("transparent",))[0])
+        value, source = declared[i].get("background-color", ("transparent", None))
+        fill = _colour(value)
         if fill != "none":
-            found["fill"] = (_No(NOT_A_LOOK) if fill is None else fill, declared[i]["background-color"][1])
+            found["fill"] = (_No(NOT_A_LOOK) if fill is None else fill, source)
             break
+        if source and any(_colour(part) == "none" for part in _PARTS_OF.findall(source[1])):  # (not a picture's)
+            found.setdefault("fill", ("none", source))
     own = declared[cell]
     for side in SIDES:
         if f"padding-{side}" in own:
@@ -1163,6 +1185,11 @@ def _keys(cells: list) -> list[str]:
     return list(dict.fromkeys(key for *_, found in cells for key in found))
 
 
+def _unfilled(key: str, value, taken) -> bool:
+    """Whether `value` of `key` is no fill, said by some cells where the scope's say nothing of one: the same to see."""
+    return key == "fill" and value == "none" and taken is None
+
+
 def _scope(cells: list, keys: list, not_taken: dict, why: str | None, unvoted: tuple = (_ByColumn,)) -> dict:
     """A scope's settings of `keys`: each the value most of its cells have (none when as many have none), a value said
     `unvoted` (by place, for some columns or rows) not counted; the others are listed, as a column's when they are all
@@ -1175,6 +1202,8 @@ def _scope(cells: list, keys: list, not_taken: dict, why: str | None, unvoted: t
         if best is not None:
             taken[key] = best
         for value in dict.fromkeys(v for _, v, _ in values if v is not None and v != best):
+            if _unfilled(key, value, best):
+                continue
             holders = [(column, source) for column, v, source in values if v == value]
             some = {column for column, _ in holders}
             by_place = all(isinstance(source, _ByColumn) for _, source in holders)  # (a column's, however many)
@@ -1195,7 +1224,7 @@ def _fills(body: list, not_taken: dict, why: str | None) -> tuple:
         return first, {}
     if first == second:
         return first, {"fill": "none"} if first else {}
-    if second is None:
+    if first not in (None, "none") and second in (None, "none"):
         not_taken[f"background {first} of the first, third, fifth… rows"] = "stripes here fill the second, fourth… rows"
         return None, {}
     return first, {"fill": second}
@@ -1317,6 +1346,19 @@ def _cleaned(not_taken: dict) -> dict:
 _SCOPE_NAMES = {"table": "whole table", "header": "header row", "body": "body", "stripes": "stripes"}
 BROWSERS_PADDING = 1  # px in a table's cells when its page says nothing of it
 _BENEATH = "where the reference has none to take, this table has the {} of {} (change {} in {}, or each side in More…)"
+_NORMAL = ("a line height here is in px: this table has that of the Table look in Settings (change it in Line height, "
+           "in More…)")
+
+
+def _readable(settings: dict, look: dict):
+    """Black text, as a browser draws it, for the header row or the body in `settings` when the reference says it has
+    no fill, and no text colour: the one of the Table look `look` or of Taskloom's own look is for the fill there."""
+    for scope in ("header", "body"):
+        layers = [found.get(part, {}) for found in (TABLE_LOOK, look) for part in ("table", scope)]
+        beneath = {key: value for layer in layers for key, value in layer.items()}
+        taken = {**settings["table"], **settings[scope]}
+        if taken.get("fill") == "none" != beneath["fill"] and "color" not in taken:
+            settings[scope]["color"] = "#000000"
 
 
 def _beneath(settings: dict, look: dict) -> dict:
