@@ -2045,6 +2045,7 @@ class ParametersPanel(QWidget):
 
     def _preview(self, problems=()):
         if self.doc is None:
+            self.note.setText("")
             return
         day = self.as_of.date().toPython()
         now = dt.datetime.combine(day, dt.datetime.now().time())
@@ -2127,6 +2128,9 @@ class FlowSettingsPanel(QWidget):
         self.refresh()
 
     def _show_schedule(self):
+        if self.doc is None:
+            self.schedule.setText("")
+            return
         triggers, problems = schedules_of(self.doc.data)
         now = dt.datetime.now()
         upcoming = [t for t in (tr.next_after(now, start) for tr, start in
@@ -2145,16 +2149,15 @@ class FlowSettingsPanel(QWidget):
         self.schedule.setText(text)
 
     def refresh(self):
-        if self.doc is None:
-            return
-        self.name.setText(self.doc.data.get("name") or "")
-        self.description.setText(self.doc.data.get("description") or "")
+        data = self.doc.data if self.doc is not None else {}
+        self.name.setText(data.get("name") or "")
+        self.description.setText(data.get("description") or "")
         self.calendar.clear()
         names = [""] + sorted(p.stem for p in self.home.calendars_dir.glob("*.yaml")) + ["US", "GB", "NYSE"]
         self.calendar.addItems(list(dict.fromkeys(names)))
-        self.calendar.setCurrentText(self.doc.data.get("calendar") or "")
-        self.timezone.setText(self.doc.data.get("timezone") or "")
-        self.overlap.setCurrentIndex(max(self.overlap.findData(self.doc.data.get("overlap") or "skip"), 0))
+        self.calendar.setCurrentText(data.get("calendar") or "")
+        self.timezone.setText(data.get("timezone") or "")
+        self.overlap.setCurrentIndex(max(self.overlap.findData(data.get("overlap") or "skip"), 0))
         self._show_schedule()
 
 
@@ -2655,7 +2658,7 @@ class LogPanel(QWidget):
         self.find_bar = FindBar(self.text, toggles or FindToggles(self))  # (on its own, as in a proof: its own toggles)
         layout.addWidget(self.find_bar)
         self.entries, self.block = [], None
-        self.name_now = lambda block, when: block  # what a block that was called `block` then is called now
+        self.kept_by = str  # the id a block's results are kept by (FlowDocument.kept_by), by which its lines are found
         # The earlier runs' lines: what reads the next older ones, how many of `entries` (the first ones) they are, and
         # how many of those, again the first, are still to be written.
         self._older, self._above, self._unwritten = iter(()), 0, 0
@@ -2730,7 +2733,7 @@ class LogPanel(QWidget):
         self._write([entry for entry in entries if self._shown(entry)])
 
     def _shown(self, e: dict) -> bool:
-        return self.block is None or any(self.name_now(block, e.get("ts", "")) == self.block for block in about(e))
+        return self.block is None or self.kept_by(self.block) in about(e)
 
     def set_filter(self, block_id):
         self.block = block_id
@@ -3126,33 +3129,78 @@ class PreviewPanel(QWidget):
 
 # --- Run history --------------------------------------------------------------------
 
+def _took(started: str | None, finished: str | None) -> str:
+    """'1.5 s', '3 min 20 s'; "" when it has not both."""
+    if not (started and finished):
+        return ""
+    seconds = (dt.datetime.fromisoformat(finished) - dt.datetime.fromisoformat(started)).total_seconds()
+    return f"{seconds:.1f} s" if seconds < 120 else f"{math.floor(seconds / 60)} min {seconds % 60:.0f} s"
+
+
 class HistoryPanel(QWidget):
+    """The flow's runs; with one block selected, the runs that block took part in, with its own status, duration, tries
+    and error."""
+
+    COLUMNS = ["Run", "Started", "Started by", "Status", "Duration", "Parameters"]
+    BLOCKS_COLUMNS = [*COLUMNS[:5], "Tries", "Error"]
     open_run = Signal(int)
+    filter_cleared = Signal()  # Show all was pressed
 
     def __init__(self, toggles: FindToggles):
         super().__init__()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        self.table = QTableWidget(0, 6)
-        self.table.setHorizontalHeaderLabels(["Run", "Started", "Started by", "Status", "Duration", "Parameters"])
-        self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.Stretch)
+        self.table = QTableWidget()
+        self._set_columns(self.COLUMNS)
         self.table.verticalHeader().hide()
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)  # one run, kept selected as runs come in
         mark(self.table, "history")
         self.runs: list[dict] = []  # as listed
+        self.block: str | None = None  # the block whose runs they are; None: the flow's
+        bar = QHBoxLayout()
+        bar.setContentsMargins(6, 2, 6, 0)
+        self.showing = QLabel()
+        self.clear_filter = QToolButton(text="Show all")
+        self.clear_filter.clicked.connect(self.filter_cleared)
         hint = QLabel("Double-click a run to show it on the canvas.")
         hint.setStyleSheet("color: palette(placeholder-text); padding: 2px 6px;")
-        layout.addWidget(hint)
+        for widget in (self.showing, self.clear_filter, hint):
+            bar.addWidget(widget)
+        bar.addStretch()
+        layout.addLayout(bar)
+        self.showing.hide()
+        self.clear_filter.hide()
         layout.addWidget(self.table)
         self.find_bar = FindBar(self.table, toggles)
         layout.addWidget(self.find_bar)
         self.table.cellDoubleClicked.connect(lambda row, _: self.open_run.emit(int(self.table.item(row, 0).text())))
 
-    def show_runs(self, runs: list[dict]):
-        if runs == self.runs:  # nothing new: the row you selected and where you scrolled to stay
+    def _set_columns(self, names: list[str]):
+        self.table.setColumnCount(len(names))
+        self.table.setHorizontalHeaderLabels(names)
+        for column in range(len(names)):
+            self.table.horizontalHeader().setSectionResizeMode(
+                column, QHeaderView.Stretch if column == len(names) - 1 else QHeaderView.Interactive)
+
+    def _row(self, run: dict) -> list[str]:
+        """A run's row (COLUMNS; a block's, BLOCKS_COLUMNS)."""
+        row = [str(run["id"]), (run["started"] or "").replace("T", " ")[:19], run["started_by"] or "", run["status"],
+               _took(run["started"] if self.block is None else run["began"], run["finished"])]
+        if self.block is None:
+            return [*row, " ".join(f"{k}={v}" for k, v in yaml.safe_load(run["params"] or "{}").items())]
+        return [*row, str(run["attempts"] or ""), " ".join((run["error"] or "").split())]
+
+    def show_runs(self, runs: list[dict], block: str | None = None):
+        """`runs`: the flow's (History.runs); with `block`, those it took part in (History.block_runs)."""
+        if (runs, block) == (self.runs, self.block):  # nothing new: the row you selected and where you scrolled to stay
             return
+        if block != self.block:
+            self.block = block
+            self.showing.setText(f"Showing <b>{html.escape(block)}</b>" if block is not None else "")
+            self.showing.setVisible(block is not None)
+            self.clear_filter.setVisible(block is not None)
         # Refilled, the list keeps the run you selected (by its number) and the run at the top of the view, unless
         # it was at the top: then each new run shows at the top.
         table, bar = self.table, self.table.verticalScrollBar()
@@ -3163,22 +3211,17 @@ class HistoryPanel(QWidget):
         offset = table.rowViewportPosition(top)  # (scrolled by pixels: how far the top row is cut off)
         self.runs = runs
         self.table.setRowCount(0)
+        self._set_columns(self.COLUMNS if block is None else self.BLOCKS_COLUMNS)
         for run in runs:
             row = self.table.rowCount()
             self.table.insertRow(row)
-            started = run["started"] or ""
-            duration = ""
-            if run["finished"] and run["started"]:
-                seconds = (dt.datetime.fromisoformat(run["finished"]) - dt.datetime.fromisoformat(run["started"])).total_seconds()
-                duration = f"{seconds:.1f} s" if seconds < 120 else f"{math.floor(seconds / 60)} min {seconds % 60:.0f} s"
-            params = " ".join(f"{k}={v}" for k, v in yaml.safe_load(run["params"] or "{}").items())
-            for col, text in enumerate([str(run["id"]), started.replace("T", " ")[:19], run["started_by"] or "",
-                                        run["status"], duration, params]):
+            for col, text in enumerate(self._row(run)):
                 item = QTableWidgetItem(text)
                 if col == 3:
                     item.setIcon(status_icon(run["status"]))
                 self.table.setItem(row, col, item)
-        self.table.resizeColumnsToContents()
+        for column in range(self.table.columnCount() - 1):  # (the last one takes the rest of the width)
+            self.table.resizeColumnToContents(column)
         place = {run["id"]: row for row, run in enumerate(runs)}  # each run's row now
         if selected in place:  # (a run Keep runs removed leaves nothing selected)
             table.setAutoScroll(False)  # (else the list scrolls to it, now or when it shows next)

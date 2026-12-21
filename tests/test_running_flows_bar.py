@@ -29,6 +29,7 @@ from tests.flow_list import Row, click_flow, listed, open_list, rows, the_row  #
 from tests.test_editor import REAL_START_SCHEDULER  # noqa: E402
 from tests.test_history_list_scheduled import scheduler_service  # noqa: E402
 from tests.test_lines import shown, wait_runs  # noqa: E402
+from tests.test_new_blocks import rename  # noqa: E402
 from tests.test_paths_editor_running import (MANUAL, YEARLY, eventually, gated, open_the_editor,  # noqa: E402
                                              printing, right_click, running_run, runs_of, start_elsewhere,
                                              stop_elsewhere, write_blocks)
@@ -259,6 +260,32 @@ def test_a_scheduled_flow_waits_in_grey_with_the_clock_and_its_next_time(win, qt
         colour = most_common(waits.icon.toImage())
         assert max(colour.getRgb()[:3]) - min(colour.getRgb()[:3]) < 40, colour.name()  # its icon too
         popup.close()
+
+
+@pytest.mark.invariant("RF-2")
+@pytest.mark.invariant("NB-3")
+def test_a_flow_whose_schedule_block_you_rename_keeps_its_next_time(win, qtbot, tmp_path):
+    """The scheduler service has run a flow of every hour, and its row says when it runs next. You rename its Schedule
+    block and save: the row goes on saying the same time, also when the service has read the file again, and the flow
+    does not run once more."""
+    flow = scheduled(win, tmp_path / "hourly.yaml", HOURLY)
+    tab = win.open_flow(flow)
+
+    def its_row() -> str:
+        return the_row(listed(win, qtbot), "hourly").says
+
+    def ended() -> list[str]:
+        return [run["status"] for run in runs_of(win, flow)] if win.home.history_db.exists() else []
+
+    with scheduler_service(win, qtbot):
+        assert eventually(qtbot, lambda: ended() == ["success"], STARTED), ended()
+        assert eventually(qtbot, lambda: "next run" in its_row(), SOON), its_row()
+        before = its_row()
+        rename(win, tab, "timer", "each_hour")
+        assert win.save(tab)
+        assert its_row() == before
+        qtbot.wait(3_000)  # (the service looks at its flows every second)
+        assert its_row() == before and ended() == ["success"]
 
 
 @pytest.mark.invariant("RF-2")

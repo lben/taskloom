@@ -388,8 +388,9 @@ def test_a_result_kept_from_an_earlier_run_shows_that_runs_time_and_a_run_picked
 
 
 def test_a_flow_opened_after_a_run_elsewhere_shows_the_times_that_run_finished_its_blocks(win, qtbot, tmp_path):
-    """Spec 3 (reopening the flow): a run made while the flow was closed (as the scheduler makes them) is shown when
-    the flow opens, each block's tooltip ending with the time it finished in that run; Run history shows the same."""
+    """Spec 3 (reopening the flow): a run was made while the flow was closed (as the scheduler makes them). The flow
+    opens without its marks and times (docs/promises/panels-in-context.yaml, LG-4); once you open that run from Run
+    history, each block's tooltip ends with the time it finished in it."""
     flow = write_flow(tmp_path / "elsewhere.yaml", """
         blocks:
           manual:
@@ -410,9 +411,10 @@ def test_a_flow_opened_after_a_run_elsewhere_shows_the_times_that_run_finished_i
 
     tab = win.open_flow(flow)
 
-    assert {block: tab.scene.nodes[block].status for block in times} == dict.fromkeys(times, "success")
-    assert endings(tab, times) == results_from(times)
+    assert {block: (tab.scene.nodes[block].status, tip_of(tab, block)) for block in times} == dict.fromkeys(
+        times, (None, ""))
     pick_in_run_history(win, run_id)
+    assert {block: tab.scene.nodes[block].status for block in times} == dict.fromkeys(times, "success")
     assert endings(tab, times) == results_from(times)
 
 

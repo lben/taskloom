@@ -23,11 +23,13 @@ from taskloom.editor.canvas import OFF  # noqa: E402
 from tests.test_check_table import check_table, compared_with_last_run  # noqa: E402
 from tests.test_history_list_scheduled import double_click  # noqa: E402
 from tests.test_lines import menu_action, start_from, wait_runs  # noqa: E402
-from tests.test_log_in_context import messages, run_now  # noqa: E402
+from tests.test_log_in_context import messages, run_now, runs_shown  # noqa: E402
+from tests.test_log_runs_from_elsewhere import TWO_LOOKS, comes, going, open_gate, speaks_twice  # noqa: E402
 from tests.test_panels_in_context import (canvas_texts, places, preview_data, runs_listed, select_several,  # noqa: E402
                                           texts)
-from tests.test_paths_editor_editing import clean, field, menu, type_in  # noqa: E402
-from tests.test_paths_editor_running import MANUAL, open_the_editor, run_elsewhere, write_blocks  # noqa: E402
+from tests.test_paths_editor_editing import clean, field, menu, save_as, type_in  # noqa: E402
+from tests.test_paths_editor_running import (MANUAL, eventually, open_the_editor, run_elsewhere,  # noqa: E402
+                                             running_run, write_blocks)
 from tests.test_rerun_carries_on import RUN_ONLY  # noqa: E402
 from tests.test_scheduler_held_times import check, clock  # noqa: E402
 from tests.test_scheduler_mutants_times import began, fake_runs, told  # noqa: E402
@@ -199,15 +201,40 @@ def test_only_a_block_that_is_added_or_renamed_gets_a_line_in_the_file(win, qtbo
 
 
 @pytest.mark.invariant("NB-3")
+def test_save_as_takes_the_ids_along_and_leaves_the_runs_with_the_file_they_ran_from(win, qtbot, tmp_path, monkeypatch):
+    """You rename a block, paste another, run the flow and choose File → Save as…: the copy has the ids of the
+    original. Opened again, the copy's blocks show nothing until it runs, and then that run only. The original file is
+    as it was, and its blocks have their results."""
+    flow, copy = flow_of(tmp_path / "original.yaml", "load", "clean"), tmp_path / "copy.yaml"
+    tab = win.open_flow(flow)
+    rename(win, tab, "clean", "tidy")
+    pasted = copy_and_paste(win, tab, "load")
+    run = run_now(win, qtbot, tab)
+    assert shows(win, tab, "tidy") == ran(run, text="clean")
+    original = flow.read_bytes()
+    save_as(monkeypatch, copy)
+    menu(win, "Save as…").trigger()
+
+    assert ids(copy) == ids(flow) and set(ids(copy)) == {"tidy", pasted}
+    assert flow.read_bytes() == original
+    tab = opened_again(win, tab, copy)
+    assert {block: shows(win, tab, block) for block in ("load", "tidy")} == {"load": NOTHING, "tidy": NOTHING}
+    again = run_now(win, qtbot, tab)
+    assert shows(win, tab, "tidy") == ran(again, text="clean")
+    win.close_tab(tab)
+    tab = with_run(win, win.open_flow(flow), run)
+    assert shows(win, tab, "tidy") == ran(run, text="clean")
+
+
+@pytest.mark.invariant("NB-3")
 def test_no_message_panel_or_name_shows_a_blocks_id(env, win, qtbot, tmp_path):
-    """A new block with a mistake in a setting runs in the editor and in a terminal, and `taskloom validate` checks its
-    flow: its id is in the file and in nothing you read, neither in the window with the block selected, nor in what the
-    commands print, nor in the run history's messages."""
+    """A new block fails in the editor and in a terminal; then it gets a mistake in a setting, and Validate and
+    `taskloom validate` check its flow: its id is in the file and in nothing you read, neither in the window with the
+    block selected, nor in Validate's message box, nor in what the commands print, nor in the run history's messages."""
     flow = flow_of(tmp_path / "hidden.yaml", "load")
     tab = win.open_flow(flow)
     new = add(win, tab, "logic.python")
     tab.doc.set_block_values(new, {"code": "print('it speaks')\nraise ValueError('it broke')", **NO_ENVIRONMENT})
-    tab.doc.set_block_value(new, "colour", 3)
     tab.doc.connect("manual", "start", new, "after")
     assert win.save(tab)
     assert set(ids(flow)) == {new}, "the added block has no id in the file"
@@ -217,15 +244,21 @@ def test_no_message_panel_or_name_shows_a_blocks_id(env, win, qtbot, tmp_path):
     wait_runs(qtbot, tab, 1)
 
     read = {}
+    for command in ("run", "validate"):
+        if command == "validate":
+            tab.doc.set_block_value(new, "colour", 3)  # (a flow with such a mistake does not start)
+            menu(win, "Validate").trigger()
+            read["Validate"] = str(win.message_boxes)
+            win.message_boxes.clear()
+        done = env.taskloom(command, flow)
+        read[f"taskloom {command}"] = done.stdout + done.stderr
     for selected in ((new,), ()):
         select_several(tab, *selected)
         read.update({f"{place} with {selected} selected": texts(widget) for place, widget in places(win).items()
                      if widget is not None})
         read[f"the canvas with {selected} selected"] = canvas_texts(tab)
-    for command in ("validate", "run"):
-        done = env.taskloom(command, flow)
-        read[f"taskloom {command}"] = done.stdout + done.stderr
-    assert "it broke" in read["taskloom run"] and new in read["taskloom validate"], read["taskloom validate"]
+    assert "it broke" in read["taskloom run"], read["taskloom run"]
+    assert all(f"{new}: unknown setting" in read[place] for place in ("Validate", "taskloom validate")), read
     for sql in ("SELECT message FROM logs", "SELECT error FROM blocks", "SELECT summary FROM blocks",
                 "SELECT started_by FROM runs"):
         read[sql] = "\n".join(str(value) for (value,) in env.query(sql))
@@ -530,6 +563,91 @@ def test_a_renamed_schedule_block_keeps_its_count_and_its_waiting_run_starts_onc
     assert [run[:-3] for run in its] == ["s1 07:00", "every_ten 07:10", "every_ten 07:20"], said
 
 
+# --- NB-3 and LG-6: a run started elsewhere, as its lines and states come in ------------------------------------------
+
+def two_steps(path: Path) -> Path:
+    """manual -> one -> work, each of the two speaking twice, with an output; each waits for its file in between."""
+    blocks = {name: speaks_twice(name, f"output = '{name} gave'") for name in ("one", "work")}
+    for block in blocks.values():
+        del block["config"]["outputs"]
+    return write_blocks(path, {"manual": MANUAL, **blocks}, ["manual.start -> one.after", "one.done -> work.after"])
+
+
+def renamed_and_replaced(win, tab):
+    """`work` renamed to `job`, and a block that is put on the canvas named `work`."""
+    rename(win, tab, "work", "job")
+    rename(win, tab, add(win, tab, "logic.python"), "work")
+    tab.doc.move_blocks({"work": (0, 500)})
+
+
+@pytest.mark.invariant("NB-3")
+@pytest.mark.invariant("LG-6")
+@pytest.mark.parametrize("when", ["before_it", "before_it_and_saved", "while_it_goes"])
+def test_a_run_of_elsewhere_shows_under_a_renamed_block_and_not_under_a_new_one_of_its_old_name(win, qtbot, tmp_path,
+                                                                                               when):
+    """The flow has run. You rename `work` to `job` and name a new block `work`: before a terminal runs the flow again,
+    saved or not, or while that run is in `work`. The run begins: `job` shows nothing of the run before. The run comes
+    to it: `job` runs, with what it says and then gives, as if it had kept its name. The new `work` shows nothing, from
+    the first moment to the last."""
+    flow = two_steps(tmp_path / "terminal.yaml")
+    tab = win.open_flow(flow)
+    for gate in ("one", "work"):
+        open_gate(flow, gate)
+    first = run_now(win, qtbot, tab)
+    for gate in ("one", "work"):
+        (tmp_path / f"{gate}.txt").unlink()
+    if when != "while_it_goes":
+        renamed_and_replaced(win, tab)
+        assert shows(win, tab, "job") == Shown("success", ["work begins", "work ends"], "work gave", [first])
+        tab.scene.clearSelection()
+    if when == "before_it_and_saved":
+        assert win.save(tab)
+
+    with going(win, flow, gates=("one", "work")) as proc:
+        assert eventually(qtbot, lambda: running_run(win, flow) is not None, timeout=30_000)
+        run = running_run(win, flow)
+        assert eventually(qtbot, lambda: runs_shown(win) == [run] and "one begins" in messages(win)), messages(win)
+        if when != "while_it_goes":
+            assert shows(win, tab, "job")[:3] == NOTHING[:3], "of the run before, while `one` runs"
+            assert shows(win, tab, "work") == NOTHING
+            tab.scene.clearSelection()
+        open_gate(flow, "one")
+        comes(win, qtbot, "work begins")
+        assert eventually(qtbot, lambda: tab.scene.nodes["one"].status == "success", timeout=4_000)
+        if when == "while_it_goes":
+            renamed_and_replaced(win, tab)
+        assert shows(win, tab, "work") == NOTHING
+        assert shows(win, tab, "job") == Shown("running", ["work begins"], "", [run, first])
+        open_gate(flow, "work")
+        comes(win, qtbot, "work ends")
+        assert proc.wait(60) == 0
+    qtbot.wait(TWO_LOOKS)
+
+    ended = (Shown("success", ["work begins", "work ends"], "work gave", [run, first]), NOTHING)
+    assert (shows(win, tab, "job"), shows(win, tab, "work")) == ended
+    tab = opened_again(win, tab, flow, run)
+    assert (shows(win, tab, "job"), shows(win, tab, "work")) == ended
+
+
+@pytest.mark.invariant("NB-3")
+@pytest.mark.invariant("LG-6")
+def test_a_renamed_block_shows_the_newer_of_two_runs_of_elsewhere(win, qtbot, tmp_path):
+    """You renamed `work` to `job`. A terminal runs the flow and the run is in `job`; a second terminal runs it too, and
+    that run has not come to `job` yet: `job` shows nothing of the older run, as a block that kept its name does."""
+    flow = two_steps(tmp_path / "twice.yaml")
+    tab = win.open_flow(flow)
+    renamed_and_replaced(win, tab)
+    assert win.save(tab)
+    open_gate(flow, "one")
+    with going(win, flow, gates=("one", "work")):
+        assert eventually(qtbot, lambda: tab.scene.nodes["job"].status == "running", timeout=30_000)
+        (tmp_path / "one.txt").unlink()
+        with going(win, flow, gates=("one", "work")):
+            assert eventually(qtbot, lambda: tab.scene.nodes["one"].status == "running", timeout=30_000)
+            qtbot.wait(TWO_LOOKS)
+            assert {name: tab.scene.nodes[name].status for name in ("one", "job")} == {"one": "running", "job": None}
+
+
 # --- NB-4: a re-run after an earlier block was renamed ----------------------------------------------------------------
 
 @pytest.mark.invariant("NB-4")
@@ -555,5 +673,7 @@ def test_after_an_earlier_block_is_renamed_a_later_one_runs_again_with_its_input
     again = wait_runs(qtbot, tab, count)
 
     assert again is not None and tab.runs[-1].status == "success", messages(win)
-    assert shows(win, tab, "clean") == Shown("success", [], "load gave, cleaned", [again, first])
+    its = shows(win, tab, "clean")
+    assert its == Shown("success", its.log, "load gave, cleaned", [again, first])
+    assert len(its.log) == 1 and f"with the inputs it got in run #{first} " in its.log[0], its.log
     assert shows(win, tab, "load_sales") == ran(first, text="load")._replace(log=shows(win, tab, "load_sales").log)

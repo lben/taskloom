@@ -22,7 +22,7 @@ from ..blocks.logic import written_seconds
 from ..engine import _label
 from ..flow import (API_REQUEST, ERROR_PORT, INDEX, ITEM, ITEMS, LINES, LOOP, RESULT, RESULTS, SESSION, BlockSpec,
                     block_config, no_value_reason)
-from .document import FlowDocument, edge_text
+from .document import ByBlock, FlowDocument, edge_text
 from .zoom import mark
 
 BLOCK_MIME = "application/x-taskloom-block"
@@ -912,15 +912,16 @@ class FlowScene(QGraphicsScene):
         self.doc = doc
         self.nodes: dict[str, NodeItem] = {}
         self.note_items: dict[str, NoteItem] = {}
-        self.countdowns: dict[str, tuple[str, str]] = {}  # Schedule or Wait block -> (text, tip)
+        self.countdowns = ByBlock(doc)  # Schedule or Wait block -> (text, tip)
         self.edge_items: list[EdgeItem] = []
-        self.statuses: dict[str, tuple[str, str, str]] = {}  # block -> (status, text, tip)
-        # block -> (the block before it that ran again, in which run): its result on the canvas was made before that
-        self.old: dict[str, tuple[str, int]] = {}
+        self.statuses = ByBlock(doc)  # block -> (status, text, tip)
+        # block -> (the block before it that ran again, by its id; in which run): its result on the canvas was made
+        # before that
+        self.old = ByBlock(doc)
         # A Loop's items, a Merger's lines (set to each line as it finishes): (done, of, running), in the run on screen
-        self.progress: dict[str, tuple[int, int, int]] = {}
+        self.progress = ByBlock(doc)
         self.off: set[str] = set()  # blocks connected to no start block (in a flow with start blocks)
-        self.values: dict[str, dict[str, str]] = {}  # block -> port -> text, from the run on screen
+        self.values = ByBlock(doc)  # block -> port -> text, from the run on screen
         self._drag_from: PortItem | None = None
         self._drag_line: QGraphicsPathItem | None = None
         self._rebuilding = False
@@ -1003,7 +1004,7 @@ class FlowScene(QGraphicsScene):
         self.refresh_tooltips()
 
     def clear_values(self):
-        self.values = {}
+        self.values = ByBlock(self.doc)
         self.refresh_tooltips()
 
     def _value(self, block_id, port):
@@ -1078,9 +1079,8 @@ class FlowScene(QGraphicsScene):
     def set_old(self, old: dict[str, tuple[str, int]]):
         """The results on the canvas made before a block before them ran again: {block: (that block, its run)}.
         Each is marked old; the others no longer are."""
-        changed = {b for b in old.keys() | self.old.keys() if old.get(b) != self.old.get(b)}
-        self.old = dict(old)
-        for block_id in changed & self.nodes.keys():
+        was, self.old = self.old, ByBlock(self.doc, {b: (self.doc.kept_by(by), run) for b, (by, run) in old.items()})
+        for block_id in [b for b in self.nodes if was.get(b) != self.old.get(b)]:
             self.nodes[block_id].set_status(*self._shown_status(block_id))
 
     def _shown_status(self, block_id: str) -> tuple[str | None, str, str, bool]:
@@ -1093,7 +1093,9 @@ class FlowScene(QGraphicsScene):
         if block_id not in self.old:
             return status, text, tip, False
         by, run_id = self.old[block_id]
-        return status, "old · " + text, (f"<p><b>Old:</b> made before {html.escape(by)} ran again (run #{run_id}). "
+        by = self.doc.block_kept_by(by)  # (by its name now; deleted since: not named)
+        by = html.escape(by) if isinstance(by, str) else "a block before it"
+        return status, "old · " + text, (f"<p><b>Old:</b> made before {by} ran again (run #{run_id}). "
                                          "Right-click → Run only this block to bring it up to date.</p>" + tip), True
 
     def show_result(self, block_id: str, info: dict):

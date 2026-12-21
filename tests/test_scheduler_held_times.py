@@ -440,7 +440,7 @@ def earlier_run_began(home: Path, path: Path, pid: int, run_id: int | None = Non
     record = History(home / "history.db")
     try:
         own = record.start_run("nightly", str(real_path(path)), {}, dt.datetime.now().isoformat(), started_by="s1",
-                               schedule=load_flow(real_path(path)).triggers[0].text)
+                               counts_for=["s1"], schedule=load_flow(real_path(path)).triggers[0].text)
     finally:
         record.close()
     with contextlib.closing(sqlite3.connect(home / "history.db", timeout=30)) as db:
