@@ -16,14 +16,15 @@ import threading
 from pathlib import Path
 
 import polars as pl
-from PySide6.QtCore import QEvent, QEventLoop, QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QEvent, QEventLoop, QPointF, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import (QColor, QFont, QIcon, QLinearGradient, QPainter, QPalette, QPen, QPixmap, QTextOption,
                            QTextTable)
-from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QApplication, QCheckBox, QColorDialog, QComboBox,
-                               QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGroupBox,
-                               QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMenu,
-                               QPushButton, QRadioButton, QScrollArea, QSpinBox, QTableWidget, QTableWidgetItem,
-                               QTextBrowser, QTextEdit, QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QApplication, QButtonGroup, QCheckBox, QColorDialog,
+                               QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame,
+                               QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
+                               QListWidgetItem, QMenu, QPushButton, QRadioButton, QScrollArea, QSpinBox, QTableWidget,
+                               QTableWidgetItem, QTextBrowser, QTextEdit, QToolButton, QVBoxLayout, QWidget,
+                               QWidgetAction)
 
 from .. import look_import
 from ..blocks import stylizer as block
@@ -42,13 +43,18 @@ NOT_RIGHT = "The sample shows once the settings above are right"
 OTHER_ROWS = "A rule that reads other rows is worked out on the rows shown here: the email may mark other rows."
 NOT_HERE = "not in this table"
 INPUTS = (QLineEdit, QComboBox, QAbstractSpinBox, QCheckBox, QRadioButton)  # what a row's card shows on, its label too
-SWATCHES = [("Green", "#c6efce"), ("Amber", "#ffeb9c"), ("Red", "#ffc7ce"), ("Black", "#000000"),
-            ("White", "#ffffff"), ("Ink", INK), ("Grey line", LINE), ("Stripe grey", STRIPE),
-            ("Header blue", HEADER_BG), ("Dark green", "#006100"), ("Dark amber", "#9c5700"), ("Dark red", "#9c0006")]
+SOFT, SCALES = "Soft fills, and the dark text colour that goes with each", "A colour scale's"
+COLOURS = {  # every colour named here, each name what the colour looks like (TS-18); a flow keeps its #rrggbb, no name
+    "Colours": {"Red": "#ff0000", "Orange": "#ff8c00", "Yellow": "#ffff00", "Green": "#00b050", "Blue": "#0070c0",
+                "Purple": "#7030a0", "Black": "#000000", "Grey": "#808080", "White": "#ffffff"},
+    SOFT: {"Light red": "#ffc7ce", "Light amber": "#ffeb9c", "Light green": "#c6efce",
+           "Dark red": "#9c0006", "Dark amber": "#9c5700", "Dark green": "#006100"},
+    "Taskloom's own": {"Ink": INK, "Header blue": HEADER_BG, "Grey line": LINE, "Stripe grey": STRIPE},
+    SCALES: dict(zip(("Soft red", "Soft yellow", "Soft green"), block.EXCEL_SCALE))}  # (its own, not in the lists)
 KINDS = {"above": "Above", "below": "Below", "between": "Between", "equal_to": "Equal to", "is_empty": "Is empty",
          "is_not_empty": "Is not empty", "is_one_of": "Is one of", "sql": "Write the condition yourself",
          block.SCALE: "Colour scale"}
-SCALE_NAMES = dict(zip(block.EXCEL_SCALE, ("red", "yellow", "green")))  # (another colour reads its #rrggbb)
+SCALE_NAMES = {colour: name for name, colour in COLOURS[SCALES].items()}  # (another colour reads its #rrggbb)
 PLACES = {"low": ("Lowest:", "the lowest value", "lowest"), "mid": ("Middle:", "the median", "median"),
           "high": ("Highest:", "the highest value", "highest")}  # a colour scale's: (row, from the data, in its item)
 TYPED = "a number"
@@ -73,6 +79,29 @@ OUTLINE = "#2f6fde"  # the selection's outline, in the sample only
 def _swatch(colour) -> QIcon:
     pixmap = QPixmap(14, 14)
     pixmap.fill(QColor(colour) if isinstance(colour, str) and colour not in ("", "none") else Qt.transparent)
+    return QIcon(pixmap)
+
+
+def _patch(colour: str, text: str | None, chosen: bool) -> QIcon:
+    """A colour as the lists of colours show it: a box of it, with "Aa" in the `text` colour that goes with it; the one
+    chosen now outlined."""
+    pixmap = QPixmap(72, 52)  # (36 x 26 px, sharp on a screen of two pixels a point)
+    pixmap.setDevicePixelRatio(2)
+    pixmap.fill(Qt.transparent)
+    painter = QPainter(pixmap)
+    if chosen:
+        painter.setPen(QPen(QColor(OUTLINE), 2))
+        painter.drawRect(QRectF(1, 1, 34, 24))
+    painter.setPen(QPen(QColor("#808080"), 1))
+    painter.setBrush(QColor(colour))
+    painter.drawRect(QRectF(3.5, 3.5, 29, 19))
+    if text:
+        font = QFont(QApplication.font())
+        font.setBold(True)
+        painter.setFont(font)
+        painter.setPen(QColor(text))
+        painter.drawText(QRectF(3, 3, 30, 20), Qt.AlignCenter, "Aa")
+    painter.end()
     return QIcon(pixmap)
 
 
@@ -111,17 +140,19 @@ def _align_icon(where: str) -> QIcon:
 
 
 def colour_button(text: str, colour: str | None, pick, name: str = "", none: str = "no fill") -> QToolButton:
-    """A button showing `colour` (not a text: unset; pointing at it says `none`) that lists colours to pick, each item
-    holding its #rrggbb; pick(None): unset."""
+    """A button showing `colour` (not a text: unset; pointing at it says `none`) that lists COLOURS to pick (mockup 5);
+    pick(None): unset."""
     colour = colour if isinstance(colour, str) else None
     button = QToolButton(text=str(text), icon=_swatch(colour), toolButtonStyle=Qt.ToolButtonTextBesideIcon,
                          popupMode=QToolButton.InstantPopup, toolTip=f"{name or text}: {colour or none}")
     button.setAccessibleName(name or text)
     menu = QMenu(button)
-    menu.addAction("Taskloom's own").triggered.connect(lambda: pick(None))
-    for label, value in SWATCHES:
-        menu.addAction(_swatch(value), f"{label}   {value}").triggered.connect(lambda _=False, v=value: pick(v))
+    listed = QWidgetAction(menu)
+    listed.setDefaultWidget(_colour_grid((colour or "").lower(), lambda value: (menu.close(), pick(value))))
+    listed.triggered.connect(lambda: listed.defaultWidget().focusWidget().click())  # (Enter, on the colour it is at)
+    menu.addAction(listed)
     menu.addSeparator()
+    menu.addAction("Back to Taskloom's own look (no colour set)").triggered.connect(lambda: pick(None))
 
     def other():
         chosen = QColorDialog.getColor(QColor(colour or "#ffffff"), button)
@@ -131,6 +162,31 @@ def colour_button(text: str, colour: str | None, pick, name: str = "", none: str
     menu.addAction("Other colour…").triggered.connect(other)
     button.setMenu(menu)
     return button
+
+
+def _colour_grid(now: str, picked) -> QWidget:
+    """COLOURS as a list of colours shows them: three to a row under their group's name, `now` outlined, each one's
+    #rrggbb where the mouse rests; picked(its #rrggbb) on a click, or with the arrow keys and the space bar."""
+    grid = QWidget()
+    layout = QGridLayout(grid)
+    layout.setContentsMargins(12, 8, 12, 8)
+    layout.setSpacing(2)
+    keys = QButtonGroup(grid, exclusive=False)  # (Qt moves among a group's buttons by the arrow keys)
+    for group, colours in COLOURS.items():
+        if group == SCALES:
+            continue
+        row = layout.rowCount()
+        layout.addWidget(QLabel(group, styleSheet="color: palette(placeholder-text);"), row, 0, 1, 3)
+        texts = list(colours.values())[3:] if group == SOFT else []  # (a soft fill's dark text: right under it)
+        for i, (name, colour) in enumerate(colours.items()):
+            button = QToolButton(text=name, icon=_patch(colour, texts[i] if i < len(texts) else None, colour == now),
+                                 iconSize=QSize(36, 26), toolButtonStyle=Qt.ToolButtonTextBesideIcon, autoRaise=True,
+                                 toolTip=colour, clicked=lambda _=False, c=colour: picked(c))
+            keys.addButton(button)
+            layout.addWidget(button, row + 1 + i // 3, i % 3, Qt.AlignLeft)
+    grid.setFocusPolicy(Qt.StrongFocus)
+    grid.setFocusProxy(keys.buttons()[0])
+    return grid
 
 
 def _combo(choices: dict, current, chosen) -> QComboBox:
@@ -302,6 +358,17 @@ def check_table_lines(rule: dict) -> list[str]:
 
 # --- the sample -------------------------------------------------------------------------------------------------------
 
+def _as_qt_reads(page: str) -> str:
+    """The email's page written so that Qt draws what email programs do: a cell kept on one line says so in its style
+    (Qt passes over nowrap); and where the line around the table is the table's own (cells apart), a side of a cell with
+    no line has one that does not show, else Qt draws the table's line around that cell too."""
+    page = re.sub(r'(<t[dh] style=")([^>]*?) nowrap="nowrap"', r"\1white-space:nowrap;\2", page)
+    if not re.search(r"<table [^>]*border-spacing:[^>]*;border:", page):
+        return page
+    return re.sub(r"<t[dh] style=[^>]*", lambda tag: re.sub(r"(border-\w+):\s*none", r"\1:1px solid transparent",
+                                                           tag[0]), page)
+
+
 class Sample(QTextBrowser):
     """The email's page of the first rows, at its real size (px everywhere: Ctrl + does not zoom it), on white in either
     theme, laid out EMAIL_WIDTH wide; words are not cut, as in a browser. A press on a cell of the Stylizer's table
@@ -336,7 +403,7 @@ class Sample(QTextBrowser):
         self._go_back()
 
     def show_page(self, page: str):
-        self.setHtml(page)
+        self.setHtml(_as_qt_reads(page))
         high = self.document().size().height() + 2 * self.frameWidth() + self.horizontalScrollBar().sizeHint().height()
         self.setFixedHeight(min(math.ceil(high), 460))
         self._go_back()
@@ -399,16 +466,17 @@ class Sample(QTextBrowser):
             text = layout.blockBoundingRect(table.cellAt(r, c).lastCursorPosition().block()).bottomRight()
             return text + QPointF(f.rightPadding() + f.rightBorder(), f.bottomPadding() + f.bottomBorder())
 
-        last_row, last_column = table.rows() - 1, table.columns() - 1
+        last_row, last_column, gap = table.rows() - 1, table.columns() - 1, table.format().cellSpacing()
         xs = [corner(0, c).x() for c in range(table.columns())] + [end(0, last_column).x()]
         ys = [corner(r, 0).y() for r in range(table.rows())] + [
             max(end(last_row, c).y() for c in range(table.columns()))]  # (its tallest cell)
         if scope == "columns":
-            return [QRectF(QPointF(xs[c], ys[0]), QPointF(xs[c + 1], ys[-1])) for c in columns]
+            return [QRectF(QPointF(xs[c], ys[0]), QPointF(xs[c + 1] - gap * (c < last_column), ys[-1]))
+                    for c in columns]
         body = min(1 + max(self.rows, 1), len(ys) - 1)  # (where the totals rows start)
         top, bottom = {"header": (0, 1), "table": (0, -1), "totals": (body, -1)}.get(scope, (min(1, len(ys) - 1),
                                                                                            body))
-        return [QRectF(QPointF(xs[0], ys[top]), QPointF(xs[-1], ys[bottom]))]
+        return [QRectF(QPointF(xs[0], ys[top]), QPointF(xs[-1], ys[bottom] - gap * (0 < bottom <= last_row)))]
 
 
 def _for_table(settings: dict, names: list[str]) -> dict:
@@ -697,9 +765,9 @@ class StylizerEditor(QWidget):
         layout.addWidget(self.said)
         self.names = self.shown = None  # the table's columns (None: not known); the file shown
         self.show_sample()
-        if self.state.get("scope"):  # (the style bar and More… under the sample: what its clicks selected)
+        if self.state.get("scope"):  # (the style bar and its More… under the sample: what its clicks selected)
             layout.insertWidget(2, self._style_bar())
-            if self.state.get("more"):
+            if self.state.get("more") and not self._more_by_list():
                 layout.insertWidget(3, self._more_box())
         layout.addWidget(self._table_box())
         layout.addWidget(self._columns_box())
@@ -843,8 +911,7 @@ class StylizerEditor(QWidget):
         form.addRow("Text:", _line(colour_button("Colour", self._look("table", "color"),
                                                  lambda c: self.put("table", ("color",), c), "Text colour",
                                                  "as the email")))
-        padding = _spin(self._look("table", "padding_left"), 0, 50, self._set_padding)
-        form.addRow("Padding:", _line(padding, "every side"))
+        form.addRow("Padding:", self._padding())
         border = {**TABLE_LOOK["table"]["border"], **self._look("table", "border")}
         form.addRow("Borders:", _line(
             _combo(BORDERS, self._look("table", "borders"), lambda v: self.put("table", ("borders",), v)),
@@ -853,6 +920,7 @@ class StylizerEditor(QWidget):
             colour_button(border["color"], border["color"], lambda c: self._set_border("color", c), "Border colour"),
             _combo({s: s for s in ("solid", "dashed", "dotted", "double")}, border["style"],
                    lambda v: self._set_border("style", v))))
+        form.addRow("", _line("Space between cells", self._cell_space()))
         self._header_rows(form)
         stripes = {**self.look.get("stripes", {}), **self.settings["stripes"]}.get("fill", STRIPE)
         form.addRow("Rows:", _line(
@@ -901,8 +969,31 @@ class StylizerEditor(QWidget):
         self.change("table", lambda t: t.update(border={**own, **t.get("border", {}), key: own[key] if value is None
                                                         else value}))
 
+    def _padding(self) -> QWidget:
+        """One number for the four sides that have it; else each side's, and a box reading "mixed" until a number typed
+        in it is set on all four (TS-23)."""
+        px = [self._look("table", f"padding_{side}") for side in SIDES]
+        same = px.count(px[0]) == len(px)
+        box = _spin(px[0] if same else -1, 0 if same else -1, 50, self._set_padding)
+        if not same:
+            box.setSpecialValueText("mixed")
+        said = QLabel("every side" if same else "The sides differ: " + ", ".join(
+            f"{side} {n} px" for side, n in zip(SIDES, px)) + ". A number typed here sets all four.",
+            wordWrap=True, textFormat=Qt.PlainText)
+        line = _line(box, said)
+        line.layout().setStretchFactor(said, 1)
+        return line
+
     def _set_padding(self, px: int):
-        self.change("table", lambda t: t.update({f"padding_{side}": px for side in SIDES}))
+        if px >= 0:  # (-1: "mixed", nothing typed)
+            self.change("table", lambda t: t.update({f"padding_{side}": px for side in SIDES}))
+
+    def _cell_space(self) -> QSpinBox:
+        """The space between the table's cells: in Table settings, and in More… beside its padding (the Table look's
+        too)."""
+        box = _spin(self._look("table", "cell_space"), 0, 20, lambda v: self.put("table", ("cell_space",), v))
+        box.setAccessibleName("Space between cells")
+        return box
 
     # --- Columns ------------------------------------------------------------------------------------------------------
 
@@ -957,6 +1048,8 @@ class StylizerEditor(QWidget):
         more.clicked.connect(self._open_more)
         layout.addWidget(_line(QPushButton("▲", clicked=lambda: self._move(-1)),
                                QPushButton("▼", clicked=lambda: self._move(1)), more))
+        if self._more_by_list():
+            layout.addWidget(self._more_box())
         layout.addWidget(_muted("Columns are found by the data's name (Column); the table shows Header text "
                                 "(double-click to type it). Untick Show to leave a column out: its rules still "
                                 "see it."))
@@ -979,11 +1072,15 @@ class StylizerEditor(QWidget):
         self.change("order", lambda order: order.__setitem__(slice(None), [n for n in listed if n in known]))
 
     def _open_more(self):
-        """More… for the column selected in the list: it is selected in the sample too, More… open under the bar."""
+        """More… for the column selected in the list, right under the list (TS-19); it is selected in the sample too."""
         column = self.state.get("column")
         if column in self._listed():
-            self.state.update(anchor=column, more=True)
+            self.state.update(anchor=column, more="list")
             self._pick([column])
+
+    def _more_by_list(self) -> bool:
+        """Whether More… is open under the Columns list, whose More… opened it, not under the style bar."""
+        return self.state.get("more") == "list" and self.state.get("scope") == "columns"
 
     # --- More… for what is selected: every look setting, and a column's number format (TS-2, TS-11, TS-13) ----------
 
@@ -1046,6 +1143,8 @@ class StylizerEditor(QWidget):
             box.setEnabled(not columns or side in ("left", "right"))  # (top and bottom: a row's, not a column's)
             sides += [side.capitalize(), box]
         form.addRow("Padding:", _line(*sides))
+        if scope == "table":
+            form.addRow("", _line("Space between cells", self._cell_space()))
         if self.has_columns:
             width = _spin((self._now("width") if columns else None) or 0, 0, 2000,
                           lambda v: self._style({"width": v or None}))
@@ -1166,7 +1265,7 @@ class StylizerEditor(QWidget):
         """Select the columns `cols`, or a wider scope (None: nothing); the style bar shows what is selected (`total`:
         (k, a column's name), the totals cell clicked, whose list it shows)."""
         scope = scope if cols or scope not in ("columns", None) else None
-        self.state.update(cols=cols, scope=scope, more=bool(scope and self.state.get("more")), total=total)
+        self.state.update(cols=cols, scope=scope, more=scope is not None and self.state.get("more"), total=total)
         if anchor is not None:
             self.state["anchor"] = anchor
         self.rebuild()

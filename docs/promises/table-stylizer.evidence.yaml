@@ -234,6 +234,63 @@ TS-17:
     Send to server is tested with the tests' SSH servers on Linux and macOS, not on Windows (skipped there, as the
     cards' sending is), and an older Taskloom is a stand-in answering as 0.46.1 does. Each setting at each scope is
     checked in the sample and in emails the tests send, not in a real mail program.
+TS-18:
+  enforced: >-
+    COLOURS (taskloom/editor/stylizer.py) is the one list of named colours: _colour_grid shows its groups in every
+    colour_button's list, each patch named and its #rrggbb in its tip, and SCALE_NAMES, a rule's and a scale's sentence
+    (sentence, _effect) take their names from it. A colour picked is kept in the flow as its #rrggbb, never its name;
+    the soft fills' codes are those of before, under the names Light red, Light amber and Light green.
+  not_green: >-
+    Whether a colour is what its name says is checked by its hue and strength (red's red above its green and blue, and
+    so on), not by people's eyes.
+TS-19:
+  enforced: >-
+    StylizerEditor._open_more (the list's More…, taskloom/editor/stylizer.py) opens the panel as the list's, which
+    _more_by_list tells, and _columns_box then puts _more_box right under the list's buttons; __init__ puts it under
+    the style bar only when the bar opened it, so it is in one place at a time.
+  not_green: >-
+    Checked by where the panel stands in the form, offscreen; a low window may still need scrolling to see all of it.
+TS-20:
+  enforced: >-
+    report._styled_cell (taskloom/report.py) writes nowrap on every cell of a column whose wrap is one_line, the
+    header's, the body's and the totals', beside the non-breaking spaces of _content, whatever the column's width;
+    css_inline and mail.build_message leave the attribute as it is. _as_qt_reads (taskloom/editor/stylizer.py) gives
+    the sample's page, and it alone, the CSS Qt reads in its place.
+  not_green: >-
+    The attribute is read in the email a test's SMTP server receives, and the sample shows the cell on one line; nobody
+    has opened classic Outlook to see it, and caniemail, which the other styles rest on, has no entry for nowrap.
+TS-21:
+  enforced: >-
+    Validate takes table: cell_space, 0 to 20 (_LEVELS, taskloom/blocks/stylizer.py). report._table_tag
+    (taskloom/report.py) writes the space as cellspacing, for classic Outlook, and as border-collapse: separate with
+    border-spacing, for the others, and the line around a table of cells apart as the table's own border; _drawn gives
+    each cell the sides its pattern draws, those of cells apart never shared. styled_table and html_table (the tables of
+    Send Email, HTML Template and the run notices, by the Table look) both use them, so a table with 0 is written as
+    before. In the editor, StylizerEditor._cell_space is the box in Table settings and beside the padding in More… of
+    the whole table, the Table look window's too; _as_qt_reads and Sample._outlined keep the sample's lines and the
+    selection's outline right with cells apart.
+  not_green: >-
+    The email's HTML is read, and the sample's pixels as Qt draws them; nobody has opened classic Outlook to see the
+    space or the table's own border there, and caniemail has no entry for cellspacing. In the sample the cells of the
+    pattern outside are 2 px larger than in the email when they are apart.
+TS-22:
+  enforced: >-
+    look_import._cell_space (taskloom/look_import.py) reads the table's border-collapse, border-spacing (px, em, rem,
+    pt, one or two values) and cellspacing as a browser does, and puts what they say in the look and so under Taken; a
+    space down other than the one across, one past 20 px and lines a browser draws doubled (_doubled) go under Not
+    taken with why. look adds the 2 px a browser draws in a page that says nothing only to a look it found, after the
+    refusal of a file with none.
+  not_green: >-
+    The references are pages, a .css and an .eml the tests write; the space drawn is worked out from the CSS and HTML
+    rules, not measured in a browser.
+TS-23:
+  enforced: >-
+    StylizerEditor._padding (taskloom/editor/stylizer.py) shows the number when the four sides have it, else a box that
+    reads mixed and a line with each side's value (the Table look's where the block sets none), wrapped to the panel's
+    width; _set_padding puts a number typed on all four sides, and nothing until one is typed.
+  not_green: >-
+    Tried with the sides the tests pick, set by an import, in the flow file and in the Table look, not every
+    combination.
 # The checker of this feature: mutation testing of the functions the change touched, which are the scope in
 # table-stylizer.mutants.yaml. CI runs it in parts (parts: there), each a job of the mutation job, scored as one run in
 # the score job (.github/workflows/build.yml).

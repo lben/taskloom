@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QApplication, 
 
 from tests.test_paths_editor_editing import clean, menu, settle  # noqa: E402
 from tests.test_table_look import (click_cell, finish, in_look_window, look_more, look_scope,  # noqa: E402
-                                   showing, this_computer, write_look)
+                                   look_table, read_look, set_in, showing, this_computer, write_look)
 from tests.test_table_stylizer_clicks import (MORE_PANEL, click_sample, more, on_text, panels, ran,  # noqa: E402
                                               selects, text_span)
 from tests.test_table_stylizer_editor import (QUICK, body, choose, click, columns_view, config_of,  # noqa: E402
@@ -232,6 +232,35 @@ def test_red_picked_with_the_mouse_from_the_open_list_fills_the_header_red_and_c
         clean(win)
 
 
+@pytest.mark.invariant("TS-18")
+@pytest.mark.parametrize("key", [Qt.Key_Return, Qt.Key_Space], ids=["enter", "space"])
+def test_a_colour_is_picked_with_the_keyboard_alone(win, qtbot, tmp_path, key):
+    """The open list and the keys only: down to the first colour, right to the next one, Enter (or the space bar) picks
+    it and closes the list; the header is filled orange."""
+    tab = ran(win, qtbot, tmp_path, DATA)
+    fill = one(row(group(win, "Table settings"), "Header row:"), QAbstractButton, "Fill")
+    left_open = []
+
+    def press():
+        for pressed in (Qt.Key_Down, Qt.Key_Right, key):
+            listed = QApplication.activePopupWidget()
+            if listed is not None:  # (as Qt sends a key: to what has the focus in the open list)
+                QTest.keyClick(listed.focusWidget() or listed, pressed)
+        while (still := QApplication.activePopupWidget()) is not None:
+            left_open.append(still)
+            still.close()
+
+    QTimer.singleShot(200, press)
+    QTest.mouseClick(fill, Qt.LeftButton)
+    QTest.qWait(400)
+    settle()
+    try:
+        assert not left_open, "the list stays open once a colour is picked"
+        assert config_of(tab).get("header") == {"fill": NAMES["Orange"]}, config_of(tab)
+    finally:
+        clean(win)
+
+
 def header_fill(win) -> str:
     return data_table(win).cellAt(0, 0).format().background().color().name()
 
@@ -345,6 +374,67 @@ def test_space_between_cells_is_set_in_table_settings_and_the_sample_shows_it_at
         assert not config_of(tab)["table"].get("cell_space"), config_of(tab)
     finally:
         clean(win)
+
+
+def lines_met(image, colour: str, along) -> int:
+    """How many lines of `colour` the pixels `along` ((x, y), one after the other) cross in the picture."""
+    on = [image.pixelColor(x, y).name() == colour for x, y in along]
+    return sum(now and not before for before, now in zip([False, *on], on))
+
+
+@pytest.mark.invariant("TS-21")
+@pytest.mark.invariant("TS-5")
+@pytest.mark.parametrize("pattern, met", [("grid", (6, 8)), ("rows", (0, 5)), ("outside", (2, 2)), ("none", (0, 0))])
+def test_the_sample_draws_the_lines_of_cells_apart_as_the_email_has_them(win, qtbot, tmp_path, pattern, met):
+    """Three columns, a header and three rows, 8 px apart, with 2 px magenta lines: going across a row the sample shows
+    each cell's own sides with Grid, only the table's with Outside only, none with the other two; going down a column
+    each cell's top and bottom, a line under each row (and the header's own above it), the table's two, or none."""
+    line = {"width": 2, "style": "solid", "color": "#ff00ff"}
+    ran(win, qtbot, tmp_path, DATA, {"table": {"borders": pattern, "cell_space": 8, "border": line}})
+    try:
+        wait_for(lambda: apart(win) == 8, QUICK, lambda: f"the sample's cells are {apart(win)} px apart, not 8")
+        view, table = sample(win), data_table(win)
+        image = view.viewport().grab().toImage()
+        y = text_span(view, table, 1, 0)[0].bottom() + 2  # (under the text, in the cell's padding)
+        x = text_span(view, table, 1, 0)[0].left() - 4  # (beside the text, in the cell's padding)
+        across = lines_met(image, line["color"], [(k, y) for k in range(image.width())])
+        down = lines_met(image, line["color"], [(x, k) for k in range(image.height())])
+        assert (across, down) == met, f"across a row {across} lines, down a column {down}, not {met}"
+    finally:
+        clean(win)
+
+
+@pytest.mark.invariant("TS-21")
+@pytest.mark.invariant("TS-17")
+def test_the_table_look_window_has_the_space_between_cells_beside_the_padding(win):
+    """Settings > Table look, a look with 5 px between cells: More… of the whole table shows 5 in "Space between
+    cells" beside the padding, and the made-up table stands 5 px apart; 12 set shows at once; a padding set too, then
+    OK and Save, keeps both. The header row's More… has no such box: the space is the whole table's."""
+    write_look(win.home.root, {"table": {"cell_space": 5}})
+    got = {}
+
+    def boxes(window) -> list[QSpinBox]:
+        return [b for b in look_more(window).findChildren(QSpinBox) if b.accessibleName() == "Space between cells"]
+
+    def box(window) -> QSpinBox:
+        return one(boxes(window), QSpinBox)
+
+    def do(window):
+        showing(window)
+        click_cell(window, 0, 0)
+        choose(look_scope(window), "Whole table")
+        got["opened"] = box(window).value(), round(look_table(window).format().cellSpacing())
+        enter(box(window), 12)
+        got["set"] = box(window).value(), round(look_table(window).format().cellSpacing())
+        enter(one([b for b in look_more(window).findChildren(QSpinBox) if b.accessibleName() == "Padding top"],
+                  QSpinBox), 9)
+        choose(look_scope(window), "Header row")
+        got["header"] = boxes(window)
+        finish(window, "OK")
+
+    in_look_window(win, do)
+    assert got == {"opened": (5, 5), "set": (12, 12), "header": []}, got
+    assert set_in(read_look(win.home.root)) == {"table": {"cell_space": 12, "padding_top": 9}}
 
 
 @pytest.mark.invariant("TS-21")

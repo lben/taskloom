@@ -122,6 +122,18 @@ def test_a_reference_that_says_nothing_of_the_space_has_the_2_px_a_browser_draws
 
 
 @pytest.mark.invariant("TS-22")
+def test_the_2_px_a_browser_draws_make_no_look_of_a_table_that_has_none(env, win, monkeypatch, tmp_path):
+    """A page whose table says nothing of its look is refused as before, the flow unchanged: the 2 px are what a browser
+    draws unasked, not a look. A table that says cellspacing="4" and nothing else has that look, and it is taken."""
+    tab = open_flow(win, tmp_path, {"table": {"size": 15}})
+    refused = Importing(win, monkeypatch, made_up(tmp_path, "html", "p { color: #333333; }"))
+    refused.refused("nothing in it is a look a table here can have")
+    assert config_of(tab) == {"table": {"size": 15}} and not tab.doc.dirty, config_of(tab)
+    text = imported(win, monkeypatch, made_up(tmp_path, "html", "p { color: #333333; }", table('cellspacing="4"')))
+    takes(env, win, tab, text, 4)
+
+
+@pytest.mark.invariant("TS-22")
 @pytest.mark.parametrize("css, px", [
     (GRID, None), ("table { border-spacing: 4px; } " + GRID, 4), ("table { border-collapse: separate; } " + GRID, 2),
     ("table { border-collapse: collapse; } " + GRID, None)],

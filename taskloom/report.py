@@ -67,7 +67,7 @@ def html_table(df: pl.DataFrame, max_rows: int = 500, total_rows: int | None = N
     look, frame = look or {}, df.head(max_rows)
     whole = look.get("table", {})
     stripes = {**TABLE_LOOK["stripes"], **look.get("stripes", {})}
-    pattern, last = {**TABLE_LOOK["table"], **whole}["borders"], (frame.height, len(df.columns) - 1)
+    table, last = {**TABLE_LOOK["table"], **whole}, (frame.height, len(df.columns) - 1)
 
     def cell(tag: str, text: str, align: str, part: str, r: int, c: int) -> str:
         striped = part == "body" and r % 2 == 0
@@ -77,7 +77,7 @@ def html_table(df: pl.DataFrame, max_rows: int = 500, total_rows: int | None = N
         if keys:
             layers = [TABLE_LOOK["table"], TABLE_LOOK[part], whole, look.get(part, {})]
             layers += [stripes] if striped and stripes["fill"] != "none" else []
-            css = _css(layers, _drawn(pattern, r == 0, r == last[0], c == 0, c == last[1]))
+            css = _css(layers, _drawn(table, r == 0, r == last[0], c == 0, c == last[1]))
             css.setdefault("background-color", "#ffffff")  # (no fill: the rows' white)
         wanted = {name for key in keys for name in _WRITES.get(key, ())}
         css = {k: v for k, v in css.items() if k in wanted}
@@ -98,10 +98,7 @@ def html_table(df: pl.DataFrame, max_rows: int = 500, total_rows: int | None = N
     if total > min(max_rows, df.height):
         note = (f'<p style="font-family:{FONT};font-size:12px;color:{MUTED};margin:6px 0 0;">'
                 f"Showing {min(max_rows, df.height):,} of {total:,} rows.</p>")
-    attrs = (' width="100%"' if whole.get("width") == "full" else "") + (
-        ' align="center"' if whole.get("position") == "center" else "")
-    return (f'<table cellpadding="0" cellspacing="0" border="0" data-taskloom-table{attrs}><tr>{head}</tr>'
-            f'{"".join(rows)}</table>{note}')
+    return f'{_table_tag(table, marked=True)}<tr>{head}</tr>{"".join(rows)}</table>{note}'
 
 
 # The built-in look of the tables html_table writes; a cell's alignment and a row's stripe follow the attributes it
@@ -131,7 +128,8 @@ TABLE_LOOK = {
     "table": {"font": "Arial", "size": 13, "letter_spacing": 0, "color": INK, "fill": "none", "bold": False,
               "italic": False, "line": "none", "case": "as_typed", "align": "left", "valign": "middle",
               "padding_top": 5, "padding_bottom": 5, "padding_left": 10, "padding_right": 10, "borders": "grid",
-              "border": {"width": 1, "style": "solid", "color": LINE}, "width": "fit", "position": "left"},
+              "border": {"width": 1, "style": "solid", "color": LINE}, "cell_space": 0, "width": "fit",
+              "position": "left"},
     "header": {"fill": HEADER_BG, "color": "#ffffff", "bold": True, "padding_top": 6, "padding_bottom": 6},
     "body": {},
     "stripes": {"fill": STRIPE},
@@ -144,7 +142,7 @@ FONTS = {"Arial": FONT, "Verdana": "Verdana, Geneva, sans-serif", "Tahoma": "Tah
          "Times New Roman": "'Times New Roman', Times, serif", "Courier New": "'Courier New', Courier, monospace"}
 SIDES = ("top", "right", "bottom", "left")
 LINES = {"none": "none", "underline": "underline", "strikethrough": "line-through"}
-# The CSS properties a look setting writes (case, width and position: none; html_table does them).
+# The CSS properties a look setting writes (case, cell_space, width and position: none; html_table does them).
 _WRITES = {"fill": ("background-color",), "color": ("color",), "font": ("font-family",), "size": ("font-size",),
            "bold": ("font-weight",), "italic": ("font-style",), "line": ("text-decoration",),
            "letter_spacing": ("letter-spacing",), "line_height": ("line-height", "mso-line-height-rule"),
@@ -350,15 +348,29 @@ def _css(layers: list[dict], drawn: tuple) -> dict:
     return css
 
 
-def _drawn(pattern: str, top: bool, bottom: bool, left: bool, right: bool) -> tuple:
-    """The sides of a cell the borders pattern draws, by the table's edges the cell is on."""
+def _drawn(table: dict, top: bool, bottom: bool, left: bool, right: bool) -> tuple:
+    """The sides of a cell the whole `table`'s borders pattern draws, by the table's edges the cell is on. Cells apart
+    share no line: one between rows is the cell's above it, and the one around the table is the table's (_table_tag)."""
+    pattern, apart = table["borders"], table["cell_space"] > 0
     if pattern == "grid":
         return SIDES
     if pattern == "rows":
-        return ("top", "bottom")
-    if pattern == "outside":
+        return ("bottom",) if apart and not top else ("top", "bottom")
+    if pattern == "outside" and not apart:
         return tuple(side for side, edge in zip(SIDES, (top, right, bottom, left)) if edge)
     return ()
+
+
+def _table_tag(table: dict, marked: bool = False) -> str:
+    """The <table> tag of the whole `table`'s look: its cells sharing their borders or cell_space px apart, which
+    classic Outlook reads in cellspacing and other readers in the style; `marked`: with the mark TABLE_CSS styles."""
+    px = table["cell_space"]
+    style = f"border-collapse:separate;border-spacing:{px}px" if px else "" if marked else "border-collapse:collapse"
+    if px and table["borders"] == "outside":
+        style += f";border:{_border_css(table['border'])}"
+    return (f'<table cellpadding="0" cellspacing="{px}" border="0"' + (" data-taskloom-table" if marked else "")
+            + (f' style="{style}"' if style else "") + (' width="100%"' if table["width"] == "full" else "")
+            + (' align="center"' if table["position"] == "center" else "") + ">")
 
 
 def styled_table(frame: pl.DataFrame, settings: dict, marks: dict, total_rows: int, totals: list = (),
@@ -383,7 +395,7 @@ def styled_table(frame: pl.DataFrame, settings: dict, marks: dict, total_rows: i
                 settings["table"], settings[part]]
 
     def drawn(r: int, c: int, last: int) -> tuple:
-        return _drawn(table["borders"], r == 0, r == rows + len(totals), c == 0, c == last)
+        return _drawn(table, r == 0, r == rows + len(totals), c == 0, c == last)
 
     head = []
     for c, (name, column) in enumerate(zip(names, columns)):
@@ -403,15 +415,12 @@ def styled_table(frame: pl.DataFrame, settings: dict, marks: dict, total_rows: i
     body += _totals_rows(totals, [[*under("totals", c), _header_part(columns[c])] for c in range(len(names))],
                          columns, settings["totals"].get("line_above", True) and table["border"],
                          lambda k, c: drawn(rows + 1 + k, c, len(names) - 1))
-    attrs = (' width="100%"' if table["width"] == "full" else "") + (
-        ' align="center"' if table["position"] == "center" else "")
     note = ""
     if total_rows > frame.height:
         covered = f"; totals cover all {total_rows:,}" if totals else ""
         note = (f'<p style="font-family:{FONT};font-size:12px;color:{MUTED};margin:6px 0 0;">'
                 f"Showing {frame.height:,} of {total_rows:,} rows{covered}.</p>")
-    return (f'<table cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse"{attrs}>'
-            f'<tr>{"".join(head)}</tr>{"".join(body)}</table>{note}')
+    return f'{_table_tag(table)}<tr>{"".join(head)}</tr>{"".join(body)}</table>{note}'
 
 
 def _totals_rows(totals: list, layers: list, columns: list[dict], border, drawn) -> list[str]:
@@ -452,12 +461,15 @@ def _body_rows(frame: pl.DataFrame, columns: list[dict], layers: dict, marks: di
 
 
 def _styled_cell(tag: str, text: str, layers: list[dict], style: str, column: dict) -> str:
-    """A cell: `style` its style attribute (_style of `layers`), the text as its merged layers show it."""
+    """A cell: `style` its style attribute (_style of `layers`), the text as its merged layers show it. One kept on one
+    line says so in nowrap, which classic Outlook reads (not white-space); its spaces alone would let a narrow column
+    break it at a hyphen."""
     look = {}
     for layer in layers:
         look.update(layer)
     width = f' width="{column["width"]}"' if "width" in column else ""
-    return f'<{tag} style="{style}"{width}>{_content(text, look)}</{tag}>'
+    nowrap = ' nowrap="nowrap"' if look.get("wrap") == "one_line" else ""
+    return f'<{tag} style="{style}"{width}{nowrap}>{_content(text, look)}</{tag}>'
 
 
 def email_document(body: str) -> str:

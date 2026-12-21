@@ -1471,16 +1471,28 @@ written `#rrggbb`):
   (0 to 20 px) and line height (8 to 100 px).
 - **Alignment**: left, centre or right (numbers go right unless you change it); top, middle
   (the default) or bottom.
+- **Colours**: each colour button lists colours by name, each name the colour you see: Red,
+  Orange, Yellow, Green, Blue, Purple, Black, Grey and White; the soft fills Light red, Light
+  amber and Light green, with the dark text colour that goes with each; Taskloom's own table
+  colours; and **Other colour…** for any other. The flow file keeps the colour as `#rrggbb`.
 - **Padding** (0 to 50 px): top and bottom for the whole table, the header row and the body;
-  left and right also per column.
+  left and right also per column. Table settings has one number for every side; when the sides
+  differ (after an import, say) it reads `mixed`, with each side's value beside it, and a number
+  typed there sets all four.
 - **Borders**: a pattern (grid, lines between rows, outside only, or none), then width (0 to
   8 px), colour and style (solid, dashed, dotted or double) for each side.
+- **Space between cells** (`cell_space`, 0 to 20 px, whole table): 0 (the default) is a grid
+  whose cells share their lines. With more, the cells stand that far apart: with the pattern
+  grid each cell has its own border; with lines between rows, a line under each row that breaks
+  where the cells are apart; with outside only, one unbroken line around the table; with none,
+  no lines. In the flow file: `table: {cell_space: 4}`.
 - **Sizes**: a column's width (1 to 2000 px); the table's width (fit the text, or full
   width) and its position (left or centre).
 - **Stripes**: the fill of the 2nd, 4th, 6th... rows, or none.
 - **Wrap**, per column: Wrap text (the default; a line break in a value starts a new line) or
-  Keep on one line (spaces and line breaks become non-breaking spaces; a hyphen stays as
-  typed, so a reader copies the same text, and the line can still break there).
+  Keep on one line, its header too: a column whose width is less than its text grows to fit it
+  (spaces and line breaks become non-breaking spaces; a hyphen stays as typed, so a reader
+  copies the same text, and the line does not break there).
 
 Where two settings meet, the narrower one wins, in this order (weakest first): the whole
 table, the header row or the body, the stripes, a column, a rule. On a header cell the header
@@ -1499,7 +1511,10 @@ several tables asks **Which table?**, showing each by its header texts; a table 
 out the page around another one is not offered. The import sets the whole table, the header
 row, the body and the stripes, each as most of their cells in the table's first rows have it,
 and replaces what you or an earlier import set there; the columns, their order, the rules, Only
-the first N rows and the empty table's text stay as they are. Properties then says
+the first N rows and the empty table's text stay as they are. The space between the cells is
+taken as a browser draws it, from `border-spacing`, else from `cellspacing`: none when the
+borders are collapsed, and 2 px when an `.html` page or an email says nothing about it (in a
+`.css` that says nothing: none). Properties then says
 `Imported the look of report.html` and, under **Not taken:**, lists each thing left out with
 why:
 
@@ -1516,6 +1531,9 @@ why:
   taken (`Calibri, Arial` gives Arial), else Arial stays;
 - a value a setting does not take (a 12 px border, a 100 px font, 80 px padding), and a border
   around the table alone (its cells' borders are taken);
+- of the space between cells: what is past 20 px (20 is taken), a space down other than the one
+  across (the one across is taken), and the doubled line of cells that touch and have a border
+  each (cells here share one line);
 - a stylesheet or picture on the web (`https://`, `//`, `http://`, an `@import` of one), which
   is never fetched, and a file outside the picked file's folder, which is never read.
 
@@ -1526,7 +1544,8 @@ notes.eml: it has no HTML body, so no table to take a look from.`
 **Columns.** The **Columns** list has a row per column of the table: **Show** (untick it to
 hide the column; at least one stays shown), **Column** (its name in the data) and **Header
 text** (what its header shows; the name in the data stays the same, and settings and rules
-go on using it). ▲ and ▼ move the selected column; **More…** opens its look and its format.
+go on using it). ▲ and ▼ move the selected column; **More…** opens its look and its format
+right under the list.
 Columns are matched by name: a setting or a rule naming a column the table does not have
 fails the run, naming the setting or rule and the column. Properties keeps that setting and
 marks it "not in this table".
@@ -1599,11 +1618,12 @@ changes; drag a rule by its ⋮⋮ in the list to put them in order.
 **Colour scales.** On a number column, **When it is:** also offers **Colour scale**
 (`kind: colour_scale`): in place of a condition and a style, the rule fills each cell of its
 one column with a colour blended by the cell's number, as Excel's colour scales do.
-**Colours:** 2 or 3, at first Excel's red, yellow and green (`#f8696b`, `#ffeb84`, `#63be7b`);
+**Colours:** 2 or 3, at first Excel's Soft red, Soft yellow and Soft green (`#f8696b`,
+`#ffeb84`, `#63be7b`);
 **Lowest:**, **Middle:** (with 3 colours) and **Highest:** are each the lowest value, the
 median or the highest value of the column, or a number you type (`low`, `mid`, `high`).
-**Reads:** says `Success %: colour scale, red → yellow → green`, and the list shows the points
-it took, e.g. `fill blended: lowest 12, median 512, highest 2,315`. In the flow file:
+**Reads:** says `Success %: colour scale, Soft red → Soft yellow → Soft green`, and the list
+shows the points it took, e.g. `fill blended: lowest 12, median 512, highest 2,315`. In the flow file:
 `{columns: [success_pct], kind: colour_scale, colours: ["#f8696b", "#63be7b"], low: 0, high: 100}`.
 
 - A cell at or below the lowest gets the lowest colour, at or above the highest the highest,
@@ -1693,9 +1713,9 @@ included) and red below 80, with padding 15 px, font 15 px and 1 px black border
 Properties: in Table settings, Font 15, Padding 15, Borders 1 and Border colour black; in
 Columns, Header text `Success %` for `success_pct`, then its More…: Format Number, Decimals 2
 and the thousands separator unticked; in Rules, Add rule… three times: Above 95 with Fill
-green (`Success % above 95.00`), Between 80 and 95 with both ends included and Fill amber
-(`Success % from 80.00 up to and including 95.00`), and Below 80 with Fill red
-(`Success % below 80.00`). So 99.2 is green; 95, 80 and 79.9999 (shown as 80.00) are amber;
+Light green (`Success % above 95.00`), Between 80 and 95 with both ends included and Fill
+Light amber (`Success % from 80.00 up to and including 95.00`), and Below 80 with Fill Light
+red (`Success % below 80.00`). So 99.2 is green; 95, 80 and 79.9999 (shown as 80.00) are amber;
 72.5 is red; an empty cell has no colour. The flow file then holds:
 
 ```yaml
@@ -1753,7 +1773,8 @@ blocks:
       table: {font: Georgia, size: 14, color: "#1f2933", fill: "#ffffff", letter_spacing: 0.5,
               line_height: 20, align: left, valign: middle, padding_top: 8, padding_bottom: 8,
               padding_left: 12, padding_right: 12, borders: grid,
-              border: {width: 1, style: solid, color: "#9aa5b1"}, width: full, position: center}
+              border: {width: 1, style: solid, color: "#9aa5b1"}, cell_space: 4, width: full,
+              position: center}
       header: {font: Segoe UI, size: 13, fill: "#2c5d8f", color: "#ffffff", bold: true, case: upper,
                letter_spacing: 1, border_bottom: {width: 3, style: double, color: "#1f2933"}}
       body: {valign: top, border_left: {width: 2, style: dashed, color: "#c00000"}}
