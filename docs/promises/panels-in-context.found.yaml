@@ -20,19 +20,19 @@ found:
     guarded_by: tests/test_log_in_context.py::test_a_renamed_block_keeps_its_earlier_lines
   - what: "Data preview went on showing the output of a block of another flow, or of the block selected before, when you went to another tab or selected nothing. Never thought of, not a regression: so since the first editor (a07687f, v0.5.0)."
     found_by: the maintainer
-    fixed_in: FIXED
+    fixed_in: 42e87aa
     guarded_by: tests/test_panels_in_context.py::test_the_preview_empties_when_its_block_is_no_longer_the_one_selected
   - what: "Run history listed the flow's runs whichever block was selected, with the run's status and time. Never thought of, not a regression: so since the first editor (a07687f, v0.5.0)."
     found_by: the maintainer
-    fixed_in: FIXED
+    fixed_in: 42e87aa
     guarded_by: tests/test_panels_in_context.py::test_run_history_lists_the_selected_blocks_runs_with_its_own_status_time_tries_and_error
   - what: "A new block came with the output, the status and the runs of a deleted block that had had its name, as results were kept by the name. Never thought of, not a regression: so since the first editor (a07687f, v0.5.0)."
     found_by: the maintainer
-    fixed_in: FIXED
+    fixed_in: 42e87aa
     guarded_by: tests/test_new_blocks.py::test_a_new_block_of_every_type_shows_nothing_of_an_earlier_block_of_its_name
   - what: "After a block was renamed, a later block could not be run again with the same inputs: what the renamed one had given was looked for under its new name."
     found_by: the main session
-    fixed_in: FIXED
+    fixed_in: 42e87aa
     guarded_by: tests/test_new_blocks.py::test_after_an_earlier_block_is_renamed_a_later_one_runs_again_with_its_inputs
 lighter:
   - "A block copied by hand in the flow file, deleted, and copied by hand once more under the same name before a save in the editor: it shows the first copy's results."
