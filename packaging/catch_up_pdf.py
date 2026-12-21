@@ -121,7 +121,7 @@ def first_pages(out: Path, releases: list, before: int) -> int:
 
 def aim(page, to):
     """Each link on the page to a place in its PDF goes where `to` says, given the name of that place."""
-    for link in page.get("/Annots", []):
+    for link in page["/Annots"]:  # (Qt writes it on every page, also when it has no link)
         if "/Dest" in link.get_object():
             link.get_object()[NameObject("/Dest")] = to(link.get_object()["/Dest"])
 
