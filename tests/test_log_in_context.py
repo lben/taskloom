@@ -19,6 +19,7 @@ import yaml
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QPointF, QRectF, QSizeF, Qt, QTimer  # noqa: E402
+from PySide6.QtGui import QContextMenuEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QAbstractButton, QApplication  # noqa: E402
 
@@ -131,8 +132,8 @@ def choose_in_the_log(win, qtbot, words: str) -> str:
     timer.timeout.connect(act)
     timer.start()
     view = win.log.text.viewport()
-    # Through the window, as the mouse does (it is the window that turns a right-click into the menu).
-    QTest.mouseClick(win.windowHandle(), Qt.RightButton, Qt.NoModifier, view.mapTo(win, view.rect().center()))
+    at = view.rect().center()
+    QApplication.sendEvent(view, QContextMenuEvent(QContextMenuEvent.Mouse, at, view.mapToGlobal(at)))
     qtbot.waitUntil(lambda: bool(seen), timeout=10_000)
     timer.stop()
     assert words in seen, f"the Log's menu has no {words!r}: {seen}"
@@ -262,7 +263,12 @@ def test_every_type_of_block_has_its_warning_and_its_lines_of_a_run_under_it_onl
     whole, wrong = all_blocks(win), {}
     for block, says in off.items():
         found = under(win, qtbot, tab, block)
-        if len(found) != 1 or says not in found[0].message:
+        about = [line for line in found if says in line.message]
+        # (a Splitter or Merger with no lines is told so too)
+        no_lines = [line for line in found if line.message.startswith((f"{block}: a Splitter with 0 lines",
+                                                                       f"{block}: a Merger with 0 connections"))]
+        if len(about) != 1 or len(found) != 1 + len(no_lines) or bool(no_lines) != (
+                block in ("splitter_off", "merger_off")):
             wrong[block] = f"{len(found)} lines, not the one that says {says!r}"
     if found := under(win, qtbot, tab, "start"):
         wrong["start"] = f"{len(found)} lines, and it says nothing: {found[:2]}"
