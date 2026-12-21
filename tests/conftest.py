@@ -289,6 +289,20 @@ def win(qtbot, tmp_path, monkeypatch):
         tab.doc.dirty = False
 
 
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_teardown(item):
+    """The windows a test closed are gone before the next test. pytest-qt only marks them to be deleted, which Qt does
+    in an event loop, not in processEvents, all that many tests use. Left over, each still sees every event, so tests
+    get slower and slower, and the first one to wait deletes them all inside its wait, which may then give up before
+    the editor has read anything of its run (92 windows took 22 s of it on a Mac)."""
+    try:
+        return (yield)
+    finally:
+        core = sys.modules.get("PySide6.QtCore")
+        if core is not None and core.QCoreApplication.instance() is not None:
+            core.QCoreApplication.sendPostedEvents(None, core.QEvent.Type.DeferredDelete)
+
+
 # --- the proof's ledger: with TASKLOOM_LEDGER=<file>, which agreed row (invariant) or charter rule each test checks,
 # and how it ended, are written to that file (packaging/ledger.py builds the ledger from it) -------------------------
 
