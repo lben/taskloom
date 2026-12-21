@@ -229,15 +229,19 @@ def test_run_history_keeps_the_run_you_selected_as_new_runs_come_in(proof, env, 
     click_block(win, "every_minute")
     box = keep_box(win)
     p.shot(win, "① every_minute keeps only its last run (The last N, Runs 1): when a new run of it ends, the one "
-                f"before it goes. ② In Run history, under the canvas, run {scheduled} is still highlighted.",
-           highlight=[box, rows(win, [1])], badges=True, zoom=[box])
+                "before it goes.", highlight=[box], badges=True, zoom=[box])
     p.check("① every_minute keeps the last 1 run",
             (keep_list(win).currentText(), box.findChild(QSpinBox).value()) == ("The last N", 1))
+
+    p.step("Click an empty spot of the canvas: with no block selected, Run history lists every run of the flow.")
+    click_canvas(tab)
+    p.shot(win, f"② In Run history, under the canvas, run {scheduled} is still highlighted.",
+           highlight=[rows(win, [1])], badges=[2], zoom=rows(win, range(4)))
     p.check(f"② Run {scheduled}, every_minute's, is still the one run selected in Run history",
             highlighted(win) == [scheduled])
 
     p.step("Right-click every_minute and choose “Run the flow now, as if its time had come”. When its run has ended, "
-           "click the Run history tab again.")
+           "click an empty spot of the canvas, then the Run history tab again.")
 
     def run_the_schedule_line(menu):
         p.shot(menu, "The menu of every_minute, with the item to choose.", over=win,
@@ -246,6 +250,7 @@ def test_run_history_keeps_the_run_you_selected_as_new_runs_come_in(proof, env, 
 
     p.while_open(lambda: right_click(tab, "every_minute"), run_the_schedule_line)
     last = str(wait_runs(qtbot, tab, 2))
+    click_canvas(tab)
     click_tab(win.bottom_tabs, win.history_panel)
     gone = eventually(qtbot, lambda: listed(win) == recorded(win, flow) and listed(win)[0][0] == last
                       and scheduled not in [run for run, _, _ in listed(win)], timeout=10_000)

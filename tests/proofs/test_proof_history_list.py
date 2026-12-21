@@ -12,6 +12,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QFileDialog, QToolBar
 
 from proofs.test_proof_retention_per_start import all_shown, drag_up
+from proofs.test_proof_run_output import click as click_canvas  # noqa: E402
 from proofs.test_proof_scheduler_misfire import service_button
 from proofs.test_proof_scheduler_start import click_block, click_tab, countdown, file_menu, reaches_zero
 from tests.test_lines import click_row, shown, wait_runs
@@ -284,11 +285,13 @@ def test_run_history_lists_every_run_scheduled_ones_too_as_they_come(proof, env,
                 and all(shown(tab, SCHEDULE_LINE)[b] == (None, None) for b in SCHEDULE_LINE))
 
         p.step("Select check_files, type 30 in its Seconds and save the flow (File > Save): your next run will "
-               "take 30 seconds. When the countdown under every_minute is down to about 15 seconds, press ▶ Run "
+               "take 30 seconds. Click an empty spot of the canvas: with no block selected, Run history lists every "
+               "run of the flow. When the countdown under every_minute is down to about 15 seconds, press ▶ Run "
                "now, then click the Run history tab.")
         click_block(tab, "check_files")
         type_in(field(win, "Seconds"), "30")
         file_menu(win, "Save")
+        click_canvas(tab)
         qtbot.waitUntil(lambda: seconds_left(tab) <= 15, timeout=70_000)
         left = countdown(tab, "every_minute")
         run_now(win)
