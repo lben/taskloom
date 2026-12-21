@@ -18,7 +18,7 @@ import yaml
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import Qt, QTimer  # noqa: E402
+from PySide6.QtCore import QPointF, QRectF, QSizeF, Qt, QTimer  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QAbstractButton, QApplication  # noqa: E402
 
@@ -33,7 +33,7 @@ from tests.test_load_state import keep_last, load_state  # noqa: E402
 from tests.test_paths_editor_editing import field, menu, type_in  # noqa: E402
 from tests.test_paths_editor_running import (MANUAL, eventually, gated, printing, run_elsewhere,  # noqa: E402
                                              write_blocks)
-from tests.test_rerun_carries_on import RUN_ONLY, full_run, load_orders_alone, orders_flow  # noqa: E402
+from tests.test_rerun_carries_on import RUN_ONLY, full_run, load_orders_alone, orders_flow, plain  # noqa: E402
 from tests.test_rerun_refusal_seen import right_click_and_choose, select  # noqa: E402
 
 LATEST, EARLIER = "Latest run", "Earlier runs too"  # the switch
@@ -91,8 +91,14 @@ def press(win, text: str):
 
 
 def under(win, qtbot, tab, block: str) -> list[Line]:
-    """Click `block` on the canvas: the lines the Log shows."""
-    select(win, qtbot, tab, block)
+    """Click the name of `block` on the canvas (the middle of a Loop is the place of the blocks inside it): the lines
+    the Log shows."""
+    qtbot.waitExposed(win)
+    name = QRectF(tab.scene.nodes[block].sceneBoundingRect().topLeft() + QPointF(50, 14), QSizeF(30, 8))
+    tab.view.ensureVisible(name)
+    QTest.mouseClick(tab.view.viewport(), Qt.LeftButton, Qt.NoModifier, tab.view.mapFromScene(name.center()))
+    QApplication.processEvents()
+    assert plain(win.log.showing.text()) == f"Showing {block}"
     return log_lines(win)
 
 
@@ -203,7 +209,7 @@ LEFT_OUT = {
     "servers.api_session": "a Session is a box around blocks: it does not run and no problem is ever found in it",
 }
 TAKES_A_TEXT = ("reports.table_stylizer",)  # (which it refuses)
-PLACES = [{"x": 260 * (n % 9), "y": 170 * (n // 9)} for n in range(90)]  # side by side: none covers another
+PLACES = [{"x": 560 * (n % 9), "y": 320 * (n // 9)} for n in range(90)]  # side by side, a Loop too
 
 
 def every_type(folder: Path) -> tuple[Path, dict, dict]:
