@@ -1,0 +1,23 @@
+# The bugs the panels that show where you are had, each fixed and guarded by a test since (the proof PDF counts and
+# lists them before the details; tests/test_promises_found.py checks each test exists), and where it is checked more
+# lightly.
+found:
+  - what: "With a block selected, the Log still showed the warnings about other blocks, and every run's first and last lines. A regression since v0.21.0 (d6d6a16), which marked them to show whichever block was selected; before, a selected block hid them."
+    found_by: the maintainer
+    fixed_in: FIXED
+    guarded_by: tests/test_log_in_context.py::test_a_selected_blocks_log_shows_only_its_lines_before_during_and_after_a_run
+  - what: "A line of the Log showed the time without the date, so a run of last week looked like one of today. Never thought of, not a regression: no line ever had it."
+    found_by: the maintainer
+    fixed_in: FIXED
+    guarded_by: tests/test_log_in_context.py::test_each_line_of_a_run_that_passed_midnight_shows_its_own_date
+  - what: "Each warning came twice into the Log when you pressed Run now: once from the check before the run, once from the run itself."
+    found_by: the main session
+    fixed_in: FIXED
+    guarded_by: tests/test_log_in_context.py::test_each_run_says_a_warning_once_and_so_do_two_runs_side_by_side
+  - what: "After a block was renamed, its earlier lines showed under All blocks only."
+    found_by: the main session
+    fixed_in: FIXED
+    guarded_by: tests/test_log_in_context.py::test_a_renamed_block_keeps_its_earlier_lines
+lighter:
+  - "A block renamed, the flow then closed and opened again: its earlier lines are under All blocks only until blocks have an id (NB-3)."
+  - "How long the window takes to answer while earlier lines are read is measured by hand (10,000 to 60,000 lines), not by a test."

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import datetime as dt
 import re
 from pathlib import Path
 
@@ -70,6 +71,7 @@ class FlowDocument(QObject):
         self.path = path
         self.dirty = False
         self.renamed: dict[str, str] = {}  # old block name -> new, until the canvas has followed it
+        self._renames: list[tuple[str, str, str]] = []  # (when, old name, new name) of each, also by Undo and Redo
         # The blocks folder's block types (registry.discover), once a tab shows the flow: then `registry` holds them and
         # the flow's own Local blocks, and connecting, removing, renaming and pasting also keep the names a block gives
         # what is connected into it (fields.SourceNames) in step, in the same step.
@@ -154,13 +156,28 @@ class FlowDocument(QObject):
         if self._undo:
             self._redo.append(self.data)
             self.data = self._undo.pop()
+            self._note_renames(self._redo[-1]["blocks"])
             self._done()
 
     def redo(self):
         if self._redo:
             self._undo.append(self.data)
             self.data = self._redo.pop()
+            self._note_renames(self._undo[-1]["blocks"])
             self._done()
+
+    def _note_renames(self, before: dict):
+        """After a step that may have renamed a block (another name in the same place): when, for name_now."""
+        now = dt.datetime.now().isoformat()
+        self._renames += [(now, old, new) for old, new in _port_changes(list(before), list(self.blocks))[0].items()]
+
+    def name_now(self, block: str, when: str) -> str:
+        """The name today of the block that was called `block` at the moment `when` (since the flow was opened). A name
+        no block has any more is also followed later: a run still going, or of the flow as it was saved, says it."""
+        for renamed, old, new in self._renames:
+            if block == old and (when <= renamed or old not in self.blocks):
+                block = new
+        return block
 
     # --- reading -----------------------------------------------------------------
 
@@ -503,6 +520,7 @@ class FlowDocument(QObject):
         moved = {f"{old}.{port}": f"{new}.{port}" for src, port, _, _ in self.edges() if src == old}
         self.renamed[old] = new  # (the canvas keeps it selected under its new name)
         self.data["blocks"] = {(new if k == old else k): v for k, v in self.blocks.items()}
+        self._note_renames(self._undo[-1]["blocks"])
         for spec in self.blocks.values():  # (a Loop: the blocks inside it are inside it under its new name)
             if spec.get("inside") == old:
                 spec["inside"] = new

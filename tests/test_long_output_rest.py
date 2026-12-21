@@ -522,7 +522,8 @@ def open_from_history(win, qtbot, run_id: int):
 def test_past_50_million_characters_the_oldest_runs_messages_leave_the_log_the_newest_is_whole_and_run_history_has_them_all(
         win, qtbot, tmp_path):
     """Three runs; in each, note_batch logs "batch N received" and load_orders logs four pages of about 5 million
-    characters: about 20 million a run, 60 million in all. The last two runs together are 40 million."""
+    characters: about 20 million a run, 60 million in all. The last two runs together are 40 million. The Log is on
+    Earlier runs too (docs/promises/panels-in-context.yaml, LG-4) from before the first run on."""
     page = made_by(orders_code(PAGE_LINES, PAGE), "page")
     assert 5_000_000 < len(page(1, 1)) < 5_100_000
     started = time.perf_counter()
@@ -530,15 +531,17 @@ def test_past_50_million_characters_the_oldest_runs_messages_leave_the_log_the_n
         "note_batch": python("log('batch ' + open('batch.txt').read().strip() + ' received')", (), ()),
     }, ["manual.start -> note_batch.after", "note_batch.done -> load_orders.after"]))
     qtbot.waitExposed(win)
-    # note_batch is selected while the runs go: the Log shows each run's first and last lines and note_batch's (and
-    # has none of the 60 million characters to write).
+    # note_batch is selected while the runs go: the Log shows its lines (and has none of the 60 million characters to
+    # write).
     select(tab, "note_batch")
+    win.log.earlier.click()  # Earlier runs too
     runs = []
     for batch in (1, 2, 3):
         (tmp_path / "batch.txt").write_text(str(batch))
         runs.append(run(win, qtbot, tab))
         print(f"NC-10 measured: batch {batch} (run #{runs[-1]}) had run after {time.perf_counter() - started:.1f} s")
 
+    qtbot.wait(1_000)  # (all it adds is there)
     noted = [line.split(" INFO ")[-1] for line in log_lines(win) if line.endswith(" received")]
     assert noted == ["batch 2 received", "batch 3 received"], f"with note_batch selected the Log has: {noted}"
 
@@ -586,9 +589,9 @@ def in_words(orders: list[int]) -> str:
 @pytest.mark.invariant("NC-10")
 def test_a_run_of_20050_messages_is_whole_in_the_log_when_it_ends_and_from_run_history_its_oldest_leave_when_the_next_run_starts(
         win, qtbot, tmp_path):
-    """The 20,000 messages are a limit on earlier runs' messages, applied when a new run starts: the run that has
-    just ended is whole in the Log, and so is a run opened from Run history. No block is selected: the Log shows
-    every block's messages."""
+    """The 20,000 messages are a limit on earlier runs' messages, which Earlier runs too shows: the run that has just
+    ended is whole in the Log, and so is a run opened from Run history. The older ones of the earlier runs come as you
+    scroll up to the first. No block is selected: the Log shows every block's messages."""
     every = list(range(1, MESSAGES + 1))
     started = time.perf_counter()
     tab = win.open_flow(orders_flow(tmp_path, PACK_ORDERS))
@@ -601,7 +604,13 @@ def test_a_run_of_20050_messages_is_whole_in_the_log_when_it_ends_and_from_run_h
 
     (tmp_path / "batch.txt").write_text("2 3")  # the next run: 3 messages
     run(win, qtbot, tab)
+    win.log.earlier.click()  # Earlier runs too
+    qtbot.waitUntil(lambda: len(packed(win, 1)) >= 19_990, timeout=60_000)
+    qtbot.wait(1_000)
     earlier, newest = packed(win, 1), packed(win, 2)
+    win.log.text.verticalScrollBar().setValue(0)  # you scroll up to the first line
+    qtbot.waitUntil(lambda: len(packed(win, 1)) > len(earlier), timeout=60_000)
+    scrolled_up = packed(win, 1)
 
     open_from_history(win, qtbot, long_run)
     last = f"batch 1 order {MESSAGES:05d} packed"
@@ -609,11 +618,12 @@ def test_a_run_of_20050_messages_is_whole_in_the_log_when_it_ends_and_from_run_h
     from_history = packed(win, 1)
     print(f"NC-10 measured: the whole test took {time.perf_counter() - started:.1f} s")
 
-    # As before: once the next run has started, the earlier run's oldest messages have left and its latest are there
-    # (20,000 with the few other lines of the two runs: started, finished, inspect_orders' own).
+    # Of the earlier run its latest messages are there (20,000 with its few other lines: started, finished,
+    # inspect_orders' own), and its oldest once you scroll up.
     assert newest == [1, 2, 3], f"the next run's messages in the Log: {newest}"
     assert earlier == every[-len(earlier):] and 19_990 <= len(earlier) <= 20_000, \
         f"after the next run the Log has, of run #{long_run}: {in_words(earlier)}"
+    assert scrolled_up == every, f"scrolled up, the Log has, of run #{long_run}: {in_words(scrolled_up)}"
     assert when_it_ended == every and from_history == every, (
         f"run #{long_run} logged {MESSAGES:,} messages, order 1 to order {MESSAGES}. When it ended the Log had "
         f"{in_words(when_it_ended)}; opened from Run history the Log had {in_words(from_history)}")

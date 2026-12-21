@@ -141,8 +141,8 @@ kinds:
       - taskloom.editor.window.xǁMainWindowǁ_show_bar__mutmut_32
   - kind: A stand-in for None or False where only identity or truth is asked
     why: >-
-      tab.shown_run is only compared by identity with a run's process (run is tab.shown_run, in _on_output,
-      _on_event and _on_finished, whose run is always a RunProcess): "" is no run's process, as None is not.
+      tab.shown_run is only compared by identity with a run's process (run is tab.shown_run, in _on_event and
+      _on_finished, whose run is always a RunProcess): "" is no run's process, as None is not.
       tab.following_latest is only read for its truth (start_run, inputs_run, _load_last_run): None is false as False
       is.
     mutants:

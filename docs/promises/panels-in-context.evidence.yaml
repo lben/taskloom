@@ -1,0 +1,56 @@
+# How each agreed row of docs/promises/panels-in-context.yaml is kept, and why a row is not green (read by
+# packaging/ledger.py; the reviewer checks these words against the code). A change of the editor has no model to
+# check: its rows are amber, checked by tests only, and not_green says what the tests leave out.
+LG-1:
+  enforced: >-
+    LogPanel._shown (taskloom/editor/panels.py) shows a line under the selected block only if about
+    (taskloom/editor/log_lines.py) names that block: the one the line was said by, else, for a warning or an error,
+    those that blocks_about (taskloom/flow.py) finds in the problem's words. No line has a mark that shows it under
+    every block. A block's lines are found by the name it has today (FlowDocument.name_now follows its renames, Undo
+    and Redo). MainWindow._refuse writes why a block is not run again as a line of that block and selects it.
+  not_green: >-
+    One test walks every type of block in the registry, each with a line of a run and with a warning; the errors that
+    stop a run are tried in eight forms, the warnings about several blocks in one. A problem worded in a way
+    blocks_about does not know shows under All blocks only. A rename is followed while the flow is open; once it was
+    closed, the earlier lines are under All blocks only (NB-3).
+LG-2:
+  enforced: >-
+    A run's start and end lines (_started_line, _finished_line in log_lines.py) name no block, and about gives none
+    for them, nor for a problem that names no block; LogPanel._shown then shows them only when no block is selected.
+  not_green: >-
+    Tests read a run's first and last line and the warning about a calendar; the other problems about the whole flow
+    (its notify, its overlap, its parameters) are not tried one by one.
+LG-3:
+  enforced: >-
+    LogPanel._entry writes every line, whatever wrote it, and starts it with the date and the time of its own moment.
+  not_green: >-
+    Tests read every line of a run with prints, a table, warnings and an error, and a run that passed midnight; the
+    lines that a library prints by itself are not tried with their date in the same test.
+LG-4:
+  enforced: >-
+    MainWindow._keep_latest (taskloom/editor/window.py) leaves, as a run starts and ends, the lines of the runs going
+    now, or of the one that ended. _load_last_run asks History.ended_last which run ended last, when the flow opens
+    and every 2 seconds, and _take_latest reads its lines from Run history. With Earlier runs too, _show_log gives
+    the Log earlier_lines, which reads the other runs from Run history, a piece at a time; LogPanel._go_on writes them
+    above, by itself up to 20,000 lines, then as you scroll up. As a flow opens, _load_last_run counts its runs until
+    then as seen, so _show_results puts none of them on the canvas.
+  not_green: >-
+    Tests go back over 30 runs, and over 12,000 and 20,050 messages, with what you look at kept in its place; runs
+    whose messages do not fit in 50 million characters together stay in Run history only (NC-10). A run of elsewhere
+    is in the Log once it has ended (LG-6 is not built yet).
+LG-5:
+  enforced: >-
+    MainWindow._clear_log empties the flow's lines and remembers when; earlier_lines and run_lines then leave out
+    what was said until that moment. Nothing writes to the run history. The command's help is its tooltip
+    (_LogView.clear_log).
+  not_green: >-
+    Tests clear during a run, after it and with another flow open, and count the messages in the run history before
+    and after; a line said in the same thousandth of a second as the click is not tried.
+LG-7:
+  enforced: >-
+    A run says its warnings itself, so MainWindow._ready_to_run writes the warnings of its check only for Validate,
+    or beside the errors that stop the run; a line that is there is not read again from Run history (_load_last_run
+    asks whether the Log has the run already).
+  not_green: >-
+    Tests count each warning of one run, of two runs after one another and of two side by side, and of a run read
+    from Run history.

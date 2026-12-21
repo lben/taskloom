@@ -73,9 +73,8 @@ scope:
         - taskloom/editor/panels.py PreviewPanel.__init__
         - taskloom/editor/window.py MainWindow.__init__
         - taskloom/editor/window.py MainWindow.add_tab
-        - taskloom/editor/window.py MainWindow.start_run
         - taskloom/editor/window.py MainWindow._on_finished
-        - taskloom/editor/window.py MainWindow._show_log
+        - taskloom/editor/window.py MainWindow._open_log
         - taskloom/engine.py _Runner._succeeded
         - taskloom/engine.py _Runner._run_block
         - taskloom/editor/canvas.py FlowScene.show_result
@@ -104,23 +103,17 @@ not_tested:
     to _on_block_clicked): without it,
     test_a_click_on_the_block_that_is_already_selected_brings_data_preview_back_from_its_log_message_to_its_output
     fails.
-  taskloom/editor/window.py MainWindow.start_run: >-
-    The start of a run, in which this change touched one line (the earlier runs' latest 20,000 messages go through
-    _latest). With the 20,000 taken out,
-    test_a_run_of_20050_messages_is_whole_in_the_log_when_it_ends_and_from_run_history_its_oldest_leave_when_the_next_run_starts
-    fails. No test fails without _latest there: the 50 million characters already hold when a run starts, from the
-    end of the run before (_on_finished).
   taskloom/editor/window.py MainWindow._on_finished: >-
-    The end of a run, to which this change added five lines (the 50 million characters hold again, and the Log is
-    drawn again if messages left): without them,
+    The end of a run, to which this change added the lines by which the 50 million characters hold again, the Log
+    read again if messages left: without them,
     test_past_50_million_characters_the_oldest_runs_messages_leave_the_log_the_newest_is_whole_and_run_history_has_them_all
     fails.
-  taskloom/editor/window.py MainWindow._show_log: >-
-    A past run's messages put in the Log, in which this change touched one line. With the 20,000 counted over the
-    opened run too,
+  taskloom/editor/window.py MainWindow._open_log: >-
+    A past run's messages put in the Log on their own (_show_log until stage 8c), in which this change touched one
+    line. With the 20,000 counted over the opened run,
     test_a_run_of_20050_messages_is_whole_in_the_log_when_it_ends_and_from_run_history_its_oldest_leave_when_the_next_run_starts
-    fails. No test fails without _latest there yet: it needs one run of over 50 million characters opened from
-    Run history, or runs the scheduler made while the flow is open.
+    fails. No test fails without _latest there yet: it needs one run of over 50 million characters opened from Run
+    history.
   taskloom/engine.py _Runner._succeeded: >-
     The end of a Loop or a Merger, in which this change touched three lines (each output's whole text is made once,
     and its length goes into the finished line). No test fails yet when that length is wrong: no test reads the

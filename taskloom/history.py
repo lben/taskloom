@@ -225,6 +225,12 @@ class History:
         run = self.run(run_id)
         return run_label(run_id, run["started"] if run else None)
 
+    def ended_last(self, flow_path: str) -> int | None:
+        """The run of the flow file that ended last (not always the one that began last)."""
+        row = self._exec("SELECT id FROM runs WHERE flow_path=? AND status != 'running' "
+                         "ORDER BY finished DESC, id DESC LIMIT 1", (flow_path,)).fetchone()
+        return row[0] if row else None
+
     def run(self, run_id: int) -> dict | None:
         row = self._exec(f"SELECT {', '.join(RUN_COLUMNS)} FROM runs WHERE id=?", (run_id,)).fetchone()
         return dict(zip(RUN_COLUMNS, row)) if row else None

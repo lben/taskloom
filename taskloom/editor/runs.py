@@ -31,6 +31,7 @@ class RunProcess(QObject):
         super().__init__(parent)
         self.flow_path, self.overrides, self.home = flow_path, overrides, home
         self.extra_args = list(extra_args)
+        self.began = dt.datetime.now().isoformat()
         self.run_id: int | None = None
         self.status: str | None = None
         self.asking: dict = {}  # ask_id -> the box of its question, while it waits for your answer
@@ -59,6 +60,11 @@ class RunProcess(QObject):
     @property
     def running(self) -> bool:
         return self.proc.state() != QProcess.NotRunning
+
+    @property
+    def again(self) -> str | None:
+        """The block it runs again, alone or with what follows it; None: a run of the flow."""
+        return self.extra_args[1] if self.extra_args[:1] in (["--only"], ["--from"]) else None
 
     def _send(self, message: dict):
         if self.running:

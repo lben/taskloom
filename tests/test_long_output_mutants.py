@@ -172,7 +172,7 @@ def test_show_all_under_a_line_a_library_wrote_names_no_block_says_1_line_and_sh
     press_the_only_show_all(win)
 
     qtbot.waitUntil(lambda: win.bottom_tabs.currentWidget() is win.preview, timeout=5_000)
-    assert L.label(win) == f"Log message, {shown[:8]}: 1 line"
+    assert L.label(win) == f"Log message, {shown[11:19]}: 1 line"  # (its time, after its date)
     qtbot.waitUntil(lambda: L.box(win).replace("\n", "") == line, timeout=10_000)
     assert [len(part) for part in L.box(win).split("\n")] == [2000] * 12 + [1000]
 
@@ -292,7 +292,8 @@ def test_a_click_on_the_selected_block_whose_result_is_old_brings_its_output_bac
     assert alone.status == "success", alone.log
     R.click_on_canvas(tab, "inspect_orders")
     assert R.label(win) == "inspect_orders.value (old):", R.label(win)
-    R.press_show_all(win)  # its long message, from the first run
+    win.log.earlier.click()  # Earlier runs too: its long message is from the first run
+    R.press_show_all(win)
     qtbot.waitUntil(lambda: R.label(win).startswith("Log message of inspect_orders, "), timeout=10_000)
 
     R.click_on_canvas(tab, "inspect_orders")  # the block that is selected already

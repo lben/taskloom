@@ -1,0 +1,22 @@
+# The design decisions of the panels that show where you are, one line each (read by packaging/proof_pdf.py): what was
+# chosen, and when to look at it again.
+- chosen: "What a line is about is read from the line itself: the block that said it, else, for a warning or an error, the blocks its problem names (flow.py's blocks_about knows the few ways a problem of a flow names them, e.g. edge a.output -> b.input:). So a run, Validate and a refused re-run give the same line the same place, also when it is read from Run history, whose rows are as before."
+  revisit_if: a problem is worded another way than those, so that it shows under All blocks only (the test over every type of block fails), or blocks get problems that are not text.
+- chosen: A problem about several blocks (a connection's two ends, two blocks that feed each other) is under each of them, and once under All blocks; a block it names only as a reason is not one of them.
+  revisit_if: people take the line under the second block for a second problem.
+- chosen: Why a block is not run again is a line of that block, and the editor then selects the block, so that the line is on screen whichever block's lines the Log showed (decided 2026-12-20).
+  revisit_if: people lose the block they had selected and miss it more than they need the reason.
+- chosen: A run says its own warnings, so the editor's check before it writes none of its own; Validate, and a check that stops a run, write theirs, as no run does.
+  revisit_if: a run no longer checks the flow by itself.
+- chosen: The Log's lines are made in one place (editor/log_lines.py), from a run's events as it goes and from Run history afterwards, so a run reads the same both ways.
+  revisit_if: Run history keeps less than what a run says as it goes, or more.
+- chosen: "Earlier runs too reads the earlier runs from Run history when you press it, whole runs of together 2,000 lines or more at a time, and writes 2,000 lines at a time above those shown, the window answering in between (10,000 lines: 0.13 s for the first, 0.09 s at most for each next, 0.5 s in all); by itself up to 20,000 lines, then as you scroll up to the first."
+  revisit_if: people search the Log for a line older than 20,000 lines, which the find bar does not see until they have scrolled up to it.
+- chosen: The 50 million characters of long output (NC-10) stay the limit of the whole Log, as each message is whole in memory; an earlier run is in the Log whole or, when it does not fit, not at all, and is opened from Run history.
+  revisit_if: flows whose runs write several MB each are usual, and people look for them with Earlier runs too.
+- chosen: Clear log remembers when you pressed it, for as long as the flow is open; nothing said until then comes back into the Log, with Earlier runs too neither. A run you open from Run history shows whole, as you asked for that run.
+  revisit_if: people clear the Log by mistake and want it back without opening the flow again.
+- chosen: A renamed block keeps its lines by the names the flow's document remembers since it was opened (its own renames, Undo and Redo), not in Run history.
+  revisit_if: blocks get an id of their own (NB-3), which then says it also after the flow was closed.
+- chosen: A flow opens with no run's marks on its canvas, whether you saw its last run or not, so the editor no longer remembers in editor.ini which runs you saw. Only a flow that had a run's state loaded when Taskloom closed opens with that state (LS-9), or, if its run was cleaned up, with the newest results.
+  revisit_if: people miss at a glance how the night's run went; its result is on the flow's tab, in Run history and in the Log.

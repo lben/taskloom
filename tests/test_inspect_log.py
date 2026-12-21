@@ -612,7 +612,8 @@ def test_a_tables_characters_are_in_the_logs_font_and_its_columns_line_up(tmp_pa
 def test_a_charts_picture_shows_under_its_path_line_in_the_log_and_with_its_block(win, qtbot, tmp_path):
     """Spec 13, 17 (the user's case): after Read file → Chart → Inspect in the editor, the Log has the line
     "YYYY-MM-DD HH:MM:SS [look] INFO <absolute path>" and under it, starting under "[look]", the chart (1280×720 px) at
-    640×360, drawn. Selecting another block hides it; selecting Inspect, or Show all, shows it again."""
+    640×360, drawn. Selecting another block hides it, and the run's start and end, which show under All blocks only
+    (docs/promises/panels-in-context.yaml, LG-2); selecting Inspect, or Show all, shows it again."""
     tab = run_in_editor(win, qtbot, chart_flow(tmp_path))
     edit = win.log.text
     [path] = [e["message"] for e in win.log.entries if e.get("block") == "look"]
@@ -631,13 +632,14 @@ def test_a_charts_picture_shows_under_its_path_line_in_the_log_and_with_its_bloc
 
     select(tab, "chart")
     assert images(edit) == [] and path not in plain(win)
-    assert re.search(r"run #\d+ · .* started", plain(win)), plain(win)  # the run's lines stay
+    assert not re.search(r"run #\d+ ", plain(win)), plain(win)
     select(tab, "look")
     assert [size_of(fmt) for _, fmt in images(edit)] == [(640, 360)]
     select(tab, "chart")
     win.log.clear_filter.click()  # Show all
     QApplication.processEvents()
     assert [size_of(fmt) for _, fmt in images(edit)] == [(640, 360)] and path in plain(win)
+    assert re.search(r"run #\d+ · .* started", plain(win)), plain(win)
 
 
 # (file name, its size, its size in the Log): scaled down, never up, to fit in 640 × 640, keeping proportions.

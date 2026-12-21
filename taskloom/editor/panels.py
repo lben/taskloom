@@ -52,6 +52,7 @@ from . import docs
 from .canvas import (BLOCK_ICONS, BLOCK_MIME, CATEGORY_COLORS, NOTE_SIZES, NOTE_STYLES, STATUS_COLORS, TEXT_ICON,
                      TEXT_ITEM, USER_COLOR, USER_ICON, block_ports, is_dark, paint_icon, set_typed_value,
                      takes_no_value, typed_text)
+from .log_lines import LINES_AHEAD, LINES_AT_ONCE, about
 from .stylizer import StylizerEditor
 from .zoom import mark
 
@@ -2223,7 +2224,7 @@ class FindBar(QWidget):
         row.addWidget(close)
         self.field.textChanged.connect(lambda: self._search())
         self._again = QTimer(self, singleShot=True, interval=0)  # (the lines a run printed at once: one search)
-        self._again.timeout.connect(lambda: self.isHidden() or self._search(go=False))
+        self._again.timeout.connect(self._search_again)
         self.hide()
         QShortcut(QKeySequence.Find, view, self.open).setContext(Qt.WidgetShortcut)  # only with the focus in the view
         view.installEventFilter(self)
@@ -2267,6 +2268,14 @@ class FindBar(QWidget):
         else:
             row, column = self.matches[self.at] if self.at >= 0 else (-1, -1)
             self._search(go=False, keep=(moved.get(row), column))
+
+    def moved_down(self, by: int):
+        """The Log wrote `by` characters of earlier runs above its text: the current match is still the same one."""
+        self.matches = [(start + by, end + by) for start, end in self.matches]
+
+    def _search_again(self):
+        if not self.isHidden():
+            self._search(go=False, keep=self.matches[self.at] if self.at >= 0 and not self.table else None)
 
     def step(self, by: int):
         """The next (1) or previous (-1) match, round from the last to the first and back."""
@@ -2313,7 +2322,7 @@ class FindBar(QWidget):
 
     def _search(self, go: bool = True, keep: tuple | None = None):
         """Find the field's text in the view. `go`: the current match is the first from where the search started, and
-        is shown; else it is `keep` (a table's cell) if that is a match, or keeps its number."""
+        is shown; else it is `keep` (a table's cell, a text's place) if that is a match, or keeps its number."""
         pattern, self.problem = find_pattern(self.field.text(), self.toggles)
         self.matches = self._find(pattern) if pattern else []
         if not self.matches:
@@ -2578,6 +2587,17 @@ class _LogView(QTextBrowser):
         self.document().setUndoRedoEnabled(False)
         self.setFont(MONO)
         mark(self, "log")
+        self.clear_log = QAction("Clear log", self,
+                                 toolTip="Empties the Log of this flow. Run history keeps every run.")
+
+    def contextMenuEvent(self, event):
+        at = event.pos() + QPoint(self.horizontalScrollBar().value(), self.verticalScrollBar().value())
+        menu = self.createStandardContextMenu(at)
+        menu.setAttribute(Qt.WA_DeleteOnClose)
+        menu.setToolTipsVisible(True)
+        menu.addSeparator()
+        menu.addAction(self.clear_log)
+        menu.exec(event.globalPos())
 
     def createMimeDataFromSelection(self):
         # Plain text only; a picture adds nothing (its path is the line above it). The object must come from Qt: the
@@ -2604,6 +2624,7 @@ def _first_lines(message: str) -> tuple[str, str]:
 
 class LogPanel(QWidget):
     filter_cleared = Signal()
+    runs_chosen = Signal(bool)  # Latest run was pressed (False), or Earlier runs too (True)
     show_all = Signal(object)  # "show all" was pressed under a long message's first lines: its entry
 
     def __init__(self, toggles: FindToggles | None = None):
@@ -2617,18 +2638,37 @@ class LogPanel(QWidget):
         bar.addWidget(self.showing)
         bar.addWidget(self.clear_filter)
         bar.addStretch()
+        self.latest = QToolButton(text="Latest run", checkable=True, checked=True,
+                                  toolTip="The runs going now, or else the one that ended last")
+        self.earlier = QToolButton(text="Earlier runs too", checkable=True,
+                                   toolTip="Above it, this flow's earlier runs, as far back as Run history keeps them")
+        switch = QHBoxLayout()  # (a switch of two places, side by side)
+        switch.setSpacing(0)
+        for button, earlier in ((self.latest, False), (self.earlier, True)):
+            button.clicked.connect(lambda _=False, earlier=earlier: self.runs_chosen.emit(earlier))
+            switch.addWidget(button)
+        bar.addLayout(switch)
         layout.addLayout(bar)
         self.text = _LogView()
+        self.text.setMinimumHeight(60)  # (four lines: the row above it does not keep the panel from being made low)
         layout.addWidget(self.text)
         self.find_bar = FindBar(self.text, toggles or FindToggles(self))  # (on its own, as in a proof: its own toggles)
         layout.addWidget(self.find_bar)
         self.entries, self.block = [], None
+        self.name_now = lambda block, when: block  # what a block that was called `block` then is called now
+        # The earlier runs' lines: what reads the next older ones, how many of `entries` (the first ones) they are, and
+        # how many of those, again the first, are still to be written.
+        self._older, self._above, self._unwritten = iter(()), 0, 0
+        self._more = QTimer(self, interval=0)
+        self._more.timeout.connect(self._go_on)
+        self._place = None  # where lines are written: above the text this cursor is at the start of; None: at the end
         self._long = {}  # a "show all" in the Log (its link's name) -> the entry whose message it shows whole
         self.text.anchorClicked.connect(self._pressed)
         # New lines keep the view at the bottom when it is there, and leave it where you scrolled up to.
         self._follow = True
         scroll = self.text.verticalScrollBar()
         scroll.valueChanged.connect(lambda value: setattr(self, "_follow", value >= scroll.maximum()))
+        scroll.valueChanged.connect(lambda value: value == scroll.minimum() and self._more.start())
         scroll.rangeChanged.connect(lambda _, maximum: self._follow and scroll.setValue(maximum))
         self.clear_filter.clicked.connect(lambda: (self.set_filter(None), self.filter_cleared.emit()))
         self.clear_filter.hide()
@@ -2641,10 +2681,12 @@ class LogPanel(QWidget):
         # following new lines, at the bottom).
         if event.type() == QEvent.PaletteChange:
             scroll, sideways, follow = self.text.verticalScrollBar(), self.text.horizontalScrollBar(), self._follow
-            value, across = scroll.value(), sideways.value()
+            value, across, unwritten = scroll.value(), sideways.value(), self._unwritten
             self._render()
             sideways.setValue(across)
             if not follow:
+                while self._unwritten > unwritten:  # (the same lines above it as before)
+                    self._write_above(unwritten)
                 scroll.setValue(value)
         elif event.type() == QEvent.FontChange:  # zoomed
             self._reindent()
@@ -2674,8 +2716,13 @@ class LogPanel(QWidget):
         if entry is not None:  # (any other link is a message's own: shown, never opened)
             self.show_all.emit(entry)
 
-    def set_entries(self, entries: list[dict]):
-        self.entries = entries
+    def set_entries(self, entries: list[dict], older=(), earlier: bool | None = False):
+        """`older`: the lines of earlier runs, shown above the entries, a piece at a time (see earlier_lines).
+        `earlier`: whether the switch is on Earlier runs too; None: on neither (a run opened from Run history)."""
+        self.entries, self._older = entries, iter(older)
+        self._above = 0
+        self.latest.setChecked(earlier is False)
+        self.earlier.setChecked(earlier is True)
         self._render()
 
     def append(self, entry: dict):
@@ -2684,8 +2731,7 @@ class LogPanel(QWidget):
             self._write([entry])
 
     def _shown(self, e: dict) -> bool:
-        # A run's start and end lines stay visible with a block filter: they split the runs apart.
-        return self.block is None or e.get("block") == self.block or e.get("header", False)
+        return self.block is None or any(self.name_now(block, e.get("ts", "")) == self.block for block in about(e))
 
     def set_filter(self, block_id):
         self.block = block_id
@@ -2698,7 +2744,10 @@ class LogPanel(QWidget):
         self.text.document().pictures.clear()
         self._long.clear()
         self._follow = True  # drawn again: it shows the last lines
-        self._write([e for e in self.entries if self._shown(e)])
+        self._write([e for e in self.entries[self._above:] if self._shown(e)])
+        self._unwritten = self._above
+        self._go_on()  # (the first piece at once)
+        self._more.start()
 
     def _write(self, entries: list[dict]):
         cursor = QTextCursor(self.text.document())
@@ -2707,11 +2756,51 @@ class LogPanel(QWidget):
             self._entry(cursor, e)
         cursor.endEditBlock()
 
+    def _go_on(self):
+        """The next lines of the earlier runs, read already or read now; none once LINES_AHEAD are there, until you
+        scroll up to the first."""
+        scroll = self.text.verticalScrollBar()
+        ahead = self._above - self._unwritten >= LINES_AHEAD and scroll.value() > scroll.minimum()
+        if not ahead and not self._unwritten and (lines := next(self._older, None)) is not None:
+            self.entries[:0] = lines
+            self._above, self._unwritten = self._above + len(lines), len(lines)
+        if ahead or not self._unwritten:
+            self._more.stop()
+        else:
+            self._write_above()
+
+    def _write_above(self, until: int = 0):
+        """Write the next LINES_AT_ONCE of the earlier runs' lines (all but the first `until`) above those shown; the
+        text in view stays where it is."""
+        first = max(self._unwritten - LINES_AT_ONCE, until)
+        lines = [e for e in self.entries[first:self._unwritten] if self._shown(e)]
+        self._unwritten = first
+        document, scroll = self.text.document(), self.text.verticalScrollBar()
+        below = scroll.maximum() - scroll.value()
+        if document.isEmpty() or not lines:
+            self._write(lines)
+            return
+        cursor = QTextCursor(document)
+        cursor.beginEditBlock()
+        cursor.insertBlock(cursor.blockFormat())  # an empty paragraph above them, for the first
+        self._place = QTextCursor(cursor)
+        for e in lines:
+            self._entry(cursor, e)
+        cursor.setPosition(self._place.position() - 1)
+        if cursor.block().length() == 1:  # the empty one that Markdown leaves after it
+            cursor.deleteChar()
+        self.find_bar.moved_down(self._place.position())
+        self._place = None
+        cursor.endEditBlock()
+        if not self._follow:
+            scroll.setValue(scroll.maximum() - below)
+
     def _entry(self, cursor: QTextCursor, e: dict):
-        """An entry's line, HH:MM:SS [block] LEVEL message, at the end of the Log; for a picture (show "image") the
-        picture under it, for Markdown (show "markdown") the message drawn under it instead. Of a long message its
-        first lines, then a line that says how much more there is and "show all" (a link: all of it in Data preview);
-        Qt lays a message out whole each time a line follows it, and copying takes the square of its lines."""
+        """An entry's line, date and time [block] LEVEL message, at the end of the Log (or of the earlier runs' lines,
+        see _place); for a picture (show "image") the picture under it, for Markdown (show "markdown") the message
+        drawn under it instead. Of a long message its first lines, then a line that says how much more there is and
+        "show all" (a link: all of it in Data preview); Qt lays a message out whole each time a line follows it, and
+        copying takes the square of its lines."""
         show, message, level = e.get("show"), e.get("message", ""), e.get("level", "INFO")
         first, more = _first_lines(message)
         # One paragraph (its lines split by line separators), its spaces kept: reports such as Python tracebacks are
@@ -2721,7 +2810,8 @@ class LogPanel(QWidget):
         plain = QTextCharFormat()
         if e.get("header"):
             plain.setFontWeight(QFont.Bold)
-        for text, color in ((e.get("ts", "")[11:19], GREY), (f" [{e['block']}] " if e.get("block") else " ", None),
+        when = e.get("ts", "")[:19].replace("T", " ")
+        for text, color in ((when, GREY), (f" [{e['block']}] " if e.get("block") else " ", None),
                             (level, LEVEL_COLORS.get(level)), (said, None)):
             fmt = QTextCharFormat(plain)
             if color:
@@ -2742,13 +2832,17 @@ class LogPanel(QWidget):
             cursor.insertText("show all", link)
 
     def _paragraph(self, cursor: QTextCursor, fmt: QTextBlockFormat):
-        """Start a paragraph at the end of the Log: in the empty one there (the first, or the one after Markdown)."""
-        cursor.movePosition(QTextCursor.End)
+        """Start a paragraph at the end of the Log (or of the earlier runs' lines, see _place): in the empty one there
+        (the first, or the one after Markdown)."""
+        if self._place is None:
+            cursor.movePosition(QTextCursor.End)
+        else:
+            cursor.setPosition(self._place.position() - 1)
         _start(cursor, fmt)
 
     def _indent(self) -> float:
-        """Under the [block] column: the width of "HH:MM:SS " (in the Log's font, which its text takes)."""
-        return QFontMetricsF(self.text.font()).horizontalAdvance("00:00:00 ")
+        """Under the [block] column: the width of a line's date and time (in the Log's font, which its text takes)."""
+        return QFontMetricsF(self.text.font()).horizontalAdvance("0000-00-00 00:00:00 ")
 
     def _under(self) -> QTextBlockFormat:
         fmt = QTextBlockFormat()

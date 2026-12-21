@@ -124,7 +124,9 @@ LS-9:
     forgets it when the state ends; MainWindow._remove_tab ends it when a tab is closed, not when Taskloom quits.
     MainWindow.add_tab loads it again (_restore_state) when the flow opens; if its run or folder is gone,
     _restore_state ends it and the bar says the run was cleaned up since, while the tab shows the newest results;
-    if the flow changed, it is shown on today's flow without asking.
+    if the flow changed, it is shown on today's flow without asking. _restore_state sets tab.since_run to 0: a flow
+    opens with no run's marks (LG-4), but one that had a state loaded shows, then or after Leave, the newest results
+    of all its runs.
   not_green: >-
     Tests (L15) close Taskloom with states loaded in two tabs (one of them a re-run), clean one run up from a
     terminal, and start Taskloom again in the same process, reading each bar word for word; and, while Taskloom is

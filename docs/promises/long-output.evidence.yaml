@@ -33,7 +33,7 @@ NC-3:
     last character; no check tries every kind or size of value.
 NC-4:
   enforced: >-
-    The history keeps each message and each output whole, so MainWindow._show_log gives the Log the same entries,
+    The history keeps each message and each output whole, so MainWindow._open_log gives the Log the same entries,
     LogPanel._entry writes the same 200 lines, and show all hands over an entry that holds the whole message.
     _TextBox.createMimeDataFromSelection gives Copy the text as it was, and FindBar._find searches all the box holds.
     The Log itself holds only a long message's first 200 lines (_first_lines), so copying from it has little to
@@ -95,15 +95,18 @@ NC-9:
     check tries every shape of table, and the grid shows a table's first 200 rows.
 NC-10:
   enforced: >-
-    MainWindow.start_run (taskloom/editor/window.py) keeps the latest 20,000 of the earlier runs' messages when a
-    new run starts, and MainWindow._show_log does so when a run opened from Run history is put after them. _latest
-    lets the oldest messages go until at most 50 million characters are left, never the newest one: in start_run,
-    in _show_log and, as a run ends, in MainWindow._on_finished. What leaves the Log is still in the history, which
-    _show_log reads.
+    Since stage 8c the Log opens on the latest run, and Earlier runs too adds the others
+    (docs/promises/panels-in-context.yaml, LG-4). LogPanel._go_on (taskloom/editor/panels.py) writes the latest
+    20,000 of their messages by itself, and older ones only when you scroll up to the first line. earlier_lines
+    (taskloom/editor/log_lines.py) ends before the first run that does not fit in 50 million characters with the
+    newer ones, and _latest (taskloom/editor/window.py) lets the latest run's oldest messages go past that, never the
+    newest one: MainWindow._keep_latest calls it as a run starts and ends, _open_log and _take_latest for a run read
+    from Run history. What is not in the Log is still in the history, which _open_log reads.
   not_green: >-
     Tests pass 50 million characters with three runs of about 20 million each, and run 20,050 messages in one run
     and then another run, opening them from Run history; no check tries every mix of counts and lengths, e.g. both
-    limits passed in the same run.
+    limits passed in the same run. Its words say that the Log keeps the latest 20,000 messages: scrolled up, it has
+    more, as LG-4 says.
 
 # The checker of this feature: mutation testing of the functions the change touched, which are the scope in
 # long-output.mutants.yaml. CI runs it in the checkers-features job (.github/workflows/build.yml).

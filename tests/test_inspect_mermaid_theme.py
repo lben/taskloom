@@ -131,8 +131,8 @@ def test_a_theme_change_redraws_every_diagram_and_keeps_the_rest_of_the_log(win,
 
 def test_a_theme_change_keeps_the_logs_block_filter(win, theme):
     """Specs 1, 2: with the Log showing one block (Showing look, after a click on it), a theme change paints that
-    block's diagram on the new background and the Log still shows only that block (and the run's start and end
-    lines), with its Showing look and Show all."""
+    block's diagram on the new background and the Log still shows only that block (the run's start and end show under
+    All blocks only: docs/promises/panels-in-context.yaml, LG-2), with its Showing look and Show all."""
     theme("light")
     show_log(win, [entry("Run started", block=None) | {"header": True},
                    entry("loaded", block="load", second=1),
@@ -141,7 +141,7 @@ def test_a_theme_change_keeps_the_logs_block_filter(win, theme):
     win.log.set_filter("look")
     QApplication.processEvents()
     shown = plain(win)
-    assert header("loaded", block="load", second=1) not in lines(win) and "Run started" in shown, lines(win)
+    assert header("loaded", block="load", second=1) not in lines(win) and "Run started" not in shown, lines(win)
 
     theme("dark")
 

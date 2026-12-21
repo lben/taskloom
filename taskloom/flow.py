@@ -73,6 +73,22 @@ class FlowError(Exception):
         self.errors = errors
 
 
+# How a problem of a flow (validate, load_flow, FlowError) names the blocks it is about: "clean: …", "blocks.clean…",
+# a connection's two ends, or, of several blocks together, all of them. Any other block it names is only part of why.
+_ABOUT = re.compile(
+    r"(?:error: |warning: )?+(?:"  # (as `taskloom run` prints it)
+    r"edge (\w+)\.\w+ -> (\w+)\.\w+:|blocks\.(\w+)|(\w+): "
+    r"|(\w+) (?:is not connected to anything|takes from the lines of|would run once per line of)\b"
+    r"|the flow has a cycle through: (\w+(?:, \w+)*)|the lines of (\w+(?: and \w+)*) feed each other"
+    r"|the Local block \w+ \(used by (\w+(?:, \w+)*)\):)")
+
+
+def blocks_about(problem: str) -> set[str]:
+    """The blocks a problem of a flow is about, by its words; none: it is about the whole flow."""
+    found = _ABOUT.match(problem)
+    return {name for names in found.groups() if names for name in re.split(", | and ", names)} if found else set()
+
+
 @dataclass
 class Retry:
     policy: str = "none"

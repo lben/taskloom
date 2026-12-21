@@ -1385,3 +1385,21 @@ def test_l15_a_state_restored_on_a_flow_changed_since_says_todays_flow_and_one_w
     assert eventually(qtbot, lambda: "12 rows" in under(tab_d, "load_orders"), timeout=10_000), canvas(tab_d)
 
 
+@pytest.mark.invariant("LS-3")
+def test_l15_leaving_a_state_that_came_back_after_closing_taskloom_shows_the_newest_results(win, qtbot, tmp_path):
+    """L13 after L15: a flow has its run #1 loaded (10 orders). Taskloom closed; the flow run from a terminal (12
+    orders). Taskloom started again has run #1 loaded; Leave: the bar goes and the newest results show (12)."""
+    tab, first = full_run(win, qtbot, tmp_path, rows=10)
+    load_state(win, qtbot, first.run)
+    says, path = loaded_bar(win, first.run), tab.doc.path
+    win.close()
+    QApplication.processEvents()
+    (tmp_path / "orders.txt").write_text("12")
+    run_cli(win, path)
+    [tab] = start_again(win, qtbot).tabs_list()
+    assert eventually(qtbot, lambda: bar(tab) == says, timeout=10_000), bar(tab)
+    assert "10 rows" in under(tab, "load_orders"), canvas(tab)
+
+    leave(tab)
+
+    assert bar(tab) is None and "12 rows" in under(tab, "load_orders"), (bar(tab), canvas(tab))

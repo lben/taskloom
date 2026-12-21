@@ -215,7 +215,7 @@ taskloom editor examples/daily-sales-report.yaml
   and this list say so instead of a next run.
 - **Run now** (it first says what it will run; you can turn that off) saves, checks and
   runs the flow in a separate process: blocks show their
-  status live, the **Log** shows the selected block's messages (when a block finishes, its line
+  status live, the **Log** shows the selected block's messages (see below; when a block finishes, its line
   gives the full path of each table it produced, to copy; what a database driver or library
   prints shows as plain `OUTPUT`; a long message, over 200 lines or over 20,000 characters,
   shows its first 200 lines and a **show all**, see Inspect below), **Data preview** shows
@@ -260,10 +260,20 @@ taskloom editor examples/daily-sales-report.yaml
   shows its result from the latest run it took part in, and a run that starts clears only
   its own blocks. Opening an older run from Run history shows only that run (the blocks not
   in it show nothing) until you start a run or open the newest one. A flow you open starts
-  clean, unless it ran since you last saw it (e.g. on schedule). The Log keeps the messages
-  of the earlier runs above it, each run starting with a bold line with its number, date
-  and time: the latest 20,000 messages and at most 50 million characters. Older runs'
-  messages leave first (they stay in Run history); the newest message is always kept whole.
+  with no run's marks on the canvas; its latest run is in the Log.
+- **The Log** shows the lines of the block you select, and only that block's: what it
+  printed, its warnings and errors, a problem that stopped a run before it began, why it was
+  not run again (the editor then selects the block it is about). With no block selected
+  (**Show all**, or a click on an empty spot of the canvas) it shows **All blocks**, and with
+  them the lines about no block: each run's start and end, in bold, and what is about the
+  whole flow. Every line starts with its date and time. It opens on the **Latest run**: the
+  runs going now, or else the one that ended last. **Earlier runs too** (top right) puts the
+  flow's earlier runs above it, as far back as Run history keeps them: 2,000 lines at a time
+  while you go on working, and after 20,000 lines the next ones as you scroll up to the first
+  (up to 50 million characters in all: runs that do not fit are in Run history, to open there).
+  A run you open from Run history is there on its own, until you press one of the two or a
+  run starts. Right-click → **Clear log** empties the Log of this flow until you open the
+  flow again; lines written after it still come, and Run history keeps every run.
 - **A block's earlier results:** right-click it → **Results of this block…**: one row per
   run it took part in, newest first, with the run, when it started, what started it, how
   the block ended and its result or error. Select a row to see the values the block's
