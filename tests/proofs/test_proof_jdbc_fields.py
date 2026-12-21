@@ -18,6 +18,7 @@ from conftest import _h2_jar, _java_home
 from proofs.test_proof_settings_wording import menu_action, row
 from tests.test_jdbc_fields import (DRIVER_CLASS, JARS, JDBC_ROWS, click_test, driver_jar, field, focus, offered,
                                     paste_in, press, shown_labels, shown_rows, type_in)
+from tests.test_paths_editor_editing import press_new
 
 # Taken as this file is imported, before the editor's test fixture answers question boxes itself: the question
 # about replacing a Driver class you typed is then shown as in the app.
@@ -75,15 +76,15 @@ def activate(qtbot, dialog):
     qtbot.waitUntil(lambda: QApplication.activeWindow() is dialog, timeout=5_000)
 
 
-def new_connection(qtbot, dialog, name: str):
-    """Press New… and type the name, then Enter: a new connection is a database (JDBC) one."""
+def new_connection(qtbot, dialog, name: str, kind: str = "jdbc"):
+    """Press New…, choose the type (a database, or `kind`), type the name, then Enter."""
     def name_it(ask):
         edit = ask.findChild(QLineEdit)
         QTest.keyClicks(edit, name)
         QTest.keyClick(edit, Qt.Key_Return)
 
-    assert answering(lambda: press(dialog, "New…"), name_it) == 1, "New… asked no name"
-    assert dialog.current == name and field(dialog, JARS).text() == "", f"{name} is not the connection shown"
+    assert answering(lambda: press_new(dialog, kind), name_it) == 1, "New… asked no name"
+    assert dialog.current == name and row(dialog, "Kind")[1].currentData() == kind, f"{name} is not the one shown"
     activate(qtbot, dialog)
 
 
@@ -196,8 +197,7 @@ def test_a_jdbc_connection_asks_for_its_jars_first(proof, env, win, qtbot, tmp_p
         activate(qtbot, dialog)
 
         # --- 1. the rows, jars first --------------------------------------------------------------------------
-        p.step("Open Tools > Connections…, press New… and name the connection warehouse. A new connection is a "
-               "database (JDBC) one.")
+        p.step("Open Tools > Connections…, press New…, choose Database (JDBC) and name the connection warehouse.")
         new_connection(qtbot, dialog, "warehouse")
         jars, driver = field(dialog, JARS), field(dialog, DRIVER_CLASS)  # (the same fields for each connection)
         rows = [row(dialog, label) for label in JDBC_ROWS]
@@ -434,10 +434,9 @@ def test_a_jdbc_connection_asks_for_its_jars_first(proof, env, win, qtbot, tmp_p
                 == ["", H2_DRIVER, "jdbc:h2:mem:report"] and warning is not None
                 and warning.text() == warned_then["text"])
 
-        p.step("Press New…, name the connection appserver, and choose Server (SSH) in Kind.")
-        new_connection(qtbot, dialog, "appserver")
+        p.step("Press New…, choose Server (SSH) and name the connection appserver.")
+        new_connection(qtbot, dialog, "appserver", "ssh")
         kind = row(dialog, "Kind")[1]
-        kind.setCurrentIndex(kind.findData("ssh"))
         ssh_rows.extend(name for name, _ in shown_rows(dialog) if name)
         rows = [row(dialog, label) for label in ssh_rows[1:]]
         p.shot(dialog, "① A Server (SSH) connection has its rows as before: Host, Port, User name, Key file and "

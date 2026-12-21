@@ -9,8 +9,8 @@ What the tests take as given:
 - What is wrong with connections.yaml is a line of the list, with the wrong entry's name in it; the example of how to
   write it is in that line, in its tooltip or in the list's tooltip, as YAML: in one line, name: {kind: ...}, or in
   lines of its own.
-- Path on, Source on and Destination on always offer This computer; with no server connection their list may also say
-  that none is configured.
+- Path on, Source on and Destination on always offer This computer; with no server connection their list also says that
+  none is configured, in a line that cannot be chosen.
 - New… in the Connections window asks for the type in a window or a menu of its own: a menu, a list, a drop-down list,
   radio buttons or a button per type, each named as in the window (Database (JDBC), Server (SSH), ...)."""
 
@@ -94,6 +94,7 @@ WRONG_ENTRY = {
     "a bracket never closed": GOOD + "mailer: {kind: smtp, host: mail.example.com\n"
                                      "shop: {kind: api, base_url: 'https://api.example.com'}\n",
     "a tab": GOOD + "mailer:\n\tkind: smtp\n\thost: mail.example.com\nshop:\n  kind: api\n",
+    "a character no text has": GOOD + "mailer: {kind: smtp, host: mail\x07.example.com}\nshop: {kind: api}\n",
     "lines not under each other": GOOD + "mailer:\n  kind: smtp\n    host: mail.example.com\nshop:\n  kind: api\n",
 }
 
@@ -185,14 +186,14 @@ def walk(win, tab, classes):
             yield block, key, f, row, f"{cls.title} › {row.label}"
 
 
-def expected_lines(f, conns: dict) -> list[list[str]]:
-    """What the list of the setting `f` may hold with these connections and none chosen."""
+def expected_lines(f, conns: dict) -> list[str]:
+    """What the list of the setting `f` holds with these connections and none chosen."""
     names = [name for name, conn in conns.items() if conn["kind"] == f.kind]
     if isinstance(f, fields.Server):
-        return [["This computer", *names]] + ([] if names else [["This computer", none_configured(f.kind)]])
+        return ["This computer", *(names or [none_configured(f.kind)])]
     if not names:
-        return [[none_configured(f.kind)]]
-    return [["" if f.required else "none", *names]]
+        return [none_configured(f.kind)]
+    return ["" if f.required else "none", *names]
 
 
 # --- the list says what there is, by type -----------------------------------------------------------------------------
@@ -266,15 +267,18 @@ def test_every_blocks_list_holds_the_connections_of_its_type_and_no_other(mine, 
     """The user has no connections, one of each type alone, then one of every type, and clicks every block there is that
     takes a connection, blocks of their own included: each list holds the connections of the type that block needs, or
     the one line that none of that type is configured. An optional one starts with none, and Path on always offers
-    This computer."""
+    This computer: with no server connection, that none is configured is its other line, which cannot be chosen."""
     tab, classes = every_block_with_a_connection(mine, tmp_path)
     wrong = []
     for conns in ({}, *({name: conn} for name, conn in CONNECTIONS.items()), CONNECTIONS):
         configure(mine, conns)
         for _, _, f, row, where in walk(mine, tab, classes):
-            if row.lines() not in expected_lines(f, conns) or row.list.currentIndex() != 0:
+            if row.lines() != expected_lines(f, conns) or row.list.currentIndex() != 0:
                 wrong.append(f"{where}, with {list(conns) or 'no connections'}: shows {row.lines()}, "
-                             f"not {expected_lines(f, conns)[0]}")
+                             f"not {expected_lines(f, conns)}")
+            said = row.list.findText(none_configured(f.kind))
+            if isinstance(f, fields.Server) and said >= 0 and row.list.model().item(said).isEnabled():
+                wrong.append(f"{where}: {row.list.itemText(said)} can be chosen")
     assert wrong == [], "\n".join(wrong)
 
 
@@ -299,7 +303,7 @@ def test_a_chosen_connection_that_changed_type_is_shown_with_its_type_and_a_remo
                 others.remove(chosen)
                 right = (chosen == "main (missing)" if kind is None else
                          "main" in chosen and TYPES.get(kind, kind) in chosen and "missing" not in chosen)
-            if not right or others not in expected_lines(f, conns):
+            if not right or others != expected_lines(f, conns):
                 wrong.append(f"{where}, main being {kind or 'removed'}: shows {chosen!r} of {row.lines()}")
             assert tab.doc.blocks[block]["config"][key] == "main"
     assert wrong == [], "\n".join(wrong)
@@ -369,6 +373,8 @@ def test_every_blocks_list_names_the_wrong_entry_of_the_connections_file_and_how
             wrong.append(f"{where}: no line that says mailer is wrong: {lines}")
         else:
             shown.append((where, said_by(row, about[0])))
+        if not examples_in(lines, written):
+            wrong.append(f"{where}: no line that shows how to write an entry: {lines}")
         wrong += [f"{where}: says {line!r}" for line in lines if "configured yet" in line or "missing" in line]
         if isinstance(f, fields.Server) and "This computer" not in lines:
             wrong.append(f"{where}: does not offer This computer: {lines}")
@@ -421,6 +427,19 @@ def test_a_connections_file_that_cannot_be_opened_is_said_to_be_so(win, tmp_path
     (row,) = rows_of(win, tab, "rates")
     assert [line for line in row.lines() if "connections.yaml" in line], row.lines()
     assert "configured yet" not in " ".join(row.lines()), row.lines()
+
+
+@pytest.mark.invariant("CN-2")
+def test_a_chosen_connection_stays_when_the_connections_file_cannot_be_opened(win, tmp_path):
+    """Each block names a connection, and connections.yaml cannot be opened: clicking the block still shows its setting
+    with that connection chosen, not as missing, and its list says that the file cannot be opened."""
+    tab = win.open_flow(flow_file(tmp_path / "each.yaml", {
+        name: {**spec, "config": {"connection": "main"}} for name, spec in ONE_OF_EACH.items()}))
+    connections_file(win).mkdir()
+    for block in ONE_OF_EACH:
+        (row,) = rows_of(win, tab, block)
+        assert row.list.currentText() == "main", (block, row.lines())
+        assert [line for line in row.lines() if "connections.yaml" in line], (block, row.lines())
 
 
 # --- the Connections window -------------------------------------------------------------------------------------------

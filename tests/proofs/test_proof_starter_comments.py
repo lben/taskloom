@@ -518,12 +518,13 @@ def see_it_working(p, env, win, qtbot, monkeypatch):
     combo = next(c for c in win.properties.findChildren(QComboBox) if c.findData("shop") >= 0)  # (Properties redrawn)
     p.note("shop is a database that runs inside the run itself: H2, in memory, with three small tables (orders, sales "
            "and customers), set up in this proof's own Taskloom folder. No database server is involved.")
-    p.shot(win, "① Every new block is connected. ② run_query's Connection is shop. ③ The red line at the top of "
-                "Properties says what run_query still needs: SQL is required.",
+    p.shot(win, "① Every new block is connected. ② run_query's Database Connection is shop. ③ The red line at the top "
+                "of Properties says what run_query still needs: SQL is required.",
            highlight=[list(tab.doc.blocks), combo, win.properties.error], badges=True,
            zoom=[win.properties.error, combo])
     p.check("① Every new block is connected as said", set(CONNECTIONS) <= set(tab.doc.edges()))
-    p.check("② run_query's Connection is shop", tab.doc.blocks["run_query"]["config"].get("connection") == "shop")
+    p.check("② run_query's Database Connection is shop",
+            tab.doc.blocks["run_query"]["config"].get("connection") == "shop")
     p.check("③ Properties says, in red: SQL is required",
             not win.properties.error.isHidden() and win.properties.error.text() == "SQL is required")
 

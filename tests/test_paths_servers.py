@@ -470,9 +470,9 @@ def test_every_server_block_refuses_a_missing_or_non_ssh_connection_before_runni
 
     assert result.returncode == 2
     for block in ("cmd", "stop", "extract"):
-        assert f"{block}: Connection: connection 'mailer' is smtp, expected ssh" in result.stderr
+        assert f"{block}: Server Connection: connection 'mailer' is smtp, expected ssh" in result.stderr
     for block in ("start", "check"):
-        assert f"{block}: Connection: no connection named 'nosuch' in connections.yaml" in result.stderr
+        assert f"{block}: Server Connection: no connection named 'nosuch' in connections.yaml" in result.stderr
     assert not (server.home_path / "ran.txt").exists()
 
 
@@ -1128,8 +1128,8 @@ def test_health_check_configuration_mistakes_fail_clearly(env, server):
     assert result.returncode == 1
     assert status == {"nothing": "failed", "pid_alone": "failed", "port_alone": "failed"}
     assert _error(env, run_id, "nothing") == "ValueError: set at least one check: URL, PID file or Port"
-    assert _error(env, run_id, "pid_alone") == "ValueError: the PID file and Port checks need a Connection"
-    assert _error(env, run_id, "port_alone") == "ValueError: the PID file and Port checks need a Connection"
+    assert _error(env, run_id, "pid_alone") == "ValueError: the PID file and Port checks need a Server Connection"
+    assert _error(env, run_id, "port_alone") == "ValueError: the PID file and Port checks need a Server Connection"
 
 
 # --- Remote Extract -------------------------------------------------------------------------------------

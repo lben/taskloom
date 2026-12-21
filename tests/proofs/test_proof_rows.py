@@ -382,14 +382,14 @@ def test_two_rows_with_the_same_name_are_both_kept_and_both_sent(proof, win, qtb
     p.idea("Two headers of the same name go as one header, their values joined in the list's order: X-Tag one and "
            "X-Tag two are sent as “X-Tag: one, two” (Cookie's values are joined by “; ”). Before, only the last one "
            "was sent.")
-    p.idea("When the block's headers replace one of its API connection's, the note under Connection says so, with "
+    p.idea("When the block's headers replace one of its API connection's, the note under API Connection says so, with "
            "the value that is sent: “Header X-Tag: zero (replaced by this block's X-Tag: one, two)”. Copy as cURL "
            "writes the same.")
     p.why_simplest("Python's web library, which sends the request, takes one value per header name. HTTP says that a "
                    "header sent twice means the same as one with its values joined by commas, in order; for cookies, "
                    "by “; ”, as browsers send them. So joining them sends both, in one rule.")
-    p.why_simplest("The request, the note under Connection and Copy as cURL join the values with the same rule, kept "
-                   "in one place: they cannot disagree.")
+    p.why_simplest("The request, the note under API Connection and Copy as cURL join the values with the same rule, "
+                   "kept in one place: they cannot disagree.")
     p.alternative("Refuse a second row of the same name, or warn about it",
                   "Many APIs take a name more than once (?tag=a&tag=b, a header with a list of values). You approved "
                   "that both are kept and sent.")
@@ -425,7 +425,7 @@ def test_two_rows_with_the_same_name_are_both_kept_and_both_sent(proof, win, qtb
         tab = open_flow(win, monkeypatch, path)
         click(tab, "send_orders")
         activate(qtbot, win)
-        scroll_to(win, "Connection")
+        scroll_to(win, "API Connection")
         p.shot(win, "① Params keeps both rows named region, and ② the URL shows both, in the list's order: "
                     "?region=north&region=south.",
                highlight=[table(win, PARAMS), setting(win, "URL")[1]], badges=True,
@@ -440,12 +440,12 @@ def test_two_rows_with_the_same_name_are_both_kept_and_both_sent(proof, win, qtb
         QTest.keyClicks(add, "X-Tag: two")
         QTest.keyClick(add, Qt.Key_Return)
         settle()
-        scroll_to(win, "Connection")
+        scroll_to(win, "API Connection")
         note = said_under(win, "From the connection shop")
-        p.shot(win, "① Headers keeps both rows named X-Tag: one, then two. ② The note under Connection: the "
+        p.shot(win, "① Headers keeps both rows named X-Tag: one, then two. ② The note under API Connection: the "
                     "connection's X-Tag: zero is replaced by this block's X-Tag: one, two, as it is sent.",
                highlight=[table(win, HEADERS), note], badges=True,
-               zoom=[properties_row(win, "Connection"), properties_row(win, "Headers")])
+               zoom=[properties_row(win, "API Connection"), properties_row(win, "Headers")])
         p.check("Headers shows X-Tag one, then X-Tag two: both kept (AP-5)",
                 shown(table(win, HEADERS)) == [("X-Tag", "one"), ("X-Tag", "two")])
         p.check("② The note says “Header X-Tag: zero (replaced by this block's X-Tag: one, two)” (AP-5)",

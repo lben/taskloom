@@ -465,12 +465,13 @@ taskloom editor examples/daily-sales-report.yaml
   error the editor does not catch is shown in a box, written to `crash.log` and, when you
   started the editor from a terminal, printed in that terminal too. The
   list of open flows is kept in `editor.ini`, so a new version opens where you left off.
-- Connections: use **New…** or **Edit…** next to a block's connection field, or **Tools →
-  Connections**. Type the password in the Password field (it is stored in the system's
-  secure store as a row of a card named after the connection, e.g. `warehouse.password`, never
-  in a file), or choose
-  a row of your cards in the list beside it (e.g. `DEFAULT.password`, also the keys a card
-  takes from another): the connection then names `secret:DEFAULT.password` and stores nothing.
+- Connections: use **New…** or **Edit…** next to a block's connection field (the field is named
+  by the type it needs, e.g. **API Connection**, and lists the connections of that type), or
+  **Tools → Connections**, where **New…** asks for the type first. Type the password in the
+  Password field (it is stored in the system's secure store as a row of a card named after
+  the connection, e.g. `warehouse.password`, never in a file), or choose a row of your cards
+  in the list beside it (e.g. `DEFAULT.password`, also the keys a card takes from another): the
+  connection then names `secret:DEFAULT.password` and stores nothing.
   Click **Save and test connection**. A database
   connection asks for its driver .jar file(s) first, then the Driver class, URL, User name
   and Password. Choosing the jar(s) with **…**, or typing or pasting their paths (separate
@@ -2216,14 +2217,14 @@ stores the value there; the block uses it by that name (a header as `secret:CARD
 Anything else in the command, such as a key in the URL's query or in the data, is filled in as
 written. When the block's request is
 filled in already, a box says what Fill in replaces and asks: **Approve**, or **Cancel**, which
-changes nothing. The request is replaced as a whole, Connection included (what the command does
+changes nothing. The request is replaced as a whole, API Connection included (what the command does
 not give is left empty; Follow redirects, Don't verify certificates and the Timeout change only
 with `-L`, `-k` and `-m`), in one step for Undo. Then it says what it filled and lists what it could not use (an
 option it does not read, a second URL); text that is not a curl command is refused, saying so.
 Single braces are plain text, so they are sent as they are.
 
-**Connection**: none (everything is set in the block), or an API connection (Tools →
-Connections, New…, Kind Web API): its **Base URL**, **Auth** with its stored secret, the headers
+**API Connection**: none (everything is set in the block), or an API connection (Tools →
+Connections, New…, Web API): its **Base URL**, **Auth** with its stored secret, the headers
 every request sends and its certificate settings. With one chosen, Properties shows what it gives
 (change it in the Connections window); the block's URL is then whole, or relative to the base URL
 (with `https://api.example.com/v1`, `/orders/{{id}}` calls `https://api.example.com/v1/orders/7`), and

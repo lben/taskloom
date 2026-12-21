@@ -283,12 +283,13 @@ def test_settings_are_named_as_on_screen(proof, win, qtbot, tmp_path, tmp_path_f
         p.check(f"{title} says “{missing} is required”", problem(win) == f"{missing} is required")
 
     # --- the driver class, from the jar ---------------------------------------------------------------------
-    p.step("Add a connection named warehouse. In Tools > Connections…, press New… and type its name: a new "
-           "connection is a database (JDBC) one.")
+    p.step("Add a connection named warehouse. In Tools > Connections…, press New…, choose Database (JDBC) and type "
+           "its name.")
 
     def fill_in(dialog):
-        p.while_open(lambda: next(b for b in dialog.findChildren(QPushButton) if b.text() == "New…").click(),
-                     lambda ask: type_in(ask.findChild(QLineEdit), "warehouse"))
+        from proofs.test_proof_jdbc_fields import new_connection  # (here: that file uses this one's helpers)
+
+        new_connection(qtbot, dialog, "warehouse")
         kind, driver, jars = (row(dialog, label) for label in ("Kind", "Driver class", "Driver .jar file(s)"))
         browse = jars[1].findChild(QToolButton)
         p.shot(dialog, "warehouse is a database (JDBC) connection. ① Its Driver class is empty. ② The … button "

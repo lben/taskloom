@@ -244,7 +244,7 @@ class HealthCheck(Block):
                 problems.append(f"{c.url} returned {status}, expected {c.expect_status}")
         if c.pid_file or c.port:
             if not c.connection:
-                raise ValueError("the PID file and Port checks need a Connection")
+                raise ValueError("the PID file and Port checks need a Server Connection")
             conn = ctx.connection(c.connection)
         if c.pid_file:
             checks.append("pid")
@@ -396,10 +396,10 @@ def api_connection(home, name: str | None) -> dict | None:
         return None
     conns = home.connections()
     if name not in conns:
-        raise Failed(f"Connection: no connection named '{name}' in connections.yaml")
+        raise Failed(f"API Connection: no connection named '{name}' in connections.yaml")
     conn, where = conns[name], f"connection '{name}'"
     if conn["kind"] != "api":
-        raise Failed(f"Connection: {where} is {conn['kind']}, not an API connection")
+        raise Failed(f"API Connection: {where} is {conn['kind']}, not an API connection")
     unknown = set(conn) - {"kind", "base_url", *FROM_CONNECTION}
     if unknown:
         raise Failed(f"{where}: unknown setting(s) {sorted(unknown)}; an API connection has base_url, "
@@ -471,7 +471,7 @@ def _call(c: dict, conn: dict | None, secret, given=NOTHING) -> _Call:
     parts = urlsplit(url)
     if parts.scheme.lower() not in ("http", "https") or not parts.netloc:
         raise Failed(f"URL: {url!r} is not a web address: write it whole, from http:// or https:// (or relative to the "
-                     "base URL of the API connection you choose in Connection)")
+                     "base URL of the connection you choose in API Connection)")
     auth = own["auth"]
     missing = [setting_label(k, ApiRequest.config[k]) for k, kinds in AUTH_NEEDS.items() if auth in kinds and not own[k]]
     if missing:
@@ -1066,11 +1066,11 @@ def _literal(text: str) -> str:
 
 
 def connection_note(home, name: str, headers) -> str:
-    """What Properties shows under an API Request's Connection: what the API connection `name` gives it (its secret by
+    """What Properties shows under an API Request's API Connection: what the connection `name` gives it (its secret by
     name, never its value), and which of its headers the block's own (`headers`) replace."""
     try:
         conn = api_connection(home, name)
-    except (Failed, ValueError) as e:  # (ValueError: connections.yaml cannot be read)
+    except (Failed, ValueError, OSError) as e:  # (the last two: connections.yaml cannot be read)
         return str(e)
     mine = {}  # {lower-case name: the block's rows of it}
     for r in ticked(headers):
@@ -1106,9 +1106,9 @@ class ApiRequest(Block):
                    "auth with stored secrets and a body. Gives the response (JSON read when the server says it is "
                    "JSON, otherwise text; or a table or a file, as Response as says), its status and its headers. A "
                    "status that does not count as success fails it, its error output carrying the status, headers and "
-                   "body. A Connection can give the base URL, auth, headers and certificate settings. Right-click it > "
-                   "Copy as cURL copies the request as a curl command, its secrets hidden; Import from cURL, at the top "
-                   "of its Properties, fills the request from a curl command pasted there.")
+                   "body. An API Connection can give the base URL, auth, headers and certificate settings. Right-click "
+                   "it > Copy as cURL copies the request as a curl command, its secrets hidden; Import from cURL, at "
+                   "the top of its Properties, fills the request from a curl command pasted there.")
     inputs_help = ("body (optional): what it sends instead of its Body setting: a dict or list is sent as JSON, a table "
                    "as JSON records (an object per row), text as it is.")
     category = "Servers"
@@ -1125,7 +1125,7 @@ class ApiRequest(Block):
                  "certificate settings."),
         "method": fields.Choice(METHODS, default="GET", help="The HTTP method of the request"),
         "url": fields.Text(help="The web address to call, with its ?query if it has one (kept in step with Params). "
-                                "With a Connection: whole, or relative to its base URL.",
+                                "With an API Connection: whole, or relative to its base URL.",
                            examples=["https://api.example.com/v1/orders", "/orders/{{id}}",
                                      "https://api.example.com/v1/orders?status=open"]),
         "params": fields.KeyValues(

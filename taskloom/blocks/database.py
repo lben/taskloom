@@ -66,7 +66,7 @@ class RunQuery(Block):
     # Only comments (no {name} in them: runs would fill it in): as it is, "SQL is required".
     new_config = {"sql": """\
 -- Lines starting with -- are notes, sent with the query: no need to delete them.
--- Write the query this block runs on the database of its Connection:
+-- Write the query this block runs on its Database Connection:
 --   select region, count(*) as orders from orders group by region
 --
 -- Parameters: :name is the value of the flow parameter called name, or of

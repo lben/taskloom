@@ -29,7 +29,7 @@ from tests.test_api_request import json_answer, secret, serving
 from tests.test_block_icons import rows
 from tests.test_inspect_mermaid import contrast
 from tests.test_jdbc_fields import field, type_in
-from tests.test_paths_editor_editing import clean, flow_file, press
+from tests.test_paths_editor_editing import clean, flow_file, press, press_new
 from tests.test_theme import HINT, TEXT, in_place, not_in_theme, strongest
 
 ASKED = ("add also an API block that is pretty much Postman in a block with support to GET, POST, PUT, etc, headers, "
@@ -390,12 +390,12 @@ def test_api_request_is_postman_in_a_block(proof, win, qtbot, tmp_path, monkeypa
             body = win.properties.widget()
             curl_box = next(b for b in body.findChildren(QGroupBox) if b.title() == "Import from cURL")
             p.shot(win, "Properties shows list_orders: ① at the top, Import from cURL, to fill the request from a curl "
-                        "command (a proof of its own shows it); ② then the request, from Connection (none: everything "
-                        "is set in this block), Method and URL to Params, Auth and the rest, further down.",
-                   highlight=[curl_box, [properties_row(win, "Connection"), params_box(win)]], badges=True,
+                        "command (a proof of its own shows it); ② then the request, from API Connection (none: "
+                        "everything is set in this block), Method and URL to Params, Auth and the rest, further down.",
+                   highlight=[curl_box, [properties_row(win, "API Connection"), params_box(win)]], badges=True,
                    zoom=[curl_box, properties_row(win, "URL")])
-            p.check("Properties shows Import from cURL above Connection, Method, URL and Params, in that order",
-                    tops(win, curl_box, "Connection", "Method", "URL", "Params"))
+            p.check("Properties shows Import from cURL above API Connection, Method, URL and Params, in that order",
+                    tops(win, curl_box, "API Connection", "Method", "URL", "Params"))
 
             p.step("Click at the end of the URL, type ?status=open&limit=50 and press Enter.")
             url = setting(win, "URL")[1]
@@ -436,26 +436,27 @@ def test_api_request_is_postman_in_a_block(proof, win, qtbot, tmp_path, monkeypa
             p.check("The URL shows ?status=open", setting(win, "URL")[1].text() == f"{api.base}/orders?status=open")
 
             p.step("Scroll Properties down, to see the whole request.")
-            scroll_to(win, "Connection")
+            scroll_to(win, "API Connection")
             panel = win.right_tabs
 
             def rows_of(*labels):
                 return [properties_row(win, k, panel) for k in labels]
 
-            groups = [rows_of("Connection", "Method", "URL"), rows_of("Params"), rows_of("Auth", "Stored secret (name)"),
-                      rows_of("Headers"), rows_of("Body"), rows_of("Response as", "Statuses that count as success"),
+            groups = [rows_of("API Connection", "Method", "URL"), rows_of("Params"),
+                      rows_of("Auth", "Stored secret (name)"), rows_of("Headers"), rows_of("Body"),
+                      rows_of("Response as", "Statuses that count as success"),
                       rows_of("Follow redirects", "CA certificate file", "Don't verify certificates")]
-            p.shot(panel, "The request, in the order of Postman's tabs, each group outlined and numbered: ① Connection, "
-                          "Method and URL; ② Params; ③ Auth, a Bearer token from the stored secret orders.token; "
-                          "④ Headers (none yet); ⑤ Body (none, for a GET); ⑥ Response as table, and the statuses "
-                          "that count as success, 200-299 unless you write others; ⑦ Follow redirects, and the "
-                          "certificate settings: a CA certificate file (an authority to trust besides the system's) "
-                          "and Don't verify certificates.",
+            p.shot(panel, "The request, in the order of Postman's tabs, each group outlined and numbered: ① API "
+                          "Connection, Method and URL; ② Params; ③ Auth, a Bearer token from the stored secret "
+                          "orders.token; ④ Headers (none yet); ⑤ Body (none, for a GET); ⑥ Response as table, "
+                          "and the statuses that count as success, 200-299 unless you write others; ⑦ Follow "
+                          "redirects, and the certificate settings: a CA certificate file (an authority to trust "
+                          "besides the system's) and Don't verify certificates.",
                    highlight=groups, badges=True)
-            p.check("The settings come in this order: Connection, Method, URL, Params, Auth, Stored secret (name), "
+            p.check("The settings come in this order: API Connection, Method, URL, Params, Auth, Stored secret (name), "
                     "Headers, Body, Response as, Statuses that count as success, Follow redirects, CA certificate "
                     "file, Don't verify certificates",
-                    tops(win, "Connection", "Method", "URL", "Params", "Auth", "Stored secret (name)", "Headers",
+                    tops(win, "API Connection", "Method", "URL", "Params", "Auth", "Stored secret (name)", "Headers",
                          "Body", "Response as", "Statuses that count as success", "Follow redirects",
                          "CA certificate file", "Don't verify certificates"))
 
@@ -592,16 +593,14 @@ def test_api_request_is_postman_in_a_block(proof, win, qtbot, tmp_path, monkeypa
 
             # --- 6. An API connection --------------------------------------------------------------------------------
             shop_token = secret("shop")
-            p.step("Choose Tools > Connections…, press New… and name the connection shop. Choose the Kind Web API "
-                   f"(HTTP), type the Base URL {api.base}/v1, choose Auth Bearer token and type the token. Press "
+            p.step("Choose Tools > Connections…, press New…, choose Web API (HTTP) and name the connection shop. "
+                   f"Type the Base URL {api.base}/v1, choose Auth Bearer token and type the token. Press "
                    "Add header and type X-Version and 1: a header every request sends. Then press Save.")
             p.note("The token is a made-up one for this proof's server; the proof types it as you would.")
 
             def new_shop(dialog):
                 activate(qtbot, dialog)
-                assert answering(lambda: press(dialog, "New…"), name_it("shop")) == 1, "New… asked no name"
-                activate(qtbot, dialog)
-                pick(row(dialog, "Kind")[1], "Web API (HTTP)")
+                assert answering(lambda: press_new(dialog, "api"), name_it("shop")) == 1, "New… asked no name"
                 activate(qtbot, dialog)
                 type_in(qtbot, field(dialog, "Base URL"), f"{api.base}/v1")
                 pick(row(dialog, "Auth")[1], "Bearer token")
@@ -635,18 +634,18 @@ def test_api_request_is_postman_in_a_block(proof, win, qtbot, tmp_path, monkeypa
                 "start_by_hand": start(0, 40), "shop_orders": request(300, 0)},
                 ["start_by_hand.start -> shop_orders.after"])
             p.step("Open the flow shop-orders.yaml and click shop_orders, a new API Request. In Properties, choose "
-                   "the Connection shop, type /orders as its URL, and in the line under Headers type X-Version: 2 "
+                   "the API Connection shop, type /orders as its URL, and in the line under Headers type X-Version: 2 "
                    "and press Enter.")
             tab = shop_tab = open_flow(win, monkeypatch, flow)
             click(tab, "shop_orders")
-            pick(setting(win, "Connection")[1].findChild(QComboBox), "shop")
+            pick(setting(win, "API Connection")[1].findChild(QComboBox), "shop")
             type_into(setting(win, "URL")[1], "/orders")
             add = setting(win, "Headers")[1].findChild(QLineEdit)
             QTest.mouseClick(add, Qt.LeftButton)
             QTest.keyClicks(add, "X-Version: 2")
             QTest.keyClick(add, Qt.Key_Return)
             QTest.qWait(100)
-            scroll_to(win, "Connection")
+            scroll_to(win, "API Connection")
             note = said_under(win, "From the connection shop")
             p.shot(win, "① What the connection gives, shown here and changed in Tools > Connections: its base URL, "
                         "its Auth with the stored secret shop.token (by its name, never its value), and its header "
@@ -654,7 +653,7 @@ def test_api_request_is_postman_in_a_block(proof, win, qtbot, tmp_path, monkeypa
                         "③ The block's own header. Auth and the certificate settings are no longer shown: they come "
                         "from the connection.",
                    highlight=[in_window(win, note), properties_row(win, "URL"), headers_box(win)], badges=True,
-                   zoom=[properties_row(win, "Connection"), headers_box(win)])
+                   zoom=[properties_row(win, "API Connection"), headers_box(win)])
             p.check("Properties shows the connection's values where they cannot be changed: “From the connection "
                     "shop (change it in Tools > Connections): Base URL … Auth: Bearer token, with the stored secret "
                     "shop.token; Header X-Version: 1 (replaced by this block's X-Version: 2)”",
@@ -766,12 +765,12 @@ def test_api_request_is_postman_in_a_block(proof, win, qtbot, tmp_path, monkeypa
             win.tabs.setCurrentIndex(win.tabs.indexOf(shop_tab))
             QTest.qWait(100)
             click(shop_tab, "shop_orders")
-            scroll_to(win, "Connection")
+            scroll_to(win, "API Connection")
             note = said_under(win, "From the connection shop")
             p.shot(win, "In Dark: ① shop_orders on the dark canvas; ② its Properties, the connection's values in grey "
-                        "under Connection, and the tables (close-up).",
+                        "under API Connection, and the tables (close-up).",
                    highlight=["shop_orders", win.properties], badges=True,
-                   zoom=[properties_row(win, "Connection"), headers_box(win)])
+                   zoom=[properties_row(win, "API Connection"), headers_box(win)])
             p.shot(win, "Close-up of ① shop_orders in Dark: its name in light text, the names of its inputs and "
                         "outputs in grey, its icon white on the Servers olive.",
                    highlight=["shop_orders"], badges=True, zoom=["shop_orders"])

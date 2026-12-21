@@ -475,8 +475,8 @@ def test_validate_and_run_report_connection_and_parameter_mistakes(jdbc_env):
         assert output.returncode == 2
         errors = [line for line in output.stderr.splitlines() if line.startswith("error:")]
         assert len(errors) == 4, output.stderr
-        assert errors[0].startswith("error: a: Connection: ") and "'nope'" in errors[0]
-        assert errors[1].startswith("error: b: Connection: ") and "ssh" in errors[1] and "jdbc" in errors[1]
+        assert errors[0].startswith("error: a: Database Connection: ") and "'nope'" in errors[0]
+        assert errors[1].startswith("error: b: Database Connection: ") and "ssh" in errors[1] and "jdbc" in errors[1]
         assert errors[2].startswith("error: c: SQL: ") and ":missing_bind" in errors[2]
         assert errors[3].startswith("error: d: SQL: ") and "{{missing_text}}" in errors[3]
     assert not (jdbc_env.home / "history.db").exists() or jdbc_env.query("SELECT count(*) FROM runs") == [(0,)]
@@ -794,9 +794,10 @@ def test_a_database_connection_made_in_the_editor_is_tested_and_used_by_a_query(
 def test_a_password_typed_in_the_editor_goes_to_the_system_credential_store_and_queries_log_in_with_it(
         jdbc_env, h2_server, win, qtbot, monkeypatch, credential_store):
     from PySide6.QtGui import QAction
-    from PySide6.QtWidgets import QDialogButtonBox, QPushButton
+    from PySide6.QtWidgets import QDialogButtonBox
 
     from taskloom.editor.dialogs import ConnectionsDialog
+    from tests.test_paths_editor_editing import press_new
 
     store = credential_store  # the editor's and that of the runs and tests it starts (every test's: tests/credential_store)
     store.unlink()  # (jdbc_env's warehouse.password out of it: only what the window stores is there)
@@ -815,7 +816,7 @@ def test_a_password_typed_in_the_editor_goes_to_the_system_credential_store_and_
     seen = {}
 
     def fill_in(dialog):
-        next(b for b in dialog.findChildren(QPushButton) if b.text() == "New…").click()
+        press_new(dialog, "jdbc")
         dialog.edits["driver"].setText("org.h2.Driver")
         dialog.edits["url"].setText(f"jdbc:h2:tcp://localhost:{h2_server['port']}/mem:editor_store")
         dialog.edits["jars"].setText(h2_server["jar"].as_posix())

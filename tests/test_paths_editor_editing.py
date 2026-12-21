@@ -787,7 +787,7 @@ def test_a_connection_field_lists_the_connections_of_its_kind_and_names_a_missin
         "cmd": {"type": "servers.ssh_command", "config": {"connection": "gone", "command": "uptime"}}})
     tab = win.open_flow(flow)
     select_only(tab, "cmd")
-    combo = field(win, "Connection").findChild(QComboBox)
+    combo = field(win, "Server Connection").findChild(QComboBox)
 
     assert [combo.itemText(i) for i in range(combo.count())] == ["", "appserver", "gone (missing)"]  # SSH only
     assert combo.currentText() == "gone (missing)"
@@ -1799,6 +1799,29 @@ def press(dialog, button: str):
     pressed.click()
 
 
+def press_new(dialog, kind: str):
+    """Press New… in the Connections window and click the type (e.g. ssh: Server (SSH)) in the menu it opens. The name
+    it then asks for is answered by the test."""
+    from PySide6.QtCore import QTimer
+
+    timer, chosen = QTimer(interval=20), []
+
+    def choose():  # (the menu waits for you inside the press)
+        menu = QApplication.activePopupWidget()
+        if menu is not None:
+            timer.stop()
+            chosen.extend(a for a in menu.actions() if a.text() == dialog.KINDS[kind])
+            if chosen:
+                QTest.mouseClick(menu, Qt.LeftButton, Qt.NoModifier, menu.actionGeometry(chosen[0]).center())
+            menu.close()
+
+    timer.timeout.connect(choose)
+    timer.start()
+    press(dialog, "New…")
+    timer.stop()
+    assert chosen, f"New… did not offer {dialog.KINDS[kind]}"
+
+
 def press_when_shown(win, button: str, seen: list):
     """When a dialog opens: note it, then press `button`."""
     when_dialog_shows(win, lambda dialog: (seen.append(dialog), press(dialog, button)))
@@ -2053,13 +2076,10 @@ def test_a_new_ssh_connection_is_saved_with_its_password_kept_out_of_the_file_an
     monkeypatch.setattr("PySide6.QtWidgets.QInputDialog.getText", staticmethod(lambda *a, **k: (next(names), True)))
     dialog = ConnectionsDialog(win.home, win)
     dialog.show()
-    new, test = (next(b for b in dialog.findChildren(QPushButton) if b.text() == t)
-                 for t in ("New…", "Save and test connection"))
+    test = next(b for b in dialog.findChildren(QPushButton) if b.text() == "Save and test connection")
 
     def add(password):
-        new.click()
-        kind = labelled(dialog, "Kind")
-        kind.setCurrentIndex(kind.findData("ssh"))
+        press_new(dialog, "ssh")
         labelled(dialog, "Host").setText("127.0.0.1")
         labelled(dialog, "Port").setText(str(server.port))
         labelled(dialog, "User name").setText(USER)
@@ -2092,8 +2112,8 @@ def test_connection_names_that_are_taken_or_not_names_are_refused_and_a_rename_i
     dialog = ConnectionsDialog(win.home, win)
     buttons = {b.text(): b for b in dialog.findChildren(QPushButton)}
 
-    buttons["New…"].click()
-    buttons["New…"].click()
+    press_new(dialog, "ssh")
+    press_new(dialog, "ssh")
     assert [(kind, title) for kind, (title, _) in win.message_boxes] == [("warning", "New connection")] * 2
     assert "letters, digits and _" in win.message_boxes[0][1][1] and "already" in win.message_boxes[1][1][1]
     win.message_boxes.clear()
@@ -2202,9 +2222,7 @@ def test_cancelling_quit_at_a_flow_with_unsaved_changes_keeps_every_flow_open(wi
 
 def new_connection(dialog, kind: str, values: dict, password: str = ""):
     """New… (its name already answered), then fill in the form."""
-    next(b for b in dialog.findChildren(QPushButton) if b.text() == "New…").click()
-    box = labelled(dialog, "Kind")
-    box.setCurrentIndex(box.findData(kind))
+    press_new(dialog, kind)
     for label, value in values.items():
         labelled(dialog, label).setText(value)
     labelled(dialog, "Password").setText(password)

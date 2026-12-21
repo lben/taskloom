@@ -14,11 +14,11 @@ from PySide6.QtCore import QLocale, QProcess, QProcessEnvironment, Qt, QTimer
 
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
                                QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QInputDialog, QLabel,
-                               QLineEdit, QListWidget, QMessageBox, QPlainTextEdit, QPushButton, QRadioButton, QSpinBox,
-                               QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
+                               QLineEdit, QListWidget, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QRadioButton,
+                               QSpinBox, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
 from .. import credentials
-from ..block import IDENTIFIER
+from ..block import CONNECTION_TYPES, IDENTIFIER
 from ..blocks.logic import as_number, as_yes_no
 from ..blocks.servers import AUTH_NEEDS, AUTHS, BASIC, BEARER, DIGEST, NO_AUTH
 from ..blocks.stylizer import LOOK_FILE, table_look
@@ -57,7 +57,7 @@ def open_dialog(parent, cls, home, **kw) -> QDialog | None:
     in one of the files, e.g. made by hand, is named instead: the dialog would write over what the file holds."""
     try:
         dialog = cls(home, parent, **kw)
-    except ValueError as e:
+    except (ValueError, OSError) as e:
         QMessageBox.warning(parent, "Mistake in a settings file",
                             f"{e}\n\nIt is in {home.root}: put it right, then try again.")
         return None
@@ -183,7 +183,7 @@ class ConnectionsDialog(QDialog):
     """Edit connections.yaml. Passwords go to the credential store, never into the file; or a connection takes a row
     of the cards (Tools > Credentials…) as its password, token or key, naming it secret:CARD.key."""
 
-    KINDS = {"jdbc": "Database (JDBC)", "ssh": "Server (SSH)", "smtp": "Email server (SMTP)", "api": "Web API (HTTP)"}
+    KINDS = {kind: f"{name} ({by})" for kind, (name, by, _) in CONNECTION_TYPES.items()}
     FIELDS = {"jdbc": ("driver", "url", "jars", "username"), "ssh": ("host", "port", "username", "key_file"),
               "smtp": ("host", "port", "security", "username", "sender"),
               "api": ("base_url", "username", "key_name", "ca_file")}
@@ -338,7 +338,7 @@ class ConnectionsDialog(QDialog):
         self.names.currentTextChanged.connect(self._select)
         self.kind.currentIndexChanged.connect(lambda _: self._show_kind())
         self.auth.currentIndexChanged.connect(lambda _: self._show_kind())
-        add.clicked.connect(lambda: self._add(None))
+        add.clicked.connect(lambda: self._new(add))
         rename.clicked.connect(self._rename)
         remove.clicked.connect(self._remove)
         browse.clicked.connect(self._browse)
@@ -582,12 +582,22 @@ class ConnectionsDialog(QDialog):
             return None
         return name
 
-    def _add(self, kind):
+    def _new(self, button: QPushButton):
+        """New… (`button`): asks for the type, in a menu under it, then adds one."""
+        menu = QMenu(self)
+        for kind, label in self.KINDS.items():
+            menu.addAction(label).setData(kind)
+        chosen = menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
+        menu.deleteLater()
+        if chosen is not None:
+            self._add(chosen.data())
+
+    def _add(self, kind: str):
         name = self._ask_name("New connection")
         if name is None:
             return
         self._store_current()
-        self.conns[name] = {"kind": kind or "jdbc"}
+        self.conns[name] = {"kind": kind}
         self.created = name
         self.names.addItem(name)
         self.names.setCurrentRow(self.names.count() - 1)

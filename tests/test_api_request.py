@@ -9,7 +9,7 @@ Each test names the point of the specification (1-9) it protects.
 
 What the tests take as given (the specification leaves it to the change):
 - Settings are found by the labels Properties shows (block.setting_label): Method, URL, Params, Headers, Auth, Body,
-  Response as, Follow redirects and Connection exactly; the statuses that count as success by the word "success" in
+  Response as, Follow redirects and API Connection exactly; the statuses that count as success by the word "success" in
   its label, the CA certificate file by the word "CA", the Don't verify certificates switch (a tick: ticked = do not
   verify) by the word "verify". A choice is found by words of its option (e.g. Auth "basic", "bearer", "key" and
   "header", "key" and "query", "digest"; Body "json", "text", "form" and "url", "multipart", "file"; Response as
@@ -241,7 +241,7 @@ def request(url: str, *parts: dict, method=None, params=None, headers=None, conn
     if headers is not None:
         config[key("Headers")] = headers
     if connection is not None:
-        config[key("Connection")] = connection
+        config[key("API Connection")] = connection
     for part in parts:
         config.update(part)
     return {"type": API, "config": config, "ui": {"x": x, "y": y}, **spec}

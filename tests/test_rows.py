@@ -926,9 +926,9 @@ def test_the_hint_under_the_list_says_how_to_change_and_delete_rows_in_these_wor
 # --- the note under Connection, word for word -------------------------------------------------------------------------
 
 def note_under_connection(win) -> str:
-    """The text Properties shows right under the Connection setting."""
+    """The text Properties shows right under the API Connection setting."""
     body = win.properties.widget()
-    field = setting(win, "Connection")[1]
+    field = setting(win, "API Connection")[1]
     bottom = top(field, body) + field.height()
     return min((w for w in body.findChildren(QLabel) if w.isVisibleTo(win) and top(w, body) >= bottom),
                key=lambda w: top(w, body)).text()
@@ -963,6 +963,6 @@ def test_the_note_under_connection_says_word_for_word_what_the_connection_gives_
             "keyed": "From the connection keyed (change it in Tools > Connections):\nBase URL: http://127.0.0.1:9/api\n"
                      "Auth: API key in a header, key name X-Api-Key, with the stored secret shop.key\n"
                      "Certificates are not verified",
-            "gone": "Connection: no connection named 'gone' in connections.yaml"}
+            "gone": "API Connection: no connection named 'gone' in connections.yaml"}
 
 

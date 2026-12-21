@@ -51,11 +51,11 @@ MAILER = "mailer: {kind: smtp, host: 127.0.0.1, port: 2525, sender: taskloom@exa
 EXPECTED = [  # (block, the setting as Properties labels it, what else the message has)
     ("copy", "Source", "required"),  # what is missing
     ("code", "Run in my Python environment", "expected true or false"),  # a wrong value
-    ("query", "Connection", "'nope'"),  # an unknown connection
+    ("query", "Database Connection", "'nope'"),  # an unknown connection
     ("query", "SQL", ":day_key"),  # an unknown bind parameter
     ("mail", "Subject", "{{region}}"),  # an unknown parameter in a template
     ("mail", "Message", ""),  # a template that cannot be read
-    ("cmd", "Connection", "'mailer'"),  # a connection of another kind
+    ("cmd", "Server Connection", "'mailer'"),  # a connection of another kind
 ]
 
 
@@ -404,13 +404,14 @@ def press(dialog, text):
 
 
 def new_jdbc_connection(win, monkeypatch):
-    """Tools > Connections, New… warehouse: a database (JDBC) connection."""
+    """Tools > Connections, New…, Database (JDBC), warehouse."""
     from taskloom.editor.dialogs import ConnectionsDialog
+    from tests.test_paths_editor_editing import press_new
 
     monkeypatch.setattr(QInputDialog, "getText", staticmethod(lambda *a, **k: ("warehouse", True)))
     dialog = ConnectionsDialog(win.home, win)
     dialog.show()
-    press(dialog, "New…")
+    press_new(dialog, "jdbc")
     assert labelled(dialog, "Kind").currentData() == "jdbc"
     return dialog
 

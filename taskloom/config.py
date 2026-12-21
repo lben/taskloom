@@ -107,26 +107,40 @@ def _write_whole(path: Path, text: str):
         Path(part).unlink(missing_ok=True)
 
 
+def _unreadable(e: yaml.YAMLError, text: str) -> str:
+    """Which entry of a file's text YAML could not read: the last one that starts at or before the mistake. A bracket or
+    a quote never closed is a mistake where it opens; YAML finds it only further on, in another entry."""
+    if isinstance(e, yaml.reader.ReaderError):  # (a character no text file has)
+        at = e.position
+    else:
+        opened = e.context_mark if re.search("flow|scanning", e.context or "") else None
+        at = (opened or e.problem_mark).index
+    lines = text.split("\n")[:text.count("\n", 0, at) + 1]
+    entry = next((line for line in reversed(lines) if re.match(r"[^\s#{[]", line)), "")
+    return f"the entry {entry.split(':')[0]} cannot be read" if entry else "cannot be read"
+
+
 def _load_yaml(path: Path) -> dict:
-    """The file's mapping; {} if there is no file. On Windows a file being replaced this instant (_write_whole) cannot
-    be read, or is not found though it is there: it is read again for a second, as its writer tries again, then
-    PermissionError (or FileNotFoundError)."""
+    """The file's mapping; {} if there is no file. ValueError if it is not one, the short reason in its first line. On
+    Windows a file being replaced this instant (_write_whole) cannot be read, or is not found though it is there: it is
+    read again for a second, as its writer tries again, then PermissionError (or FileNotFoundError)."""
     import time
 
     if not path.exists():
         return {}
     for attempt in range(20):
         try:
-            data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+            text = path.read_text(encoding="utf-8")
+            data = yaml.safe_load(text) or {}
             break
         except (PermissionError, FileNotFoundError):
             if attempt == 19:
                 raise
             time.sleep(0.05)
         except UnicodeDecodeError as e:  # e.g. UTF-16, as Windows PowerShell writes
-            raise ValueError(f"{path}: not UTF-8 text, save it as UTF-8 ({e})") from None
+            raise ValueError(f"{path}: not UTF-8 text, save it as UTF-8\n{e}") from None
         except yaml.YAMLError as e:
-            raise ValueError(f"{path}: {e}") from None
+            raise ValueError(f"{path}: {_unreadable(e, text)}\n{e}") from None
     if not isinstance(data, dict):
         raise ValueError(f"{path}: expected a mapping at the top level")
     return data
@@ -189,7 +203,8 @@ class Home:
     def connections(self) -> dict:
         data = _load_yaml(self.root / "connections.yaml")
         for name, conn in data.items():
-            if not isinstance(conn, dict) or "kind" not in conn:
+            kind = conn.get("kind") if isinstance(conn, dict) else None
+            if not kind or not isinstance(kind, str):
                 raise ValueError(f"connections.yaml: connection '{name}' needs a 'kind'")
         return data
 

@@ -10,7 +10,7 @@ rows of the stage's combinations table it covers (I3, E, ...).
 
 What the tests take as given (the stage's design contract, beside those of the other credentials tests):
 - Validate names a reference to a card or key that does not exist in a connection a block uses (secret:CARD.key as its
-  password, token or key) on an error line of its own, `<block>: Connection: ...`, with the connection's name, as a
+  password, token or key) on an error line of its own, `<block>: API Connection: ...`, with the connection's name, as a
   run names it before its first block.
 - What a block's code, or a program it starts (which shares the run's output), writes by whatever means reaches the
   terminal, the editor and the scheduler service with every secret the run read as ***.
@@ -54,7 +54,7 @@ def stored(env, credential_store):
 def test_validate_names_a_missing_card_or_key_that_a_connection_a_block_uses_names(env):
     """I3 for connections, A6 (a missing card), A7 (a missing key): the blocks use connections whose token (Bearer),
     key (in the query) or password (SMTP, SSH, JDBC) is secret:CARD.key of a card or key that does not exist. Validate
-    names each on its line with the block, its Connection setting and the connection; not the block whose connection's
+    names each on its line with the block, its connection setting and the connection; not the block whose connection's
     value is there."""
     nowhere = f"http://127.0.0.1:{closed_port()}"
     connections(env,
@@ -89,7 +89,7 @@ def test_validate_names_a_missing_card_or_key_that_a_connection_a_block_uses_nam
     errors = [line for line in checked.stderr.splitlines() if line.startswith("error:")]
     assert checked.returncode == 2, checked.stdout + checked.stderr
     for block, (connection, card, key, no_card) in missing.items():
-        found = [line for line in errors if line.startswith(f"error: {block}: Connection") and connection in line
+        found = [line for line in errors if re.match(rf"error: {block}: \w+ Connection: ", line) and connection in line
                  and (card in line if no_card else names(line, card, key))]
         assert found, f"{block} (its connection {connection}: {card}.{key}) not named:\n{checked.stderr}"
     assert [line for line in errors if line.startswith("error: good:")] == [], checked.stderr

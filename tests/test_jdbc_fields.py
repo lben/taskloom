@@ -64,15 +64,16 @@ def press(dialog, text):
 
 
 def open_connections(win, qtbot, monkeypatch, select=None, new=None):
-    """Tools > Connections, shown and active (to type in); `new`: then New… names a connection so."""
+    """Tools > Connections, shown and active (to type in); `new`: then New… names a database connection so."""
     from taskloom.editor.dialogs import ConnectionsDialog
+    from tests.test_paths_editor_editing import press_new
 
     dialog = ConnectionsDialog(win.home, win, select=select)
     qtbot.addWidget(dialog)
     dialog.show()
     if new:
         monkeypatch.setattr(QInputDialog, "getText", staticmethod(lambda *a, **k: (new, True)))
-        press(dialog, "New…")
+        press_new(dialog, "jdbc")
     dialog.activateWindow()
     qtbot.waitUntil(lambda: QApplication.activeWindow() is dialog, timeout=5000)
     settle()

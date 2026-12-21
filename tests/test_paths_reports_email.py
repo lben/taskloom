@@ -1581,7 +1581,7 @@ def test_a_send_email_block_set_up_in_its_properties_emails_everyone_named(env, 
                 if name is not None and isinstance(name.widget(), QLabel) and name.widget().text() == label:
                     return form.itemAt(i, QFormLayout.FieldRole).widget()
 
-    combo = field("Connection").findChild(QComboBox)
+    combo = field("Email Connection").findChild(QComboBox)
     assert [combo.itemData(i) for i in range(combo.count())] == ["", "mailer"]  # SMTP connections only
     combo.setCurrentIndex(combo.findData("mailer"))
     combo.activated.emit(combo.currentIndex())

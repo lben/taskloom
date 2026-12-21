@@ -35,7 +35,8 @@ from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QAbstract
 
 from .. import credentials
 from .. import params as P
-from ..block import IDENTIFIER, RESERVED_OUTPUTS, Block, applies, fields, has_placeholders, setting_label
+from ..block import (IDENTIFIER, RESERVED_OUTPUTS, Block, applies, connection_type, fields, has_placeholders,
+                     setting_label)
 from ..blocks.logic import ReusableBlock
 from ..blocks.servers import REQUEST, connection_note, from_curl, shown_url, url_and_params
 from ..calendars import load_calendar
@@ -821,6 +822,9 @@ def _unknown_type(type_id: str, problems: dict) -> str:
     if type_id.startswith(LOCAL):
         return f"The definition of its Local block {type_id[len(LOCAL):]} is missing from the flow file."
     return "This block type is not installed."
+
+
+A_CONNECTION = "Write it like app1: {kind: ssh, host: server01}\nIts kind is jdbc, ssh, smtp or api."
 
 
 class PropertiesPanel(QScrollArea):
@@ -1711,7 +1715,7 @@ class PropertiesPanel(QScrollArea):
             return None
 
     def _api_note(self, key: str, config: dict) -> str:
-        """Under an API Request's Connection, what its API connection gives it (shown here, changed there); under its
+        """Under an API Request's API Connection, what that connection gives it (shown here, changed there); under its
         Body, with its body input connected, that the body comes from that input."""
         if key == "connection" and config.get("connection"):
             return connection_note(self.home, config["connection"], config.get("headers"))
@@ -1720,19 +1724,37 @@ class PropertiesPanel(QScrollArea):
                     "sent as JSON, a table as JSON records, text as it is.")
         return ""
 
-    def _connection_widget(self, key, f, value):
-        """A list of the connections of the right kind, with buttons to edit one or create one."""
+    def _connection_kinds(self) -> tuple[dict, str]:
+        """The kind of each connection by its name, and what is wrong with connections.yaml ("": nothing): in short in
+        its first line, and how to write an entry in its second."""
         try:
-            names = [n for n, c in self.home.connections().items() if c.get("kind") == f.kind]
-        except ValueError:
-            names = []
+            return {name: conn["kind"] for name, conn in self.home.connections().items()}, ""
+        except ValueError as e:
+            said, _, why = str(e).replace(f"{self.home.root}{os.sep}", "").partition("\n")
+            return {}, f"{said}\n{A_CONNECTION}\n{why}".strip()
+        except OSError as e:
+            return {}, f"connections.yaml cannot be opened: {e.strerror or e}"
+
+    def _connection_widget(self, key, f, value):
+        """A list of the connections of the type the setting takes, with buttons to edit one or create one. It says so
+        if none is of that type, or if connections.yaml cannot be read."""
+        kinds, wrong = self._connection_kinds()
+        names = [name for name, kind in kinds.items() if kind == f.kind]
+        here = isinstance(f, fields.Server)
         combo = QComboBox()
-        combo.addItem("This computer" if isinstance(f, fields.Server) else  # (one that is optional: none chosen)
-                      ("" if f.required else "none") if names else "(no connections yet: click New…)", "")
+        if here or names:
+            combo.addItem("This computer" if here else "" if f.required else "none", "")
+        said = [] if names else [f"(no {connection_type(f.kind)[0]} connection type configured yet)"]
+        for text in wrong.split("\n")[:2] if wrong else said:
+            combo.addItem(text, "")
+            line = combo.model().item(combo.count() - 1)
+            line.setEnabled(not (wrong or here))  # (said, not a choice)
+            line.setToolTip(_as_written(wrong))
         for name in names:
             combo.addItem(name, name)
-        if value and value not in names:
-            combo.addItem(f"{value} (missing)", value)
+        if value and value not in names:  # (of another type; or in no list, if the list could be read)
+            of = connection_type(kinds[value])[0] if value in kinds else "missing"
+            combo.addItem(value if wrong else f"{value} ({of})", value)
         combo.setCurrentIndex(max(combo.findData(value or ""), 0))
         combo.activated.connect(lambda _: self._set(key, combo.currentData() or None))
         edit_button, new_button = QToolButton(text="Edit…"), QToolButton(text="New…")

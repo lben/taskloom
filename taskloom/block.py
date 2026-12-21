@@ -288,10 +288,25 @@ def has_placeholders(value) -> bool:
     return isinstance(value, str) and "{{" in value
 
 
+# The types of connection Taskloom knows, by their kind in connections.yaml: the name of the type, what it speaks, and
+# the name of a block's setting `connection` that takes one.
+CONNECTION_TYPES = {"jdbc": ("Database", "JDBC", "Database Connection"), "ssh": ("Server", "SSH", "Server Connection"),
+                    "smtp": ("Email server", "SMTP", "Email Connection"), "api": ("Web API", "HTTP", "API Connection")}
+
+
+def connection_type(kind: str) -> tuple[str, str, str]:
+    """The names of a type of connection (CONNECTION_TYPES); one only blocks of your own take is named as written."""
+    return CONNECTION_TYPES.get(kind, (kind, "", "Connection"))
+
+
 def setting_label(key: str, f: fields.Field) -> str:
     """The name the editor's Properties panel shows for the setting `key` (and messages about it use)."""
+    if f.label:
+        return f.label
+    if key == "connection" and isinstance(f, fields.Connection):
+        return connection_type(f.kind)[2]
     words = key.replace("_", " ").capitalize().split(" ")
-    return f.label or " ".join(w.upper() if w.lower() in ("url", "sql", "pid", "id") else w for w in words)
+    return " ".join(w.upper() if w.lower() in ("url", "sql", "pid", "id") else w for w in words)
 
 
 def applies(cls, key: str, config: dict) -> bool:
