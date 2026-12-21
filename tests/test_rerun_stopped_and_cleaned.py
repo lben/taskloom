@@ -6,6 +6,8 @@ right-click menu, each run a real runner process. A test reads only what a user 
 (<block>_got.txt, one line per time it ran), the Log's words, the menu's words, Run history and the text under a block.
 """
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -91,16 +93,33 @@ def test_after_a_full_run_that_ended_before_a_block_that_block_rerun_alone_gets_
     assert named.startswith(f"{RUN_ONLY} (run #{second} · "), named
 
 
+def report_alone_from_a_terminal(win, tab, run: int) -> tuple[bool, str]:
+    """`taskloom run FLOW --only report --inputs-from RUN`: whether it succeeded, and what it said."""
+    done = subprocess.run([sys.executable, "-m", "taskloom.cli", "run", str(tab.doc.path), "--only", "report",
+                           "--inputs-from", str(run)], env={**os.environ, "TASKLOOM_HOME": str(win.home.root)},
+                          capture_output=True, text=True, timeout=120)
+    return done.returncode == 0, done.stdout + done.stderr
+
+
 @pytest.mark.invariant("RR-8")
 @pytest.mark.parametrize("how", [STOPPED, DIED_ELSEWHERE])
 def test_after_a_full_run_that_ended_before_a_block_the_block_after_it_is_refused_until_that_block_is_rerun(
         win, qtbot, tmp_path, how):
-    tab, _ = ended_before_clean(win, qtbot, tmp_path, how)
+    tab, second = ended_before_clean(win, qtbot, tmp_path, how)
 
-    report = choose(win, qtbot, tab, "report", RUN_ONLY)  # without re-running clean, which run #2 did not reach
+    # report, without re-running clean, which run #2 did not reach
+    if how == DIED_ELSEWHERE:
+        # Neither shows a result (the run that died cleared them, as one started here does: LG-6 of
+        # docs/promises/panels-in-context.yaml), so the menu's entry cannot be chosen, as in tests/test_rerun_died.py.
+        assert under(tab, "clean") == under(tab, "report") == ""
+        assert not entry(win, tab, "report", RUN_ONLY).isEnabled()
+        ran, said = report_alone_from_a_terminal(win, tab, second)
+    else:
+        report = choose(win, qtbot, tab, "report", RUN_ONLY)
+        ran, said = report.status == "success", report.said
 
-    assert received(tmp_path, "report") == ["10"], report.log  # it did not run: not with what clean made of the 10 rows
-    assert report.status != "success" and "clean" in report.said, report.log  # the Log names the block to re-run first
+    assert received(tmp_path, "report") == ["10"], said  # it did not run: not with what clean made of the 10 rows
+    assert not ran and "clean" in said, said  # it names the block to re-run first
 
     clean = choose(win, qtbot, tab, "clean", RUN_ONLY)
     again = choose(win, qtbot, tab, "report", RUN_ONLY)
