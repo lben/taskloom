@@ -31,10 +31,10 @@ import yaml
 
 import test_credentials_refs
 from conftest import REPO
-from sshserver import free_port
 from test_credentials_refs import api, lines_with, log_of, write_flow
 from test_credentials_sinks import CARDS, TOKEN, VALUES, code, connections, shown, stored_with, terminal
 from test_credentials_store import names, plant, run, taskloom, told, write_cards
+from tests.ports import closed_port
 
 # The fixtures of the references' tests, used here by name.
 in_environment = test_credentials_refs.in_environment
@@ -56,14 +56,14 @@ def test_validate_names_a_missing_card_or_key_that_a_connection_a_block_uses_nam
     key (in the query) or password (SMTP, SSH, JDBC) is secret:CARD.key of a card or key that does not exist. Validate
     names each on its line with the block, its Connection setting and the connection; not the block whose connection's
     value is there."""
-    nowhere = f"http://127.0.0.1:{free_port()}"
+    nowhere = f"http://127.0.0.1:{closed_port()}"
     connections(env,
                 bearer={"kind": "api", "base_url": nowhere, "auth": "Bearer token", "secret": "secret:NOPE.token"},
                 keyed={"kind": "api", "base_url": nowhere, "auth": "API key in the query", "key_name": "api_key",
                        "secret": "secret:UAT.nokey"},
-                mailer={"kind": "smtp", "host": "127.0.0.1", "port": free_port(), "sender": "taskloom@example.com",
+                mailer={"kind": "smtp", "host": "127.0.0.1", "port": closed_port(), "sender": "taskloom@example.com",
                         "username": "me", "password": "secret:NOMAIL.password"},
-                box={"kind": "ssh", "host": "127.0.0.1", "port": free_port(), "username": "me",
+                box={"kind": "ssh", "host": "127.0.0.1", "port": closed_port(), "username": "me",
                      "password": "secret:UAT.nopass"},
                 warehouse={"kind": "jdbc", "driver": "org.h2.Driver", "url": "jdbc:h2:mem:test", "jars": [],
                            "properties": {"user": "sa", "password": "secret:NODB.password"}},
@@ -179,7 +179,7 @@ def test_the_schedulers_cannot_check_server_shows_a_cards_value_as_stars(env, cr
     host = "127.0.0.1"
     write_cards(env, {**CARDS, "UAT": {"rows": {**CARDS["UAT"]["rows"], "host": None}}})
     plant(credential_store, {"UAT.host": host})
-    connections(env, appserver={"kind": "ssh", "host": "secret:UAT.host", "port": free_port(), "username": "me",
+    connections(env, appserver={"kind": "ssh", "host": "secret:UAT.host", "port": closed_port(), "username": "me",
                                 "password": "secret:UAT.token"})
     (env.home / "settings.yaml").write_text(yaml.safe_dump(
         {"keeper": [{"connection": "appserver", "command": "~/taskloom/taskloom", "home": "~/.taskloom"}]}),

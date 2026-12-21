@@ -83,6 +83,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
 from taskloom.block import applies, setting_label  # noqa: E402
 from taskloom.flow import BlockSpec, block_config  # noqa: E402
 from taskloom.registry import discover  # noqa: E402
+from tests.ports import closed_port  # noqa: E402
 from tests.test_block_icons import built_in, canvas_icons, drawing, unlike  # noqa: E402
 from tests.test_block_icons import rows as list_rows  # noqa: E402
 from tests.test_paths_editor_editing import clean, flow_file, select_only, settle  # noqa: E402
@@ -437,13 +438,6 @@ def silent_port():
         yield s.getsockname()[1]
     finally:
         s.close()
-
-
-def closed_port() -> int:
-    """A port nothing listens on."""
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 def digest_answer(user: str, password: str, realm="api"):

@@ -136,7 +136,6 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QDialogButtonBox, QLabel,  # noqa: E402
                                QMessageBox, QProgressBar, QWidget)
 
-from sshserver import free_port  # noqa: E402
 from taskloom import __version__  # noqa: E402
 from taskloom.config import Home  # noqa: E402
 from taskloom.launch import pid_alive  # noqa: E402
@@ -144,6 +143,7 @@ from taskloom.scheduler import request_turn_off, set_paused  # noqa: E402
 from tests.packaged_windows import (HELLO, MARKER, NO_KEYRING, WINDOWS, Folders, Packaged,  # noqa: E402
                                     PackagedSys, entry_for, json_links, login_args, norm, read_entry,
                                     unpacked, windows_folders, write_entry)
+from tests.ports import closed_port  # noqa: E402
 from tests.test_load_state import bar, load_state, names, start_again  # noqa: E402
 from tests.test_paths_editor_running import eventually  # noqa: E402
 from tests.test_paths_scheduler import stand_in_service  # noqa: E402
@@ -1012,7 +1012,7 @@ def test_u3_a_failed_update_says_what_went_wrong_and_changes_nothing(editor, qtb
     entries = entries_now(folders)
     for name, value in change.items():
         if name == "no connection":
-            point_updates_at(monkeypatch, f"https://127.0.0.1:{free_port()}{API_PATH}")
+            point_updates_at(monkeypatch, f"https://127.0.0.1:{closed_port()}{API_PATH}")
         elif name == "free":
             usage = shutil.disk_usage(folders.root.parent)
             monkeypatch.setattr(shutil, "disk_usage",

@@ -25,9 +25,9 @@ import yaml
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from sshserver import free_port  # noqa: E402
 from taskloom.config import Home  # noqa: E402
 from taskloom.scheduler import request_turn_off, set_paused  # noqa: E402
+from tests.ports import closed_port  # noqa: E402
 from tests.test_paths_editor_editing import field, select_only  # noqa: E402
 from tests.test_paths_scheduler import keeper  # noqa: E402
 from tests.test_scheduler_mistakes_and_counts import headless, printed, python_words  # noqa: E402
@@ -368,7 +368,7 @@ def test_a_keeper_setting_that_is_not_a_list_is_told_as_a_mistake_in_the_setting
     """settings.yaml says `keeper: yes`. The keeper's check (its thread repeats it every 5 minutes) tells you, in plain
     words, that the keeper setting in the settings is a mistake, and does not end: once the setting is put right (as
     Tools → Settings writes it), its next check checks the server listed."""
-    write(env.home / "connections.yaml", f"appserver: {{kind: ssh, host: 127.0.0.1, port: {free_port()}, "
+    write(env.home / "connections.yaml", f"appserver: {{kind: ssh, host: 127.0.0.1, port: {closed_port()}, "
                                          "username: tester, password: not-needed}\n")
     write(env.home / "settings.yaml", "keeper: yes\n")
     told = []

@@ -25,9 +25,10 @@ import pytest
 import yaml
 
 from conftest import REPO
-from sshserver import PASSWORD, USER, SSHTestServer, _Auth, free_port
+from sshserver import PASSWORD, USER, SSHTestServer, _Auth
 from taskloom.config import Home
 from test_servers import _kill_from_pid_file
+from tests.ports import closed_port, own_port
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="the test server runs commands in /bin/sh")
 
@@ -485,14 +486,14 @@ def test_an_ssh_connection_without_a_user_name_fails_clearly(env, server):
 
 
 def test_a_server_nobody_listens_on_fails_quickly_and_names_the_port(env, server):
-    port = free_port()
+    port = closed_port()
     with open(env.home / "connections.yaml", "a") as f:
         f.write(f"down:\n  kind: ssh\n  host: 127.0.0.1\n  port: {port}\n  username: {USER}\n"
                 f"  password: 'secret:appserver.password'\n")
     result, run_id, _ = _run(env, {"cmd": _ssh("echo hi", connection="down")})
 
     assert result.returncode == 1
-    assert str(port) in _error(env, run_id, "cmd")
+    assert f"port {port} on 127.0.0.1" in _error(env, run_id, "cmd")
     assert _took(env, run_id, "cmd") < 5
 
 
@@ -679,7 +680,7 @@ def test_server_block_settings_of_the_wrong_type_are_refused_before_anything_run
 
 def test_start_process_keeps_the_app_running_after_taskloom_disconnects(env, server):
     pid_file = server.home_path / "run" / "web.pid"
-    port = free_port()
+    port = own_port()
     (server.home_path / "site").mkdir()
     (server.home_path / "site" / "index.html").write_text("hello from the site")
     try:
@@ -1005,7 +1006,7 @@ def test_health_check_expect_status(env):
 
 
 def test_health_check_of_a_web_address_nobody_answers_is_unhealthy_within_the_timeout(env):
-    closed = f"http://127.0.0.1:{free_port()}/"
+    closed = f"http://127.0.0.1:{closed_port()}/"
     with _silent_port() as port:
         silent = f"http://127.0.0.1:{port}/"
         result, run_id, status = _run(env, {
@@ -1060,7 +1061,7 @@ def test_health_check_of_a_pid_file(env, server):
 
 
 def test_health_check_of_a_port(env, server):
-    closed = free_port()
+    closed = closed_port()
     with _silent_port() as open_port:
         result, _, status = _run(env, {
             "open": _health(connection="appserver", port=open_port), "o": _save("open.json"),
@@ -1076,7 +1077,7 @@ def test_health_check_of_a_port(env, server):
 
 
 def test_health_check_with_every_check_reports_each_problem(env, server):
-    closed = free_port()
+    closed = closed_port()
     with _web() as base:
         blocks, edges = _health_flow(url=f"{base}/200", connection="appserver", pid_file="~/app/app.pid", port=closed)
         result, _, status = _run(env, blocks, edges)
@@ -1214,7 +1215,7 @@ def test_remote_extract_of_a_missing_or_broken_archive_says_why(env, server):
 # --- a whole deployment, as in examples/deploy-runner.yaml ------------------------------------------------
 
 def test_deploy_flow_stops_the_old_version_unpacks_starts_and_checks_the_new_one(env, server):
-    port = free_port()
+    port = own_port()
     pid_file = server.home_path / "app" / "app.pid"
     blocks = {
         "stop_old": _stop(),
