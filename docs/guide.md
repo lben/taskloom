@@ -1555,7 +1555,9 @@ borders are collapsed, also where the Table look in Settings sets a space, and 2
 `.html` page or an email says nothing about it (a `.css` that says nothing leaves what the
 Table look sets). A reference that says it has no borders (`border="0"`, `border: none`) or no
 padding (`cellpadding="0"`, `padding: 0`) has none here either, whatever the Table look sets.
-Properties then says
+Nor has one that says its cells have no fill (`background: none`). Where a reference says what
+fill the header row, the body or its stripes have, or that they have none, and gives the text
+there no colour, the text is black, as a browser draws it. Properties then says
 `Imported the look of report.html` and, under **Not taken:**, lists each thing left out with
 why:
 
@@ -1575,6 +1577,7 @@ why:
 - the lines and the padding this table has where the reference has none to take: they are those
   of the Table look in Settings, else of Taskloom's own look (change them in **Borders** and
   **Padding**, or each side in **More…**);
+- `line-height: normal` where the Table look in Settings sets a line height: that one stays;
 - of the space between cells: what is past 20 px (20 is taken), a space down other than the one
   across (the one across is taken), and the doubled line of cells that touch and have a border
   each (cells here share one line);

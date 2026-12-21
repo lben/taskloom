@@ -124,6 +124,31 @@ def test_a_cell_s_fill_that_is_not_seen_shows_the_table_s(tmp_path, value, expec
                                          {f"background-color {value} on td": expected})
 
 
+NO_FILL, FILLED, PLAIN = '<td style="background: none">x</td>', '<td style="background: #eeeeee">x</td>', "<td>x</td>"
+# A body's rows, as their cells are written -> the fills taken, and what is listed.
+STATED_NONE = [
+    ([NO_FILL] * 3, {"body": {"fill": "none"}, "stripes": {"fill": "none"}}, {}),
+    ([NO_FILL, FILLED, NO_FILL], {"body": {"fill": "none"}, "stripes": {"fill": "#eeeeee"}}, {}),
+    ([PLAIN, NO_FILL, PLAIN], {"stripes": {"fill": "none"}}, {}),
+    ([NO_FILL, PLAIN, NO_FILL], {"body": {"fill": "none"}}, {}),
+    ([FILLED, NO_FILL, FILLED], {}, {"background #eeeeee of the first, third, fifth… rows":
+                                     "stripes here fill the second, fourth… rows"}),
+    ([PLAIN + NO_FILL, PLAIN * 2, PLAIN * 2, PLAIN * 2, PLAIN * 2], {}, {}),
+    ([PLAIN, PLAIN, "</tr></tbody><tfoot><tr>" + NO_FILL], {}, {}),
+    (['<td style="background: url(paper.png)">x</td>'] * 3, {}, {"background url(paper.png) on a td": PICTURE}),
+]
+
+
+@pytest.mark.parametrize("rows, taken, listed", STATED_NONE)
+def test_a_fill_the_reference_says_is_none_is_taken_as_none(tmp_path, rows, taken, listed):
+    """background: none (or transparent) on the cells of most rows is no fill, of the body or of the stripes, taken
+    over what lies under the look; on the 2nd, 4th… rows between filled ones it is as if they said nothing. A cell or a
+    footer that says it where the body says nothing shows the same as the body: nothing is listed. A picture alone says
+    nothing of the fill."""
+    html = table(rows, "<tr><th>Team</th></tr>", ' cellpadding="2"')
+    assert imported(tmp_path, html, "reference.html") == ({"table": PAD, **taken}, listed)
+
+
 # --- text settings ----------------------------------------------------------------------------------------------------
 
 # A cell's declarations -> the body's settings taken (but padding) and what is listed.
