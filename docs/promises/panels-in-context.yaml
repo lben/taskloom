@@ -1,0 +1,78 @@
+# What must always be true of the panels that show runs (Log, Data preview, Run history) and of a new block, as agreed
+# with the maintainer in chat on 2026-12-20 (stage 8c, 0.48.0). Each row is checked by the tests marked
+# @pytest.mark.invariant("<row>"); the proof's ledger is built from their results. Changing a row's words needs the
+# maintainer's approval first.
+#
+# Words used in the rows: a run of elsewhere is one this window did not start: on schedule, from a terminal, or from
+# another window.
+feature: Panels that show where you are
+agreed: 2026-12-20
+# The maintainer's own words that led to these rows, with the date they were said.
+asked:
+  - date: 2026-12-15
+    words: "when I select a block I would like to see the logs only from that block not leaked messages from other blocks, this requires a root fix in order to never happen again nor it happen in other existing or new blocks"
+  - date: 2026-12-15
+    words: "Logs show only the time but not the date"
+  - date: 2026-12-15
+    words: "Add a Clear log command when right clicking over the log"
+  - date: 2026-12-19
+    words: "it is a better idea for the toggle to show just the latest (or current if currently running) log as default"
+  - date: 2026-12-19
+    words: "The log should update automatically just like the manual runs."
+  - date: 2026-12-19
+    words: "logs, data preview and run history should be contextual, show info related to where I am or what I have selected"
+  - date: 2026-12-19
+    words: "new blocks are meant to be new, why a new inspect block comes with data; [...] this needs a root fix across the app"
+  - date: 2026-12-20
+    words: "approve the promises"
+# The proofs on screen of this feature: the modules in tests/proofs whose names start so.
+proofs: [test_proof_panels_in_context]
+rows:
+  LG-1: >-
+    With a block selected, the Log shows only that block's lines, for every kind of line and every type of block. A
+    problem found before a run is logged under the block it is about.
+  LG-2: >-
+    A line about no block (a run's start and end, a warning about the whole flow) shows under All blocks only.
+  LG-3: >-
+    Every line shows its date and time.
+  LG-4: >-
+    The Log opens on the latest run: the runs going now, or else the one that ended last. A switch, Latest run or
+    Earlier runs too, adds the lines of the flow's earlier runs, as far back as Run history keeps them. Opening a flow
+    shows its latest run in the Log; its canvas stays clean until you run it or open a run.
+  LG-5: >-
+    Right-click, Clear log empties what the Log shows for this flow. It deletes nothing from Run history, and lines
+    written after it still come. The command's help says so.
+  LG-6: >-
+    While a run of elsewhere goes, its lines come into the Log of its open flow within 3 seconds of being written, each
+    once and in order, and the canvas shows its blocks' states as for a run started here. When it ends, nothing is there
+    twice and nothing is missing. Its lines are those of a run started here, except text that a library prints by
+    itself, which is kept nowhere.
+  LG-7: >-
+    Each warning shows once per run.
+  LG-8: >-
+    A run of elsewhere never changes which tab is in front.
+  CX-1: >-
+    Data preview shows only an output of the block selected in the flow you look at. With no block selected, with
+    several, after a click on the empty canvas and after a change of tab, it shows nothing of another block or flow.
+  CX-2: >-
+    With a block selected, Run history lists that block's runs only: Run, Started, Started by, and the block's own
+    Status, Duration, Tries and Error. With none, it lists the flow's runs. It follows the selection at once.
+  CX-3: >-
+    With two flows open that have run, no place of the window that shows a run's results ever shows a line, an output
+    or a run of another flow or block, whichever tab and block you go to. One test knows every such place; one that is
+    left out is listed with its reason, and a new panel is in the test or the test fails.
+  CX-4: >-
+    When a new run starts, the output of the run before leaves the preview. When the last flow is closed, all panels are
+    empty.
+  NB-1: >-
+    A block just put on the canvas shows no output, no status, no Log lines and no runs, whatever name it gets, for
+    every type of block (one test walks them all); also after a save, after closing and opening the flow, and after a
+    restart.
+  NB-2: >-
+    A block made by paste or Duplicate is new in the same way.
+  NB-3: >-
+    A deleted block that Undo brings back has its results again. A renamed block keeps its results, its Log lines and
+    its runs; a renamed Schedule block also keeps its count and the runs that wait. Taskloom tells blocks apart by an id
+    in the flow file, written only for a block that is added or renamed; no message, card or {{name}} ever shows it.
+  NB-4: >-
+    After an earlier block is renamed, running a later block again finds its inputs.

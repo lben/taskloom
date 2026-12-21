@@ -1,0 +1,38 @@
+# What must always be true of a block's list of connections, as agreed with the maintainer in chat on 2026-12-20 (stage
+# 8c, 0.48.0). Each row is checked by the tests marked @pytest.mark.invariant("CN-<n>"); the proof's ledger is built from
+# their results. Changing a row's words needs the maintainer's approval first.
+#
+# Words used in the rows: a connection's type is what it connects to: a database, a server, an email server or a web
+# API, or a type of a block of your own.
+feature: Connection lists
+agreed: 2026-12-20
+# The maintainer's own words that led to these rows, with the date they were said.
+asked:
+  - date: 2026-12-15
+    words: "Bug: Connection shows \"(no connections yet: click New...)\" despite having registered connections under Tools -> Connections"
+  - date: 2026-12-20
+    # The mockup of the list (CN-1).
+    words: "Instead of Connection show: API Connection (no Web API connection type configured yet)"
+  - date: 2026-12-20
+    # The connections of other types, shown grey in the second mockup, are not listed (CN-1).
+    words: "leave only the message I gave you earlier"
+  - date: 2026-12-20
+    words: "approve the promises"
+# The proofs on screen of this feature: the modules in tests/proofs whose names start so.
+proofs: [test_proof_connection_lists]
+rows:
+  CN-1: >-
+    The setting is named by the type it needs: API Connection, Database Connection, Server Connection, Email
+    Connection. With no connection of that type, its list says "(no Web API connection type configured yet)" and
+    nothing else, with the name of its own type; it never says that there are no connections when there are some.
+    Connections of other types are not in the list. A connection of another type that the block already names is shown
+    with its type, not as missing; one that is in no list is shown as missing.
+  CN-2: >-
+    When the connections file cannot be read, the list says so, which entry is wrong and how to write it, instead of
+    looking empty.
+  CN-3: >-
+    CN-1 and CN-2 hold for every block with a Connection setting, for Path on (which always offers This computer), and
+    for blocks of your own. One test walks all the blocks there are, so a new one is covered without a new test.
+  CN-4: >-
+    New... in Tools > Connections asks for the type first. New... beside a block's list opens on the type that block
+    needs, and the block stays selected.

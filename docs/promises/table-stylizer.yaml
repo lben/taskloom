@@ -1,7 +1,7 @@
 # What must always be true of the Table Stylizer block, as agreed with the maintainer in chat on 2026-12-09 (release
-# 8a of stage 8, 0.46.0; TS-12 and TS-15 to TS-17 came with release 8b, 0.47.0). Each row is checked by the tests marked
-# @pytest.mark.invariant("TS-<n>"); the proof's ledger is built from their results. Changing a row's words needs the
-# maintainer's approval first.
+# 8a of stage 8, 0.46.0; TS-12 and TS-15 to TS-17 came with release 8b, 0.47.0; TS-18 to TS-23 were agreed on 2026-12-20
+# for stage 8c, 0.48.0). Each row is checked by the tests marked @pytest.mark.invariant("TS-<n>"); the proof's ledger is
+# built from their results. Changing a row's words needs the maintainer's approval first.
 #
 # Words used in the rows: the sample is the styled table the block's Properties show; a scope is what a look setting
 # applies to (the whole table, the header row, the body, the stripes, a column); the shown value is a cell's number
@@ -28,6 +28,17 @@ asked:
   - date: 2026-12-09
     # Mockup rounds 3 and 4, TS-1 to TS-17 and both tables of combinations.
     words: "Yes, approved"
+  - date: 2026-12-19
+    words: "if I select the color red the color shown (and probably the color code too) is not red"
+  - date: 2026-12-19
+    words: "it would make more sense to me if the more options show up below the list of columns"
+  - date: 2026-12-19
+    words: "The wrap=one line of the columns doesn't seem to apply for the headers, the header name is being wrapped."
+  - date: 2026-12-19
+    words: "the idea of the code I have is to have table cells separated from each other including their borders but what the stylizer is doing is instead creating space inside the cells"
+  - date: 2026-12-20
+    # TS-18 to TS-23, with the mockups of the colour grid, of More... and of the borders with cells apart.
+    words: "approve the promises"
 # The proofs on screen of this feature: the modules in tests/proofs whose names start so.
 proofs: [test_proof_table_stylizer]
 rows:
@@ -143,3 +154,23 @@ rows:
     different, not sent yet, could not connect (why), or Taskloom there older than 0.47.0 (update it first; can't be
     ticked). After sending, the same flow gives the same email on the server as here. The output does not depend on the
     editor's theme.
+  TS-18: >-
+    Every colour offered by name is that colour: red is red. A soft fill says so in its name (Light red, and in the
+    colour scale Soft red). The colours of saved flows do not change, only the names shown.
+  TS-19: >-
+    More... of a column opens its options right under the list of columns.
+  TS-20: >-
+    A cell set to one line is on one line in the email as Outlook draws it, the header cell too, also when its column's
+    Width is less than its text: the column then grows.
+  TS-21: >-
+    Table settings has Space between cells, 0 to 20 px. 0 is a grid whose cells share their lines. With more, the cells
+    stand that far apart, written so that classic Outlook draws it: with the pattern grid each cell has its own border,
+    with rows a line under each row that breaks where the cells are apart, with outside one unbroken line around the
+    table, with none no lines. The sample shows it, and stripes, rules, sizes and position keep their meaning.
+  TS-22: >-
+    The import takes the space between the cells of the reference, whether set by cellspacing, by border-spacing or by
+    borders that are not collapsed, and names it under Taken; a table that says nothing about it has the 2 px that a
+    browser draws. Nothing the reference shows is dropped without a line under Taken or Not taken.
+  TS-23: >-
+    When the padding of a table's sides differs, Table settings says so and shows each side's value, never one side's
+    value as if it were that of all.

@@ -1,0 +1,23 @@
+# What must always be true of what a release's proof calls new, as agreed with the maintainer in chat on 2026-12-20 (stage
+# 8c, 0.48.0). Each row is checked by the tests marked @pytest.mark.invariant("PF-<n>"); the proof's ledger is built from
+# their results. Changing a row's words needs the maintainer's approval first.
+feature: What is new in a release's proof
+agreed: 2026-12-20
+# The maintainer's own words that led to these rows, with the date they were said.
+asked:
+  - date: 2026-12-19
+    words: "I think the new changes are being included (or ar meant to be included) in the v.0 versions that are not released, .1 versions get released but the pdf proof say there is nothing new. I would like this to be fixed and ideally retroactively"
+  - date: 2026-12-19
+    words: "just create a catchup pdf with only the features I missed and make sure that the pdf of the release contains the actual new changes"
+  - date: 2026-12-20
+    words: "approve the promises"
+# The proofs on screen of this feature: the modules in tests/proofs whose names start so.
+proofs: [test_proof_release_proof]
+rows:
+  PF-1: >-
+    A release's proof tells what is new against the last version that was released, never against a tag whose run
+    failed.
+  PF-2: >-
+    A catch-up PDF names, for 0.29.1, 0.40.1, 0.42.1, 0.46.1 and 0.47.1, whose proofs said that nothing was new, what
+    was new in each, with the pages that show it, their text still searchable. It is made from the released PDFs; no
+    test runs again for it. It is one more file of this release and of those five; nothing published is replaced.
