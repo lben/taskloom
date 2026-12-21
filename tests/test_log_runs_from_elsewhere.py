@@ -1,0 +1,445 @@
+"""A run started outside the editor (the scheduler service, a terminal) in the Log of its open flow
+(docs/promises/panels-in-context.yaml, LG-6 and LG-8): its lines come while it goes, each once and in order, within 3
+seconds of being written, as for a run started here, and it never changes which tab is in front.
+
+Each such run is a real process, `taskloom run` as the scheduler service or a terminal starts it (once the service
+itself), against the test's own Taskloom folder; the editor is the real window. What the Log shows is read from its
+text on screen (tests/test_log_in_context.py); when each line was written is read from the run history."""
+
+import contextlib
+import datetime as dt
+import os
+import re
+import sqlite3
+import time
+from collections import Counter
+from pathlib import Path
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from taskloom.editor.dialogs import RunDialog  # noqa: E402
+from tests.test_history_list_scheduled import double_click, scheduler_service  # noqa: E402
+from tests.test_lines import run_elsewhere, shown, wait_runs  # noqa: E402
+from tests.test_log_in_context import (EARLIER, LATEST, all_blocks, button, log_lines, messages, press,  # noqa: E402
+                                       run_now, runs_shown, under)
+from tests.test_paths_editor_running import (MANUAL, NIGHTLY, eventually, gated, open_the_editor,  # noqa: E402
+                                             printing, running_run, start_elsewhere, stop_elsewhere, wait_without_the_editor,
+                                             write_blocks)
+from tests.test_wait_countdown import counting, line, seconds_left  # noqa: E402
+
+SOON = 3 + 0.9  # the promise's 3 seconds, and what a busy Windows runner pauses
+TWO_LOOKS = 4_500  # ms: the editor has looked at the run history twice more
+
+
+# --- the runs --------------------------------------------------------------------------------------------------------
+
+def speaks_twice(name: str, then="pass") -> dict:
+    """A block that prints "<name> begins", waits for the file <name>.txt next to the flow, prints "<name> ends" and
+    does `then`."""
+    block = gated(f"{name}.txt", f"print('{name} ends')\n{then}")
+    block["config"]["code"] = f"print('{name} begins')\n" + block["config"]["code"]
+    return block
+
+
+def nightly_flow(path: Path, then="pass") -> Path:
+    """nightly (a Schedule block) -> one -> two, which waits for two.txt between its two lines."""
+    return write_blocks(path, {"nightly": NIGHTLY, "one": printing("one speaks"), "two": speaks_twice("two", then)},
+                        ["nightly.start -> one.after", "one.done -> two.after"])
+
+
+SAID = ["one speaks", "two begins", "two ends"]  # what its blocks say
+
+
+def query(win, sql: str, *args) -> list:
+    if not win.home.history_db.exists():
+        return []
+    with contextlib.closing(sqlite3.connect(win.home.history_db, timeout=30)) as db:
+        return db.execute(sql, args).fetchall()
+
+
+def written(win, message: str) -> list[float]:
+    """When a run wrote `message`, for each time it did (seconds since 1970)."""
+    return [dt.datetime.fromisoformat(ts).timestamp()
+            for (ts,) in query(win, "SELECT ts FROM logs WHERE message = ? ORDER BY ts", message)]
+
+
+@contextlib.contextmanager
+def going(win, flow: Path, *args, gates=("two",)):
+    """A run of `flow` started elsewhere, going on until its gates open; its process."""
+    proc = start_elsewhere(win, flow, *args)
+    try:
+        yield proc
+    finally:
+        for gate in gates:
+            (flow.parent / f"{gate}.txt").write_text("")
+        stop_elsewhere(proc)
+
+
+def open_gate(flow: Path, name="two"):
+    (flow.parent / f"{name}.txt").write_text("")
+
+
+def said(win) -> list[str]:
+    """What the blocks said, as the Log shows it."""
+    return [entry.message for entry in log_lines(win) if entry.block]
+
+
+def run_ends(win) -> list[tuple[int, str]]:
+    """The last lines of runs the Log shows: (the run, how it ended)."""
+    return [(entry.run, entry.message.split()[-1]) for entry in log_lines(win)
+            if entry.run is not None and " started" not in entry.message]
+
+
+def comes(win, qtbot, message: str) -> float:
+    """Wait for `message` in the Log; the seconds since the run wrote it."""
+    if not eventually(qtbot, lambda: message in messages(win), timeout=20_000):
+        pytest.fail(f"{message!r}, written {time.time() - max(written(win, message), default=0):.0f} s ago, is not in "
+                    f"the Log: {messages(win)}")
+    return time.time() - written(win, message)[-1]
+
+
+# --- LG-6: its lines, while it goes -----------------------------------------------------------------------------------
+
+@pytest.mark.invariant("LG-6")
+def test_a_run_of_elsewhere_that_starts_while_its_flow_is_open_comes_line_by_line(win, qtbot, tmp_path):
+    """The flow is open when the scheduler's run starts. Each line is in the Log within 3 seconds of being written: the
+    run's start, what the first block said, what the second said before it waits; the canvas shows the first done and
+    the second running. When the run has ended the rest is there too, and later still each line is there once."""
+    flow = nightly_flow(tmp_path / "nightly.yaml")
+    tab = win.open_flow(flow)
+    with going(win, flow, "--trigger", "nightly") as proc:
+        delays = {text: comes(win, qtbot, text) for text in SAID[:2]}
+        run_id = running_run(win, flow)
+        assert (runs_shown(win), said(win), run_ends(win)) == ([run_id], SAID[:2], [])
+        assert eventually(qtbot, lambda: tab.scene.nodes["two"].status == "running", timeout=4_000)
+        assert shown(tab) == {"nightly": ("success", run_id), "one": ("success", run_id), "two": ("running", run_id)}
+        open_gate(flow)
+        delays[SAID[2]] = comes(win, qtbot, SAID[2])
+        assert proc.wait(60) == 0
+
+    assert eventually(qtbot, lambda: run_ends(win) == [(run_id, "success")]), messages(win)
+    assert delays["one speaks"] < SOON and delays["two begins"] < SOON and delays["two ends"] < SOON, delays
+    qtbot.wait(TWO_LOOKS)
+    assert (runs_shown(win), said(win), run_ends(win)) == ([run_id], SAID, [(run_id, "success")])
+    assert shown(tab) == {block: ("success", run_id) for block in ("nightly", "one", "two")}
+
+
+@pytest.mark.invariant("LG-6")
+def test_a_flow_opened_while_it_runs_elsewhere_shows_all_the_runs_lines_from_the_first(win, qtbot, tmp_path):
+    """The run has already said two lines when you open its flow: both are there within 3 seconds, with the run's start;
+    the third comes when it is written; when the run has ended each is there once."""
+    flow = nightly_flow(tmp_path / "going.yaml")
+    with going(win, flow, "--trigger", "nightly") as proc:
+        wait_without_the_editor(lambda: written(win, "two begins"))
+        run_id = running_run(win, flow)
+        opened = time.monotonic()
+        tab = win.open_flow(flow)
+        assert eventually(qtbot, lambda: said(win) == SAID[:2], timeout=SOON * 1000), messages(win)
+        assert time.monotonic() - opened < SOON
+        assert runs_shown(win) == [run_id] and tab.scene.nodes["two"].status == "running"
+        open_gate(flow)
+        assert proc.wait(60) == 0
+
+    assert eventually(qtbot, lambda: run_ends(win) == [(run_id, "success")]), messages(win)
+    qtbot.wait(TWO_LOOKS)
+    assert (runs_shown(win), said(win), run_ends(win)) == ([run_id], SAID, [(run_id, "success")])
+
+
+@pytest.mark.invariant("LG-6")
+def test_a_run_the_scheduler_service_starts_comes_into_the_open_flows_log_while_it_goes(win, qtbot, tmp_path):
+    """The scheduler service itself starts the flow you have open: what it says is in the Log within 3 seconds, before
+    the run ends."""
+    flow = nightly_flow(tmp_path / "service.yaml")
+    flow.write_text(flow.read_text().replace("cron: 0 2 * * *", "every: 1 minute"))
+    tab = win.open_flow(flow)
+    assert win.save(tab)  # saved with its Schedule block: listed for the scheduler service
+    with scheduler_service(win, qtbot):
+        try:
+            qtbot.waitUntil(lambda: bool(written(win, "two begins")), timeout=30_000)
+            assert comes(win, qtbot, "two begins") < SOON
+            assert said(win) == SAID[:2] and tab.scene.nodes["two"].status == "running"
+        finally:
+            open_gate(flow)
+        assert eventually(qtbot, lambda: len(run_ends(win)) == 1, timeout=30_000), messages(win)
+        assert said(win) == SAID
+
+
+@pytest.mark.invariant("LG-6")
+def test_with_a_block_selected_only_its_lines_of_a_run_of_elsewhere_go_on_coming(win, qtbot, tmp_path):
+    """You select the second block while the run goes: the Log goes on with what that block says and nothing else, no
+    start or end of the run. Show all: every line of the run, once."""
+    flow = nightly_flow(tmp_path / "selected.yaml")
+    tab = win.open_flow(flow)
+    with going(win, flow, "--trigger", "nightly") as proc:
+        comes(win, qtbot, "two begins")
+        assert [entry.message for entry in under(win, qtbot, tab, "two")] == ["two begins"]
+        open_gate(flow)
+        comes(win, qtbot, "two ends")
+        assert proc.wait(60) == 0
+        qtbot.wait(TWO_LOOKS)
+
+    assert messages(win) == ["two begins", "two ends"]
+    all_blocks(win)
+    assert said(win) == SAID and len(runs_shown(win)) == len(run_ends(win)) == 1, messages(win)
+
+
+# --- LG-6: the same as a run started here -----------------------------------------------------------------------------
+
+def without_its_own(message: str) -> str:
+    """A line apart from what differs from one run to the next: the run's number, times and its folder."""
+    message = re.sub(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d|\d\d:\d\d:\d\d", "TIME", message)
+    return re.sub(r"(run #|runs[\\/])\d+", r"\1N", message)
+
+
+@pytest.mark.invariant("LG-6")
+@pytest.mark.invariant("LG-7")
+def test_the_lines_of_a_run_of_elsewhere_are_those_of_a_run_started_here(win, qtbot, tmp_path, monkeypatch):
+    """A flow with a parameter, a table, a wait, a block that fails and a warning. You run it with Run now, then the
+    same flow runs in a terminal: the Log shows the same lines, the first with the same parameters, the warning once,
+    the table's file and why the block failed."""
+    flow = write_blocks(tmp_path / "same.yaml", {
+        "manual": MANUAL,
+        "load": {"type": "logic.python", "config": {
+            "inputs": [], "outputs": ["rows"],
+            "code": "import polars as pl\nprint('loading', params['month'])\nrows = pl.DataFrame({'n': [1, 2]})"}},
+        "pause": {"type": "logic.wait", "config": {"seconds": 0.1}},
+        "check": {"type": "logic.python", "config": {"inputs": ["rows"], "outputs": [],
+                                                     "code": "raise ValueError('no sales')"}},
+        "spare": {"type": "logic.python", "config": {"code": "output = 1", "colour": 3}},
+    }, ["manual.start -> load.after", "load.rows -> pause.value", "pause.value -> check.rows"])
+    flow.write_text("params:\n  month: {type: text, value: '2026-11'}\n" + flow.read_text())
+    monkeypatch.setattr(RunDialog, "exec", lambda dialog: True)  # (Run now asks the parameters: as they are)
+    tab = win.open_flow(flow)
+    run_now(win, qtbot, tab)
+    here = [entry._replace(date=None, time="", message=without_its_own(entry.message)) for entry in log_lines(win)]
+    assert "run #N · TIME started month=2026-11" in [entry.message for entry in here], here
+
+    elsewhere_id = run_elsewhere(win, flow)
+    assert eventually(qtbot, lambda: (elsewhere_id, "failed") in run_ends(win)), messages(win)
+    qtbot.wait(TWO_LOOKS)
+    there = [entry._replace(date=None, time="", message=without_its_own(entry.message)) for entry in log_lines(win)]
+
+    assert Counter(there) == Counter(here)
+    # (in the same order too; a warning found before the run comes before its start here, after it there)
+    assert [e for e in there if e.level != "WARNING"] == [e for e in here if e.level != "WARNING"]
+    assert len([e for e in there if "colour" in e.message]) == 1, there
+
+
+@pytest.mark.invariant("LG-6")
+def test_the_canvas_follows_a_run_of_elsewhere_as_one_started_here(win, qtbot, tmp_path):
+    """The flow has run. It runs again, started here, and you look while its second block works: the first is done, the
+    second running, the third shows nothing of the run before. The same flow started elsewhere shows the same."""
+    flow = write_blocks(tmp_path / "canvas.yaml", {
+        "manual": MANUAL, "one": printing("one speaks"), "two": speaks_twice("two"), "three": printing("three speaks")},
+        ["manual.start -> one.after", "one.done -> two.after", "two.done -> three.after"])
+    tab = win.open_flow(flow)
+    open_gate(flow)
+    run_now(win, qtbot, tab)
+
+    def states() -> dict:
+        return {block: node.status for block, node in tab.scene.nodes.items()}
+
+    (tmp_path / "two.txt").unlink()
+    win.run_action.trigger()
+    qtbot.waitUntil(lambda: states()["two"] == "running", timeout=60_000)
+    here = states()
+    open_gate(flow)
+    wait_runs(qtbot, tab, 2)
+    assert here == {"manual": "success", "one": "success", "two": "running", "three": None}
+    (tmp_path / "two.txt").unlink()
+
+    with going(win, flow) as proc:
+        assert eventually(qtbot, lambda: states()["two"] == "running", timeout=20_000), states()
+        run_id = running_run(win, flow)
+        assert states() == here
+        assert tab.scene.nodes["two"].status_text == "running"
+        open_gate(flow)
+        assert proc.wait(60) == 0
+    assert eventually(qtbot, lambda: shown(tab) == {b: ("success", run_id) for b in states()}), shown(tab)
+
+
+@pytest.mark.invariant("LG-6")
+def test_a_wait_block_of_a_run_of_elsewhere_counts_down_on_the_canvas(win, qtbot, tmp_path):
+    """The scheduler's run waits 60 seconds in a Wait block: under the block the time left counts down to the moment the
+    run's own line names, as it does for a run started here."""
+    flow = write_blocks(tmp_path / "wait.yaml", {
+        "nightly": NIGHTLY, "pause": {"type": "logic.wait", "config": {"seconds": 60}}},
+        ["nightly.start -> pause.after"])
+    tab = win.open_flow(flow)
+    with going(win, flow, "--trigger", "nightly", gates=()):
+        assert eventually(qtbot, lambda: counting(line(tab, "pause")), timeout=20_000), line(tab, "pause")
+        (said_until,) = query(win, "SELECT ts FROM logs WHERE message LIKE 'waiting 60 s%'")
+        ends = dt.datetime.fromisoformat(said_until[0]).timestamp() + 60
+        assert abs(time.time() + seconds_left(line(tab, "pause")) - ends) < 2.5
+
+
+# --- LG-6: two runs at once -------------------------------------------------------------------------------------------
+
+@pytest.mark.invariant("LG-6")
+def test_your_run_and_a_scheduled_one_at_once_both_show_each_line_once_and_in_its_own_run(win, qtbot, tmp_path):
+    """You press Run now while the scheduler's run of the same flow goes: the Log shows the lines of both. The scheduled
+    one ends first, then yours: the Log shows yours, the one that ended last; with Earlier runs too every line of both
+    is there once; opened from Run history, each run has its own lines only."""
+    flow = write_blocks(tmp_path / "beside.yaml", {
+        "manual": MANUAL, "yours": speaks_twice("yours"), "nightly": NIGHTLY, "theirs": speaks_twice("theirs")},
+        ["manual.start -> yours.after", "nightly.start -> theirs.after"])
+    tab = win.open_flow(flow)
+    with going(win, flow, "--trigger", "nightly", gates=("yours", "theirs")) as proc:
+        wait_without_the_editor(lambda: written(win, "theirs begins"))
+        scheduled = running_run(win, flow)
+        win.run_action.trigger()
+        both = eventually(qtbot, lambda: sorted(said(win)) == ["theirs begins", "yours begins"], timeout=30_000)
+        assert both, messages(win)
+        assert tab.scene.nodes["yours"].status == tab.scene.nodes["theirs"].status == "running"
+        open_gate(flow, "theirs")
+        assert proc.wait(60) == 0
+        qtbot.wait(TWO_LOOKS)
+        open_gate(flow, "yours")
+        yours = wait_runs(qtbot, tab, 1)
+    qtbot.wait(TWO_LOOKS)
+
+    assert (runs_shown(win), said(win)) == ([yours], ["yours begins", "yours ends"])
+    press(win, EARLIER)
+    assert Counter(said(win)) == Counter(["yours begins", "yours ends", "theirs begins", "theirs ends"])
+    assert Counter(runs_shown(win)) == Counter([scheduled, yours])
+    for run_id, name in ((scheduled, "theirs"), (yours, "yours")):
+        double_click(win, run_id)
+        assert (runs_shown(win), said(win)) == ([run_id], [f"{name} begins", f"{name} ends"])
+
+
+@pytest.mark.invariant("LG-6")
+def test_two_runs_of_elsewhere_of_the_same_block_at_once_keep_their_lines_apart(win, qtbot, tmp_path):
+    """The flow may run alongside itself. Two terminals run it for ana and for ben at the same time: while both go the
+    Log shows both first lines, and when both have ended each run has its own two lines, once."""
+    code = ("import os, time\nwho = params['who']\nprint(who, 'begins')\n"
+            "while not os.path.exists(f'{who}.txt'):\n    time.sleep(0.05)\nprint(who, 'ends')\n")
+    flow = write_blocks(tmp_path / "alongside.yaml", {
+        "manual": MANUAL, "greet": {"type": "logic.python", "config": {"inputs": [], "outputs": [], "code": code}}},
+        ["manual.start -> greet.after"])
+    flow.write_text("overlap: allow\nparams:\n  who: {type: text, value: nobody}\n" + flow.read_text())
+    win.open_flow(flow)
+    with going(win, flow, "--param", "who=ana", gates=("ana", "ben")) as ana:
+        wait_without_the_editor(lambda: written(win, "ana begins"))
+        first = running_run(win, flow)
+        with going(win, flow, "--param", "who=ben", gates=("ana", "ben")) as ben:
+            assert comes(win, qtbot, "ben begins") < SOON
+            assert sorted(said(win)) == ["ana begins", "ben begins"]
+            open_gate(flow, "ana")
+            assert ana.wait(60) == 0
+            open_gate(flow, "ben")
+            assert ben.wait(60) == 0
+
+    assert eventually(qtbot, lambda: said(win) == ["ben begins", "ben ends"]), messages(win)  # (it ended last)
+    qtbot.wait(TWO_LOOKS)
+    press(win, EARLIER)
+    assert Counter(said(win)) == Counter(["ana begins", "ana ends", "ben begins", "ben ends"])
+    for run_id, who in ((first, "ana"), (first + 1, "ben")):
+        double_click(win, run_id)
+        assert (runs_shown(win), said(win)) == ([run_id], [f"{who} begins", f"{who} ends"])
+
+
+# --- LG-6: its end ----------------------------------------------------------------------------------------------------
+
+@pytest.mark.invariant("LG-6")
+@pytest.mark.parametrize("ending", ["it_ends", "it_crashes"])
+def test_a_run_that_ends_or_crashes_between_two_looks_of_the_editor_has_its_last_lines_and_its_end(
+        win, qtbot, tmp_path, ending):
+    """The editor has seen the run's first lines. Before it looks again the run ends, or its process is killed: its last
+    lines and how it ended are in the Log, once."""
+    flow = nightly_flow(tmp_path / "ending.yaml", then="pass" if ending == "it_ends" else "time.sleep(60)")
+    tab = win.open_flow(flow)
+    with going(win, flow, "--trigger", "nightly") as proc:
+        comes(win, qtbot, "two begins")
+        run_id = running_run(win, flow)
+        open_gate(flow)
+        wait_without_the_editor(lambda: written(win, "two ends"))
+        if ending == "it_crashes":
+            proc.kill()
+        proc.wait(60)
+
+    end = (run_id, "failed" if ending == "it_crashes" else "success")
+    assert eventually(qtbot, lambda: run_ends(win) == [end], timeout=10_000), messages(win)
+    qtbot.wait(TWO_LOOKS)
+    assert (runs_shown(win), run_ends(win)) == ([run_id], [end])
+    assert [text for text in said(win) if text in SAID] == SAID
+    assert tab.scene.nodes["two"].status == end[1]
+
+
+@pytest.mark.invariant("LG-6")
+@pytest.mark.invariant("LG-4")
+def test_the_log_changes_to_a_run_of_elsewhere_when_it_starts(win, qtbot, tmp_path):
+    """You ran the flow and the Log shows that run, on Latest run. The scheduler's run starts: the Log changes to it
+    while it goes, and still shows it alone when it has ended; Earlier runs too shows yours above it."""
+    flow = write_blocks(tmp_path / "changes.yaml", {
+        "manual": MANUAL, "mine": printing("mine speaks"), "nightly": NIGHTLY, "two": speaks_twice("two")},
+        ["manual.start -> mine.after", "nightly.start -> two.after"])
+    tab = win.open_flow(flow)
+    mine = run_now(win, qtbot, tab)
+    assert button(win, LATEST).isChecked()
+    with going(win, flow, "--trigger", "nightly") as proc:
+        comes(win, qtbot, "two begins")
+        scheduled = running_run(win, flow)
+        assert (runs_shown(win), said(win)) == ([scheduled], ["two begins"])
+        open_gate(flow)
+        assert proc.wait(60) == 0
+
+    assert eventually(qtbot, lambda: run_ends(win) == [(scheduled, "success")]), messages(win)
+    assert said(win) == ["two begins", "two ends"]
+    press(win, EARLIER)
+    assert (runs_shown(win), said(win)) == ([mine, scheduled], ["mine speaks", "two begins", "two ends"])
+
+
+@pytest.mark.invariant("LG-6")
+def test_an_editor_opened_after_a_run_of_elsewhere_has_ended_shows_its_lines_once(win, qtbot, tmp_path):
+    """The run started and ended while the editor was closed. You start the editor and open the flow: the run's lines
+    are there, and after some seconds still once."""
+    flow = nightly_flow(tmp_path / "after.yaml")
+    open_gate(flow)
+    run_id = run_elsewhere(win, flow, "--trigger", "nightly")
+
+    later = open_the_editor(qtbot, win.home)
+    later.open_flow(flow)
+    first_look = (runs_shown(later), said(later), run_ends(later))
+    qtbot.wait(TWO_LOOKS)
+
+    assert first_look == ([run_id], SAID, [(run_id, "success")])
+    assert (runs_shown(later), said(later), run_ends(later)) == first_look
+
+
+# --- LG-8: the tab in front stays in front ----------------------------------------------------------------------------
+
+@pytest.mark.invariant("LG-8")
+@pytest.mark.parametrize("panel", ["preview", "history_panel"], ids=["data_preview", "run_history"])
+def test_a_run_of_elsewhere_leaves_the_tab_you_look_at_in_front_from_start_to_end(win, qtbot, tmp_path, panel):
+    """You look at Data preview, or at Run history, while the scheduler runs the flow: that tab is in front from the
+    run's start to after its end, never the Log for a moment."""
+    flow = nightly_flow(tmp_path / "front.yaml")
+    win.open_flow(flow)
+    looked_at = getattr(win, panel)
+    win.bottom_tabs.setCurrentWidget(looked_at)
+    changes = []
+    win.bottom_tabs.currentChanged.connect(changes.append)
+    with going(win, flow, "--trigger", "nightly") as proc:
+        qtbot.waitUntil(lambda: bool(written(win, "two begins")), timeout=30_000)
+        qtbot.wait(TWO_LOOKS)
+        open_gate(flow)
+        assert proc.wait(60) == 0
+    qtbot.wait(TWO_LOOKS)
+
+    assert win.bottom_tabs.currentWidget() is looked_at and changes == []
+
+
+@pytest.mark.invariant("LG-8")
+def test_opening_a_flow_that_ran_while_it_was_closed_leaves_the_tab_in_front(win, tmp_path):
+    """The scheduler ran the flow while it was closed. You open it with Data preview in front: it stays there."""
+    flow = nightly_flow(tmp_path / "closed.yaml")
+    win.close_tab(win.open_flow(flow))
+    open_gate(flow)
+    run_elsewhere(win, flow, "--trigger", "nightly")
+    win.bottom_tabs.setCurrentWidget(win.preview)
+
+    win.open_flow(flow)
+
+    assert win.bottom_tabs.currentWidget() is win.preview

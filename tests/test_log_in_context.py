@@ -1,0 +1,718 @@
+"""The Log shows where you are (docs/promises/panels-in-context.yaml, LG-1 to LG-5 and LG-7): with a block selected only
+that block's lines, every line with its date and time, the latest run (with a switch the earlier runs too), Clear log,
+and each warning once per run.
+
+Driven through the real editor (the `win` fixture) and real runs: blocks are clicked on the canvas, runs started with
+Run now, the menus' entries chosen. What the Log shows is read from its text on screen, line by line (`log_lines`),
+never from what the editor holds. The runs of elsewhere are in tests/test_log_runs_from_elsewhere.py."""
+
+import datetime as dt
+import os
+import re
+import time
+from pathlib import Path
+from typing import NamedTuple
+
+import pytest
+import yaml
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import Qt, QTimer  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QAbstractButton, QApplication  # noqa: E402
+
+from taskloom.block import all_ports  # noqa: E402
+from taskloom.history import History  # noqa: E402
+from taskloom.registry import discover  # noqa: E402
+from tests.ports import closed_port  # noqa: E402
+from tests.test_find_bar import open_find  # noqa: E402
+from tests.test_history_list_scheduled import double_click, rows  # noqa: E402
+from tests.test_lines import menu_action, shown, start_from, wait_runs  # noqa: E402
+from tests.test_load_state import keep_last, load_state  # noqa: E402
+from tests.test_paths_editor_editing import field, menu, type_in  # noqa: E402
+from tests.test_paths_editor_running import (MANUAL, eventually, gated, printing, run_elsewhere,  # noqa: E402
+                                             write_blocks)
+from tests.test_rerun_carries_on import RUN_ONLY, full_run, load_orders_alone, orders_flow  # noqa: E402
+from tests.test_rerun_refusal_seen import right_click_and_choose, select  # noqa: E402
+
+LATEST, EARLIER = "Latest run", "Earlier runs too"  # the switch
+ENTRY = re.compile(r"(?:(\d{4}-\d\d-\d\d) )?(\d\d:\d\d:\d\d)(?: \[([^\]]+)\])? ([A-Z]+)(?: (.*))?")
+RUN_LINE = re.compile(r"run #(\d+) ")  # how a run's first and last lines start
+
+
+# --- the Log as it is on screen --------------------------------------------------------------------------------------
+
+class Line(NamedTuple):
+    date: str | None  # None: the line shows no date
+    time: str
+    block: str | None  # the [block] it is marked with
+    level: str
+    message: str  # all of it, its further lines too
+
+    @property
+    def run(self) -> int | None:
+        """The run whose start or end this line says."""
+        said = RUN_LINE.match(self.message) if self.block is None else None
+        return int(said[1]) if said else None
+
+
+def log_lines(win) -> list[Line]:
+    """The Log's lines on screen, top to bottom (a message of several lines is one)."""
+    found = []
+    for text in win.log.text.toPlainText().splitlines():
+        entry = ENTRY.fullmatch(text)
+        if entry:
+            found.append(Line(*entry.groups(default=None)[:4], entry[5] or ""))
+        elif found:
+            found[-1] = found[-1]._replace(message=f"{found[-1].message}\n{text}")
+    return found
+
+
+def messages(win) -> list[str]:
+    return [line.message for line in log_lines(win)]
+
+
+def runs_shown(win) -> list[int]:
+    """The runs whose first line the Log shows, top to bottom."""
+    return [line.run for line in log_lines(win) if line.run is not None and " started" in line.message]
+
+
+def button(win, text: str) -> QAbstractButton:
+    """The Log's button `text`, showing."""
+    found = [b for b in win.log.findChildren(QAbstractButton) if b.text().replace("&", "") == text and b.isVisible()]
+    assert len(found) == 1, f"the Log has {len(found)} buttons {text!r}"
+    return found[0]
+
+
+def press(win, text: str):
+    QTest.mouseClick(button(win, text), Qt.LeftButton)
+    QApplication.processEvents()
+
+
+def under(win, qtbot, tab, block: str) -> list[Line]:
+    """Click `block` on the canvas: the lines the Log shows."""
+    select(win, qtbot, tab, block)
+    return log_lines(win)
+
+
+def all_blocks(win) -> list[Line]:
+    """Press Show all: the lines the Log shows."""
+    if not win.log.clear_filter.isHidden():
+        press(win, "Show all")
+    return log_lines(win)
+
+
+def choose_in_the_log(win, qtbot, words: str) -> str:
+    """Right-click in the Log and choose the entry `words` (its keyboard letter apart); gives the entry's help."""
+    qtbot.waitExposed(win)
+    seen, tips = [], []
+
+    def act():
+        popup = QApplication.activePopupWidget()
+        if popup is None or seen:
+            return
+        timer.stop()
+        seen.extend(a.text().replace("&", "") for a in popup.actions())
+        found = [a for a in popup.actions() if a.text().replace("&", "") == words]
+        if found:
+            tips.append(found[0].toolTip() if popup.toolTipsVisible() else "")
+            QTest.mouseClick(popup, Qt.LeftButton, Qt.NoModifier, popup.actionGeometry(found[0]).center())
+        if popup.isVisible():  # nothing chosen: the right-click would wait for a choice forever
+            popup.close()
+
+    timer = QTimer(interval=20)
+    timer.timeout.connect(act)
+    timer.start()
+    view = win.log.text.viewport()
+    # Through the window, as the mouse does (it is the window that turns a right-click into the menu).
+    QTest.mouseClick(win.windowHandle(), Qt.RightButton, Qt.NoModifier, view.mapTo(win, view.rect().center()))
+    qtbot.waitUntil(lambda: bool(seen), timeout=10_000)
+    timer.stop()
+    assert words in seen, f"the Log's menu has no {words!r}: {seen}"
+    QApplication.processEvents()
+    return tips[0]
+
+
+def run_now(win, qtbot, tab) -> int:
+    """Press Run now and wait for the run to end; its number."""
+    count = len(tab.runs)
+    win.run_action.trigger()
+    return wait_runs(qtbot, tab, count + 1)
+
+
+def recorded(win, flow: Path, lines: list, status="success", block="job") -> int:
+    """A run of `flow` that ended before the editor looks: its `lines` (time, message) of `block`, the first and the
+    last also when it began and ended (its times are the test's: no real run passes midnight when a test needs it)."""
+    history = History(win.home.history_db)
+    try:
+        run_id = history.start_run(flow.stem, str(flow.resolve()), {}, lines[0][0], "manual")
+        for ts, message in lines:
+            history({"event": "log", "run_id": run_id, "ts": ts, "block": block, "level": "INFO", "message": message})
+        history({"event": "run_finished", "run_id": run_id, "ts": lines[-1][0], "status": status})
+    finally:
+        history.close()
+    return run_id
+
+
+def one_job(path: Path, text="the job speaks") -> Path:
+    """manual -> job, which prints `text`."""
+    return write_blocks(path, {"manual": MANUAL, "job": printing(text)}, ["manual.start -> job.after"])
+
+
+# --- LG-1: with a block selected, only its lines, for every type of block ---------------------------------------------
+
+SSH = {"connection": "box"}
+# What each type of block needs to say something in a run: some do their work, some fail (a failure is a line too).
+SAYS = {
+    "logic.python": {"inputs": [], "outputs": [], "code": "print('hello')"},
+    "logic.if": {"condition": "1 / 0"},
+    "logic.wait": {"seconds": 0.1},
+    "logic.splitter": {},
+    "logic.merger": {},
+    "logic.ask_user": {"prompt": "Which month?"},  # (nobody answers in time)
+    "logic.loop": {},
+    "logic.inspect": {},
+    "data.duckdb_sql": {"sql": "select * from input"},
+    "data.polars": {"code": "output = table"},
+    "data.read_file": {"path": "in.csv"},
+    "data.write_file": {"path": "out.csv"},
+    "data.statistics": {},
+    "data.detect_anomalies": {"date_column": "day", "number_columns": ["n"]},
+    "checks.check_file": {"path": "in.csv"},
+    "checks.check_table": {"row_count": True, "at_least": 1},
+    "db.run_query": {"connection": "warehouse", "sql": "select 1"},
+    "files.copy": {"source": "in.csv", "destination": "copy.csv"},
+    "files.move": {"source": "gone.csv", "destination": "moved.csv"},
+    "files.delete": {"path": "gone.csv"},
+    "servers.ssh_command": {**SSH, "command": "ls"},
+    "servers.start_process": {**SSH, "command": "ls"},
+    "servers.stop_process": SSH,
+    "servers.health_check": {"url": f"http://127.0.0.1:{closed_port()}/"},
+    "servers.remote_extract": {**SSH, "archive": "a.zip", "destination": "out"},
+    "servers.api_request": {"url": f"http://127.0.0.1:{closed_port()}/"},
+    "reports.chart": {"x": "day", "y": ["gone"]},
+    "reports.html_template": {"template": "{{source:,.2f}}"},
+    "reports.excel": {"path": "out.xlsx"},
+    "email.send": {"connection": "mailer"},
+    "reports.table_stylizer": {},
+}
+# (a start block does nothing in a run but start it, so it writes no line; the warning about it is checked)
+START_BLOCKS = {"trigger.manual": {}, "trigger.schedule": {"cron": "0 2 1 1 *"}}
+LEFT_OUT = {
+    "servers.api_session": "a Session is a box around blocks: it does not run and no problem is ever found in it",
+}
+TAKES_A_TEXT = ("reports.table_stylizer",)  # (which it refuses)
+PLACES = [{"x": 260 * (n % 9), "y": 170 * (n // 9)} for n in range(90)]  # side by side: none covers another
+
+
+def every_type(folder: Path) -> tuple[Path, dict, dict]:
+    """A flow with every type of block twice: <type>_on takes part in a run and has something to say in it; <type>_off
+    is connected to nothing and holds a mistake of its own. Gives (its file, {block: its type} of the first, {block:
+    what only the warning about it says} of the others)."""
+    (folder / "in.csv").write_text("day,n\n2026-01-01,1\n2026-01-02,2\n")
+    blocks = {"start": MANUAL, "source": {"type": "logic.python", "config": {
+        "inputs": [], "outputs": ["rows", "text"],
+        "code": "import datetime as dt\nimport polars as pl\ntext = 'words'\n"
+                "rows = pl.DataFrame({'day': [dt.date(2026, 1, 1), dt.date(2026, 1, 2)], 'n': [1, 2]})"}}}
+    edges, on, off = ["start.start -> source.after"], {}, {}
+    for number, (type_id, config) in enumerate({**START_BLOCKS, **SAYS}.items()):
+        name = type_id.split(".")[1]
+        if type_id in START_BLOCKS:
+            blocks[f"{name}_off"] = {"type": type_id, "config": config}
+            off[f"{name}_off"] = f"{name}_off is not connected"
+            continue
+        blocks[f"{name}_on"] = {"type": type_id, "config": config}
+        if type_id == "logic.ask_user":
+            blocks[f"{name}_on"]["timeout"] = 1
+        blocks[f"{name}_off"] = {"type": type_id, "config": {**config, f"no_such_{number}_setting": 1}}
+        on[f"{name}_on"], off[f"{name}_off"] = type_id, f"no_such_{number}_setting"
+        cls = discover(None).get(type_id)
+        inputs, _ = all_ports(cls, {**{key: setting.default for key, setting in cls.config.items()}, **config})
+        takes = [port for port in inputs if port != "after"]
+        gives = "text" if type_id in TAKES_A_TEXT else "rows"
+        edges.append(f"source.{gives} -> {name}_on.{takes[0]}" if takes else f"start.start -> {name}_on.after")
+    for place, spec in zip(PLACES, blocks.values()):
+        spec["ui"] = place
+    return write_blocks(folder / "every_type.yaml", blocks, edges), on, off
+
+
+@pytest.mark.invariant("LG-1")
+def test_every_type_of_block_has_its_warning_and_its_lines_of_a_run_under_it_only(win, qtbot, tmp_path):
+    """A flow with every type of block Taskloom has (a new type is in the table above, or this test fails) runs. You
+    click one block after the other: under a block with a mistake the Log shows the warning about it and nothing else;
+    under a block that ran, all of its lines and nothing else; under the start block, which says nothing, nothing."""
+    types = set(discover(None).blocks)
+    assert types == {*SAYS, *START_BLOCKS, *LEFT_OUT}, "a type of block this test does not know"
+    (win.home.root / "connections.yaml").write_text(yaml.safe_dump({
+        "box": {"kind": "ssh", "host": "127.0.0.1", "port": closed_port(), "username": "me", "password": "not-real"},
+        "mailer": {"kind": "smtp", "host": "127.0.0.1", "port": closed_port(), "sender": "taskloom@example.com"},
+        "warehouse": {"kind": "jdbc", "driver": "com.example.Driver", "url": "jdbc:none://127.0.0.1/x"}}))
+    flow, on, off = every_type(tmp_path)
+    tab = win.open_flow(flow)
+    start_from(win, tab, "start")
+    wait_runs(qtbot, tab, 1)
+
+    whole, wrong = all_blocks(win), {}
+    for block, says in off.items():
+        found = under(win, qtbot, tab, block)
+        if len(found) != 1 or says not in found[0].message:
+            wrong[block] = f"{len(found)} lines, not the one that says {says!r}"
+    if found := under(win, qtbot, tab, "start"):
+        wrong["start"] = f"{len(found)} lines, and it says nothing: {found[:2]}"
+    for block in on:
+        found, its = under(win, qtbot, tab, block), [line for line in whole if line.block == block]
+        others = [line for line in found if line.block != block and not line.message.startswith(f"{block}: ")]
+        if others or not its or [line for line in found if line in its] != its:
+            wrong[block] = f"{len(its)} lines of it in all, {len(others)} of others under it: {others[:2]}"
+    assert not wrong, f"{len(wrong)} of {len(on) + len(off) + 1} blocks, the first: {list(wrong.items())[:4]}"
+
+
+@pytest.mark.invariant("LG-1")
+@pytest.mark.invariant("LG-2")
+def test_a_selected_blocks_log_shows_only_its_lines_before_during_and_after_a_run(win, qtbot, tmp_path):
+    """You select `second` before you press Run now, look while it runs and look when the run has ended: only what
+    second says is there each time, and never the lines that say a run starts or ends."""
+    second = gated("go.txt", "print('second ends')")
+    second["config"]["code"] = "print('second begins')\n" + second["config"]["code"]
+    flow = write_blocks(tmp_path / "talk.yaml", {
+        "manual": MANUAL, "first": printing("first speaks"), "second": second},
+        ["manual.start -> first.after", "first.done -> second.after"])
+    tab = win.open_flow(flow)
+    assert under(win, qtbot, tab, "second") == []
+
+    win.run_action.trigger()
+    begins = eventually(qtbot, lambda: "second begins" in messages(win), timeout=60_000)
+    during = messages(win)
+    (tmp_path / "go.txt").write_text("")
+    wait_runs(qtbot, tab, 1)
+    after = messages(win)
+
+    assert begins, during
+    assert during == ["second begins"]
+    assert after == ["second begins", "second ends"]
+    assert [line.message for line in under(win, qtbot, tab, "first")] == ["first speaks"]
+
+
+@pytest.mark.invariant("LG-1")
+def test_a_loop_and_a_block_inside_it_each_show_their_own_lines(win, qtbot, tmp_path):
+    """You click a Loop, then the block inside it: the Loop's own lines (how many items, that they are done), then what
+    the block inside said for each item; never the other's, nor a run's start and end."""
+    flow = write_blocks(tmp_path / "loop.yaml", {
+        "manual": {**MANUAL, "ui": {"x": -700, "y": 0}},
+        "names": {"type": "logic.python", "ui": {"x": -400, "y": 0},
+                  "config": {"inputs": [], "code": "output = ['ana', 'ben']"}},
+        "each": {"type": "logic.loop", "ui": {"x": 0, "y": 0}},
+        "greet": {"type": "logic.python", "inside": "each", "ui": {"x": 60, "y": 120},
+                  "config": {"inputs": ["name"], "outputs": [], "code": "print(f'hello {name}')"}},
+    }, ["manual.start -> names.after", "names.output -> each.items", "each.item -> greet.name"])
+    tab = win.open_flow(flow)
+    run_now(win, qtbot, tab)
+    whole = log_lines(win)
+
+    its = under(win, qtbot, tab, "greet")
+    assert [line.message for line in its if "hello" in line.message] == ["[item 1/2] hello ana", "[item 2/2] hello ben"]
+    assert {line.block for line in its} == {"greet"}, its
+    tab.scene.clearSelection()
+    tab.scene.nodes["each"].setSelected(True)  # (a click in the middle of its box is on the block inside it)
+    loops = log_lines(win)
+    assert loops and {line.block for line in loops} == {"each"}, loops
+    assert loops == [line for line in whole if line.block == "each"]
+
+
+CYCLE = {"manual": MANUAL, "job": printing("the job speaks"),
+         "ping": {"type": "logic.python", "config": {"code": "output = input"}},
+         "pong": {"type": "logic.python", "config": {"code": "output = input"}}}
+
+
+@pytest.mark.invariant("LG-1")
+@pytest.mark.invariant("LG-7")
+def test_a_warning_about_two_blocks_is_under_both_and_once_in_all_blocks(win, qtbot, tmp_path):
+    """Two blocks that lead back to each other take no part in the run, and one warning says so of both: it is under
+    each of the two, not under the block that runs, and once under All blocks, also once the run has ended."""
+    flow = write_blocks(tmp_path / "cycle.yaml", CYCLE, ["manual.start -> job.after", "ping.output -> pong.input",
+                                                         "pong.output -> ping.input"])
+    tab = win.open_flow(flow)
+    run_now(win, qtbot, tab)
+
+    about = {block: [m for m in (line.message for line in under(win, qtbot, tab, block)) if "cycle" in m]
+             for block in ("ping", "pong", "job")}
+    assert len(about["ping"]) == 1 and "ping" in about["ping"][0] and "pong" in about["ping"][0], about
+    assert about["pong"] == about["ping"] and about["job"] == [], about
+    assert [m for m in (line.message for line in all_blocks(win)) if "cycle" in m] == about["ping"]
+
+
+WRONG = {  # what is wrong with `clean`, and what the line about it says
+    "a setting it does not have": ({"config": {"code": "output = 1", "colour": 3}}, "colour"),
+    "an input that is not connected": ({"type": "data.duckdb_sql", "config": {"sql": "select 1"}}, "is not connected"),
+    "a word its file cannot hold": ({"colour": 3}, "colour"),
+}
+
+
+@pytest.mark.invariant("LG-1")
+@pytest.mark.parametrize("wrong", WRONG)
+def test_a_problem_that_stops_a_run_is_under_the_block_it_is_about_only(win, qtbot, tmp_path, wrong):
+    """You press Run now on a flow whose block `clean` has a mistake: nothing runs, and the Log says why under clean
+    and under All blocks, not under the block before it."""
+    changes, says = WRONG[wrong]
+    clean = {"type": "logic.python", "config": {"code": "output = 1"}, **changes}
+    flow = write_blocks(tmp_path / "wrong.yaml", {"manual": MANUAL, "load": printing("load speaks"), "clean": clean},
+                        ["manual.start -> load.after", "load.done -> clean.after"])
+    tab = win.open_flow(flow)
+
+    win.run_action.trigger()
+    assert [kind for kind, _ in win.message_boxes] == ["warning"], win.message_boxes  # (it says so in a box too)
+    win.message_boxes.clear()
+
+    assert tab.runs == []
+    (whole,) = [line for line in all_blocks(win) if line.level == "ERROR"]
+    assert "clean" in whole.message and says in whole.message, whole
+    assert under(win, qtbot, tab, "clean") == [whole]
+    assert under(win, qtbot, tab, "load") == []
+
+
+@pytest.mark.invariant("LG-1")
+def test_a_renamed_block_keeps_its_earlier_lines(win, qtbot, tmp_path):
+    """The flow has run; you rename `job` to `load_sales` in Properties. Its lines of that run are under it still, and
+    also when Undo has given it its old name back."""
+    tab = win.open_flow(one_job(tmp_path / "rename.yaml"))
+    run_now(win, qtbot, tab)
+    assert "the job speaks" in [line.message for line in under(win, qtbot, tab, "job")]
+
+    type_in(field(win, "Name"), "load_sales")
+    renamed = [line.message for line in under(win, qtbot, tab, "load_sales")]
+    menu(win, "Undo").trigger()
+    undone = [line.message for line in under(win, qtbot, tab, "job")]
+    tab.doc.dirty = False
+
+    assert "the job speaks" in renamed, renamed
+    assert "the job speaks" in undone, undone
+
+
+@pytest.mark.invariant("LG-1")
+def test_going_from_all_blocks_to_a_block_and_back_loses_and_doubles_nothing(win, qtbot, tmp_path):
+    """While a run goes you look at one block, then at all of them again, while lines go on coming: All blocks has every
+    line once, in order."""
+    flow = write_blocks(tmp_path / "back.yaml", {
+        "manual": MANUAL, "first": printing("first speaks"), "second": gated("go.txt", "print('second speaks')"),
+        "third": printing("third speaks")},
+        ["manual.start -> first.after", "first.done -> second.after", "second.done -> third.after"])
+    tab = win.open_flow(flow)
+    win.run_action.trigger()
+    assert eventually(qtbot, lambda: "first speaks" in messages(win), timeout=60_000), messages(win)
+
+    select(win, qtbot, tab, "first")
+    (tmp_path / "go.txt").write_text("")
+    wait_runs(qtbot, tab, 1)
+
+    said = [line.message for line in all_blocks(win) if line.block]
+    assert said == ["first speaks", "second speaks", "third speaks"]
+    assert [line.run for line in log_lines(win) if line.run] == [tab.runs[0].run_id] * 2  # (its start and its end)
+
+
+# --- LG-2, LG-7: the lines about no block; each warning once ----------------------------------------------------------
+
+@pytest.mark.invariant("LG-2")
+@pytest.mark.invariant("LG-7")
+def test_a_warning_about_the_whole_flow_shows_once_and_under_all_blocks_only(win, qtbot, tmp_path):
+    """The flow's calendar lists no holidays for this year. Run now: the Log says so once, under All blocks, with the
+    run's start and end; under the block that ran none of the three is there. Opened again from Run history, the run
+    still says it once."""
+    win.home.calendars_dir.mkdir(parents=True, exist_ok=True)
+    (win.home.calendars_dir / "plant.yaml").write_text("add: [2001-01-01]\n")
+    flow = one_job(tmp_path / "calendar.yaml")
+    flow.write_text("calendar: plant\n" + flow.read_text())
+    tab = win.open_flow(flow)
+    run_id = run_now(win, qtbot, tab)
+
+    whole = log_lines(win)
+    assert [line.block for line in whole if "lists no holidays" in line.message] == [None], whole
+    assert [line.message for line in under(win, qtbot, tab, "job")] == ["the job speaks"]
+    all_blocks(win)
+    double_click(win, run_id)
+    assert len([m for m in messages(win) if "lists no holidays" in m]) == 1, messages(win)
+
+
+@pytest.mark.invariant("LG-7")
+def test_each_run_says_a_warning_once_and_so_do_two_runs_side_by_side(win, qtbot, tmp_path):
+    """A block nothing leads to has a mistake. You press Run now twice: the Log of the second run says so once, and with
+    Earlier runs too once for each of the two runs."""
+    flow = write_blocks(tmp_path / "twice.yaml", {
+        "manual": MANUAL, "job": printing("the job speaks"),
+        "spare": {"type": "logic.python", "config": {"code": "output = 1", "colour": 3}}},
+        ["manual.start -> job.after"])
+    tab = win.open_flow(flow)
+    first, second = run_now(win, qtbot, tab), run_now(win, qtbot, tab)
+
+    assert len([m for m in messages(win) if "colour" in m]) == 1, messages(win)
+    press(win, EARLIER)
+    assert runs_shown(win) == [first, second]
+    assert len([m for m in messages(win) if "colour" in m]) == 2, messages(win)
+
+
+# --- case 17 of the same two promises: what a refused re-run says -----------------------------------------------------
+
+@pytest.mark.invariant("LG-1")
+@pytest.mark.invariant("LG-7")
+def test_a_refused_rerun_says_why_once_under_the_block_you_ran_again(win, qtbot, tmp_path):
+    """load_orders was run again alone, so clean holds older data. You right-click report and run only it: refused. Why
+    is in the Log once, under report and under All blocks, not under load_orders."""
+    tab, full = full_run(win, qtbot, tmp_path, rows=10)
+    assert load_orders_alone(win, qtbot, tab, tmp_path, rows=12).status == full.status == "success"
+
+    step = right_click_and_choose(win, qtbot, tab, "report", RUN_ONLY)
+
+    assert step.run is None, step  # (refused before a run was recorded)
+    why = "clean still holds what it made from older data"
+    assert len([m for m in messages(win) if why in m]) == 1, messages(win)
+    assert len([line for line in under(win, qtbot, tab, "report") if why in line.message]) == 1
+    assert [line for line in under(win, qtbot, tab, "load_orders") if why in line.message] == []
+
+
+@pytest.mark.invariant("LG-1")
+def test_a_block_that_was_not_run_says_so_once_under_it_only(win, qtbot, tmp_path):
+    """The files of the run whose state you loaded have been cleaned up. You run only clean from it: "clean was not run"
+    is in the Log once, under clean and under All blocks, not under report."""
+    (tmp_path / "orders.txt").write_text("10")
+    tab = win.open_flow(keep_last(orders_flow(tmp_path), 1))
+    first = run_now(win, qtbot, tab)
+    load_state(win, qtbot, first)
+    run_elsewhere(win, tab.doc.path)
+    assert not (win.home.runs_dir / str(first)).exists(), "Keep runs did not clean the first run up"
+
+    menu_action(win, tab, "clean", RUN_ONLY).trigger()
+
+    assert len([m for m in messages(win) if "clean was not run" in m]) == 1, messages(win)
+    assert len([line for line in under(win, qtbot, tab, "clean") if "clean was not run" in line.message]) == 1
+    assert [line for line in under(win, qtbot, tab, "report") if "clean was not run" in line.message] == []
+
+
+# --- LG-3: every line shows its date and time -------------------------------------------------------------------------
+
+@pytest.mark.invariant("LG-3")
+def test_every_line_of_a_run_shows_its_date_and_time(win, qtbot, tmp_path):
+    """Run now on a flow with a warning, a table and a block that fails: each line of the Log, whatever it says, starts
+    with a date and a time from the moment you pressed it to the moment the run ended."""
+    flow = write_blocks(tmp_path / "lines.yaml", {
+        "manual": MANUAL, "talk": printing("hello"),
+        "rows": {"type": "logic.python", "config": {
+            "inputs": [], "code": "import polars as pl\noutput = pl.DataFrame({'n': [1, 2]})"}},
+        "broken": {"type": "logic.python", "config": {"inputs": [], "outputs": [], "code": "raise ValueError('no')"}},
+        "spare": {"type": "logic.python", "config": {"code": "output = 1", "colour": 3}}},
+        ["manual.start -> talk.after", "manual.start -> rows.after", "manual.start -> broken.after"])
+    tab = win.open_flow(flow)
+    began = dt.datetime.now().replace(microsecond=0)
+    run_now(win, qtbot, tab)
+
+    found = log_lines(win)
+    assert {line.block for line in found} >= {None, "talk", "rows", "broken"}, found
+    assert [line for line in found if line.date is None] == []
+    whens = [dt.datetime.fromisoformat(f"{line.date} {line.time}") for line in found]
+    assert all(began <= when <= dt.datetime.now() for when in whens), found
+
+
+@pytest.mark.invariant("LG-3")
+def test_each_line_of_a_run_that_passed_midnight_shows_its_own_date(win, qtbot, tmp_path):
+    """You open a run that began at 23:59 and ended after midnight from Run history: the lines of the evening show that
+    day's date, the ones after midnight the next day's."""
+    flow = one_job(tmp_path / "night.yaml")
+    run_id = recorded(win, flow, [("2026-12-18T23:59:58.100", "before midnight"),
+                                  ("2026-12-19T00:00:01.200", "after midnight")])
+    win.open_flow(flow)
+    double_click(win, run_id)
+
+    assert [(line.date, line.time) for line in log_lines(win)] == [
+        ("2026-12-18", "23:59:58"), ("2026-12-18", "23:59:58"),  # (the run's start, then its first line)
+        ("2026-12-19", "00:00:01"), ("2026-12-19", "00:00:01")]
+
+
+# --- LG-4: the latest run, and with the switch the earlier ones too ---------------------------------------------------
+
+@pytest.mark.invariant("LG-4")
+def test_the_log_shows_the_latest_run_and_earlier_runs_too_adds_the_others(win, qtbot, tmp_path):
+    """You press Run now three times. The switch is on Latest run: the Log shows the third run only. Earlier runs too
+    adds the other two above it, in order, each line once; under a block its lines of all three, no line of a run's
+    start or end; Latest run shows the third alone again."""
+    tab = win.open_flow(one_job(tmp_path / "three.yaml"))
+    ids = [run_now(win, qtbot, tab) for _ in range(3)]
+    assert (button(win, LATEST).isChecked(), button(win, EARLIER).isChecked()) == (True, False)
+    assert runs_shown(win) == ids[-1:]
+    latest = log_lines(win)
+
+    press(win, EARLIER)
+    assert (button(win, LATEST).isChecked(), button(win, EARLIER).isChecked()) == (False, True)
+    assert runs_shown(win) == ids
+    assert messages(win).count("the job speaks") == 3
+    assert log_lines(win)[-len(latest):] == latest
+    assert [line.message for line in under(win, qtbot, tab, "job")] == ["the job speaks"] * 3
+    all_blocks(win)
+
+    press(win, LATEST)
+    assert log_lines(win) == latest
+
+
+@pytest.mark.invariant("LG-4")
+def test_earlier_runs_too_goes_as_far_back_as_run_history(win, qtbot, tmp_path):
+    """The flow ran 30 times before you opened it. The Log shows the last of them; Earlier runs too shows what all 30
+    said, the oldest first."""
+    flow = one_job(tmp_path / "many.yaml")
+    ids = [recorded(win, flow, [(f"2026-11-{day:02d}T07:00:00.000", f"day {day}")]) for day in range(1, 31)]
+    win.open_flow(flow)
+    assert runs_shown(win) == ids[-1:]
+
+    press(win, EARLIER)
+    assert runs_shown(win) == ids
+    assert [m for m in messages(win) if m.startswith("day ")] == [f"day {day}" for day in range(1, 31)]
+
+
+@pytest.mark.invariant("LG-4")
+def test_the_latest_run_is_the_one_that_ended_last_not_the_one_that_began_last(win, qtbot, tmp_path):
+    """One run went from 07:00 to 09:00, another from 08:00 to 08:10. You open the flow: the Log shows the first."""
+    flow = one_job(tmp_path / "overlap.yaml")
+    long = recorded(win, flow, [("2026-11-02T07:00:00.000", "the long one begins"),
+                                ("2026-11-02T09:00:00.000", "the long one ends")])
+    recorded(win, flow, [("2026-11-02T08:00:00.000", "the short one begins"),
+                         ("2026-11-02T08:10:00.000", "the short one ends")])
+    win.open_flow(flow)
+
+    assert runs_shown(win) == [long], messages(win)
+    assert [m for m in messages(win) if "one" in m.split()] == ["the long one begins", "the long one ends"]
+
+
+@pytest.mark.invariant("LG-4")
+def test_a_flow_that_never_ran_opens_with_an_empty_log(win, tmp_path):
+    """You open a flow that never ran, right after one that did: its Log is empty, also with Earlier runs too."""
+    ran = one_job(tmp_path / "ran.yaml")
+    recorded(win, ran, [("2026-11-02T07:00:00.000", "the job speaks")])
+    win.open_flow(ran)
+    win.open_flow(one_job(tmp_path / "new.yaml"))
+
+    assert win.log.text.toPlainText() == ""
+    press(win, EARLIER)
+    assert win.log.text.toPlainText() == ""
+
+
+@pytest.mark.invariant("LG-4")
+@pytest.mark.parametrize("seen", [True, False], ids=["a_run_you_saw", "a_run_while_it_was_closed"])
+def test_opening_a_flow_shows_its_latest_run_in_the_log_and_no_marks_on_the_canvas(win, tmp_path, seen):
+    """The flow ran, before you closed it or since. You open it: the Log shows what that run said; the canvas shows its
+    blocks as if they had never run (no tick or cross, no time, no output) until you open that run."""
+    flow = one_job(tmp_path / "opened.yaml")
+    win.close_tab(win.open_flow(flow))
+    run_id = run_elsewhere(win, flow)
+    if seen:
+        win.close_tab(win.open_flow(flow))
+
+    tab = win.open_flow(flow)
+
+    clean = {"manual": (None, None), "job": (None, None)}
+    assert (runs_shown(win), shown(tab)) == ([run_id], clean)
+    assert "the job speaks" in messages(win)
+    double_click(win, run_id)
+    assert shown(tab) == {"manual": ("success", run_id), "job": ("success", run_id)}
+
+
+@pytest.mark.invariant("LG-4")
+def test_a_run_you_open_from_run_history_is_the_one_the_log_shows_until_the_next_run(win, qtbot, tmp_path):
+    """Three runs; you double-click the first in Run history: the Log shows that run only. You press Run now: the Log is
+    back on Latest run and shows the new run only."""
+    tab = win.open_flow(one_job(tmp_path / "older.yaml"))
+    ids = [run_now(win, qtbot, tab) for _ in range(3)]
+    double_click(win, ids[0])
+    assert runs_shown(win) == ids[:1]
+    assert messages(win).count("the job speaks") == 1
+
+    new = run_now(win, qtbot, tab)
+    assert runs_shown(win) == [new]
+    assert messages(win).count("the job speaks") == 1
+    assert button(win, LATEST).isChecked()
+
+
+# --- LG-5: Clear log --------------------------------------------------------------------------------------------------
+
+@pytest.mark.invariant("LG-5")
+def test_clear_log_during_a_run_empties_the_log_and_deletes_nothing(win, qtbot, tmp_path):
+    """While a run goes you right-click the Log and choose Clear log, whose help says Run history keeps every run: the
+    Log is empty, what the run says after that still comes, and Run history lists the same runs with all their lines.
+    Earlier runs too shows nothing of what you cleared; closing and opening the flow does."""
+    flow = write_blocks(tmp_path / "clear.yaml", {
+        "manual": MANUAL, "first": printing("first speaks"), "second": gated("go.txt", "print('second speaks')")},
+        ["manual.start -> first.after", "first.done -> second.after"])
+    tab = win.open_flow(flow)
+    (tmp_path / "go.txt").write_text("")
+    before = run_now(win, qtbot, tab)
+    (tmp_path / "go.txt").unlink()
+    win.run_action.trigger()
+    assert eventually(qtbot, lambda: tab.scene.nodes["second"].status == "running", timeout=60_000)
+    assert "first speaks" in messages(win)
+
+    try:
+        help_text = choose_in_the_log(win, qtbot, "Clear log")
+        emptied = win.log.text.toPlainText()
+    finally:  # (the run ends, whatever happened)
+        (tmp_path / "go.txt").write_text("")
+        now = wait_runs(qtbot, tab, 2)
+
+    assert "Run history" in help_text, help_text
+    assert emptied == ""
+    said = messages(win)
+    assert "second speaks" in said and "first speaks" not in said, said
+    press(win, EARLIER)
+    assert "first speaks" not in messages(win) and before not in runs_shown(win), messages(win)
+    assert eventually(qtbot, lambda: [int(row[0]) for row in rows(win)] == [now, before]), rows(win)
+    for run_id in (before, now):
+        double_click(win, run_id)
+        assert messages(win).count("first speaks") == 1, messages(win)
+
+    win.close_tab(tab)
+    win.open_flow(flow)
+    press(win, EARLIER)
+    assert runs_shown(win) == [before, now]
+    assert messages(win).count("first speaks") == 2
+
+
+@pytest.mark.invariant("LG-5")
+def test_clear_log_clears_this_flows_log_only(win, qtbot, tmp_path):
+    """Two flows are open and have run. You clear the Log of one: the other's Log has its lines still."""
+    one, two = (win.open_flow(one_job(tmp_path / f"{name}.yaml", f"{name} speaks")) for name in ("one", "two"))
+    for tab in (one, two):
+        win.tabs.setCurrentWidget(tab)
+        run_now(win, qtbot, tab)
+
+    choose_in_the_log(win, qtbot, "Clear log")
+
+    assert win.log.text.toPlainText() == ""
+    win.tabs.setCurrentWidget(one)
+    assert "one speaks" in messages(win)
+    win.tabs.setCurrentWidget(two)
+    assert win.log.text.toPlainText() == ""
+
+
+# --- LG-4: a long Log, and the find bar -------------------------------------------------------------------------------
+
+@pytest.mark.invariant("LG-4")
+def test_with_ten_thousand_lines_and_the_find_bar_open_a_new_line_still_comes_at_once(win, qtbot, tmp_path):
+    """A run has written 10,000 lines and the find bar is open on a word of them. The block writes one line more: it is
+    in the Log within 2 seconds, and the find bar counts it. With the block selected, the same."""
+    code = ("import os, time\nfor n in range(10_000):\n    print('line', n)\n"
+            "for name in ('one', 'two'):\n    while not os.path.exists(f'{name}.txt'):\n        time.sleep(0.02)\n"
+            "    print('line', name)\n")
+    flow = write_blocks(tmp_path / "long.yaml", {
+        "manual": MANUAL, "talk": {"type": "logic.python", "config": {"inputs": [], "outputs": [], "code": code}}},
+        ["manual.start -> talk.after"])
+    tab = win.open_flow(flow)
+    win.run_action.trigger()
+    assert eventually(qtbot, lambda: "line 9999" in win.log.text.toPlainText(), timeout=60_000)
+    bar = open_find(win, qtbot, win.log.text)
+    bar.type("line")
+    assert bar.total() == 10_000
+
+    for number, name in enumerate(("one", "two"), 1):
+        if name == "two":
+            select(win, qtbot, tab, "talk")
+        written = time.monotonic()
+        (tmp_path / f"{name}.txt").write_text("")
+        qtbot.waitUntil(lambda: f"line {name}" in win.log.text.toPlainText(), timeout=30_000)
+        assert time.monotonic() - written < 2, f"{time.monotonic() - written:.1f} s"
+        assert bar.total() == 10_000 + number
+    wait_runs(qtbot, tab, 1)
