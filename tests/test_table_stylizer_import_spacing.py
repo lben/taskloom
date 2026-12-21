@@ -632,3 +632,39 @@ def test_text_whose_fill_the_reference_takes_away_can_still_be_read(
     assert re.search(r"Taken: .*color #000000", text), text
     look = run_look(env, win, tab)
     assert {(c.style.get("background-color"), c.style["color"]) for c in cells(look, part)} == {(None, "#000000")}
+
+
+COLOURS = {"table": {"color": "#445566"}, "header": {"color": "#c6efce"}, "body": {"color": "#7f0000"}}  # (Settings')
+TASKLOOMS = {"#c6efce": "#ffffff", "#7f0000": "#1c2530"}  # Taskloom's own, where Settings sets none
+NO_COLOUR = [  # what the reference says of its fills and its text -> the text's colour in the header row, in the body
+    ("th { background: #f2f2f2; }", "#000000", "#7f0000"),
+    ("td { background: #fff2cc; }", "#c6efce", "#000000"),
+    ("tr:nth-child(even) td { background: #eeeeee; }", "#c6efce", "#000000"),
+    ("table { background: #ffffff; }", "#000000", "#000000"),
+    ("table { color: #1f4e79; } th { background: #f2f2f2; }", "#1f4e79", "#1f4e79"),
+    ("body { color: #1f4e79; } th, td { background: #f2f2f2; }", "#1f4e79", "#1f4e79"),
+    ("body { color: #1f4e79; } th { background: #f2f2f2; color: inherit; }", "#1f4e79", "#1f4e79"),
+    ("th { background: #f2f2f2; color: inherit; }", "#000000", "#7f0000"),
+    ("th { background: #1f4e79; color: rgba(255, 255, 255, 0.9); }", "#c6efce", "#7f0000"),
+]
+
+
+@pytest.mark.invariant("TS-22")
+@pytest.mark.parametrize("css, header, body", NO_COLOUR, ids=[
+    "the-header-row", "the-body", "the-stripes", "the-whole-table", "a-colour-from-the-table", "a-colour-from-the-page",
+    "said-to-be-inherited", "nothing-to-inherit", "a-colour-not-taken"])
+@pytest.mark.parametrize("settings", [{}, COLOURS], ids=["taskloom", "settings"])
+def test_text_on_a_fill_the_reference_gives_no_colour_is_black(
+        env, win, monkeypatch, tmp_path, settings, css, header, body):
+    """A reference fills its header row, its body, every other row or the whole table, and says nothing of the text's
+    colour there: a browser draws it black, and so has the table, not in the white of Taskloom's header row nor in the
+    colour of the Table look in Settings. A colour the reference gives its table or its page wins; one it says that
+    a table here cannot have is under Not taken, and the text stays as it was."""
+    write_look(win.home.root, settings)
+    tab = open_flow(win, tmp_path)
+    text = imported(win, monkeypatch, made_up(tmp_path, "html", "th, td { padding: 6px; } " + css))
+    if not settings:
+        header, body = (TASKLOOMS.get(c, c) for c in (header, body))
+    look = run_look(env, win, tab)
+    assert [{c.style["color"] for c in cells(look, part)} for part in ("header", "body")] == [{header}, {body}], text
+    assert ("• color rgba(255, 255, 255, 0.9) on th – " in text) == ("rgba" in css), text
