@@ -5,6 +5,9 @@
 # check the changed lines. The change's other lines are not functions of their own (running_flows.py's NONE, BETWEEN
 # and ICONS, and the three drawings), so nothing is planted in them. The mutants the tests let through are explained
 # here, by kind (kinds: a kind, its why, the mutants it explains) or one by one, once a run on CI has listed them.
+# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). Its first run, in one job, lost its
+# runner after 3 hours with no log kept: 4 parts keep each job short and show which part, if any, starves a runner.
+parts: 4
 scope:
   mutate:
     - mutate:
