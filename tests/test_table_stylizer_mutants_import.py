@@ -12,7 +12,7 @@ from taskloom import look_import
 from tests.table_stylizer_output import declarations, python_table, run_here, styled, write_flow
 
 # Why a thing is not taken, in the words the user reads.
-NOT_A_LOOK = "not one of the looks a table here can have"
+IGNORED = "a browser ignores it: write one or two lengths of 0 or more, as border-spacing: 4px 6px"
 COLUMN = "a column's {} is not guessed: set it on the column"
 ONE_CELL = "one row's or cell's {} is not guessed"
 DOUBLED = "a browser draws the lines of cells that touch doubled; cells here share one line"
@@ -74,11 +74,11 @@ def test_reference_spacing_of_0_has_cells_that_touch(tmp_path):
 @pytest.mark.invariant("TS-22")
 def test_reference_spacing_a_browser_passes_over_leaves_the_2_px_it_draws(tmp_path):
     """A negative space is no space: a browser passes over it and draws its 2 px, which are taken; the declaration is
-    listed as no look."""
+    listed as one a browser ignores."""
     found = imported(tmp_path, page("table { border-spacing: -4px } th, td { padding: 4px }"))
 
     assert found.settings["table"]["cell_space"] == 2, found.settings
-    assert found.not_taken.get("border-spacing -4px on table") == NOT_A_LOOK, found.not_taken
+    assert found.not_taken.get("border-spacing -4px on table") == IGNORED, found.not_taken
 
 
 @pytest.mark.invariant("TS-22")
