@@ -319,6 +319,7 @@ scope:
         - tests/test_table_look.py
         - tests/test_table_stylizer_editor_8b.py -k "leaves_unset or typed_by_hand or says_which_file_it_imports or ok_under or wraps_in_properties"
         - tests/test_table_stylizer_fixes.py
+        - tests/test_table_stylizer_mutants_editor.py -k "not cells_8_px_apart"
     # The Columns list: header texts, order, show, More… for a column (TS-2, TS-10, TS-13).
     - mutate:
         - taskloom/editor/stylizer.py StylizerEditor._listed
@@ -450,6 +451,7 @@ scope:
         - tests/test_table_look.py
         - tests/test_table_stylizer_editor_8b.py -k "totals_rows_form or totals_rows_outline or picked_in_the_scope_box or written_by_hand"
         - tests/test_table_stylizer_fixes.py -k "space or columns_more"
+        - tests/test_table_stylizer_mutants_editor.py -k "space_between or cells_8_px_apart"
     # Totals rows: each metric worked out on the values shown, in each column's format, their look and line, set up in
     # the form and on the sample (TS-15, with the nan and inf of fb29127).
     - mutate:
@@ -2079,3 +2081,125 @@ kinds:
       rows.
     mutants:
       - taskloom.report.x_styled_table__mutmut_206
+  - kind: A style sheet's words written in capitals in the sample's page
+    why: >-
+      Qt reads a style's property names and values in either case: "WHITE-SPACE:NOWRAP" keeps a cell on one line as
+      "white-space:nowrap" does, and "1PX SOLID TRANSPARENT" draws the same unseen line as "1px solid transparent" (the
+      sample drawn with each, side by side, is the same picture, and differs without the style).
+    mutants:
+      - taskloom.editor.stylizer.x__as_qt_reads__mutmut_11
+      - taskloom.editor.stylizer.x__as_qt_reads__mutmut_37
+  - kind: The colour list's edges or the room between its colours a pixel more
+    why: >-
+      The list's margins (12 and 8 px) or the room between its colours (2 px) one pixel more, or the group names
+      spanning a fourth, empty column (2 px more at the right): the names and patches move by a pixel or two and the
+      list grows as much; every name, colour, its order, three to a row under its group, and the ring are the same (the
+      test of the colour list checks those).
+    mutants:
+      - taskloom.editor.stylizer.x__colour_grid__mutmut_12
+      - taskloom.editor.stylizer.x__colour_grid__mutmut_13
+      - taskloom.editor.stylizer.x__colour_grid__mutmut_14
+      - taskloom.editor.stylizer.x__colour_grid__mutmut_15
+      - taskloom.editor.stylizer.x__colour_grid__mutmut_17
+      - taskloom.editor.stylizer.x__colour_grid__mutmut_45
+  - kind: The colour list's arrow-key group exclusive
+    why: >-
+      An exclusive group keeps one checkable button checked; the list's buttons are not checkable, so none is ever
+      checked, and as they all take the focus by Tab, Qt moves the focus among them by the arrow keys along the same
+      path either way (Right, Down, Left and Up from Red, then the space bar: the same buttons in turn, the same colour
+      picked).
+    mutants:
+      - taskloom.editor.stylizer.x__colour_grid__mutmut_22
+      - taskloom.editor.stylizer.x__colour_grid__mutmut_23
+  - kind: Stopping at the colour scales' group instead of passing over it
+    why: >-
+      The colour scales' group (SCALES) is the last of COLOURS, so stopping there and passing over it leave the same
+      groups in the list.
+    mutants:
+      - taskloom.editor.stylizer.x__colour_grid__mutmut_25
+  - kind: The colour list's group-name style written in capitals
+    why: >-
+      Qt reads a style sheet's property and palette role names in either case, so "COLOR: PALETTE(PLACEHOLDER-TEXT)"
+      draws the group names in the same grey.
+    mutants:
+      - taskloom.editor.stylizer.x__colour_grid__mutmut_42
+  - kind: The colour list's buttons' picture a pixel larger
+    why: >-
+      The patch is drawn 36 x 26 px; an icon size of 37 x 26 or 36 x 27 makes each button a pixel wider or taller, and
+      Qt does not stretch the picture to it: the patch, its "Aa" and the name beside it move by a pixel at most.
+    mutants:
+      - taskloom.editor.stylizer.x__colour_grid__mutmut_82
+      - taskloom.editor.stylizer.x__colour_grid__mutmut_83
+  - kind: The colour list's buttons placed without AlignLeft, a row further down, or by a row number with a fraction
+    why: >-
+      A list button has a fixed size, so its grid cell puts it at the cell's left with or without AlignLeft; a grid
+      row left empty between a group's name and its colours takes no room; and Qt reads the row number 1/3 + 1 as row 1
+      (it drops the fraction, as i // 3 does for these positive numbers): each makes the same list, every button in the
+      same place.
+    mutants:
+      - taskloom.editor.stylizer.x__colour_grid__mutmut_96
+      - taskloom.editor.stylizer.x__colour_grid__mutmut_99
+      - taskloom.editor.stylizer.x__colour_grid__mutmut_100
+  - kind: A colour's patch, its frame, its ring or its "Aa" a pixel otherwise
+    why: >-
+      The patch's picture a pixel wider or taller (Qt fits it into the same 36 x 26 px), the blue ring 1 or 3 px wide
+      instead of 2 or moved by a pixel, the grey frame 2 px wide, its pen given no width (Qt's is 1 px, as set), the box
+      or the "Aa" moved by a pixel or half a pixel: each patch is still its colour in a grey frame, the colour set
+      ringed in blue, a soft fill with a bold "Aa" in the middle in its dark text colour (the test of the colour list
+      checks each of these).
+    mutants:
+      - taskloom.editor.stylizer.x__patch__mutmut_6
+      - taskloom.editor.stylizer.x__patch__mutmut_7
+      - taskloom.editor.stylizer.x__patch__mutmut_17
+      - taskloom.editor.stylizer.x__patch__mutmut_19
+      - taskloom.editor.stylizer.x__patch__mutmut_29
+      - taskloom.editor.stylizer.x__patch__mutmut_30
+      - taskloom.editor.stylizer.x__patch__mutmut_31
+      - taskloom.editor.stylizer.x__patch__mutmut_32
+      - taskloom.editor.stylizer.x__patch__mutmut_37
+      - taskloom.editor.stylizer.x__patch__mutmut_40
+      - taskloom.editor.stylizer.x__patch__mutmut_52
+      - taskloom.editor.stylizer.x__patch__mutmut_53
+      - taskloom.editor.stylizer.x__patch__mutmut_54
+      - taskloom.editor.stylizer.x__patch__mutmut_55
+      - taskloom.editor.stylizer.x__patch__mutmut_77
+      - taskloom.editor.stylizer.x__patch__mutmut_78
+      - taskloom.editor.stylizer.x__patch__mutmut_79
+      - taskloom.editor.stylizer.x__patch__mutmut_80
+  - kind: The patch's "Aa" in a font with nothing set
+    why: >-
+      QPainter takes what a font does not set from the window's font, so QFont() made bold writes "Aa" as the
+      application's font made bold does: the same pixels.
+    mutants:
+      - taskloom.editor.stylizer.x__patch__mutmut_57
+  - kind: No colour set marked by another text that is no colour
+    why: >-
+      A button with no colour set gives the list "" or "xxxx" as the colour set now; neither is the #rrggbb of a colour
+      in the list, so no patch is ringed either way.
+    mutants:
+      - taskloom.editor.stylizer.x_colour_button__mutmut_35
+  - kind: The outline's bottom given its gap for a row edge that is never the first
+    why: >-
+      The bottom edge of what is outlined is 1 (the header row), -1 (the whole table or the totals rows) or the row
+      where the totals rows start, at least 1 (a table shown has a row of cells at least, so min(1 + rows, len(ys) - 1)
+      is 1 or more): never 0, so 0 < bottom and 0 <= bottom are the same.
+    mutants:
+      - taskloom.editor.stylizer.xǁSampleǁ_outlined__mutmut_156
+  - kind: The padding's sides compared with the second side
+    why: >-
+      The four sides are the same when each equals the first one, which holds exactly when each equals the second one
+      (two values a flow can hold that equal a third equal each other), so the same row shows.
+    mutants:
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_padding__mutmut_10
+  - kind: Mixed padding's box given -2 instead of -1
+    why: >-
+      The box's lowest value is -1 when the sides differ, and Qt sets a value below it to the lowest: -2 is set as -1,
+      so the box reads "mixed" the same and no change is written.
+    mutants:
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_padding__mutmut_25
+  - kind: The padding sentence's stretch 2 instead of 1
+    why: >-
+      The sentence is the only part of the Padding row with a stretch, so 2 and 1 give it the same share, all the room
+      the box leaves: it takes the row's width either way (the test of the padding sentence checks that).
+    mutants:
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_padding__mutmut_71
