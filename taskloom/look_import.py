@@ -108,14 +108,16 @@ class Element:
 @dataclass
 class Reference:
     """A file read for its look: its name, its tables (as the question "which table?" shows each one), the
-    stylesheets that apply, in order, what reading it did not take ({what: why}), and whether its table is made up
-    (a .css's)."""
+    stylesheets that apply, in order, what reading it did not take ({what: why}), whether its table is made up
+    (a .css's), and whether it is a page a browser draws in quirks mode (with no doctype, as email often is: there
+    a table does not take the size, weight… of the text around it)."""
     name: str
     tables: list[str]
     elements: list = field(repr=False)
     sheets: list = field(repr=False)
     not_taken: dict = field(default_factory=dict)
     made_up: bool = False
+    quirks: bool = False
 
 
 @dataclass
@@ -203,7 +205,27 @@ def read(path) -> Reference:
     if not tables:
         raise Refused(f"Nothing imported from {name}: it has no table.", not_taken)
     return Reference(name, [_described(n, t) for n, t in enumerate(tables, 1)], tables, [c for c in css if c],
-                     not_taken)
+                     not_taken, quirks=_quirks(page))
+
+
+_DOCTYPE = re.compile(r"""(?:\s|<!--.*?-->|<\?[^>]*>)*<!doctype\s+([^\s>]+)"""  # (its name, then its public id
+                      r"""(?:\s+public\s*(["'])(.*?)\2(?:\s*(["'])(.*?)\4)?)?""", re.I | re.S)  # and system id)
+_QUIRKY = ("+//silmaril//", "-//as//", "-//advasoft ltd//", "-//ietf//", "-//metrius//", "-//microsoft//",
+           "-//netscape comm. corp.//", "-//o'reilly and associates//", "-//softquad", "-//spyglass//", "-//sq//",
+           "-//sun microsystems corp.//", "-//w3c//dtd html 3", "-//w3c//dtd html 4.0 frameset//",
+           "-//w3c//dtd html 4.0 transitional//", "-//w3c//dtd html experimental", "-//w3c//dtd w3 html//",
+           "-//w3o//dtd w3 html 3.0//", "-//webtechs//")  # (the public ids a browser draws in quirks mode begin so)
+_QUIRKY_IDS = ("html", "-/w3c/dtd html 4.0 transitional/en", "-//w3o//dtd w3 html strict 3.0//en//")
+
+
+def _quirks(page: str) -> bool:
+    """Whether a browser draws the page in quirks mode, as the HTML standard says: with no doctype, another than
+    <!DOCTYPE html>, or one of an old HTML (HTML 3, 4.0, 4.01 frameset or transitional with no system id…)."""
+    found = _DOCTYPE.match(page.lstrip("\ufeff"))
+    public = (found.group(3) or "").lower() if found else ""
+    old = public.startswith(("-//w3c//dtd html 4.01 frameset//", "-//w3c//dtd html 4.01 transitional//"))
+    return (not found or found.group(1).lower() != "html" or public.startswith(_QUIRKY) or public in _QUIRKY_IDS
+            or old and found.group(5) is None)
 
 
 _CHARSET = re.compile(rb"""<meta[^>]*?charset\s*=\s*["']?\s*([\w.:-]+)|@charset\s+["']([\w.:-]+)""", re.I)
@@ -783,13 +805,18 @@ _PARTS_OF = re.compile(r"(?:[^\s(]|\([^)]*\))+")
 _FOUR = ((0, 0, 0, 0), (0, 1, 0, 1), (0, 1, 2, 1), (0, 1, 2, 3))  # which value each side takes, by how many are given
 _WIDTHS = {"thin": "1px", "medium": "3px", "thick": "5px"}
 _STYLES = {"none", "hidden", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset"}
-_FONT = re.compile(r"(.*?)([\d.]+[a-z%]+|(?:xx?-)?(?:small|large)|medium)(?:\s*/\s*(\S+))?\s+(.+)$")
+_NUM = r"[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?"  # (a number as CSS reads it: +4, .5, 4e0; 4em is 4 em)
+_UNITLESS = re.compile(_NUM)
+_QUANTITY = re.compile(rf"({_NUM})([a-zA-Z%]*)")
+_FONT = re.compile(rf"(.*?)({_NUM}[a-z%]+|(?:xx?-)?(?:small|large)|medium)(?:\s*/\s*(\S+))?\s+(.+)$", re.I)
 _FONT_PARTS = ("font-style", "font-weight", "font-size", "line-height", "font-family")
 
 
 def _longhands(prop: str, value: str) -> list[tuple[str, str]]:
     """A declaration as the properties it sets: a shorthand as each of its parts (those it does not give at their
-    first values); one a browser draws but Taskloom cannot read (var()…), as each part, each the whole value."""
+    first values); one a browser draws but Taskloom cannot read (var()…), as each part, each the whole value.
+    revert-layer is revert (no @layer is read)."""
+    value = "revert" if value.strip().lower() == "revert-layer" else value
     if prop in ("padding", "margin", "border-width", "border-style", "border-color"):
         return _sides(prop, value)
     if prop == "border" or prop in (f"border-{side}" for side in SIDES):
@@ -818,7 +845,7 @@ def _border_parts(prop: str, value: str) -> list[tuple[str, str]]:
     """border or border-<side>: its style, width and colour, in any order, each side's."""
     parts = _PARTS_OF.findall(value)
     style = next((p.lower() for p in parts if p.lower() in _STYLES), "none")
-    width = next((p for p in parts if p.lower() in _WIDTHS or re.match(r"[\d.]", p)), "medium")
+    width = next((p for p in parts if p.lower() in _WIDTHS or _QUANTITY.fullmatch(p)), "medium")
     colour = next((p for p in parts if p.lower() not in _STYLES and p != width), "currentcolor")
     return [(f"border-{side}-{k}", v) for side in (SIDES if prop == "border" else (prop[7:],))
             for k, v in (("style", style), ("width", width), ("color", colour))]
@@ -828,7 +855,7 @@ def _font_parts(found: re.Match) -> list[tuple[str, str]]:
     """font: [style] [weight] size[/line-height] family."""
     before = found.group(1).split()
     return [("font-style", next((p for p in before if p in ("italic", "oblique")), "normal")),
-            ("font-weight", next((p for p in before if p in ("bold", "bolder") or p.isdigit()), "normal")),
+            ("font-weight", next((p for p in before if p in ("bold", "bolder") or _UNITLESS.fullmatch(p)), "normal")),
             ("font-size", found.group(2)), ("line-height", found.group(3) or "normal"),
             ("font-family", found.group(4))]
 
@@ -869,8 +896,9 @@ def _numbers(function: str, inside: str) -> list[str] | None:
     hsl, commas = function.startswith("hsl"), "," in inside
     spaced = re.fullmatch(r"(\S+)\s+(\S+)\s+([^\s/]+)(?:\s*/\s*(\S+))?", inside)
     numbers = re.split(r"\s*,\s*", inside) if commas else [n for n in spaced.groups() if n] if spaced else []
-    units = ("(deg)?" if hsl else "%?", *["%" if hsl and commas else "%?"] * 2, "%?")  # (what each may end in)
-    if len(numbers) not in (3, 4) or not all(re.fullmatch(rf"-?\d*\.?\d+{u}", n) for n, u in zip(numbers, units)):
+    units = (("", "deg") if hsl else ("", "%"), *[("%",) if hsl and commas else ("", "%")] * 2, ("", "%"))  # (each's)
+    quantities = [_quantity(n) for n in numbers]
+    if len(numbers) not in (3, 4) or not all(found and found[1] in u for found, u in zip(quantities, units)):
         return None
     return None if commas and not hsl and len({n.endswith("%") for n in numbers[:3]}) > 1 else numbers
 
@@ -892,13 +920,21 @@ _KEYWORD_SIZES = {"xx-small": 9, "x-small": 10, "small": 13, "medium": 16, "larg
                   "xx-large": 32, "smaller": 1 / 1.2, "larger": 1.2}
 
 
+def _quantity(value: str) -> tuple[float, str] | None:
+    """A number and its unit (in small letters, "" for none) as CSS reads them: +4px, .5em, 4e0PX (4 px); None for
+    what is not one, or one too large to draw."""
+    found = _QUANTITY.fullmatch(value.strip())
+    number = float(found.group(1)) if found else math.inf
+    return (number, found.group(2).lower()) if math.isfinite(number) else None
+
+
 def _px(value: str, size: float, percent_of: float | None = None) -> float | None:
     """A length in px (em: of `size`; %: of `percent_of`, where a % is one); None for what is not a length."""
-    found = re.fullmatch(r"(-?\d*\.?\d+)([a-z%]*)", value.strip().lower())
+    found = _quantity(value)
     if not found:
         return None
-    per = {**_UNITS, "em": size, "rem": 16, "%": percent_of / 100 if percent_of else None}.get(found.group(2))
-    return None if per is None else float(found.group(1)) * per
+    per = {**_UNITS, "em": size, "rem": 16, "%": percent_of / 100 if percent_of else None}.get(found[1])
+    return None if per is None else found[0] * per
 
 
 def _font_px(value: str, parent: float) -> float | None:
@@ -946,10 +982,11 @@ def _setting(prop: str, value: str, size: float):
     if prop == "color":
         found = _colour(v)
         return _No(SEE_THROUGH) if found == "none" else found if found is not None else _No(NOT_A_LOOK)
-    if prop == "font-weight" and v.isdigit():
-        return int(v) >= 600
-    if prop == "line-height" and re.fullmatch(r"\d*\.?\d+", v):
-        return _half_up(float(v) * size)
+    number = _quantity(v)
+    if prop == "font-weight" and number and not number[1]:
+        return number[0] >= 600
+    if prop == "line-height" and number and not number[1]:
+        return _half_up(number[0] * size)
     if prop in ("letter-spacing", "line-height"):
         px = 0 if v == "normal" else _px(v, size, size)
         if px is None:
@@ -1023,9 +1060,9 @@ _GLOBAL = ("inherit", "initial", "unset", "revert", "revert-layer")  # (every pr
 _SIDE = re.compile(r"-(?:top|right|bottom|left)(?=-|$)")
 _READ_FUNCTIONS = {"rgb", "rgba", "hsl", "hsla", "url"}
 _FUNCTION = re.compile(r"([a-z-][\w-]*)\(")
-_DRAWN_UNIT = re.compile(r"(?<![\w#.])[+-]?\d*\.?\d+(?:[sld]?v(?:w|h|i|b|min|max)|cq(?:w|h|i|b|min|max)|"
+_DRAWN_UNIT = re.compile(rf"(?<![\w#.]){_NUM}(?:[sld]?v(?:w|h|i|b|min|max)|cq(?:w|h|i|b|min|max)|"
                          r"r?(?:ex|ch|lh|cap|ic)|q)\b")  # (1vw, 2ch…: lengths browsers draw, Taskloom cannot read)
-_NUMBER = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(px|pt|pc|in|cm|mm|em|rem|%|deg|grad|rad|turn)?")
+_NUMBER = re.compile(rf"{_NUM}(px|pt|pc|in|cm|mm|em|rem|%|deg|grad|rad|turn)?")
 _TOKENS = re.compile(r"(?:[^\s(/,]|\([^)]*\))+|[/,]")
 _SYSTEM_COLOURS = {  # (each reader's system says which colour; windowtext is read: Taskloom's black)
     "accentcolor", "accentcolortext", "activetext", "buttonborder", "buttonface", "buttontext", "canvas", "canvastext",
@@ -1107,7 +1144,7 @@ def _passed_over(prop: str, value: str, earlier: tuple | None, tag: str = "") ->
         return None
     hint = _GRAMMAR[_SIDE.sub("", prop)][1]
     if found == "ignored":
-        return _not_there(tag, prop, False) or (f"a browser ignores it: {hint}" if hint else
+        return _ignored_on(tag, prop, prop) or (f"a browser ignores it: {hint}" if hint else
                                                 f"a browser ignores it, and it is {NOT_A_LOOK}")
     return f"Taskloom cannot read it, so the {earlier[0]} {earlier[1]} before it is kept: {hint}"
 
@@ -1129,13 +1166,13 @@ def look(reference: Reference, which: int = 0, scopes=SCOPES, no_columns: bool =
     first, matched = elements.index(table), _matched(page, rules, reference.made_up)
     declared = _cascade(elements, rules, matched, first, not_taken)
     why = NO_COLUMNS if no_columns else None
-    held = [{p: said for p, said in found.items() if p not in _HANDLED} for found in declared[:first]]
     collapsed = declared[first].get("border-collapse", ("",))[0].strip().lower() == "collapse"
-    _not_looks(elements, held + declared[first:], not_taken, why, collapsed)  # (and what holds the table: inherited)
+    drawn = _looks_drawn(elements, declared, first, reference.quirks, collapsed, not_taken, why)
     _past(table, declared, not_taken)
     if reference.made_up:
         _unmatched(rules, matched, declared, not_taken, why)
-    cells, normal, colours = _cell_looks(table, elements, declared, not_taken)
+    cells, normal, colours = _cell_looks(table, elements, drawn, not_taken)
+    _behind(drawn[:first], cells, not_taken)
     header, body = cells["header"], cells["body"]
     fill, stripes = _fills(body, not_taken, why)
     settings = {"table": _table_settings(table, declared[first], not_taken),
@@ -1143,7 +1180,7 @@ def look(reference: Reference, which: int = 0, scopes=SCOPES, no_columns: bool =
                 "body": {**_scope(body, [k for k in _keys(body) if k != "fill"], not_taken, why, (_ByColumn, _ByRow)),
                          "fill": fill},
                 "stripes": stripes}
-    space = _cell_space(reference.made_up, table, declared[:first + 1], settings, not_taken)
+    space = _cell_space(reference.made_up, table, drawn[:first + 1], settings, not_taken)
     for _, _, found in cells["footer"]:  # (the footer's own look: what its cells show that the body's do not)
         for key, (value, source) in found.items():
             if value != settings["body"].get(key) and not _unfilled(key, value, settings["body"].get(key)):
@@ -1177,22 +1214,61 @@ _ELSEWHERE = {  # {property: where a browser draws it, with an example}
     "border-spacing": "write it on the table, as table { border-spacing: 4px }",
     "vertical-align": "write it on the cells, as td { vertical-align: top }",
     **dict.fromkeys(_ROW_BORDER, "write it on the cells, as td { border-bottom: 1px solid #000000 }")}
-_CELL_NOT_THERE = ("a cell", ("margin", "border-collapse", "border-spacing"))
-_NOT_THERE = {"td": _CELL_NOT_THERE, "th": _CELL_NOT_THERE, "table": ("a table", ("vertical-align",)),
-              "tr": ("a row", ("padding", "margin", "width", "border-collapse", "border-spacing", *_ROW_BORDER))}
+_ROW_PART = ("padding", "margin", "width", "border-collapse", "border-spacing", *_ROW_BORDER)
+_COLUMN_PART = ("padding", "margin", "height", "border-collapse", "border-spacing", *_ROW_BORDER, "color", "font",
+                *_FONT_PARTS, "font-variant", "letter-spacing", "text-transform", "text-align", "text-indent",
+                "white-space", "vertical-align", "text-decoration", "text-decoration-line")
+_AROUND = ("border-collapse", "border-spacing")  # (a browser's own look of a table sets both)
+_QUIRKS = (*_AROUND, "font-size", "font-weight", "font-style", "font-variant", "line-height", "text-align",
+           "white-space")  # (and so does it these, in a page with no doctype)
+_CELL_NOT_THERE = ("on a cell", ("margin", "border-collapse", "border-spacing"))
+_NO_DOCTYPE = "around a table in a page with no doctype"
+_NOT_THERE = {  # {where: (its name, the properties a browser draws nothing with there, whatever their values)}
+    "td": _CELL_NOT_THERE, "th": _CELL_NOT_THERE, "table": ("on a table", ("vertical-align",)),
+    "tr": ("on a row", _ROW_PART), "thead": ("on a header", _ROW_PART), "tbody": ("on a body", _ROW_PART),
+    "tfoot": ("on a footer", _ROW_PART), "col": ("on a column", _COLUMN_PART),
+    "colgroup": ("on a column", _COLUMN_PART), "caption": ("on a caption", ("vertical-align", *_AROUND)),
+    "around": ("around a table", _AROUND), "quirks": (_NO_DOCTYPE, _QUIRKS),
+    "quirks, in the body": (_NO_DOCTYPE, (*_QUIRKS, "color"))}  # (what holds the table: the body's colour reaches it)
+NO_CAPTION = "a table here has no caption"
+BEHIND = "a fill around the table shows only between its cells or around it, which a table here does not fill"
 
 
-def _not_looks(elements: list, declared: list, not_taken: dict, why: str | None, collapsed: bool = False):
+def _looks_drawn(elements: list, declared: list, first: int, quirks: bool, collapsed: bool, not_taken: dict,
+                 why: str | None) -> list[dict]:
+    """Each element's declared look but what a browser draws nothing with where it is said, or a table here does not
+    hold (_not_there; elements[first] is the table, those before it hold it; `quirks`: the page has no doctype;
+    `collapsed`: the table's borders). What they say that is not a look a table here can have is listed (_not_looks)."""
+    places = [_place(e, i < first, quirks) for i, e in enumerate(elements)]
+    there = _ignored_there(places, declared, collapsed)
+    held = [{p: said for p, said in found.items() if p not in _HANDLED or said[1] in there}
+            for found in declared[:first]]
+    _not_looks(elements, held + declared[first:], not_taken, why, there)  # (what holds the table: what is inherited)
+    return [{p: said for p, said in found.items() if not _not_there(place, p, collapsed, said[1][0])}
+            for place, found in zip(places, declared)]
+
+
+def _place(e: Element, holds: bool, quirks: bool) -> str:
+    """Where an element is, as _NOT_THERE names it: its tag; for what holds the table, "around", or in a page with no
+    doctype "quirks" (the html and the body: their colour reaches the table) or "quirks, in the body"."""
+    if not holds:
+        return e.tag
+    if not quirks:
+        return "around"
+    return "quirks" if e.tag in ("html", "body") else "quirks, in the body"
+
+
+def _not_looks(elements: list, declared: list, not_taken: dict, why: str | None, there: dict):
     """What the table's elements say that is not a look a table here can have, and what holds it (`declared`: only
-    what no setting reads), listed: a picture, what classic Outlook does not show, a cell's width or a
-    <col>'s look (a column's), a fill, padding or border inside a cell, a text-decoration's line, style (but solid) or
-    colour past the line taken, what a browser draws nothing with where it is said (_ignored_there; `collapsed`: the
-    table's borders), the rest (mso-…; the space between cells too, until _cell_space reads it)."""
-    there = _ignored_there(elements, declared, collapsed)
+    what no setting reads, or `there` has), listed: a picture, what classic Outlook does not show, a cell's or a
+    column's width (a column's), a fill, padding or border inside a cell, a text-decoration's line, style (but solid)
+    or colour past the line taken, what a browser draws nothing with where it is said or a table here does not hold
+    (`there`, {source: why}: _ignored_there), the rest (mso-…; the space between cells too, until _cell_space reads
+    it)."""
     for e, found in zip(elements, declared):
         for prop, (value, source) in found.items():
             url = re.search(r"url\(\s*['\"]?([^'\")]*)", value)
-            if prop == "width" and e.tag in ("td", "th") or prop in _HANDLED and e.tag in ("col", "colgroup"):
+            if prop == "width" and e.tag in ("td", "th", "col", "colgroup"):
                 not_taken[_what(source)] = why or COLUMN.format(source[0])
             elif prop in _BOX and _in_cell(e) or prop == "text-decoration-line" and any(
                     w in (*_WORDS[prop], "double", "dotted", "dashed", "wavy") or _colour(w) is not None
@@ -1213,31 +1289,58 @@ def _not_looks(elements: list, declared: list, not_taken: dict, why: str | None,
                 not_taken[_what(source)] = _cannot_read(source) or NOT_A_LOOK
 
 
-def _ignored_there(elements: list, declared: list, collapsed: bool) -> dict:
-    """{source: why} of what styles only cells, rows or tables where it draws nothing (_not_there): what also styles
-    an element where it draws is not here."""
-    found, drawn = {}, set()
-    for e, look in zip(elements, declared):
+def _ignored_there(places: list, declared: list, collapsed: bool) -> dict:
+    """{source: why} of what styles only elements where a browser draws nothing with it, or a table here does not
+    hold what it draws (_not_there; `places`: where each element is, _place): what also styles an element where it
+    draws and is held is not here, unless a part of it a browser draws nowhere (with no doctype, a font shorthand
+    around a table, but its font)."""
+    found, drawn = {}, {}
+    for place, look in zip(places, declared):
         for prop, (_, source) in look.items():
-            why = _not_there(e.tag, prop, collapsed)
-            if why:
-                found[source] = why
+            if _not_there(place, prop, collapsed, source[0]):
+                found.setdefault(source, {})[prop] = place
             else:
-                drawn.add(source)
-    return {source: why for source, why in found.items() if source not in drawn}
+                drawn.setdefault(source, set()).add(prop)
+    there = {}
+    for source, props in found.items():
+        prop, place = list(props.items())[-1]
+        kept = drawn.get(source, set())
+        if not kept:
+            there[source] = _not_there(place, prop, collapsed, source[0])
+        elif set(props) - kept:
+            there[source] = _ignored_on(place, prop, source[0], f"all but its {', '.join(sorted(kept))}") or (
+                _not_there(place, prop, collapsed, source[0]))
+    return there
 
 
-def _not_there(tag: str, prop: str, collapsed: bool) -> str | None:
-    """Why a property is not taken from a cell, a row or a table, where a browser draws nothing with it whatever its
-    value (a cell's margin, a row's padding, a table's vertical-align…; a row's border unless the table's borders
-    collapse: then it draws, but is not taken), with where to write it; None for any other."""
-    name, props = _NOT_THERE.get(tag, ("", ()))
+def _not_there(place: str, prop: str, collapsed: bool, said: str) -> str | None:
+    """Why a property (`said`: the one written, of which it is a part) is not taken from where it is said (a cell, a
+    row, a column, what holds the table…: _place): a browser draws nothing with it there (_ignored_on); or it is said
+    on a caption, which a table here does not have; or it is a border of a row, a part of the table or a column, drawn
+    when the table's borders collapse but not taken (but the header's top border: its row's). None for any other."""
+    base = _SIDE.sub("", prop)
+    if place == "caption" and base not in _NOT_THERE[place][1]:
+        return NO_CAPTION
+    if not collapsed or base not in _ROW_BORDER or base not in _NOT_THERE.get(place, ("", ()))[1]:
+        return _ignored_on(place, prop, said)
+    if place == "thead" and said.startswith("border-top"):
+        return None  # (the header row's top border: _tops gives it to its cells)
+    return f"a border {_NOT_THERE[place][0]} is not taken: {_ELSEWHERE[base]}"
+
+
+def _ignored_on(place: str, prop: str, said: str, what: str = "it") -> str | None:
+    """Why a property (`said`: the one written, of which it is a part) is not taken where a browser draws nothing with
+    it whatever its value (a cell's margin, a row's padding, a column's colour, a table's vertical-align, the
+    border-spacing of what holds a table; its font size too in a page with no doctype…: _NOT_THERE), with where to
+    write it; None for any other. what: what of it a browser ignores."""
+    name, props = _NOT_THERE.get(place, ("", ()))
     base = _SIDE.sub("", prop)
     if base not in props:
         return None
-    if collapsed and base in _ROW_BORDER:
-        return f"a row's border is not taken: {_ELSEWHERE[base]}"
-    return f"a browser ignores it on {name}: {_ELSEWHERE[base]}"
+    hint = _GRAMMAR.get(_SIDE.sub("", said), (None, None))[1]
+    where = _ELSEWHERE.get(base) or hint and f"write it on the cells, as td {{ {hint.partition(', as ')[2]} }}"
+    return f"a browser ignores {what} {name}: {where}" if where else (
+        f"a browser ignores {what} {name}, and it is {NOT_A_LOOK}")
 
 
 def _unmatched(rules: list, matched: dict, declared: list, not_taken: dict, why: str | None):
@@ -1293,12 +1396,13 @@ def _cell_looks(table: Element, elements: list, declared: list, not_taken: dict)
     if not heads and rows and _cells(rows[0][1]) and all(c.tag == "th" for c in _cells(rows[0][1])):
         heads = [rows[0][1]]
     cells, count, normal, colours = {"header": [], "body": [], "footer": []}, Counter(), [], set()
-    no_lines = _no_lines(table, declared[at[id(table)]])
+    no_lines, columns, tops = _no_lines(table, declared[at[id(table)]]), _columns(table, at), _tops(table, declared, at)
     for part, row in _rows(table):
         scope = ("footer" if part.tag == "tfoot" else
                  "header" if any(row is h for h in heads) else "body")
         for column, cell in enumerate(_cells(row)):
-            found = _cell_look(_line(cell, at), at[id(table)], at[id(cell)], declared)
+            found = _cell_look(_line(cell, at), at[id(table)], at[id(cell)], declared, columns.get(column, ()),
+                               tops.get(id(row), {}))
             found = {**found, **{side: none for side, none in no_lines.items() if side not in found}}
             colours.add((scope, found.get("color", (None,))[0]))
             not_taken.update(_named_before(found.get("font")))
@@ -1312,6 +1416,46 @@ def _cell_looks(table: Element, elements: list, declared: list, not_taken: dict)
             cells[scope].append((count[scope], column, found))
         count[scope] += 1
     return cells, normal, colours
+
+
+def _columns(table: Element, at: dict) -> dict[int, tuple[int, ...]]:
+    """{column, from 0: the colgroup and the col it is in, their places in `at`}: their fill a browser draws behind
+    the column's cells. A col or a colgroup with no col is `span` columns."""
+    columns = []
+    for group in (e for e in table.elements() if e.tag in ("colgroup", "col")):
+        for col in [c for c in group.elements() if c.tag == "col"] or [group]:
+            columns += [tuple(at[id(e)] for e in dict.fromkeys((group, col)))] * _span(col)
+    return dict(enumerate(columns))
+
+
+def _span(col: Element) -> int:
+    """How many columns a col (or a colgroup with no col) is: its span, 1 to 1000 as a browser reads it."""
+    found = re.match(r"\s*(\d+)", col.attrs.get("span", ""))
+    return min(max(int(found[1]), 1), 1000) if found else 1
+
+
+def _tops(table: Element, declared: list, at: dict) -> dict:
+    """{id of a header's first row: the header's top border}, the top border of that row's cells (but where a cell
+    says its own). `declared` holds a header's top border only where a browser draws it: with the table's borders
+    collapsed (_not_there)."""
+    tops = {}
+    for part, row in _rows(table):
+        top = {prop: said for prop, said in declared[at[id(part)]].items() if prop.startswith("border-top")}
+        if part.tag == "thead" and top:
+            tops.setdefault(id(part), (id(row), top))
+    return dict(tops.values())
+
+
+def _behind(holders: list, cells: dict, not_taken: dict):
+    """Lists the fill of what holds the table (`holders`: their declared looks) that none of its cells show, as their
+    own fill, or the table's, hides it there: it shows only between them or around the table."""
+    shown = {found["fill"][1] for scope in cells.values() for _, _, found in scope if "fill" in found}
+    for found in holders:
+        value, source = found.get("background-color", ("transparent", None))
+        fill = _colour(value)
+        if source not in shown and fill != "none":
+            example = fill if isinstance(fill, str) else "#f2f2f2"
+            not_taken.setdefault(_what(source), f"{BEHIND}: fill the cells, as td {{ background-color: {example} }}")
 
 
 def _named_before(font: tuple | None) -> dict:
@@ -1360,11 +1504,12 @@ def _line(cell: Element, at: dict) -> list[int]:
     return line
 
 
-def _cell_look(line: list[int], table: int, cell: int, declared: list) -> dict:
+def _cell_look(line: list[int], table: int, cell: int, declared: list, columns: tuple, top: dict) -> dict:
     """A cell's look as settings, {setting: (value, source)}: its text's (the deepest element of the line saying
-    it; its vertical alignment, below the table: a browser ignores the table's), its fill (the deepest from the table
-    to the cell; "none" when all that say one say none), its padding and borders (the cell's own); a value a table
-    here cannot have as a _No, why; a value as if not set as None."""
+    it; its vertical alignment, below the table: a browser ignores the table's), its fill (the deepest of what holds
+    the table, the table, its `columns` (colgroup, col), then down to the cell; "none" when all that say one say none),
+    its padding and borders (the cell's own; its top border over `top`, its header's); a value a table here cannot
+    have as a _No, why; a value as if not set as None."""
     t, k = line.index(table), line.index(cell)
     found, size, sizes = {}, 16.0, []
     for i in line:
@@ -1380,7 +1525,7 @@ def _cell_look(line: list[int], table: int, cell: int, declared: list) -> dict:
         if saying:
             value, source = declared[line[saying[-1]]][prop]
             found[key] = (_setting(prop, value, sizes[saying[-1]]), source)
-    for i in reversed(line[t:k + 1]):
+    for i in reversed(line[:t + 1] + list(columns) + line[t + 1:k + 1]):
         value, source = declared[i].get("background-color", ("transparent", None))
         fill = _colour(value)
         if fill != "none":
@@ -1388,7 +1533,7 @@ def _cell_look(line: list[int], table: int, cell: int, declared: list) -> dict:
             break
         if source and any(_colour(part) == "none" for part in _PARTS_OF.findall(source[1])):  # (not a picture's)
             found.setdefault("fill", ("none", source))
-    own = declared[cell]
+    own = {**top, **declared[cell]}
     for side in SIDES:
         if f"padding-{side}" in own:
             value, source = own[f"padding-{side}"]
@@ -1514,7 +1659,7 @@ def _table_settings(table: Element, own: dict, not_taken: dict) -> dict:
     found = {}
     if "width" in own:
         value, source = own["width"]
-        width = {"100%": "full", "auto": "fit"}.get(value.strip().lower())
+        width = "fit" if value.strip().lower() == "auto" else "full" if _quantity(value) == (100, "%") else None
         if width:
             found["width"] = width
         else:
