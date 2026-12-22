@@ -317,6 +317,7 @@ scope:
         - tests/test_table_stylizer_mut_f.py
         - tests/test_table_stylizer_mut_h.py -k "table_settings or bar_shows or leaves_properties or hides_its_card"
         - tests/test_table_stylizer_mut_i.py -k the_form
+        - tests/test_table_padding_shown.py
         - tests/test_table_stylizer_mut_j.py
         - tests/test_table_stylizer_mut_k.py -k "names_the_colour or no_colour or no_fill"
         - tests/test_table_stylizer_mut_l.py -k as_the_email
