@@ -1,8 +1,12 @@
 """TS-22 (stage 8c): looks of a reference that "Import look from file…" read otherwise than a browser draws them, or
 dropped with no line: a space between cells a browser ignores, alone or after one it keeps; a space of inherit or
 initial; a cell's normal line height beside px in the rest of its row, or said in a font shorthand; a line thinner than
-1 px. What a browser draws was read in Chromium 140 (Qt WebEngine): border-spacing inherit and initial give 0px, and
-of 4px then 4px 6px 8px (in one rule or two) the 4px stays.
+1 px; a later value for the same cells or table that a browser ignores, or that it draws and the import cannot read
+(calc(), color-mix(), var(), 1vw), and one a browser ignores in a row past the 10th. What a browser draws was read in
+Chromium 140 (Qt WebEngine): border-spacing inherit and initial give 0px, and of 4px then 4px 6px 8px (in one rule or
+two) the 4px stays; border-spacing calc(2px + 2px) gives 4px and 1vw 10px in a window 1000 px wide, -4px the 2px of a
+table that says nothing; of each of LATER's earlier values then a later one, in one rule or two, the earlier stays
+when the later is ignored, and the later is drawn otherwise.
 
 Driven through the real editor window as the user does (tests/test_table_stylizer_import.py's Importing: Properties'
 import button clicked, the file picker patched to give a made-up reference). What the import says is read in
@@ -16,9 +20,12 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from tests.test_table_look import this_computer, write_look  # noqa: E402
-from tests.test_table_stylizer_import import (Importing, all_have, not_taken, open_flow, page, reference,  # noqa: E402
-                                              run_look)
-from tests.test_table_stylizer_import_spacing import imported, in_the_html, taken_line  # noqa: E402
+from tests.test_table_stylizer_editor import wait_for  # noqa: E402
+from tests.test_table_stylizer_import import (FIRST_ROWS, IMPORT_WAIT, Importing, all_have, cells,  # noqa: E402
+                                              data_table, not_taken, open_flow, page, reference, run_look)
+from tests.test_table_stylizer_import_spacing import (attribute, imported, in_the_html, styled,  # noqa: E402
+                                                      taken_line, written_in)
+from tests.test_table_stylizer_import_spacing import table as table_with  # noqa: E402
 
 assert this_computer  # (a fixture that runs by itself: the Taskloom folder is the test's own)
 
@@ -127,3 +134,184 @@ def test_a_normal_line_height_said_in_a_font_shorthand_is_said(env, win, monkeyp
     assert win.save(tab), "the flow was not saved"
 
     assert [line for line in said.splitlines() if re.search(r"(?i)line[ -]height", line)], said
+
+
+# --- what a browser draws but the import cannot read, and what it ignores ---------------------------------------------
+
+IGNORED = re.compile(r"(?i)\bbrowsers? ignores? it\b")
+CANNOT_READ = re.compile(r"(?i)\b(cannot|can't|can not|could not|couldn't)\b[^.;]*\bread\b")
+IN_PX = re.compile(r"\b\d+(\.\d+)?px\b")  # (an example written in px)
+KEPT = re.compile(r"(?i)\b(kept|keeps)\b")
+
+
+def import_ended(win, monkeypatch, path) -> str:
+    """What Properties says once the import of the file at `path` took its look: the lines it did not show before. It
+    fails at once, saying why, when the import took nothing."""
+    importing = Importing(win, monkeypatch, path)
+    wait_for(lambda: re.search(r"Imported the look of|Nothing imported from", importing.new()), IMPORT_WAIT,
+             importing.new)
+    assert "Imported the look of" in importing.new(), importing.new()
+    importing.taken()
+    return importing.new()
+
+
+def naming(said: str, value: str) -> list[tuple[str, str]]:
+    """The lines of Not taken whose what holds `value` (not as the start of a longer value: #12345 is not #123456)."""
+    return [(what, why) for what, why in not_taken(said) if re.search(re.escape(value) + r"(?![\w-])", what)]
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.invariant("TS-22")
+@pytest.mark.parametrize("value", ["calc(2px + 2px)", "1vw"])
+def test_a_space_between_cells_a_browser_draws_but_the_import_cannot_read_is_never_said_to_be_ignored(
+        env, win, monkeypatch, tmp_path, value):
+    """A table says border-spacing: calc(2px + 2px) or 1vw, lengths a browser draws (4 px; 10 px in a window 1000 px
+    wide) that the import cannot read. Not taken names it, says Taskloom cannot read it and shows how to write it in
+    px; it never says a browser ignores it."""
+    tab = open_flow(win, tmp_path)
+    css = f"table {{ border-spacing: {value} }} th, td {{ padding: 4px }}"
+
+    said = import_ended(win, monkeypatch, reference(tmp_path, "spacing.html", page(css)))
+    assert win.save(tab), "the flow was not saved"
+
+    lines = naming(said, value)
+    assert lines and not [why for _, why in lines if IGNORED.search(why)], lines or said
+    assert [why for _, why in lines if CANNOT_READ.search(why) and IN_PX.search(why)], lines
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.invariant("TS-22")
+@pytest.mark.parametrize("value", ["4px 6px 8px", "-4px"])
+def test_a_space_between_cells_a_browser_ignores_is_said_to_be_ignored(env, win, monkeypatch, tmp_path, value):
+    """A table says border-spacing: 4px 6px 8px (three lengths) or -4px (under 0): no length a browser draws, so it
+    ignores it. Not taken names it and says a browser ignores it."""
+    tab = open_flow(win, tmp_path)
+    css = f"table {{ border-spacing: {value} }} th, td {{ padding: 4px }}"
+
+    said = import_ended(win, monkeypatch, reference(tmp_path, "spacing.html", page(css)))
+    assert win.save(tab), "the flow was not saved"
+
+    lines = naming(said, value)
+    assert lines and all(IGNORED.search(why) for _, why in lines), lines or said
+
+
+# {name: (where, property, its earlier value, a later value a browser ignores, a later value a browser draws that the
+# import cannot read, custom properties of the table that value reads, how the table a run writes is read, what it shows
+# of the earlier value)}: every property the import reads, of the cells or of the table. Each earlier value is none the
+# table has from Taskloom's own look, nor from the import when the reference says nothing of it.
+LATER = {
+    "color": ("th, td", "color", "#123456", "#12345", "color-mix(in srgb, #ff0000 50%, #0000ff)", "",
+              styled("color"), "#123456"),
+    "background-color": ("th, td", "background-color", "#123456", "#12345", "color-mix(in srgb, #ff0000 50%, #0000ff)",
+                         "", styled("background-color"), "#123456"),
+    "font-family": ("th, td", "font-family", "Verdana", "12px", "var(--font)", "--font: Georgia",
+                    styled("font-family"), "Verdana, Geneva, sans-serif"),
+    "font-size": ("th, td", "font-size", "15px", "-4px", "calc(10px + 2px)", "", styled("font-size"), "15px"),
+    "font-weight": ("th, td", "font-weight", "bold", "heavy", "var(--weight)", "--weight: normal",
+                    styled("font-weight"), "bold"),
+    "font-style": ("th, td", "font-style", "italic", "slanted", "var(--style)", "--style: normal",
+                   styled("font-style"), "italic"),
+    "text-transform": ("th, td", "text-transform", "uppercase", "shout", "var(--case)", "--case: lowercase",
+                       written_in, "capitals"),
+    "letter-spacing": ("th, td", "letter-spacing", "2px", "wide", "calc(1px + 2px)", "", styled("letter-spacing"),
+                       "2px"),
+    "line-height": ("th, td", "line-height", "20px", "-4px", "calc(10px + 20px)", "", styled("line-height"), "20px"),
+    "text-align": ("th, td", "text-align", "right", "sideways", "var(--align)", "--align: center",
+                   styled("text-align"), "right"),
+    "vertical-align": ("th, td", "vertical-align", "top", "upward", "var(--valign)", "--valign: bottom",
+                       styled("vertical-align"), "top"),
+    "text-decoration": ("th, td", "text-decoration", "underline", "wavyish", "var(--line)", "--line: line-through",
+                        styled("text-decoration"), "underline"),
+    "padding": ("th, td", "padding", "4px", "-4px", "calc(1px + 7px)", "", styled("padding-top", "padding-left"),
+                "4px"),
+    "border": ("th, td", "border", "1px dashed #123456", "1px wobbly #123456", "calc(1px + 2px) solid #c00000", "",
+               styled(*(f"border-{side}" for side in SIDES)), "1px dashed #123456"),
+    "width": ("table", "width", "100%", "wide", "calc(50% + 10px)", "", attribute("width"), "100%"),
+    "margin": ("table", "margin", "0 auto", "0 wobbly", "0 calc(1px + 1px)", "", attribute("align"), "center"),
+    "border-collapse": ("table", "border-collapse", "collapse", "merge", "var(--borders)", "--borders: separate",
+                        attribute("cellspacing"), "0"),
+    "border-spacing": ("table", "border-spacing", "4px", "4px 6px 8px", "calc(3px + 3px)", "",
+                       attribute("cellspacing"), "4"),
+}
+RULES = ["{where} {{ {prop}: {earlier}; {prop}: {later} }}",
+         "{where} {{ {prop}: {earlier} }} {where} {{ {prop}: {later} }}"]
+RULE_IDS = ["one_rule", "two_rules"]
+# The reference's table: its cells have 6 px of padding by its cellpadding, below every rule, so that the import always
+# has a look to take.
+PADDED_TABLE = table_with('cellpadding="6"')
+
+
+def said_twice(tmp_path, name: str, rules: str, later: str):
+    """A reference whose cells or table say LATER[name]'s earlier value, then `later`, as `rules` write them."""
+    where, prop, earlier, _, _, custom, _, _ = LATER[name]
+    css = f"table {{ {custom} }} " if custom else ""
+    css += rules.format(where=where, prop=prop, earlier=earlier, later=later)
+    return reference(tmp_path, "later.html", page(css, PADDED_TABLE))
+
+
+def has_the_earlier(env, win, tab, name: str):
+    """The table a run of the saved flow writes has LATER[name]'s earlier value, in each cell of its header row and
+    body (or on the table)."""
+    *_, read, shown = LATER[name]
+    look = run_look(env, win, tab)
+    has = read(look, cells(look, "header") + cells(look, "body"))
+    assert has == {shown}, f"{name}: the table has {has}, not {shown!r}"
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.invariant("TS-22")
+@pytest.mark.parametrize("rules", RULES, ids=RULE_IDS)
+@pytest.mark.parametrize("name", LATER)
+def test_a_later_value_a_browser_ignores_leaves_the_earlier_one(env, win, monkeypatch, tmp_path, name, rules):
+    """A reference says a look of its cells or of its table (color: #123456), then for the same cells or table, in the
+    same rule or in a later one, a value a browser ignores (color: #12345, padding: -4px, a word that is no value): a
+    browser keeps the first. The table a run writes has the first, and Not taken names the second, with why."""
+    tab = open_flow(win, tmp_path)
+    ignored = LATER[name][3]
+
+    said = import_ended(win, monkeypatch, said_twice(tmp_path, name, rules, ignored))
+
+    has_the_earlier(env, win, tab, name)
+    assert [why for _, why in naming(said, ignored) if len(why.split()) >= 2], said
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.invariant("TS-22")
+@pytest.mark.parametrize("rules", RULES, ids=RULE_IDS)
+@pytest.mark.parametrize("name", LATER)
+def test_a_later_value_the_import_cannot_read_keeps_the_earlier_one_and_says_so(env, win, monkeypatch, tmp_path, name,
+                                                                                 rules):
+    """A reference says a look of its cells or of its table (color: #123456), then for the same cells or table, in the
+    same rule or in a later one, a value a browser draws that the import cannot read (calc(), color-mix(), var()). The
+    table a run writes has the first, and Not taken names the second, says it could not be read and that the first was
+    kept; never that a browser ignores it."""
+    tab = open_flow(win, tmp_path)
+    drawn = LATER[name][4]
+
+    said = import_ended(win, monkeypatch, said_twice(tmp_path, name, rules, drawn))
+
+    has_the_earlier(env, win, tab, name)
+    lines = naming(said, drawn)
+    assert lines and all(CANNOT_READ.search(why) and KEPT.search(why) and not IGNORED.search(why)
+                         for _, why in lines), lines or said
+
+
+@pytest.mark.invariant("TS-12")
+def test_a_space_a_browser_ignores_in_a_row_past_the_10th_is_listed_and_the_look_taken(env, win, monkeypatch, tmp_path):
+    """A table of 12 body rows: the import reads the look of the first 10 and, of the rows past them, only their
+    elements' own look. A small table in a cell of the 12th row says border-spacing: 4px, then 4px 6px 8px, which a
+    browser ignores. The import takes the look of the table, and Not taken names both: the second as one a browser
+    ignores."""
+    rows = "".join(f"<tr><td>Team {n}</td><td>{n}</td></tr>\n" for n in range(FIRST_ROWS + 1))
+    rows += (f"<tr><td>Team {FIRST_ROWS + 1}</td><td><table style=\"border-spacing: 4px; border-spacing: 4px 6px 8px\">"
+             "<tr><td>Badge</td></tr></table></td></tr>\n")
+    tab = open_flow(win, tmp_path)
+
+    said = import_ended(win, monkeypatch, reference(tmp_path, "long.html", page("th, td { padding: 4px }",
+                                                                                data_table(rows=rows))))
+    assert win.save(tab), "the flow was not saved"
+
+    spacing = [(what, why) for what, why in not_taken(said) if what.startswith("border-spacing")]
+    assert [what for what, why in spacing if what.startswith("border-spacing 4px 6px 8px") and IGNORED.search(why)], \
+        spacing
+    assert [what for what, _ in spacing if re.match(r"border-spacing 4px(?! 6px)", what)], spacing
