@@ -5,7 +5,9 @@ initial; a cell's normal line height beside px in the rest of its row, or said i
 (calc(), color-mix(), var(), 1vw), and one a browser ignores in a row past the 10th; for every property the import
 reads, a value a browser draws that the import cannot read said alone (a system colour, var() with a fallback, calc(),
 1vw) or as a system colour after one it reads, and a later one a browser ignores, also one that reads like a look
-(letter-spacing: 10%, rgb(1, 2 3), font-weight: 1001), with a doctype or none. What a browser draws was read in
+(letter-spacing: 10%, rgb(1, 2 3), font-weight: 1001), with a doctype or none; for every property a reference may set
+on its table, rows or cells, one value said alone (ALONE): taken when the import reads it, else listed once with why,
+as ignored only when a browser ignores it, and then never taken. What a browser draws was read in
 Chromium 140 (Qt WebEngine): border-spacing inherit and initial give 0px, and of 4px then 4px 6px 8px (in one rule or
 two) the 4px stays; border-spacing calc(2px + 2px) gives 4px and 1vw 10px in a window 1000 px wide, -4px the 2px of a
 table that says nothing; of each of LATER's earlier values then a later one, in one rule or two, the earlier stays
@@ -23,7 +25,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from tests.test_table_look import this_computer, write_look  # noqa: E402
-from tests.test_table_stylizer_editor import wait_for  # noqa: E402
+from tests.test_table_stylizer_editor import said, wait_for  # noqa: E402
 from tests.test_table_stylizer_import import (FIRST_ROWS, IMPORT_WAIT, Importing, all_have, cells,  # noqa: E402
                                               data_table, not_taken, open_flow, page, reference, run_look)
 from tests.test_table_stylizer_import_spacing import (attribute, imported, in_the_html, styled,  # noqa: E402
@@ -523,3 +525,178 @@ def test_a_later_value_a_browser_ignores_that_reads_like_a_look_is_not_taken_ove
     lines = naming(said, f"{prop} {ignored}")
     example = re.compile(rf"\b{re.escape(prop)}: \S")  # (how to write it: as {prop}: <a value>)
     assert lines and all(IGNORED.search(why) and example.search(why) for _, why in lines), lines or said
+
+
+# --- one value said alone, for each property a reference may set on its table, rows or cells ------------------------
+
+# {property: (what the same cells, rows or table say before it, so that it draws; {value the import reads: what Taken
+# says of it}; values a browser draws that the import cannot read or a table here cannot have; values a browser ignores
+# there)}. Read in Chromium 140 (Qt WebEngine) beside a right alignment of the cells, in a page with a doctype and in
+# one with none (as email often is), a value counting as drawn when it changes what either draws: every value of the
+# last list leaves both as they are, rgb() and hsl() written as no browser reads them, a font list ending in a comma, a
+# weight past 1000, an oblique angle past 90deg, two cases or lines, a % where none is meant and a word that is no
+# value as a browser reads none of them, margin, border-collapse and border-spacing on cells, vertical-align on a
+# table, and a row's border, padding, margin, width, border-collapse and border-spacing as a browser draws none of
+# them there; a number with no unit where a length is meant (font-size: 12, padding: 8, margin: 10) is drawn in px in a
+# page with no doctype, so it is drawn.
+S, W, K = "border-style: solid", "border-width: 1px", "border-color: #000000"
+BOLD, ITALIC = r"(?<!not )\bbold\b", r"(?<!not )\bitalic\b"
+TEXT_LOOKS = {
+    "color": ("", {"#1f4e79": "color #1f4e79"}, ("highlight", "var(--x, #c00000)"), ("#12345", "rgb(1, 2 3)")),
+    "font": ("", {"bold 12px Arial": r"size 12 px, font Arial, bold\b"}, ("1vw Arial", "caption"),
+             ("12px", "12px Arial,")),
+    "font-family": ("", {"Arial": "font Arial"}, ("var(--x, Verdana)",), ("Arial,", "serif Arial")),
+    "font-size": ("", {"12px": "size 12 px", "12": "size 12 px"}, ("1vw", "calc(10px + 2px)"), ("-4px", "big")),
+    "font-weight": ("", {"bold": BOLD}, ("var(--x, bold)",), ("heavy", "1001")),
+    "font-style": ("", {"italic": ITALIC}, ("var(--x, italic)",), ("slanted", "oblique 100deg")),
+    "text-transform": ("", {"uppercase": "case upper"}, ("var(--x, uppercase)",), ("shout", "lowercase uppercase")),
+    "letter-spacing": ("", {"2px": r"letter spacing 2(\.0)? px"}, ("0.2vw",), ("wide", "10%")),
+    "line-height": ("", {"20px": "line height 20 px"}, ("2vh",), ("-4px", "tall")),
+    "text-align": ("", {"right": "align right"}, ("justify",), ("sideways", "middle")),
+    "white-space": ("", {}, ("nowrap",), ("sideways",)),
+    "text-indent": ("", {}, ("10px",), ()),
+}
+FILL = {"#f2f2f2": "fill #f2f2f2"}
+ALONE = {
+    CELLS: {
+        **TEXT_LOOKS,
+        "letter-spacing": ("", {"2px": r"letter spacing 2(\.0)? px", "3": r"letter spacing 3(\.0)? px"}, ("0.2vw",),
+                           ("wide", "10%")),
+        "line-height": ("", {"20px": "line height 20 px"}, ("2vh", "20"), ("-4px", "tall")),
+        "text-indent": ("", {}, ("10px",), ("wide",)),
+        "font-variant": ("", {}, ("small-caps",), ()),
+        "vertical-align": ("", {"top": "valign top"}, ("baseline", "5"), ("upward", "center")),
+        "text-decoration": ("", {"underline": "line underline"}, ("overline",), ("wavyish", "none underline")),
+        "background-color": ("", FILL, ("buttonface",), ("#12345", "hsl(120, 50, 50)")),
+        "background": ("", FILL, ("buttonface", "url(x.png)"), ("#12345", "red blue")),
+        "border": ("", {"1px solid #000000": "border 1 px solid #000000", "2px solid": "border 2 px solid #000000"},
+                   ("1px solid canvastext",), ("1px wobbly #000000", "2 solid #c00000")),
+        "border-top": ("", {"1px solid #000000": "border top 1 px solid #000000"}, ("calc(1px + 1px) solid #000000",),
+                       ("1px wobbly #000000",)),
+        "border-width": (f"{S}; {K}", {"2px": "border 2 px solid #000000", "2": "border 2 px solid #000000"},
+                         ("calc(1px + 1px)",), ("wide", "10%")),
+        "border-style": (f"{W}; {K}", {"dashed": "border 1 px dashed #000000"}, ("var(--x, dashed)",), ("wobbly",)),
+        "border-color": (f"{W}; {S}", {"#123456": "border 1 px solid #123456"}, ("buttonface",), ("#12345",)),
+        "padding": ("", {"4px": "padding top 4 px.*padding left 4 px", "8": "padding top 8 px.*padding left 8 px"},
+                    ("2%", "calc(2px + 2px)"), ("-4px", "wide")),
+        "padding-left": ("", {"4px": "padding left 4 px", "4": "padding left 4 px"}, ("1vw",), ("-4px",)),
+        "margin": ("", {}, (), ("10px", "0 auto", "0 wobbly")),
+        "margin-left": ("", {}, (), ("10px", "wobbly")),
+        "width": ("", {}, ("120px", "calc(100px + 20px)", "120"), ("wide", "-10px")),
+        "height": ("", {}, ("40px", "40"), ("tall",)),
+        "border-collapse": ("", {}, (), ("collapse", "merge")),
+        "border-spacing": ("", {}, (), ("4px", "4px 6px 8px")),
+    },
+    "table": {
+        **TEXT_LOOKS,
+        "vertical-align": ("", {}, (), ("top", "upward")),
+        "background-color": ("", FILL, ("buttonface",), ("#12345",)),
+        "background": ("", FILL, ("buttonface", "url(x.png)"), ("#12345",)),
+        "border": ("", {}, ("1px solid #000000",), ("1px wobbly #000000",)),
+        "border-width": (f"{S}; {K}", {}, ("2px",), ("wide",)),
+        "border-style": (f"{W}; {K}", {}, ("dashed",), ("wobbly",)),
+        "border-color": (f"{W}; {S}", {}, ("#123456",), ("#12345",)),
+        "padding": ("", {}, ("4px",), ("-4px",)),
+        "margin": ("", {"0 auto": "position center"}, ("10px", "5%", "var(--x, 0 auto)", "10"),
+                   ("0 wobbly", "0 center")),
+        "margin-left": ("", {}, ("10px", "auto"), ("wobbly", "center", "left")),
+        "width": ("", {"100%": "width full"}, ("600px", "calc(100%)", "600"), ("wide", "-10px")),
+        "height": ("", {}, ("200px",), ("tall",)),
+        "border-collapse": ("", {"collapse": r"^(?!.*space between cells [1-9])",
+                                 "separate": "space between cells 2 px"}, ("var(--x, collapse)",), ("merge",)),
+        "border-spacing": ("", {"4px": "space between cells 4 px", "6": "space between cells 6 px"},
+                           ("calc(2px + 2px)",), ("-4px", "4px 6px 8px")),
+    },
+    "tr": {
+        **TEXT_LOOKS,
+        "vertical-align": ("", {"top": "valign top"}, ("baseline",), ("upward", "center")),
+        "background-color": ("", FILL, ("buttonface",), ("#12345",)),
+        "background": ("", FILL, ("buttonface",), ("#12345",)),
+        "border": ("", {}, (), ("1px solid #000000", "1px wobbly #000000")),
+        "padding": ("", {}, (), ("4px", "-4px")),
+        "margin": ("", {}, (), ("10px", "0 wobbly")),
+        "width": ("", {}, (), ("600px", "wide")),
+        "height": ("", {}, ("40px",), ("tall",)),
+        "border-collapse": ("", {}, (), ("collapse",)),
+        "border-spacing": ("", {}, (), ("4px",)),
+    },
+}
+# A property a browser draws nothing with on these cells, table or rows, whatever its value.
+NOWHERE = {CELLS: {"margin", "margin-left", "border-collapse", "border-spacing"}, "table": {"vertical-align"},
+           "tr": {"border", "padding", "margin", "width", "border-collapse", "border-spacing"}}
+DRAWN_ALONE = [(where, prop, value, shown) for where, props in ALONE.items()
+               for prop, (_, read, drawn, _) in props.items()
+               for value, shown in [*read.items(), *((value, None) for value in drawn)]]
+IGNORED_ALONE = [(where, prop, value) for where, props in ALONE.items() for prop, (*_, ignored) in props.items()
+                 for value in ignored]
+EXAMPLE = re.compile(r"\bas [a-z-]+: \S")  # (how to write it: as <property>: <a value>)
+
+
+def alone_id(where: str, prop: str, value: str, *_) -> str:
+    return "-".join(({CELLS: "cells", "table": "table", "tr": "rows"}[where], prop, *re.findall(r"[\w%.,#-]+", value)))
+
+
+def alone(tmp_path, name: str, where: str, prop: str, value: str | None):
+    """A reference whose cells are right-aligned (in italics when `prop` is text-align), whose `where` say what
+    ALONE[where][prop] says before, then (unless `value` is None) `prop`: `value`."""
+    other = "font-style: italic" if prop == "text-align" else "text-align: right"  # (a look the import takes beside it)
+    before = ALONE[where][prop][0]
+    css = f"{CELLS} {{ {other} }} " + (f"{where} {{ {before} }} " if before else "")
+    css += f"{where} {{ {prop}: {value} }}" if value is not None else ""
+    return reference(tmp_path, name, page(css, table_with()))
+
+
+def taken_shown(win) -> str:
+    """The Taken line Properties shows now (of the last import)."""
+    found = re.findall(r"Taken: .*", said(win))
+    assert len(found) == 1, found
+    return found[0]
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.invariant("TS-22")
+@pytest.mark.parametrize("where, prop, value, taken", DRAWN_ALONE, ids=[alone_id(*case) for case in DRAWN_ALONE])
+def test_a_value_a_browser_draws_said_alone_is_taken_or_listed_with_why(env, win, monkeypatch, tmp_path, where, prop,
+                                                                        value, taken):
+    """A reference's cells, rows or table say, of one property, one value a browser draws, beside a look the import
+    takes. A value the import reads (color: #1f4e79, padding: 8, margin: 0 auto) is under Taken, as Taken shows it, and
+    no line of Not taken names it. Any other (a system colour, var(), calc(), 1vw, a margin of 10px, height: 40px,
+    white-space: nowrap) has exactly one line of Not taken, saying why in words: that Taskloom cannot read it, with how
+    to write it (as color: #1f4e79), or why a table here does not keep it; never that a browser ignores it."""
+    tab = open_flow(win, tmp_path)
+
+    said_now = import_ended(win, monkeypatch, alone(tmp_path, "alone.html", where, prop, value))
+    shown = taken_shown(win)
+    assert win.save(tab), "the flow was not saved"
+
+    lines = naming(said_now, f"{prop} {value}")
+    if taken:
+        assert not lines and re.search(taken, shown), lines or shown
+    else:
+        assert len(lines) == 1 and len(lines[0][1].split()) >= 2 and not IGNORED.search(lines[0][1]), lines or said_now
+        assert not CANNOT_READ.search(lines[0][1]) or EXAMPLE.search(lines[0][1]), lines
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.invariant("TS-22")
+@pytest.mark.parametrize("where, prop, value", IGNORED_ALONE, ids=[alone_id(*case) for case in IGNORED_ALONE])
+def test_a_value_a_browser_ignores_said_alone_is_listed_as_ignored_and_never_taken(env, win, monkeypatch, tmp_path,
+                                                                                    where, prop, value):
+    """A reference's cells, rows or table say, of one property, one value a browser ignores there, with a doctype or
+    none (color: #12345, font-weight: 1001, padding: -4px, margin on a cell, a row's border), beside a look the import
+    takes. Not taken has exactly one line naming it, saying a browser ignores it (never that Taskloom cannot read it),
+    and how to write it (as color: #1f4e79) when it is a property a table here takes from there; Taken is word for
+    word what it is when the reference says all the rest but not that value."""
+    tab = open_flow(win, tmp_path)
+
+    said_now = import_ended(win, monkeypatch, alone(tmp_path, "ignored.html", where, prop, value))
+    taken = taken_shown(win)
+    import_ended(win, monkeypatch, alone(tmp_path, "without.html", where, prop, None))
+    without = taken_shown(win)
+    assert win.save(tab), "the flow was not saved"
+
+    lines = naming(said_now, f"{prop} {value}")
+    assert len(lines) == 1 and IGNORED.search(lines[0][1]) and not CANNOT_READ.search(lines[0][1]), lines or said_now
+    if ALONE[where][prop][1] and prop not in NOWHERE[where]:  # (a property a table here takes from there)
+        assert EXAMPLE.search(lines[0][1]), lines
+    assert taken == without, f"with {prop}: {value}, then without it:\n{taken}\n{without}"
