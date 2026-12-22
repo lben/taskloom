@@ -30,8 +30,8 @@ from tests.test_panels_in_context import (click_empty_canvas, gives, nothing_in_
                                          runs_listed, select_several)
 from tests.test_paths_editor_editing import field, type_in  # noqa: E402
 from tests.test_paths_editor_running import (MANUAL, NIGHTLY, eventually, printing, running_run,  # noqa: E402
-                                             wait_without_the_editor, write_blocks)
-from tests.test_rerun_carries_on import OLD_BETWEEN, RUN_ONLY, full_run, load_orders_alone  # noqa: E402
+                                             start_elsewhere, stop_elsewhere, wait_without_the_editor, write_blocks)
+from tests.test_rerun_carries_on import OLD_BETWEEN, RUN_ON, RUN_ONLY, full_run, load_orders_alone  # noqa: E402
 from tests.test_rerun_refusal_seen import right_click_and_choose, select  # noqa: E402
 from tests.test_wait_countdown import counting, line  # noqa: E402
 
@@ -384,6 +384,27 @@ def test_a_run_from_a_terminal_that_starts_and_ends_between_two_looks_takes_the_
     assert said(win) == ["job speaks"] and button(win, LATEST).isChecked()
 
 
+@pytest.mark.invariant("LG-4")
+def test_your_run_ending_just_before_a_run_from_a_terminal_between_two_looks_leaves_the_log_to_that_run_alone(
+        win, qtbot, tmp_path):
+    """Your run's job waits; you let it go and, before the editor looks again, it writes a line to the run's own error
+    output (as a library may) and your run ends; then the flow runs from a terminal, start to end. That run ended last:
+    the Log changes to it alone, on Latest run, without the line your run wrote."""
+    flow = one_job(tmp_path / "last.yaml", "import os, time\nif not os.path.exists('theirs.txt'):\n"
+                   "    while not os.path.exists('go.txt'):\n        time.sleep(0.05)\n"
+                   "    os.write(2, b'words of your run\\n')\nprint('job speaks')")
+    tab = win.open_flow(flow)
+    win.run_action.trigger()
+    qtbot.waitUntil(lambda: tab.scene.nodes["job"].status == "running", timeout=30_000)
+    (tmp_path / "go.txt").write_text("")
+    wait_without_the_editor(lambda: not query(win, "SELECT id FROM runs WHERE status = 'running'"))
+    (tmp_path / "theirs.txt").write_text("")
+    theirs = run_elsewhere(win, flow)
+
+    assert eventually(qtbot, lambda: runs_shown_now(win) == [theirs]), messages(win)
+    assert "words of your run" not in messages(win) and button(win, LATEST).isChecked(), messages(win)
+
+
 @pytest.mark.invariant("LG-6")
 def test_with_earlier_runs_too_a_run_of_elsewhere_seen_late_shows_each_of_its_lines_once(win, qtbot, tmp_path):
     """You ran the flow and chose Earlier runs too. The scheduler's run starts and says its first lines before the
@@ -446,6 +467,26 @@ def test_the_output_you_chose_in_data_preview_stays_there_while_a_run_of_elsewhe
         qtbot.wait(TWO_LOOKS)
 
         assert (label(win), box(win), win.preview.ports.currentText()) == ("maker.count:", "3", "count")
+
+
+@pytest.mark.invariant("CX-1")
+def test_a_run_from_a_terminal_of_the_flow_behind_leaves_data_preview_on_the_block_you_selected(win, qtbot, tmp_path):
+    """Flow a is open behind flow b. b has run and you select its maker: Data preview shows its count. Flow a then runs
+    from a terminal: two looks later, Data preview still shows b's maker's count."""
+    a_flow = one_job(tmp_path / "a.yaml", "print('a speaks')")
+    win.open_flow(a_flow)
+    maker = {"type": "logic.python", "config": {"inputs": [], "outputs": ["count"], "code": "count = 3"}}
+    b_tab = win.open_flow(write_blocks(tmp_path / "b.yaml", {"manual": MANUAL, "maker": maker},
+                                       ["manual.start -> maker.after"]))
+    run_now(win, qtbot, b_tab)
+    select(win, qtbot, b_tab, "maker")
+    win.bottom_tabs.setCurrentWidget(win.preview)
+    assert (label(win), box(win)) == ("maker.count:", "3")
+
+    run_elsewhere(win, a_flow)
+    qtbot.wait(TWO_LOOKS)
+
+    assert (label(win), box(win)) == ("maker.count:", "3")
 
 
 # --- CX-3: a text selected on the canvas, after a change of tab --------------------------------------------------------
@@ -768,6 +809,32 @@ def test_a_run_you_open_from_run_history_while_yours_goes_gets_nothing_your_run_
     assert "words of the second run" in messages(win)
 
 
+def click_tab(win, tab) -> None:
+    """Click the flow's tab, above the canvas."""
+    bar = win.tabs.tabBar()
+    QTest.mouseClick(bar, Qt.LeftButton, Qt.NoModifier, bar.tabRect(win.tabs.indexOf(tab)).center())
+    QApplication.processEvents()
+
+
+@pytest.mark.invariant("LG-1")
+def test_what_validate_says_with_an_older_run_opened_from_run_history_is_there_again_when_you_come_back_to_the_flow(
+        win, qtbot, tmp_path):
+    """The flow (with spare, connected to no start block) has run. You double-click that run in Run history and press
+    Validate, which warns that spare is off; you open another flow and click the first one's tab: the Log shows the run
+    you opened and the warning."""
+    tab = win.open_flow(write_blocks(tmp_path / "opened.yaml", {"manual": MANUAL, "job": printing("job"),
+                                                                 "spare": SPARE}, ["manual.start -> job.after"]))
+    first = run_now(win, qtbot, tab)
+    double_click(win, first)
+    win.validate_action.trigger()  # F7
+    assert len(validated(win)) == 1, messages(win)
+
+    win.open_flow(one_job(tmp_path / "other.yaml", "print('other')"))
+    click_tab(win, tab)
+
+    assert win.current is tab and runs_shown(win) == [first] and len(validated(win)) == 1, messages(win)
+
+
 @pytest.mark.invariant("LG-2")
 def test_what_a_block_run_again_alone_writes_to_the_runs_error_output_is_a_line_of_that_run_about_no_block(
         win, qtbot, tmp_path):
@@ -816,6 +883,57 @@ def test_a_warning_about_no_block_beside_a_refusal_shows_under_all_blocks_only(q
     assert len([m for m in messages(win) if "could not load user block file" in m]) == 1, messages(win)
 
 
+@pytest.mark.invariant("LG-1")
+def test_a_block_with_an_id_of_its_own_refused_shows_why_under_it(quiet_block, win, qtbot, tmp_path):
+    """The flow manual -> quiet (a Global block whose results are kept by an id of its own, as for a block added in the
+    editor) has run. The file then gets broken and you run quiet again alone: the run refuses. quiet is then selected
+    and the Log shows why."""
+    tab = win.open_flow(write_blocks(tmp_path / "own_id.yaml", {
+        "manual": MANUAL, "quiet": {"type": "user.quiet", "id": "b-0123456789ab"}}, ["manual.start -> quiet.after"]))
+    run_now(win, qtbot, tab)
+    quiet_block.write_text("this is not Python\n")
+
+    right_click_and_choose(win, qtbot, tab, "quiet", RUN_ONLY)
+
+    assert tab.scene.selected_block_ids() == ["quiet"]
+    assert any(m.startswith("error: quiet: ") for m in messages(win)), messages(win)
+
+
+@pytest.mark.invariant("LG-1")
+def test_a_block_run_again_refused_for_another_blocks_problem_selects_that_block_with_why(
+        quiet_block, win, qtbot, tmp_path):
+    """The flow manual -> job -> quiet (quiet a Global block, a file in your blocks folder) has run. quiet's file then
+    gets broken and you run from job on again: the run refuses, because of quiet. quiet is then selected and the Log
+    shows why."""
+    tab = win.open_flow(write_blocks(tmp_path / "other.yaml", {
+        "manual": MANUAL, "job": printing("job"), "quiet": {"type": "user.quiet"}},
+        ["manual.start -> job.after", "job.done -> quiet.after"]))
+    run_now(win, qtbot, tab)
+    quiet_block.write_text("this is not Python\n")
+
+    right_click_and_choose(win, qtbot, tab, "job", RUN_ON)
+
+    assert tab.scene.selected_block_ids() == ["quiet"], messages(win)
+    assert any(m.startswith("error: quiet: ") for m in messages(win)), messages(win)
+
+
+@pytest.mark.invariant("CX-1")
+def test_a_block_alone_selected_and_refused_leaves_the_tab_you_chose_on_the_right(quiet_block, win, qtbot, tmp_path):
+    """The flow manual -> quiet has run; quiet alone is selected and you look at the Flow tab of the right panel.
+    quiet's file then gets broken and you run quiet again alone: the run refuses, and Flow stays in front."""
+    tab = win.open_flow(write_blocks(tmp_path / "chosen.yaml", {"manual": MANUAL, "quiet": {"type": "user.quiet"}},
+                                     ["manual.start -> quiet.after"]))
+    run_now(win, qtbot, tab)
+    quiet_block.write_text("this is not Python\n")
+    select(win, qtbot, tab, "quiet")
+    win.right_tabs.setCurrentWidget(win.flow_settings)
+
+    right_click_and_choose(win, qtbot, tab, "quiet", RUN_ONLY)
+
+    assert any(m.startswith("error: quiet: ") for m in messages(win)), messages(win)
+    assert tab.scene.selected_block_ids() == ["quiet"] and win.right_tabs.currentWidget() is win.flow_settings
+
+
 @pytest.mark.invariant("NB-3")
 def test_a_block_renamed_while_it_runs_keeps_the_error_it_writes_naming_it(win, qtbot, tmp_path):
     """job (its results kept by an id of its own, as for a block added in the editor) waits; you rename it load_sales
@@ -856,3 +974,27 @@ def test_what_validate_said_before_a_run_of_elsewhere_that_went_between_two_look
     assert [text for text in said(win) if text in SAID] == ["two begins", "two ends"], messages(win)
     assert run_ends(win) == [(run_id, "success")]
     assert validated(win) == [], messages(win)
+
+
+@pytest.mark.invariant("LG-4")
+def test_what_validate_said_while_a_run_of_elsewhere_went_between_two_looks_stands_where_it_was_said(
+        win, qtbot, tmp_path):
+    """The scheduler's run of the flow starts and two says it begins; you press Validate, which warns about spare; two
+    then ends and so does the run, all before the editor looks again. The Log changes to that run, with the warning
+    between "two begins" and "two ends", where it was said."""
+    flow = write_blocks(tmp_path / "while.yaml", {"nightly": NIGHTLY, "two": speaks_twice("two"), "spare": SPARE},
+                        ["nightly.start -> two.after"])
+    win.open_flow(flow)
+    proc = start_elsewhere(win, flow, "--trigger", "nightly")
+    try:  # (the editor gets no turn meanwhile)
+        wait_without_the_editor(lambda: query(win, "SELECT 1 FROM logs WHERE message = 'two begins'"))
+        win.validate_action.trigger()  # F7
+        (warning,) = validated(win)
+        open_gate(flow)
+        wait_without_the_editor(lambda: proc.poll() is not None)
+    finally:
+        stop_elsewhere(proc)
+
+    assert eventually(qtbot, lambda: "two ends" in messages(win)), messages(win)
+    shown = messages(win)
+    assert shown.index("two begins") < shown.index(warning) < shown.index("two ends"), shown

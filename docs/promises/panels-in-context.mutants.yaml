@@ -173,7 +173,7 @@ scope:
         - tests/test_rerun_mutants.py
         - tests/test_paths_editor_running.py
         - tests/test_paths_editor_editing.py
-        - tests/test_panels_in_context_window_mutants.py -k "status_bar or properties or never_run or come_back"
+        - tests/test_panels_in_context_window_mutants.py -k "status_bar or properties or never_run or come_back or leaves_data_preview_on_the_block"
 not_tested:
   taskloom/editor/panels.py LogPanel.__init__: >-
     The Log as it is built, to which this change added the switch, where the earlier lines stand and the timer that
@@ -680,3 +680,33 @@ taskloom.editor.window.xǁMainWindowǁ_keep_latest__mutmut_43: >-
   that very instant (to the microsecond) too. Such a line was said as, or just before, the editor made that run (e.g.
   why the run before could not start, as the run queued after it starts at once): a line of before the run, which the
   Log leaves anyway whenever the clock has moved on between the two, as it nearly always has.
+taskloom.editor.window.xǁMainWindowǁ_take_latest__mutmut_13: >-
+  As _keep_latest__mutmut_43, for the run that ended last as the history gives it: this drops an editor line stamped
+  the very instant that run began. Its started has milliseconds (the engine's _now) and the editor's lines
+  microseconds, never equal to it; only Validate's have milliseconds, so only a Validate in the very millisecond a run
+  of elsewhere began is dropped too, which no test can place.
+taskloom.editor.window.xǁMainWindowǁ_take_latest__mutmut_15: >-
+  run is None only when the history no longer has the run that ended last, which _load_last_run read from it
+  (ended_last) a moment before, at each call: only a clean-up in between those two reads, which no test can place.
+  There (run) or True reads None["started"] for an editor line.
+taskloom.editor.window.xǁMainWindowǁ_take_latest__mutmut_18: >-
+  As _take_latest__mutmut_15: "XXXX" is read only when the history no longer has the run that ended last (cleaned up
+  between _load_last_run's read and this one); the editor's lines then leave instead of staying.
+taskloom.editor.window.xǁMainWindowǁ_run_begun__mutmut_1: >-
+  _run_begun is called once for each run: for a run started here by its run_started line, for a run of elsewhere as it
+  is joined; that run is then followed (tab.elsewhere) until it has ended, and an ended run is not among the runs going,
+  so it is not joined again. A run's number never comes twice, so it is never begun_up_to as it comes, and >= empties
+  Data preview just when > does.
+taskloom.editor.window.xǁMainWindowǁ_clear_results__mutmut_5: >-
+  With the flow in front, Data preview shows the selected block again as soon as its result among those that follow is
+  put on the canvas (_apply_block_result: block == tab.selected); a selected block with no result there shows the hint
+  and nothing, as show_outputs(None, None) does. Only Data preview's block_id differs (None), and it only decides
+  whether a later edit, click or clearing of that block shows its result again: it has none, and one that comes is
+  shown as above.
+taskloom.editor.window.xǁMainWindowǁ_load_last_run__mutmut_10: >-
+  It changes only how many of the flow's newest runs each look reads: 200 (no limit given) instead of 20. Of them the
+  newest ended run and the runs going are used (the Log's latest run is read apart, by ended_last); a run beyond the
+  20th counts only when 20 newer runs of the flow have begun since: 20 going at once, or a run of elsewhere still going
+  when 20 newer ones began, whose end is then shown too. No promise of this feature is about a run that far back.
+taskloom.editor.window.xǁMainWindowǁ_load_last_run__mutmut_12: >-
+  As _load_last_run__mutmut_10, with 21 runs read instead of 20.
