@@ -18,6 +18,7 @@ scope:
         - taskloom/history.py History.running_and_waiting
       tests:
         - tests/test_running_flows_bar.py
+        - tests/test_running_flows_mutants_rows.py
     - mutate:
         - taskloom/scheduler.py counts_from
         - taskloom/scheduler.py counted_from
@@ -56,3 +57,80 @@ not_tested:
   taskloom/editor/window.py MainWindow.start_scheduler: >-
     How the editor starts the scheduler service, in which this change keeps the program it started:
     test_while_the_scheduler_service_starts_the_rows_say_so_and_then_the_next_time reads what the rows say meanwhile.
+kinds:
+  # Rows and icons
+  - kind: A colour's hex digits written in capitals
+    why: >-
+      QColor reads "#9AA0A8" as the same colour as "#9aa0a8": the grey of the headings, of what a row says and of a
+      waiting flow's name, and the grey of a waiting flow's icon, are the same in either case.
+    mutants:
+      - taskloom.editor.running_flows.x__grey__mutmut_5
+      - taskloom.editor.running_flows.x__grey__mutmut_7
+      - taskloom.editor.running_flows.x__icon__mutmut_59
+      - taskloom.editor.running_flows.x__icon__mutmut_61
+  - kind: The icon's label made from None in place of no text
+    why: >-
+      QLabel(None) makes a label with no text, as QLabel("") does: it shows the icon's picture alone, and for a run of
+      an older Taskloom, which has no icon, nothing, the same.
+    mutants:
+      - taskloom.editor.running_flows.x__icon__mutmut_2
+  - kind: Which column of the rows stretches, or by how much
+    why: >-
+      The list is made exactly as wide as its rows ask (show_rows takes their size hint, and adds the scroll bar's
+      width when the list scrolls, which the scroll bar then takes), and on a screen too narrow for that the rows keep
+      that width and scroll sideways, their labels being no narrower than their text. No column ever gets room beyond
+      what it asks for, so the stretch, on the third column or on an empty fourth one, 1 or 2, shares out nothing.
+    mutants:
+      - taskloom.editor.running_flows.xǁ_Rowsǁ__init____mutmut_28
+      - taskloom.editor.running_flows.xǁ_Rowsǁ__init____mutmut_29
+  - kind: A heading or the line between the sections spread over a fourth, empty column
+    why: >-
+      Nothing else is in a fourth column and the grid has no spacing, so that column is 0 px wide: a heading, or the
+      line across, over columns 0 to 3 is as wide and as placed as over columns 0 to 2.
+    mutants:
+      - taskloom.editor.running_flows.xǁ_Rowsǁ__init____mutmut_75
+      - taskloom.editor.running_flows.xǁ_Rowsǁ__init____mutmut_106
+  - kind: An empty grid line after a heading or after each row
+    why: >-
+      A grid line with nothing in it is 0 px high (the grid has no spacing), and each row is found by the grid line it
+      is on, kept as it is placed: the rows, headings and the line across are drawn, shaded and clicked where they
+      were.
+    mutants:
+      - taskloom.editor.running_flows.xǁ_Rowsǁ__init____mutmut_109
+      - taskloom.editor.running_flows.xǁ_Rowsǁ__init____mutmut_158
+  - kind: The line between the sections made with no shadow said
+    why: >-
+      A QFrame's shadow is Plain unless it is set otherwise, so the line across made without frameShadow=QFrame.Plain
+      is the same flat line.
+    mutants:
+      - taskloom.editor.running_flows.xǁ_Rowsǁ__init____mutmut_61
+  - kind: A heading's room right of its text, 1 px more
+    why: >-
+      A heading is drawn from the left and nothing is right of its text: that room could only widen the list if the
+      heading were wider than every row, and a row is always wider (its icon's cell alone is 38 px, then its name and
+      what it says, a few words at least, against "Running now" or "Waiting" in a smaller font).
+    mutants:
+      - taskloom.editor.running_flows.xǁ_Rowsǁ__init____mutmut_85
+  - kind: The room of a long name, 1 px or one character's width more or less
+    why: >-
+      Where a long name is cut when the screen is too narrow for it beside what its row says: 81 px in place of 80 for
+      the icon and the space around, or at least 13 average characters in place of 12, cuts it at most one letter
+      earlier or later. Neither the promise nor the approved picture fixes the letter it is cut at; what they fix, that
+      the name keeps its first letters and shows whole on hover, is what
+      test_on_a_narrow_screen_at_200_percent_the_icon_is_sharp_and_a_long_name_keeps_its_first_letters and
+      test_each_icon_says_on_hover_how_its_run_was_started_and_nothing_else_shows_an_empty_tip check.
+    mutants:
+      - taskloom.editor.running_flows.xǁ_Rowsǁ__init____mutmut_42
+      - taskloom.editor.running_flows.xǁ_Rowsǁ__init____mutmut_44
+  - kind: The row under the mouse shaded one step of 255 stronger
+    why: >-
+      The row is shaded with the Highlight colour at 50 of 255 over the list; at 51 its red, green and blue each move
+      by at most 1 of 255, a difference no eye tells apart.
+    mutants:
+      - taskloom.editor.running_flows.xǁ_RowsǁpaintEvent__mutmut_5
+  - kind: Where a row is, measured on its name's cell in place of its icon's
+    why: >-
+      Every cell of a grid line has the line's top and height, and the shade spans the whole width from the left
+      edge whichever cell gave them: the row under the mouse is found and shaded the same.
+    mutants:
+      - taskloom.editor.running_flows.xǁ_Rowsǁplace__mutmut_6
