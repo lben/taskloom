@@ -34,6 +34,7 @@ scope:
         - taskloom/editor/dialogs.py PythonEnvDialog._not_started
       tests:
         - tests/test_program_cannot_start.py
+        - tests/test_program_cannot_start_mutants.py
 not_tested:
   taskloom/editor/dialogs.py ConnectionsDialog._test: >-
     Save and test connection, about thirty-five lines, of which this change made the four that show the result a
@@ -81,3 +82,47 @@ kinds:
     why: Qt's own drawing of the tabs ignores the event it is given, so they are drawn the same without it.
     mutants:
       - taskloom.editor.window.xǁMarkedTabBarǁpaintEvent__mutmut_1
+  - kind: The process is never deleted before the call that says why
+    why: >-
+      Qt says a program could not be started as an error of its process, and the call that says why is queued then.
+      Tied to the process, it would be dropped if the process were deleted first, which never happens: a run's
+      process belongs to its RunProcess, a child of the window that nothing deletes before the window, which is
+      deleted only after app.exec() has returned; the process of Save and test connection or of the Python
+      environment window is deleted with its window, which _delete_when_done deletes only once no program of its own
+      is running, by a deletion queued after the call, and Qt carries out what is queued in the order it was queued.
+    mutants:
+      - taskloom.editor.runs.x_on_not_started__mutmut_8
+      - taskloom.editor.runs.x_on_not_started__mutmut_11
+  - kind: A millisecond later
+    why: >-
+      Made at once or a millisecond later, the call comes after start() has returned, as on_not_started promises
+      (on Windows Qt says a program could not be started inside start()), and says the same. One millisecond is too
+      short for anyone to see, or to do anything in.
+    mutants:
+      - taskloom.editor.runs.x_on_not_started__mutmut_13
+  - kind: The status the end of a run that never began tells
+    why: >-
+      Only two things read what finished tells (run.finished.connect in window.py): the line that says a question was
+      closed without an answer, which a run that never began never writes (it asked none), and the smoke test, which
+      quits with 1 for anything but success, so the same for nothing as for failed.
+    mutants:
+      - taskloom.editor.runs.xǁRunProcessǁ_on_not_started__mutmut_4
+  - kind: A line about no block, read from its words
+    why: >-
+      Without its about entry, the Log reads which blocks a line is about from its words (log_lines.about, then
+      flow.blocks_about), which name a block only at the start of the message (a name and ': ', blocks.NAME, edge
+      ...). This line starts with the program's full path (sys.executable, or the program beside the frozen one: a /
+      or a drive letter and :\), which none of them matches: it is about no block either way.
+    mutants:
+      - taskloom.editor.window.xǁMainWindowǁ_say_not_started__mutmut_13
+      - taskloom.editor.window.xǁMainWindowǁ_say_not_started__mutmut_14
+  - kind: No reason ends in a capital X
+    why: >-
+      rstrip takes away any of the characters it is given from the end: given 'XX.XX', a capital X as well as the
+      full stop. What the system says of a program it cannot start never ends in a capital X: on Linux and macOS a C
+      library's message (os.strerror, e.g. No such file or directory, Permission denied: none of os.strerror(0) to
+      os.strerror(299) ends in X), on Windows one of its sentences, which ends in a small letter and a full stop (The
+      system cannot find the file specified.). test_what_the_system_said_with_its_full_stop_is_said_with_one sees the
+      full stop taken away once.
+    mutants:
+      - taskloom.launch.x_not_started__mutmut_3

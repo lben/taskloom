@@ -30,6 +30,7 @@ scope:
         - tests/test_rerun_stopped_and_cleaned.py -k "blocks_own_result_let_go or (that_block_rerun_alone_gets and died and not terminal) or (the_block_after_it_is_refused and Stop)"
         - tests/test_rerun_mutants.py -k "another_line or before_a_flow_has_run"
         - tests/test_canvas_paste_and_reuse.py -k blocks_added_after_a_run
+        - tests/test_rerun_mutants_edits_and_lines.py -k another_lines_run
     - mutate:
         - taskloom/editor/window.py MainWindow._mark_old
         - taskloom/editor/canvas.py FlowScene.set_old
@@ -38,6 +39,7 @@ scope:
         - tests/test_rerun_old_and_kept.py -k "shows_old_before or hovering or drawn_in_grey or next_block_is_rerun or after_a_full_run"
         - tests/test_rerun_mutants.py -k "loop_rerun_alone_is_still_going or data_previews_label or deleted or before_a_flow_has_run"
         - tests/test_run_scope.py -k disconnecting_a_block
+        - tests/test_rerun_mutants_edits_and_lines.py -k "is_deleted or disconnected"
     - mutate:
         - taskloom/history.py History.start_run
         - taskloom/history.py History.forget
@@ -167,13 +169,6 @@ kinds:
       give for an empty list is never asked.
     mutants:
       - taskloom.editor.window.xǁMainWindowǁinputs_run__mutmut_26
-  - kind: Nothing left to draw again
-    why: >-
-      A result stops being old only when its block runs again or another run is opened from Run history. Both clear
-      the block's result first, which takes it off the old ones (FlowScene.set_status), so set_old finds none that
-      stopped being old: e.g. clean, old after load_orders ran again, is cleared when its own re-run begins.
-    mutants:
-      - taskloom.editor.canvas.xǁFlowSceneǁset_old__mutmut_5
   - kind: A hover text kept, not shown, while a block has no result
     why: >-
       Hovering a block with no result says nothing: NodeItem.set_status gives the text under a block a hover text
