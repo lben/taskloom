@@ -51,6 +51,7 @@ class FlowFile:
 def _read(path: Path, known: FlowFile | None) -> FlowFile:
     """What the flow's file says now; `known`, what it said before, is that if it has not changed."""
     real = path
+    stamp = None  # (a path no file can have, as one with a NUL in it, fails before its times are known)
     try:
         real = real_path(path)  # (Windows may refuse this too, with no network)
         now = real.stat()
@@ -129,11 +130,11 @@ def _upcoming(path: Path, file: FlowFile, handled: dict[str, str], service: str,
             "If its drive or network is not connected, connect it. If you may not read the file, change its "
             "permissions. If it was moved or deleted, put it back, or take its line out of scheduled.yaml in the "
             "Taskloom folder.")
+    if file.wrong:
+        return None, "mistake in its file: the scheduler service cannot run it", file.wrong
     if file.stamp is None:
         return None, file.away, (f"There is no file {path} any more, so the scheduler service cannot run it. "
                                  "Put it back, or take its line out of scheduled.yaml in the Taskloom folder.")
-    if file.wrong:
-        return None, "mistake in its file: the scheduler service cannot run it", file.wrong
     comes = min((t for t in (trigger.next_after(now, start) for trigger, start in
                              zip(file.triggers, counts_from(path, file.triggers, handled))) if t), default=None)
     if comes is None and not any(trigger.every for trigger in file.triggers):
