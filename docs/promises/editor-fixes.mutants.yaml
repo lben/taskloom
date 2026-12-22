@@ -35,6 +35,13 @@ scope:
       tests:
         - tests/test_program_cannot_start.py
         - tests/test_program_cannot_start_mutants.py
+    - mutate:
+        - taskloom/editor/dialogs.py _delete_when_done
+        - taskloom/editor/dialogs.py PythonEnvDialog._run
+      tests:
+        - tests/test_dialog_programs_mutants.py
+        - tests/test_program_cannot_start.py -k "let_go or python_environment"
+        - tests/test_editor_exit.py -k "lets_the_test_run or package_list"
 not_tested:
   taskloom/editor/dialogs.py ConnectionsDialog._test: >-
     Save and test connection, about thirty-five lines, of which this change made the four that show the result a
@@ -43,6 +50,15 @@ not_tested:
   taskloom/pyenv.py python_version: >-
     What a Python says of its version, nine lines, to which this change added two: a Python that may not be run.
     Without them, test_the_python_environment_window_opens_when_its_python_may_not_be_run fails.
+  taskloom/editor/runs.py RunProcess.__init__: >-
+    What a run's process is given before it starts, twenty lines, to which this change added two: why its program
+    could not be started (none yet) and the call made when it cannot be. Without either,
+    test_the_first_run_of_a_flow_ends_at_once_and_the_next_one_works fails: without the call the run never ends,
+    without the first line the next run that does start ends in an error.
+  taskloom/editor/window.py MainWindow._on_finished: >-
+    What the window does when a run ends, about twenty lines, to which this change added the two that say why a run's
+    program could not be started. Without them, test_the_first_run_of_a_flow_ends_at_once_and_the_next_one_works
+    fails: the Log does not say why.
 kinds:
   - kind: The first output is shown twice
     why: >-
@@ -126,3 +142,26 @@ kinds:
       full stop taken away once.
     mutants:
       - taskloom.launch.x_not_started__mutmut_3
+  - kind: The window is never deleted before the call that looks again
+    why: >-
+      When a program of a closed window ends, the call that looks again whether the window can be deleted is queued,
+      tied to the window: it would be dropped if the window were deleted first, which never happens. Only
+      _delete_when_done deletes it, once no program of its own is running (findChildren looks in the windows inside
+      it too), or the editor's window takes it with it, after app.exec() has returned, when nothing queued is carried
+      out any more. Tied to the window or to nothing, the call is made and does the same.
+    mutants:
+      - taskloom.editor.dialogs.x__delete_when_done__mutmut_11
+      - taskloom.editor.dialogs.x__delete_when_done__mutmut_14
+  - kind: A closed window deleted a millisecond later
+    why: >-
+      Once the last of its programs has ended, a closed window (no longer shown) is deleted at once or a millisecond
+      later: nothing a user can see or do in one millisecond, and the programs ran to their end either way.
+    mutants:
+      - taskloom.editor.dialogs.x__delete_when_done__mutmut_16
+  - kind: Any value asks Python to write its output at once
+    why: >-
+      Python writes what a program prints at once when PYTHONUNBUFFERED is set and not empty (1 or XX1XX alike), so
+      the Python environment window shows what its program says as it comes either way:
+      test_what_creating_the_environment_says_shows_while_it_still_runs fails when the variable is left out.
+    mutants:
+      - taskloom.editor.dialogs.xǁPythonEnvDialogǁ_run__mutmut_22
