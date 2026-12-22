@@ -59,7 +59,7 @@ scope:
         - tests/test_log_in_context_rest.py
         - tests/test_rerun_refusal_seen.py
         - tests/test_lines.py
-        - tests/test_panels_in_context_window_mutants.py -k "refused or error_output or stays_until or older_run"
+        - tests/test_panels_in_context_window_mutants.py -k "refused or error_output or stays_until or older_run or beside_a_refusal or renamed_while_it_runs"
     - mutate:
         - taskloom/editor/log_lines.py earlier_lines
         - taskloom/editor/panels.py LogPanel.set_entries
@@ -90,6 +90,7 @@ scope:
         - tests/test_log_in_context_rest.py
         - tests/test_lines.py
         - tests/test_load_state.py
+        - tests/test_log_runs_from_elsewhere.py -k "after_clear_log_stays or went_between_two_looks"
         - tests/test_panels_in_context_window_mutants.py -k "clear or older or your_run_and or selected or error_output or status_bar or between or without_start or flow_behind or after_your_run_has_ended or as_soon_as_the_log or stays_selected_when or other_line_empties"
     - mutate:
         - taskloom/flow.py new_id
@@ -617,3 +618,8 @@ taskloom.editor.window.xǁMainWindowǁ_join_runs__mutmut_29: >-
 taskloom.editor.window.xǁMainWindowǁ_join_runs__mutmut_30: >-
   A run elsewhere started at the very instant (to the microsecond) your run began is joined at the next look instead of
   this one: the history's time and the editor's own are never the same instant.
+taskloom.editor.window.xǁMainWindowǁ_keep_latest__mutmut_43: >-
+  The Log keeps the editor's own lines from the instant the earliest of its latest runs began; this drops one stamped
+  that very instant (to the microsecond) too. Such a line was said as, or just before, the editor made that run (e.g.
+  why the run before could not start, as the run queued after it starts at once): a line of before the run, which the
+  Log leaves anyway whenever the clock has moved on between the two, as it nearly always has.

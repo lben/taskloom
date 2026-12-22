@@ -7,6 +7,7 @@ import os
 import time
 
 import pytest
+import yaml
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -14,16 +15,20 @@ from PySide6.QtCore import QPointF, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from taskloom.blocks.logic import write_reusable_block  # noqa: E402
+from taskloom.config import Home  # noqa: E402
+
 from tests.test_history_list_scheduled import double_click  # noqa: E402
 from tests.test_lines import click_row, run_elsewhere, tooltip_lines, wait_runs  # noqa: E402
 from tests.test_log_in_context import (EARLIER, LATEST, button, choose_in_the_log, log_lines, messages, press,  # noqa: E402
-                                       run_now)
+                                       run_now, runs_shown, under)
 from taskloom.editor.panels import CodeEdit  # noqa: E402
-from tests.test_log_runs_from_elsewhere import (SAID, SOON, TWO_LOOKS, comes, going, nightly_flow, open_gate,  # noqa: E402
-                                                query, run_ends, said, speaks_twice)
+from tests.test_log_runs_from_elsewhere import (SAID, SOON, SPARE, TWO_LOOKS, comes, going, nightly_flow,  # noqa: E402
+                                                open_gate, query, run_ends, said, speaks_twice, validated)
 from tests.test_long_output_log import box, label  # noqa: E402
 from tests.test_panels_in_context import (click_empty_canvas, gives, nothing_in_the_preview, preview_data,  # noqa: E402
                                          runs_listed, select_several)
+from tests.test_paths_editor_editing import field, type_in  # noqa: E402
 from tests.test_paths_editor_running import (MANUAL, NIGHTLY, eventually, printing, running_run,  # noqa: E402
                                              wait_without_the_editor, write_blocks)
 from tests.test_rerun_carries_on import OLD_BETWEEN, RUN_ONLY, full_run, load_orders_alone  # noqa: E402
@@ -225,11 +230,12 @@ def test_text_selected_in_the_log_during_a_run_stays_selected_when_the_run_ends(
 def test_what_a_block_writes_to_the_runs_error_output_is_its_lines_and_leaves_data_preview_in_front(
         win, qtbot, tmp_path):
     """No block is selected and you look at Data preview while a block writes to the run's own error output (as a
-    library may): a plain line, then 'error: job: disk full'. Data preview stays in front and no block becomes
-    selected. In the Log, the plain line is OUTPUT and the error ERROR, both still there once the run has ended;
-    with job selected the error shows (the plain line names no block), with manual selected neither."""
+    library may): a plain line that starts with job's name, then 'error: job: disk full'. Data preview stays in front
+    and no block becomes selected. In the Log, the plain line is OUTPUT and the error ERROR, both still there once the
+    run has ended; with job selected the error shows (a plain line is about no block, whatever its words), with manual
+    selected neither."""
     flow = one_job(tmp_path / "raw.yaml", "import os, time\nwhile not os.path.exists('go.txt'):\n    time.sleep(0.05)\n"
-                   "os.write(2, b'plain words\\n')\nos.write(2, b'error: job: disk full\\n')\ntime.sleep(0.5)")
+                   "os.write(2, b'job: plain words\\n')\nos.write(2, b'error: job: disk full\\n')\ntime.sleep(0.5)")
     tab = win.open_flow(flow)
     win.run_action.trigger()
     qtbot.waitUntil(lambda: tab.scene.nodes["job"].status == "running", timeout=30_000)
@@ -240,11 +246,11 @@ def test_what_a_block_writes_to_the_runs_error_output_is_its_lines_and_leaves_da
 
     assert win.bottom_tabs.currentWidget() is win.preview and tab.scene.selected_block_ids() == []
     raw = [(line.level, line.message) for line in log_lines(win) if "words" in line.message or "disk" in line.message]
-    assert raw == [("OUTPUT", "plain words"), ("ERROR", "error: job: disk full")]
+    assert raw == [("OUTPUT", "job: plain words"), ("ERROR", "error: job: disk full")]
     select(win, qtbot, tab, "job")
-    assert "error: job: disk full" in messages(win) and "plain words" not in messages(win)
+    assert "error: job: disk full" in messages(win) and "job: plain words" not in messages(win)
     select(win, qtbot, tab, "manual")
-    assert not {"plain words", "error: job: disk full"} & set(messages(win))
+    assert not {"job: plain words", "error: job: disk full"} & set(messages(win))
 
 
 # --- LG-5: Clear log after a run of elsewhere ended, before the editor looked ------------------------------------------
@@ -293,13 +299,17 @@ def test_showing_run_in_the_status_bar_leaves_with_the_flow_and_after_5_seconds(
 def test_clicking_a_block_brings_properties_to_the_front_and_clicking_the_empty_canvas_leaves_the_tab_you_chose(
         win, qtbot, tmp_path):
     """You look at the Flow tab of the right panel and click the empty canvas: Flow stays in front. You click the
-    block job: Properties comes to the front, showing it."""
+    block job: Properties comes to the front, showing it. You go to the Flow tab again and click the empty canvas,
+    which unselects job: Flow stays in front."""
     tab = win.open_flow(one_job(tmp_path / "choose.yaml", "print('x')"))
     win.right_tabs.setCurrentWidget(win.flow_settings)
     click_empty_canvas(win, qtbot, tab)
     assert win.right_tabs.currentWidget() is win.flow_settings
     select(win, qtbot, tab, "job")
     assert win.right_tabs.currentWidget() is win.properties
+    win.right_tabs.setCurrentWidget(win.flow_settings)
+    click_empty_canvas(win, qtbot, tab)
+    assert tab.scene.selected_block_ids() == [] and win.right_tabs.currentWidget() is win.flow_settings
 
 
 @pytest.mark.invariant("CX-2")
@@ -731,3 +741,118 @@ def test_a_scheduled_run_of_the_other_line_empties_the_preview_and_it_stays_empt
         qtbot.wait(TWO_LOOKS)
 
         assert nothing_in_the_preview(win) == "", nothing_in_the_preview(win)
+
+
+# --- LG-1, LG-2, LG-4, NB-3: what a run writes to its own error output ----------------------------------------------
+
+@pytest.mark.invariant("LG-4")
+def test_a_run_you_open_from_run_history_while_yours_goes_gets_nothing_your_run_writes_to_its_error_output(
+        win, qtbot, tmp_path):
+    """The flow has run once. You run it again and, while job waits, double-click the first run in Run history; job
+    then writes a line to the run's own error output (as a library may). Once your run has ended, the Log still shows
+    the first run only, without that line; Latest run shows it."""
+    tab = win.open_flow(one_job(tmp_path / "opened.yaml", "import os, time\nif os.path.exists('second.txt'):\n"
+                                "    while not os.path.exists('go.txt'):\n        time.sleep(0.05)\n"
+                                "    os.write(2, b'words of the second run\\n')"))
+    first = run_now(win, qtbot, tab)
+    (tmp_path / "second.txt").write_text("")
+    win.run_action.trigger()
+    qtbot.waitUntil(lambda: tab.scene.nodes["job"].status == "running", timeout=30_000)
+    double_click(win, first)
+    assert runs_shown(win) == [first]
+    (tmp_path / "go.txt").write_text("")
+    wait_runs(qtbot, tab, 2)
+
+    assert runs_shown(win) == [first] and "words of the second run" not in messages(win)
+    press(win, LATEST)
+    assert "words of the second run" in messages(win)
+
+
+@pytest.mark.invariant("LG-2")
+def test_what_a_block_run_again_alone_writes_to_the_runs_error_output_is_a_line_of_that_run_about_no_block(
+        win, qtbot, tmp_path):
+    """The flow has run; you look at Data preview and run job again alone (right-click, Run only this block). It
+    writes a plain line to the run's own error output (as a library may): that is no refusal. Data preview stays in
+    front, no block becomes selected, and the line is OUTPUT, once under All blocks and not under job."""
+    tab = win.open_flow(one_job(tmp_path / "again.yaml", "import os\nos.write(2, b'plain words\\n')"))
+    run_now(win, qtbot, tab)
+    win.bottom_tabs.setCurrentWidget(win.preview)
+
+    step = right_click_and_choose(win, qtbot, tab, "job", RUN_ONLY)
+
+    assert step.status == "success" and win.bottom_tabs.currentWidget() is win.preview
+    assert tab.scene.selected_block_ids() == []
+    assert [(line.level, line.message) for line in log_lines(win) if "words" in line.message] == [
+        ("OUTPUT", "plain words")]
+    assert "plain words" not in [line.message for line in under(win, qtbot, tab, "job")]
+
+
+@pytest.fixture
+def quiet_block(tmp_path):
+    """The Global block Quiet (user.quiet: no inputs, it does nothing), a file in the blocks folder of the home the
+    window opens with (ask for it before win)."""
+    return write_reusable_block(Home(tmp_path / "home").blocks_dir, "Quiet", "Does nothing.", "",
+                                {"inputs": [], "outputs": [], "use_environment": False, "code": "pass"})
+
+
+@pytest.mark.invariant("LG-2")
+def test_a_warning_about_no_block_beside_a_refusal_shows_under_all_blocks_only(quiet_block, win, qtbot, tmp_path):
+    """The flow manual -> quiet (a Global block, a file in your blocks folder) has run. The file then gets broken and
+    you run quiet again alone: the run refuses, and before why, says the file did not load. quiet is then selected and
+    the Log shows why it was refused, not the warning, which is about no block; under All blocks the warning is there
+    once."""
+    tab = win.open_flow(write_blocks(tmp_path / "quiet.yaml", {"manual": MANUAL, "quiet": {"type": "user.quiet"}},
+                                     ["manual.start -> quiet.after"]))
+    run_now(win, qtbot, tab)
+    quiet_block.write_text("this is not Python\n")
+
+    right_click_and_choose(win, qtbot, tab, "quiet", RUN_ONLY)
+
+    assert tab.scene.selected_block_ids() == ["quiet"]
+    shown = messages(win)
+    assert any(m.startswith("error: quiet: ") for m in shown), shown
+    assert not [m for m in shown if "could not load user block file" in m], shown
+    click_empty_canvas(win, qtbot, tab)
+    assert len([m for m in messages(win) if "could not load user block file" in m]) == 1, messages(win)
+
+
+@pytest.mark.invariant("NB-3")
+def test_a_block_renamed_while_it_runs_keeps_the_error_it_writes_naming_it(win, qtbot, tmp_path):
+    """job (its results kept by an id of its own, as for a block added in the editor) waits; you rename it load_sales
+    in Properties while the run goes. It then writes 'error: job: disk full' to the run's own error output: once the
+    run has ended, that line is under load_sales."""
+    flow = one_job(tmp_path / "renamed.yaml", "import os, time\nwhile not os.path.exists('go.txt'):\n"
+                   "    time.sleep(0.05)\nos.write(2, b'error: job: disk full\\n')")
+    spec = yaml.safe_load(flow.read_text())
+    spec["blocks"]["job"]["id"] = "b-0123456789ab"
+    flow.write_text(yaml.safe_dump(spec, sort_keys=False))
+    tab = win.open_flow(flow)
+    select(win, qtbot, tab, "job")
+    win.run_action.trigger()
+    qtbot.waitUntil(lambda: tab.scene.nodes["job"].status == "running", timeout=30_000)
+    type_in(field(win, "Name"), "load_sales")
+    (tmp_path / "go.txt").write_text("")
+    wait_runs(qtbot, tab, 1)
+
+    assert "error: job: disk full" in [line.message for line in under(win, qtbot, tab, "load_sales")]
+    tab.doc.dirty = False
+
+
+@pytest.mark.invariant("LG-4")
+def test_what_validate_said_before_a_run_of_elsewhere_that_went_between_two_looks_leaves_with_the_run_before(
+        win, qtbot, tmp_path):
+    """You press Validate, which warns about a block; then the scheduler's run of the flow starts and ends between two
+    looks of the editor. The Log changes to that run, its lines and its end, without the warning said before it
+    began, two looks later too."""
+    flow = write_blocks(tmp_path / "before.yaml", {"nightly": NIGHTLY, "two": speaks_twice("two"), "spare": SPARE},
+                        ["nightly.start -> two.after"])
+    open_gate(flow)
+    win.open_flow(flow)
+    win.validate_action.trigger()  # F7
+    assert len(validated(win)) == 1, messages(win)
+    run_id = run_elsewhere(win, flow, "--trigger", "nightly")  # (the editor gets no turn meanwhile)
+    qtbot.wait(TWO_LOOKS)
+
+    assert [text for text in said(win) if text in SAID] == ["two begins", "two ends"], messages(win)
+    assert run_ends(win) == [(run_id, "success")]
+    assert validated(win) == [], messages(win)
