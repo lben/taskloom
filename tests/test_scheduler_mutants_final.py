@@ -1,8 +1,8 @@
 """The scheduler service: a Catch up question whose missed runs are dropped, a time exactly 2 minutes late beside a
-catch-up going, Stop now for a run going, and a newer Taskloom's service waiting beside an older one's (when it takes
-over), checked where mutation testing found the other tests let a planted bug through, or could not reach the code
-(docs/promises/scheduler.mutants.yaml). Each test keeps a promise of docs/promises/scheduler.yaml or
-docs/promises/updates.yaml, or a behaviour the README states.
+catch-up going, a run waiting its turn whose schedule was changed outside the editor, Stop now for a run going, and a
+newer Taskloom's service waiting beside an older one's (when it takes over), checked where mutation testing found the
+other tests let a planted bug through, or could not reach the code (docs/promises/scheduler.mutants.yaml). Each test
+keeps a promise of docs/promises/scheduler.yaml or docs/promises/updates.yaml, or a behaviour the README states.
 
 The service is the real Scheduler, made as `taskloom scheduler` makes it and checked at chosen clock times; each run's
 process is replaced at the process boundary by a stand-in that claims its time as the real run does, and records itself
@@ -205,6 +205,41 @@ def test_with_overlap_allow_a_time_exactly_2_minutes_late_waits_for_its_catch_up
     check(service, runs, clock("00:22:30"))
     assert began(runs.of("tenly")) == ["s1 00:10:00", "s1 00:20:00"], f"told: {said}"
     assert one_at_a_time(runs.of("tenly")) == [], "a missed run of a Catch up schedule started alongside its catch-up"
+
+
+# --- SCH-5, SCH-8: a run waiting its turn whose schedule was changed outside the editor ------------------------------
+
+@pytest.mark.invariant("SCH-5")
+@pytest.mark.invariant("SCH-8")
+def test_a_run_waiting_its_turn_whose_schedule_was_changed_by_hand_does_not_hold_up_another_flows_time(
+        env, runs):
+    """Max concurrent runs 2. first, second and late run every 60 minutes, and daily at 07:01 every day. The service
+    first sees them at 07:00: first's and second's runs take both slots (each goes on a long time), and late's run
+    waits its turn. Then late.yaml is changed outside the editor (edited by hand, or copied over: nothing forgets its
+    saved runs) to run at 03:00 every day, and first's and second's runs end. At the 07:01 check, late's run saved for
+    its old schedule does not begin (its schedule changed: SCH-8), and daily's run begins at its time (SCH-5): the
+    check goes on as usual (a check that fails is told as one: "A check failed")."""
+    write(env.home / "settings.yaml", "max_concurrent_runs: 2\n")
+    paths = schedule(env.home, env.root, {"first": flow_yaml(HOURLY), "second": flow_yaml(HOURLY),
+                                          "late": flow_yaml(HOURLY), "daily": flow_yaml({"cron": "1 7 * * *"})})
+    said = []
+    service = runs.service(env.home, told_to(said))
+    runs.holding.update({"first", "second"})  # their runs go on until let go
+    check(service, runs, clock("07:00:00"))
+    arranged = began(runs.of("first")) + began(runs.of("second")) == ["s1 07:00:00"] * 2 and runs.of("late") == []
+    assert arranged, f"not arranged: late's run did not wait its turn behind first's and second's: {said}"
+
+    write(paths["late"], flow_yaml({"cron": "0 3 * * *"}))  # changed outside the editor
+    runs.holding.difference_update({"first", "second"})  # their runs end
+    try:
+        tick(service, runs, clock("07:01:00"))
+    except Exception as e:
+        pytest.fail(f"the service's check failed as late's run, its schedule changed, had its turn: "
+                    f"{type(e).__name__}: {e}")
+    check(service, runs, clock("07:01:00"))
+
+    assert began(runs.of("daily")) == ["s1 07:01:00"], f"daily's run did not begin at its time: told: {said}"
+    assert began(runs.of("late")) == [], f"late's run for its old schedule began: told: {said}"
 
 
 # --- SCH-4: Stop now for a run going ---------------------------------------------------------------------------------
