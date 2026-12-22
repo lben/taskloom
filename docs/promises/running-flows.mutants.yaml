@@ -20,12 +20,15 @@ scope:
         - tests/test_running_flows_bar.py
         - tests/test_running_flows_mutants_rows.py
         - tests/test_running_flows_mutants_list.py
+        - tests/test_running_flows_mutants_button.py
+        - tests/test_scheduler_mutants_starts.py -k from_a_service_before_this_one_counts_once
     - mutate:
         - taskloom/scheduler.py counts_from
         - taskloom/scheduler.py counted_from
       tests:
         - tests/test_running_flows_bar.py -k waits
         - tests/test_scheduler_service_calls.py -k counted_on
+        - tests/test_running_flows_mutants_button.py -k taskloom_folder_was_deleted
 not_tested:
   taskloom/launch.py _to_look_into: >-
     Windows only, which no mutation run is on: test_a_run_you_may_not_look_into_is_running_not_crashed checks it there.
@@ -161,3 +164,76 @@ kinds:
     mutants:
       - taskloom.editor.running_flows.xǁFlowListǁ__init____mutmut_12
       - taskloom.editor.running_flows.xǁFlowListǁ__init____mutmut_14
+  # The button, the window, history
+  - kind: SQL in another letter case
+    why: >-
+      SQLite reads keywords, table and column names in any letter case: the same rows come back, and each value is
+      read by its place in the row, not by its column's name.
+    mutants:
+      - taskloom.history.xǁHistoryǁrunning_and_waiting__mutmut_3
+      - taskloom.history.xǁHistoryǁrunning_and_waiting__mutmut_7
+      - taskloom.history.xǁHistoryǁrunning_and_waiting__mutmut_8
+      - taskloom.history.xǁHistoryǁrunning_and_waiting__mutmut_14
+      - taskloom.history.xǁHistoryǁrunning_and_waiting__mutmut_15
+      - taskloom.history.xǁHistoryǁrunning_and_waiting__mutmut_24
+      - taskloom.history.xǁHistoryǁrunning_and_waiting__mutmut_25
+      - taskloom.history.xǁHistoryǁrunning_and_waiting__mutmut_43
+      - taskloom.scheduler.x_counted_from__mutmut_21
+      - taskloom.scheduler.x_counted_from__mutmut_22
+  - kind: a value of the runs going that no one reads
+    why: >-
+      History.running's started_by under another name: the list, the canvas and the scheduler service read a run's
+      id, flow, path, start, process, schedule, how it was started and blocks from it, never started_by (Run history
+      reads it from History.runs).
+    mutants:
+      - taskloom.history.xǁHistoryǁrunning__mutmut_15
+  - kind: a block named nothing
+    why: >-
+      A run from before runs recorded their blocks has '' there: [''] in place of [] names a block kept by the id '',
+      which no block is (a block is kept by its name or by its id line, and neither is ever empty in a flow without an
+      error), so the canvas clears the same blocks when that run goes on: none.
+    mutants:
+      - taskloom.history.xǁHistoryǁrunning__mutmut_42
+  - kind: the button's rows before the editor's first look
+    why: >-
+      Until the editor first looks at the runs (2 s after it opens), the button's rows are read only when you click it
+      or rest the pointer on it, where None and an empty list alike open no list.
+    mutants:
+      - taskloom.editor.running_flows.xǁFlowsButtonǁ__init____mutmut_14
+  - kind: the moment before the list opens, kept otherwise
+    why: >-
+      The timer that opens the list when the pointer rests on the button. Without the button as its parent, the
+      button still keeps it (self._hover), on the editor's thread: it starts, stops and fires the same. Repeating, it
+      opens the list once all the same: when it fires with the pointer on the button the list opens and that stops
+      it, and the pointer leaving stops it too. 301 ms in place of 300 ms no one tells apart.
+    mutants:
+      - taskloom.editor.running_flows.xǁFlowsButtonǁ__init____mutmut_20
+      - taskloom.editor.running_flows.xǁFlowsButtonǁ__init____mutmut_23
+      - taskloom.editor.running_flows.xǁFlowsButtonǁ__init____mutmut_24
+      - taskloom.editor.running_flows.xǁFlowsButtonǁ__init____mutmut_26
+      - taskloom.editor.running_flows.xǁFlowsButtonǁ__init____mutmut_27
+  - kind: the pointer's event not read
+    why: >-
+      QToolButton's enterEvent and leaveEvent never read the event they are given: they repaint the button (raised
+      under the pointer), and Qt itself records where the pointer is.
+    mutants:
+      - taskloom.editor.running_flows.xǁFlowsButtonǁenterEvent__mutmut_1
+      - taskloom.editor.running_flows.xǁFlowsButtonǁleaveEvent__mutmut_1
+  - kind: the same arrow
+    why: >-
+      option.features set to HasMenu in place of HasMenu added: the button has no other feature to keep (no menu of
+      its own, no arrow type, no popup delay), so the same arrow is drawn, pixel for pixel.
+    mutants:
+      - taskloom.editor.running_flows.xǁFlowsButtonǁinitStyleOption__mutmut_2
+  - kind: one pixel taller
+    why: >-
+      The button one pixel taller than its text needs (23 px in place of 22): the status bar grows by that pixel, its
+      text and arrow stay in the middle of it, and nothing else moves; no one tells it apart.
+    mutants:
+      - taskloom.editor.running_flows.xǁFlowsButtonǁsizeHint__mutmut_7
+  - kind: a schedule on the clock read from where the service counts it
+    why: >-
+      Where the service counts a schedule from, read for a schedule on the clock (cron, at, daily) too: its next time
+      never uses it (Trigger.next_after counts only an Every N schedule from there), so the list shows the same time.
+    mutants:
+      - taskloom.scheduler.x_counts_from__mutmut_3
