@@ -30,6 +30,7 @@ scope:
         - tests/test_lines.py
         - tests/test_new_blocks.py -k elsewhere
         - tests/test_panels_in_context.py -k elsewhere
+        - tests/test_panels_in_context_window_mutants.py -k "9000 or flow_behind or stays_until or older_run or your_run_and or earlier_runs_too or unseen"
     - mutate:
         - taskloom/flow.py blocks_about
         - taskloom/editor/log_lines.py about
@@ -54,6 +55,7 @@ scope:
         - tests/test_log_in_context_rest.py
         - tests/test_rerun_refusal_seen.py
         - tests/test_lines.py
+        - tests/test_panels_in_context_window_mutants.py -k "refused or error_output or stays_until or older_run"
     - mutate:
         - taskloom/editor/log_lines.py earlier_lines
         - taskloom/editor/panels.py LogPanel.set_entries
@@ -67,6 +69,7 @@ scope:
         - tests/test_log_in_context.py
         - tests/test_log_in_context_rest.py
         - tests/test_long_output_rest.py -k "50_million or 20050"
+        - tests/test_panels_in_context_window_mutants.py -k "stays_until or older_run or earlier_runs_too"
     - mutate:
         - taskloom/history.py History.ended_last
         - taskloom/editor/window.py MainWindow._keep_latest
@@ -81,6 +84,7 @@ scope:
         - tests/test_log_in_context_rest.py
         - tests/test_lines.py
         - tests/test_load_state.py
+        - tests/test_panels_in_context_window_mutants.py -k "clear or older or your_run_and or selected or error_output or status_bar or between or without_start or flow_behind"
     - mutate:
         - taskloom/flow.py new_id
         - taskloom/flow.py _own_id
@@ -151,6 +155,7 @@ scope:
         - tests/test_rerun_mutants.py
         - tests/test_paths_editor_running.py
         - tests/test_paths_editor_editing.py
+        - tests/test_panels_in_context_window_mutants.py -k "status_bar or properties or never_run"
 not_tested:
   taskloom/editor/panels.py LogPanel.__init__: >-
     The Log as it is built, to which this change added the switch, where the earlier lines stand and the timer that
