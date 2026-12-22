@@ -25,6 +25,7 @@ scope:
         - taskloom/editor/window.py MainWindow._show_running
         - taskloom/editor/window.py MainWindow._taken_since
       tests:
+        - tests/test_panels_in_context_mutants_log.py
         - tests/test_log_runs_from_elsewhere.py
         - tests/test_load_state.py
         - tests/test_lines.py
@@ -50,6 +51,7 @@ scope:
         - taskloom/editor/window.py MainWindow._on_output
         - taskloom/editor/window.py MainWindow._log
       tests:
+        - tests/test_panels_in_context_mutants_log.py
         - tests/test_log_in_context.py
         - tests/test_log_in_context_rest.py
         - tests/test_rerun_refusal_seen.py
@@ -122,6 +124,7 @@ scope:
         - taskloom/history.py History._block_results
         - taskloom/history.py History.running
       tests:
+        - tests/test_panels_in_context_mutants_history.py
         - tests/test_new_blocks.py
         - tests/test_panels_in_context.py
         - tests/test_paths_editor_running.py
@@ -143,6 +146,8 @@ scope:
         - taskloom/editor/window.py MainWindow._clear_results
         - taskloom/editor/window.py MainWindow._refresh_history
       tests:
+        - tests/test_panels_in_context_mutants_panels.py
+        - tests/test_panels_in_context_mutants_history.py
         - tests/test_panels_in_context.py
         - tests/test_new_blocks.py
         - tests/test_history_selection.py
@@ -371,3 +376,141 @@ not_tested:
   taskloom/upgrade.py add_manual_start: >-
     The Manual Start added to a flow without one, to which this change added one word (its new id):
     test_the_manual_start_taskloom_adds_for_you_is_new.
+kinds:
+  # Log, panels, history, engine
+  - kind: SQL in another letter case
+    why: >-
+      SQLite reads keywords, function names, table and column names in any letter case: the same rows come back.
+    mutants:
+      - taskloom.history.xǁHistoryǁ_block_results__mutmut_7
+      - taskloom.history.xǁHistoryǁ_block_results__mutmut_8
+      - taskloom.history.xǁHistoryǁ_logs__mutmut_8
+      - taskloom.history.xǁHistoryǁ_logs__mutmut_9
+      - taskloom.history.xǁHistoryǁ_logs__mutmut_11
+      - taskloom.history.xǁHistoryǁ_logs__mutmut_12
+      - taskloom.history.xǁHistoryǁblock_ids__mutmut_8
+      - taskloom.history.xǁHistoryǁblock_runs__mutmut_25
+      - taskloom.history.xǁHistoryǁblock_runs__mutmut_26
+      - taskloom.history.xǁHistoryǁblocks__mutmut_7
+      - taskloom.history.xǁHistoryǁblocks__mutmut_8
+      - taskloom.history.xǁHistoryǁblocks__mutmut_10
+      - taskloom.history.xǁHistoryǁblocks__mutmut_11
+      - taskloom.history.xǁHistoryǁended_last__mutmut_7
+      - taskloom.history.xǁHistoryǁended_last__mutmut_10
+      - taskloom.history.xǁHistoryǁended_last__mutmut_11
+      - taskloom.history.xǁHistoryǁlast_run__mutmut_9
+      - taskloom.history.xǁHistoryǁlast_run__mutmut_10
+      - taskloom.history.xǁHistoryǁlast_success__mutmut_7
+      - taskloom.history.xǁHistoryǁlatest_block_results__mutmut_9
+      - taskloom.history.xǁHistoryǁlatest_block_results__mutmut_10
+      - taskloom.history.xǁHistoryǁlook__mutmut_4
+      - taskloom.history.xǁHistoryǁlook__mutmut_15
+  - kind: A default that every caller gives
+    why: >-
+      Every call gives this argument (History.look: RunSoFar.look gives the line read last; latest_block_results:
+      the window gives the run the flow was opened after; RunSoFar.look: run_lines and the window give since; a
+      run_started event always has params, engine.run emits them); a RunSoFar made by run_lines never has its began
+      read. LIMIT -2 is no limit to SQLite, as -1 is.
+    mutants:
+      - taskloom.history.xǁHistoryǁlook__mutmut_1
+      - taskloom.history.xǁHistoryǁlatest_block_results__mutmut_1
+      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_1
+      - taskloom.editor.log_lines.xǁRunSoFarǁ__init____mutmut_1
+      - taskloom.editor.log_lines.x_event_line__mutmut_21
+      - taskloom.editor.log_lines.x_event_line__mutmut_23
+      - taskloom.editor.log_lines.x_earlier_lines__mutmut_11
+  - kind: None for False, or a first value set before it is read
+    why: >-
+      running, more and _told_start are only read as true or false, where None is false; more is set by each look
+      before the window reads it.
+    mutants:
+      - taskloom.editor.log_lines.xǁRunSoFarǁ__init____mutmut_5
+      - taskloom.editor.log_lines.xǁRunSoFarǁ__init____mutmut_6
+      - taskloom.editor.log_lines.xǁRunSoFarǁ__init____mutmut_10
+      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_10
+      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_97
+  - kind: A line without a level
+    why: >-
+      The Log shows a line without a level as INFO (LogPanel._entry), the level these lines have; about() reads the
+      level only of lines about no block, where a missing one and INFO both say no block.
+    mutants:
+      - taskloom.editor.log_lines.x__started_line__mutmut_5
+      - taskloom.editor.log_lines.x__started_line__mutmut_6
+      - taskloom.editor.log_lines.x__block_line__mutmut_7
+      - taskloom.editor.log_lines.x__block_line__mutmut_8
+      - taskloom.editor.log_lines.x_earlier_lines__mutmut_48
+      - taskloom.editor.log_lines.x_earlier_lines__mutmut_49
+  - kind: Ties in the order of a run's lines
+    why: >-
+      The tables' lines are listed before the messages and Python's sort keeps that order among equal keys: a second
+      key of 1 or 2, or none, puts each line where 0 and 1 do.
+    mutants:
+      - taskloom.editor.log_lines.x__in_order__mutmut_29
+      - taskloom.editor.log_lines.x__in_order__mutmut_41
+      - taskloom.editor.log_lines.x__in_order__mutmut_46
+  - kind: A table line of the same millisecond as the last line read
+    why: >-
+      Held back to the next look or given now, it goes right after that line, the last of this look and the first
+      place of the next.
+    mutants:
+      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_50
+  - kind: How many lines one look reads
+    why: >-
+      Without the limit, or with pieces of 2,001 lines, the Log gets the same lines in the same order; only how long
+      the window waits on one look changes.
+    mutants:
+      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_8
+      - taskloom.editor.log_lines.x_earlier_lines__mutmut_26
+  - kind: An empty dict of ids
+    why: >-
+      about() and the Log read a line's ids with .get(block, block): an empty dict gives the name, as no ids do.
+    mutants:
+      - taskloom.editor.log_lines.x_with_ids__mutmut_2
+  - kind: The default of a message every line has
+    why: >-
+      Every line the Log is given has a message (log events, and the lines log_lines makes): the default is never
+      used.
+    mutants:
+      - taskloom.editor.log_lines.x_about__mutmut_18
+      - taskloom.editor.log_lines.x_about__mutmut_20
+      - taskloom.editor.log_lines.x_about__mutmut_23
+  - kind: JSON with or without ASCII escapes
+    why: >-
+      What a block does is read back with json.loads, which gives the same text either way.
+    mutants:
+      - taskloom.history.xǁHistoryǁ_now_doing__mutmut_63
+      - taskloom.history.xǁHistoryǁ_now_doing__mutmut_65
+      - taskloom.history.xǁHistoryǁ_now_doing__mutmut_66
+  - kind: A column the run history never leaves empty
+    why: >-
+      started and params are NOT NULL in the runs table (params is JSON, at least {}): the fallback is never used.
+    mutants:
+      - taskloom.editor.panels.xǁHistoryPanelǁ_row__mutmut_12
+      - taskloom.editor.panels.xǁHistoryPanelǁ_row__mutmut_43
+  - kind: A flow without overlap
+    why: >-
+      findData of a value the list does not have gives -1, and max(-1, 0) chooses the first entry, skip the new run,
+      as skip does.
+    mutants:
+      - taskloom.editor.panels.xǁFlowSettingsPanelǁrefresh__mutmut_56
+      - taskloom.editor.panels.xǁFlowSettingsPanelǁrefresh__mutmut_57
+  - kind: Whole rows and a hidden label
+    why: >-
+      Run history selects whole rows only, so cell 1 is selected when cell 0 is; the Showing label is hidden when no
+      block is selected, so its text is never seen.
+    mutants:
+      - taskloom.editor.panels.xǁHistoryPanelǁshow_runs__mutmut_31
+      - taskloom.editor.panels.xǁHistoryPanelǁshow_runs__mutmut_9
+  - kind: Scrolling a row at a time
+    why: >-
+      On Windows and Linux (and offscreen) Run history scrolls a row at a time: the top row is never cut off (offset
+      0), it is row 0 exactly when the list is not scrolled, and rowAt(1) is the row at 0. scrollTo a cell of the
+      same row puts that row at the top; sideways, column Started comes into view instead of Run, which differ only
+      in a list narrower than its first two columns. These change what shows only with macOS's own style, which
+      scrolls by pixels, where no test runs.
+    mutants:
+      - taskloom.editor.panels.xǁHistoryPanelǁshow_runs__mutmut_17
+      - taskloom.editor.panels.xǁHistoryPanelǁshow_runs__mutmut_36
+      - taskloom.editor.panels.xǁHistoryPanelǁshow_runs__mutmut_37
+      - taskloom.editor.panels.xǁHistoryPanelǁshow_runs__mutmut_92
+      - taskloom.editor.panels.xǁHistoryPanelǁshow_runs__mutmut_94
