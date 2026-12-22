@@ -16,6 +16,7 @@ import threading
 import uuid
 from contextlib import closing
 from copy import deepcopy
+from heapq import merge
 from pathlib import Path
 
 import yaml
@@ -2047,11 +2048,15 @@ class MainWindow(QMainWindow):
         tab.seen_up_to = max(tab.seen_up_to or 0, run_id)
 
     def _take_latest(self, tab: FlowTab):
-        """The run of the flow that ended last, from the run history, is the Log's latest run."""
+        """The run of the flow that ended last, from the run history, is the Log's latest run, with what the editor said
+        since it was started (as _keep_latest keeps it), each line in its time among the run's."""
         if tab.latest_run is None:
             return
         with closing(self._history()) as history:
-            tab.entries = _latest(run_lines(history, tab.latest_run, tab.cleared))
+            run = history.run(tab.latest_run)  # (None: its history was cleaned up)
+            said = [e for e in tab.entries if e.get("run_id") is None and e["ts"] >= (run["started"] if run else "")]
+            tab.entries = _latest(list(merge(run_lines(history, tab.latest_run, tab.cleared), said,
+                                             key=lambda e: e["ts"])))
         if tab.following_latest:
             tab.opened = None
         if tab.opened is None:
