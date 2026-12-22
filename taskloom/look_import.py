@@ -1059,9 +1059,9 @@ def _in_cell(e: Element) -> bool:
 
 def _cell_looks(table: Element, elements: list, declared: list, not_taken: dict) -> tuple[dict, list, set]:
     """The header's, the body's and the footer's cells: (their row, column, look) each, look {setting: (value,
-    source)}. A value a table here cannot have is listed, not kept; so are the fonts named before the one taken. And
-    what says that a line height is normal: (header, body or footer; it in words) each; and the colours of the text,
-    (header, body or footer; the colour, None where none is said) each."""
+    source)}. A value a table here cannot have is listed, not kept; so are the fonts named before the one taken; a line
+    height said normal is kept as None. And what says that a line height is normal: (header, body or footer; it in
+    words) each; and the colours of the text, (header, body or footer; the colour, None where none is said) each."""
     at = {id(e): i for i, e in enumerate(elements)}
     rows = [(part, row) for part, row in _rows(table) if part.tag != "tfoot"]
     heads = [row for part, row in rows if part.tag == "thead"]
@@ -1082,10 +1082,10 @@ def _cell_looks(table: Element, elements: list, declared: list, not_taken: dict)
             for key, (value, source) in list(found.items()):
                 if isinstance(value, _No):
                     not_taken[_what(source)] = str(value)
-                if value is None or isinstance(value, _No):
-                    del found[key]
-                if key == "line_height" and source[1].strip().lower() == "normal":
+                if key == "line_height" and source[1].strip().lower() == "normal":  # (kept: listed beside a px)
                     normal.append((scope, _what(source)))
+                elif value is None or isinstance(value, _No):
+                    del found[key]
             cells[scope].append((count[scope], column, found))
         count[scope] += 1
     return cells, normal, colours
@@ -1173,6 +1173,7 @@ def _border(own: dict, side: str, colour, size: float) -> tuple:
         return shade, source
     if px is None or shade in (None, "none"):
         return _No(NOT_A_LOOK), source
+    px = max(px, 1) if px > 0 else px  # (a browser draws a line above 0 px 1 px wide at least)
     return (_half_up(px), style[0].lower(), shade), source
 
 
@@ -1199,8 +1200,8 @@ def _unfilled(key: str, value, taken) -> bool:
 
 def _scope(cells: list, keys: list, not_taken: dict, why: str | None, unvoted: tuple = (_ByColumn,)) -> dict:
     """A scope's settings of `keys`: each the value most of its cells have (none when as many have none), a value said
-    `unvoted` (by place, for some columns or rows) not counted; the others are listed, as a column's when they are all
-    of some columns' cells (`why`: what to say of those, if given)."""
+    `unvoted` (by place, for some columns or rows) not counted; the others said (None too: a line height normal) are
+    listed, as a column's when they are all of some columns' cells (`why`: what to say of those, if given)."""
     taken, columns = {}, {column for _, column, _ in cells}
     for key in keys:
         values = [(column, *found.get(key, (None, None))) for _, column, found in cells]
@@ -1208,10 +1209,10 @@ def _scope(cells: list, keys: list, not_taken: dict, why: str | None, unvoted: t
         best = max(counts, key=lambda v: (counts[v], v is None), default=None)
         if best is not None:
             taken[key] = best
-        for value in dict.fromkeys(v for _, v, _ in values if v is not None and v != best):
+        for value in dict.fromkeys(v for _, v, source in values if source is not None and v != best):
             if _unfilled(key, value, best):
                 continue
-            holders = [(column, source) for column, v, source in values if v == value]
+            holders = [(column, source) for column, v, source in values if v == value and source is not None]
             some = {column for column, _ in holders}
             by_place = all(isinstance(source, _ByColumn) for _, source in holders)  # (a column's, however many)
             whole = (len(some) < len(columns) or by_place) and all(v == value for c, v, _ in values if c in some)
@@ -1284,21 +1285,31 @@ def _table_settings(table: Element, own: dict, not_taken: dict) -> dict:
 
 BROWSERS_SPACE = 2  # px between a table's cells when its page says nothing of them
 MOST_SPACE = 20  # px (TS-21)
+IGNORED_SPACE = "a browser ignores it: write one or two lengths of 0 or more, as border-spacing: 4px 6px"
+
+
+def _spaces(value: str, size: float) -> list[float] | None:
+    """A border-spacing's px: one length, across and down, or two, across then down, each 0 or more; None for any
+    other value, which browsers pass over as if none were said."""
+    spaces = [_px(space, size) for space in value.split()]
+    return spaces if len(spaces) in (1, 2) and all(px is not None and px >= 0 for px in spaces) else None
 
 
 def _cell_space(made_up: bool, table: Element, line: list, settings: dict, not_taken: dict) -> int | None:
     """Puts in `settings` the px between the table's cells that the reference says: in its border-spacing, over its
     cellspacing, or by setting its borders apart. Returns what is not put there: the px a browser draws unasked, 0 for
     cells that touch (collapsed borders, or 0 said); None: nothing, or a .css says nothing. `line`: the declared looks
-    from the page down to the table. Listed: a space down other than the one across, one past MOST_SPACE, and the lines
-    of cells that touch and do not share them."""
+    from the page down to the table. Listed: a border-spacing browsers pass over, a space down other than the one
+    across, one past MOST_SPACE, and the lines of cells that touch and do not share them."""
     own, size = line[-1], 16.0
     for found in line:
         size = _font_px(found["font-size"][0], size) or size if "font-size" in found else size
     borders, borders_source = own.get("border-collapse", ("", None))
     spacing, spacing_source = own.get("border-spacing", ("", None))
-    borders, spaces = borders.lower(), [_px(space, size) for space in spacing.split()[:2]]
-    in_css = bool(spaces) and all(px is not None and px >= 0 for px in spaces)  # (browsers pass over any other)
+    borders, spaces = borders.lower(), _spaces(spacing, size)
+    in_css = spaces is not None
+    if spacing_source and not in_css and spacing.strip().lower() not in ("inherit", "initial", "unset", "revert"):
+        not_taken[_what(spacing_source)] = IGNORED_SPACE  # (taken off below if the borders collapse: then none counts)
     for source, read in ((borders_source, borders == "separate"), (spacing_source, in_css or borders == "collapse")):
         if source and read:
             not_taken.pop(_what(source), None)

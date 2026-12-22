@@ -139,7 +139,10 @@
 # and _cell_rows' 105 (the new row's empty label) are explained with the other rows that have none. No run has judged
 # the 1,002 mutants more yet: 881 in the fourteen new functions (_table_tag, _patch, _colour_grid, _as_qt_reads,
 # _padding, _cell_space twice, _more_by_list, _doubled, Imported.over, _no_lines, _beneath, _readable, _unfilled) and
-# 121 in those changed.
+# 121 in those changed. After the TS-22 fixes (a border-spacing browsers ignore, now read by the new _spaces; a
+# line height said normal beside px; a line under 1 px), matched by mutmut's own numbering of the code before and
+# after: _cell_space's 60 and 74 are 68 and 82 (the same change on the same line), the other names are kept, and
+# the line numbers in _cell_space's two whys are the new code's.
 # parts: the CI jobs its mutants run in at once, each job every Nth mutant (packaging/mutants.py --part K/N), the parts
 # scored as one run in one job. With 8b, 15,589 mutants are planted, 3,057 in the functions under not_tested: 12,532
 # run, 6,630 in 8a's groups and 5,902 in 8b's (3,365 of them the import's). Run 6 (8a alone: 6,293 mutants, 20 parts)
@@ -568,6 +571,7 @@ scope:
         - taskloom/look_import.py _fills
         - taskloom/look_import.py _joined
         - taskloom/look_import.py _table_settings
+        - taskloom/look_import.py _spaces
         - taskloom/look_import.py _cell_space
         - taskloom/look_import.py _doubled
         - taskloom/look_import.py _what
@@ -805,23 +809,25 @@ kinds:
   - kind: Nothing said of the space between cells read as another word that is no value
     why: >-
       With no border-collapse, border-spacing or cellspacing said, _cell_space reads "XXXX" in place of "" for it
-      (look_import.py:1298, 1299 and 1305). The border-collapse is only compared with "separate" and "collapse", which
-      neither is; "XXXX" is no length, so the border-spacing gives no space, as none does ([None] and [] both leave
-      in_css False, look_import.py:1301); and the cellspacing's r"\s*(\d+)" matches neither. Where it is said is None
-      either way, so nothing is taken off Not taken: the same space is taken and the same lines are listed.
+      (look_import.py:1307, 1308 and 1316). The border-collapse is only compared with "separate" and "collapse", which
+      neither is; "XXXX" is no length, so the border-spacing gives no space, as none does (_spaces gives None for
+      [None] and [] alike, look_import.py:1295, so in_css is False); and the cellspacing's r"\s*(\d+)" matches neither.
+      Where it is said is None either way, so nothing is put on Not taken nor taken off it (look_import.py:1311 and
+      1314): the same space is taken and the same lines are listed.
     mutants:
       - taskloom.look_import.x__cell_space__mutmut_26
       - taskloom.look_import.x__cell_space__mutmut_34
-      - taskloom.look_import.x__cell_space__mutmut_74
+      - taskloom.look_import.x__cell_space__mutmut_82
   - kind: A space between cells taken off Not taken with no default
     why: >-
       _cell_space takes the table's border-spacing, and its border-collapse when it is separate, off Not taken once it
-      has read them (look_import.py:1304). They are always there: _not_looks (look_import.py:991) has listed, under the
+      has read them (look_import.py:1315). They are always there: _not_looks (look_import.py:991) has listed, under the
       same words, every declaration of the table's but those in _HANDLED, which holds neither, and border-collapse:
-      collapse (_WRITTEN), which is never taken off; and nothing else takes a line off the list. So pop() with no
-      default finds each: nothing fails and the lists are the same.
+      collapse (_WRITTEN), which is never taken off (a border-spacing browsers pass over is listed again under the same
+      words, look_import.py:1312); and nothing else takes a line off the list. So pop() with no default finds each:
+      nothing fails and the lists are the same.
     mutants:
-      - taskloom.look_import.x__cell_space__mutmut_60
+      - taskloom.look_import.x__cell_space__mutmut_68
   - kind: The table's border of no lines read at a font size of 17 px
     why: >-
       _no_lines keeps only the sides _border reads as none (look_import.py:1102): a style of none or hidden, read with
