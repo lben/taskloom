@@ -103,14 +103,16 @@ def open_list(fill: QAbstractButton) -> dict:
 
 
 def grey_names(seen) -> list[str]:
-    """Each group name not drawn in the placeholder grey of the list's hints (as the mockup's, lighter than text)."""
+    """Each group name not drawn in the placeholder grey of the list's hints (as the mockup's, lighter than text). The
+    ink is each of red, green and blue where it is furthest from the background: where fontconfig asks for subpixel
+    antialiasing (Linux CI), a pixel's red, green and blue each cover a letter's edge apart, so no one pixel need show
+    the pen's colour in full."""
     found = []
     for text, rect, grey in seen["names"]:
-        part = seen["picture"][rect.top():rect.bottom() + 1, rect.left():rect.right() + 1]
-        colours, counts = np.unique(part[..., :3].reshape(-1, 3), axis=0, return_counts=True)
+        part = seen["picture"][rect.top():rect.bottom() + 1, rect.left():rect.right() + 1, :3].reshape(-1, 3)
+        colours, counts = np.unique(part, axis=0, return_counts=True)
         background = colours[counts.argmax()]
-        far = apart_from(part, background)
-        ink = part[np.unravel_index(far.argmax(), far.shape)][:3]
+        ink = part[np.abs(part - background).argmax(axis=0), [0, 1, 2]]
         alpha = grey.alphaF()
         wanted = np.array([grey.red(), grey.green(), grey.blue()]) * alpha + background * (1 - alpha)
         if np.abs(ink - wanted).max() > 24:
