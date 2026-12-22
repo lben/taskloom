@@ -277,6 +277,7 @@ scope:
         - tests/test_outcomes_editor.py -k "crash_in_a_loop or carrying_on_a_loop or stop_while_an_item_posts"
         - tests/test_outcomes_reliable_io_mutants.py -k "carrying or only_the_block_before or part_done_again"
         - tests/test_outcomes_hand_mutants.py -k carrying_on_twice
+        - tests/test_carry_over_renamed.py
     # Carrying on from a Loop in the editor: the question, and a run a crash ended (RL-17).
     - mutate:
         - taskloom/editor/window.py MainWindow.rerun_block
@@ -498,7 +499,7 @@ kinds:
       The copies of the tables of one saved file are numbered 0, 1, 2...; a limit of 1,000,001 instead of 1,000,000
       differs only for a block that gave over a million tables in one output, far beyond any run (each is a file).
     mutants:
-      - taskloom.engine.x__carry_over__mutmut_72
+      - taskloom.engine.x__carry_over__mutmut_93
   - kind: The name of the folder the carried tables are linked into
     why: >-
       A carried-over table is hard-linked (or copied) to <run>/<block>/kept/<file>/<n>.parquet, and the path is written
@@ -506,8 +507,8 @@ kinds:
       "XXkeptXX" or "KEPT" is no block's folder nor clashes with one (a block's own folder holds attempt-N, items and
       lines).
     mutants:
-      - taskloom.engine.x__carry_over__mutmut_82
-      - taskloom.engine.x__carry_over__mutmut_83
+      - taskloom.engine.x__carry_over__mutmut_103
+      - taskloom.engine.x__carry_over__mutmut_104
   - kind: The path written for a table already gone when carried over
     why: >-
       A table whose file was cleaned up before the carry-over is marked with its old path so that using it is refused;
@@ -515,7 +516,7 @@ kinds:
       (_earlier_items, _saved_try look only at whether the file is there), and a refusal names the run whose files were
       cleaned up, never the path.
     mutants:
-      - taskloom.engine.x__carry_over__mutmut_76
+      - taskloom.engine.x__carry_over__mutmut_97
   - kind: Making Carry on the carry-on question's default button
     why: >-
       Without setDefaultButton, Qt picks the same one itself: as the question shows, its button box makes its first
@@ -523,7 +524,7 @@ kinds:
       Carry on is drawn as the default, has the focus, and Enter answers it, in the Windows and the Mac button layout
       alike (seen offscreen in both, and the editor test that presses Enter passes against this mutant).
     mutants:
-      - taskloom.editor.window.xǁMainWindowǁ_which_items__mutmut_70
+      - taskloom.editor.window.xǁMainWindowǁ_which_items__mutmut_74
   - kind: the driver's change counter only has to change
     why: >-
       A group's version tells its waiting driver that a try ended, paused or resumed: the driver only compares it with
@@ -896,7 +897,7 @@ kinds:
       steps (by source and target) into earlier, and a block that works forgets them all (_worked). Nothing shows the
       earlier steps (the editor, the Log and the run history do not read them).
     mutants:
-      - taskloom.engine.x__carry_over__mutmut_22
+      - taskloom.engine.x__carry_over__mutmut_36
   - kind: No kind in place of may pass later
     why: >-
       A mark's kind is read only as can never work (NEVER) or not: the engine's two readers (whether to try again and
