@@ -748,7 +748,8 @@ def _cascade(elements: list, rules: list, matched: dict, first: int, not_taken: 
     """Each element's declared look, {property: (value, source)}, each shorthand as its parts; source: (property,
     value, where) as written. From the lowest: its attributes and tag, its rules in the cascade's order, its style
     attribute, the rules' !important, its style's !important. A rule only a hover or a focus shows is listed; so is a
-    border-spacing a browser passes over after another, which stands."""
+    value a browser ignores after another for the same element, which stands, and one it draws but Taskloom cannot
+    read after one it can, which is kept (_passed_over)."""
     declared = []
     for i, e in enumerate(elements):
         label = e.tag + "".join(f".{c}" for c in e.attrs.get("class", "").split())
@@ -765,10 +766,13 @@ def _cascade(elements: list, rules: list, matched: dict, first: int, not_taken: 
             (important if strong else normal).append((prop, value, (prop, value, f"a {label}")))
         look = {}
         for prop, value, source in normal + important:
-            if prop == "border-spacing" and "border-spacing" in look and _spaces(value, 16.0) is None:
-                not_taken[_what(source)] = IGNORED_SPACE
+            parts = _longhands(prop, value)
+            earlier = next((look[p][1] for p, _ in parts if p in look), None)
+            why = earlier and _passed_over(prop, value, earlier)
+            if why:
+                not_taken[_what(source)] = why
             else:
-                look.update({p: (v, source) for p, v in _longhands(prop, value)})
+                look.update({p: (v, source) for p, v in parts})
         declared.append(look)
     return declared
 
@@ -933,6 +937,98 @@ def _setting(prop: str, value: str, size: float):
         return math.floor(px * 10 + 0.5) / 10 if prop == "letter-spacing" else _half_up(px)
     found = _WORDS[prop].get(v.split()[0] if v else v)
     return _No(NOT_A_LOOK) if found is None else found
+
+
+# --- what a browser ignores, and what it draws that Taskloom cannot read ------------------------------------------
+
+_GRAMMAR = {  # {property read: (most parts, what each may be, how to write it)}; None: any number, or not checked
+    "color": (1, {"colour"}, "write a colour, as color: #1f4e79"),
+    "background-color": (1, {"colour"}, "write a colour, as background-color: #f2f2f2"),
+    "background": (None, None, "write a colour, as background: #f2f2f2"),
+    "border": (3, {"length", "colour", *_STYLES, *_WIDTHS}, "write a width, a style and a colour, as border: 1px solid "
+               "#000000"),
+    "border-width": (4, {"length", *_WIDTHS}, "write lengths of 0 or more, as border-width: 1px"),
+    "border-style": (4, _STYLES, "write a style, as border-style: solid"),
+    "border-color": (4, {"colour"}, "write a colour, as border-color: #000000"),
+    "padding": (4, {"length"}, "write lengths of 0 or more, as padding: 4px"),
+    "margin": (4, {"signed", "auto"}, "write lengths or auto, as margin: 0 auto"),
+    "width": (1, {"length", "auto", "min-content", "max-content", "fit-content", "stretch", "-webkit-fill-available",
+                  "-moz-available"}, "write a length of 0 or more, as width: 100%"),
+    "border-collapse": (1, {"collapse", "separate"}, "write collapse or separate, as border-collapse: collapse"),
+    "border-spacing": (2, {"length"}, "write one or two lengths of 0 or more, as border-spacing: 4px 6px"),
+    "font": (None, None, "write a size and a font, as font: bold 12px Arial"),
+    "font-family": (None, None, "write font names, as font-family: Arial, sans-serif"),
+    "font-size": (1, {"length", *_KEYWORD_SIZES, "xxx-large", "math"}, "write a length of 0 or more, as font-size: "
+                  "12px"),
+    "font-weight": (1, {"number", "normal", "bold", "bolder", "lighter"}, "write a weight, as font-weight: bold"),
+    "font-style": (2, {"normal", "italic", "oblique", "angle"}, "write normal, italic or oblique, as font-style: "
+                   "italic"),
+    "text-transform": (None, {*_WORDS["text-transform"], "full-width", "full-size-kana", "math-auto"}, "write a "
+                       "case, as text-transform: uppercase"),
+    "letter-spacing": (1, {"signed", "normal"}, "write a length or normal, as letter-spacing: 1px"),
+    "line-height": (1, {"length", "normal"}, "write a length of 0 or more, as line-height: 20px"),
+    "text-align": (1, {*_WORDS["text-align"], "justify", "justify-all", "match-parent", "-webkit-match-parent",
+                       "-webkit-left", "-webkit-right", "-moz-left", "-moz-right"}, "write left, center or right, as "
+                   "text-align: right"),
+    "vertical-align": (1, {"signed", *_WORDS["vertical-align"], "baseline", "sub", "super", "text-top", "text-bottom",
+                           "-webkit-baseline-middle"}, "write top, middle or bottom, as vertical-align: top"),
+    "text-decoration": (None, {"colour", "length", *_WORDS["text-decoration-line"], "overline", "blink", "solid",
+                               "double", "dotted", "dashed", "wavy", "auto", "from-font"},
+                        "write a line, as text-decoration: underline"),
+}
+_GRAMMAR["text-decoration-line"] = _GRAMMAR["text-decoration"]
+_GLOBAL = ("inherit", "initial", "unset", "revert", "revert-layer")  # (every property takes them)
+_SIDE = re.compile(r"-(?:top|right|bottom|left)(?=-|$)")
+_READ_FUNCTIONS = {"rgb", "rgba", "hsl", "hsla", "url"}
+_FUNCTION = re.compile(r"([a-z-][\w-]*)\(")
+_DRAWN_UNIT = re.compile(r"(?<![\w#.])[+-]?\d*\.?\d+(?:[sld]?v(?:w|h|i|b|min|max)|cq(?:w|h|i|b|min|max)|"
+                         r"r?(?:ex|ch|lh|cap|ic)|q)\b")  # (1vw, 2ch…: lengths browsers draw, Taskloom cannot read)
+_NUMBER = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(px|pt|pc|in|cm|mm|em|rem|%|deg|grad|rad|turn)?")
+_ONE_FAMILY = r"""\s*(?:"[^"]*"|'[^']*'|-?[^\W\d][\w-]*(?:\s+-?[^\W\d][\w-]*)*)\s*"""
+_FAMILIES = re.compile(rf"{_ONE_FAMILY}(?:,{_ONE_FAMILY})*")
+
+
+def _unread(prop: str, value: str) -> str | None:
+    """How a browser and Taskloom take a value of a property Taskloom reads: "ignored", a browser passes over it;
+    "drawn", a browser draws it but Taskloom cannot read it (calc(), var(), color-mix(), 1vw…); None: both read it,
+    or it is a keyword every property takes, or the property is one Taskloom does not read."""
+    base, v = _SIDE.sub("", prop), value.strip().lower()
+    if base not in _GRAMMAR or v in _GLOBAL:
+        return None
+    if _DRAWN_UNIT.search(v) or set(_FUNCTION.findall(v)) - _READ_FUNCTIONS:
+        return "drawn"
+    most, allowed, _ = _GRAMMAR[base]
+    if base == "font-family":
+        return None if _FAMILIES.fullmatch(v) else "ignored"
+    parts = _PARTS_OF.findall(v)
+    most = 1 if base != prop and most == 4 else most or len(parts)  # (padding-top: one of padding's four)
+    fits = allowed is None or 0 < len(parts) <= most and all(_kinds(part) & allowed for part in parts)
+    return None if fits else "ignored"
+
+
+def _kinds(part: str) -> set[str]:
+    """What one part of a value can be: a "length" (0 or more; a number with no unit too, as a page with no doctype
+    draws it), "signed" (a length of any sign), a "number" (one with no unit), an "angle", a "colour", or the word it
+    is."""
+    found = _NUMBER.fullmatch(part)
+    if found is None:
+        return {part} | ({"colour"} if part == "currentcolor" or _colour(part) is not None else set())
+    if found.group(1) in ("deg", "grad", "rad", "turn"):
+        return {"angle"}
+    return {"signed"} | ({"length"} if part[0] != "-" else set()) | ({"number"} if not found.group(1) else set())
+
+
+def _passed_over(prop: str, value: str, earlier: tuple) -> str | None:
+    """Why a declaration is not taken over the one before it for the same element (`earlier`: that one's source): a
+    browser ignores it, so the earlier stands; or a browser draws it but Taskloom cannot read it, so the earlier,
+    which it can, is kept. None: it is taken (over an earlier Taskloom cannot read either, too)."""
+    found = _unread(prop, value)
+    if found is None or found == "drawn" and _unread(*earlier[:2]) is not None:
+        return None
+    hint = _GRAMMAR[_SIDE.sub("", prop)][2]
+    if found == "ignored":
+        return f"a browser ignores it: {hint}"
+    return f"Taskloom cannot read it, so the {earlier[0]} {earlier[1]} before it is kept: {hint}"
 
 
 # --- the look of the table ----------------------------------------------------------------------------------------
@@ -1298,13 +1394,14 @@ def _table_settings(table: Element, own: dict, not_taken: dict) -> dict:
 BROWSERS_SPACE = 2  # px between a table's cells when its page says nothing of them
 MOST_SPACE = 20  # px (TS-21)
 IGNORED_SPACE = "a browser ignores it: write one or two lengths of 0 or more, as border-spacing: 4px 6px"
+UNREAD_SPACE = "Taskloom cannot read it: write it in px, as border-spacing: 4px"
 _KEYWORD_SPACES = {"initial": 0.0, "inherit": 0.0, "unset": 0.0, "revert": float(BROWSERS_SPACE)}
 
 
 def _spaces(value: str, size: float) -> list[float] | None:
     """A border-spacing's px: one length, across and down, or two, across then down, each 0 or more; initial, inherit
-    and unset are the 0 px of a page that says nothing, revert a table's own 2 px. None for any other value, which
-    browsers pass over."""
+    and unset are the 0 px of a page that says nothing, revert a table's own 2 px. None for any other value: one
+    browsers pass over, or one they draw that Taskloom cannot read (calc(), 1vw…)."""
     keyword = _KEYWORD_SPACES.get(value.strip().lower())
     if keyword is not None:
         return [keyword]
@@ -1316,8 +1413,8 @@ def _cell_space(made_up: bool, table: Element, line: list, settings: dict, not_t
     """Puts in `settings` the px between the table's cells that the reference says: in its border-spacing, over its
     cellspacing, or by setting its borders apart. Returns what is not put there: the px a browser draws unasked, 0 for
     cells that touch (collapsed borders, or 0 said); None: nothing, or a .css says nothing. `line`: the declared looks
-    from the page down to the table. Listed: a border-spacing browsers pass over, a space down other than the one
-    across, one past MOST_SPACE, and the lines of cells that touch and do not share them."""
+    from the page down to the table. Listed: a border-spacing browsers pass over or Taskloom cannot read, a space down
+    other than the one across, one past MOST_SPACE, and the lines of cells that touch and do not share them."""
     own, size = line[-1], 16.0
     for found in line:
         size = _font_px(found["font-size"][0], size) or size if "font-size" in found else size
@@ -1325,8 +1422,9 @@ def _cell_space(made_up: bool, table: Element, line: list, settings: dict, not_t
     spacing, spacing_source = own.get("border-spacing", ("", None))
     borders, spaces = borders.lower(), _spaces(spacing, size)
     in_css = spaces is not None
-    if spacing_source and not in_css:
-        not_taken[_what(spacing_source)] = IGNORED_SPACE  # (taken off below if the borders collapse: then none counts)
+    if spacing_source and not in_css:  # (taken off below if the borders collapse: then none counts)
+        drawn = _unread("border-spacing", spacing) == "drawn"
+        not_taken[_what(spacing_source)] = UNREAD_SPACE if drawn else IGNORED_SPACE
     for source, read in ((borders_source, borders == "separate"), (spacing_source, in_css or borders == "collapse")):
         if source and read:
             not_taken.pop(_what(source), None)
