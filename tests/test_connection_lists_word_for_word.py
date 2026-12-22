@@ -10,7 +10,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QPoint  # noqa: E402
-from PySide6.QtWidgets import QFormLayout, QListWidget, QMessageBox  # noqa: E402
+from PySide6.QtWidgets import QFormLayout, QListWidget, QMessageBox, QWidget  # noqa: E402
 
 from tests.test_connection_lists import (CONNECTIONS, GOOD, WRONG_ENTRY, answer, answering, configure,  # noqa: E402
                                          connections_file, on_hover, rows_of, rows_shown, usable_example)
@@ -111,18 +111,27 @@ def name_of(win, field):
 @pytest.mark.invariant("CN-1")
 def test_a_connection_settings_list_and_buttons_line_up_with_its_name_and_the_url_under_it(win, tmp_path):
     """The user clicks an API Request: its API Connection row lines up with the URL row under it. The list starts as
-    far from the setting's name as the URL box from its own, New… ends where the URL box ends, and the tallest of the
-    list and its buttons has the top and the height of the name: no pixel more around them."""
+    far from the setting's name as the URL box from its own, New… ends where the URL box ends, the tallest of the
+    list and its buttons has the top and the height of the name, and the note under the row is as far below them as
+    the URL box is below Method, the row above it: no pixel more around them, whatever the system's fonts."""
     configure(win, {"shop": CONNECTIONS["shop"]})
     tab = win.open_flow(flow_file(tmp_path / "rates.yaml", {"rates": {"type": "servers.api_request", "config": {
         "connection": "shop", "url": "/rates"}}}))
     (row,) = rows_of(win, tab, "rates")
-    url = labelled(win.properties.widget(), "URL")
+    body = win.properties.widget()
+    url = labelled(body, "URL")
     parts = [placed(win, part) for part in (row.list, row.edit, row.new)]
     name, url_at, url_name = placed(win, name_of(win, row.list)), placed(win, url), placed(win, name_of(win, url))
     assert parts[0][0] - name[2] == url_at[0] - url_name[2], (parts, name, url_at, url_name)
     assert parts[-1][2] == url_at[2], (parts, url_at)
     assert (min(p[1] for p in parts), max(p[3] for p in parts)) == (name[1], name[3]), (parts, name)
+    # (a name is at most 7/4 of its text's height, so with some fonts it is shorter than its row: the space under the
+    # row is what shows a pixel more in it)
+    shown = [placed(win, w) for w in body.findChildren(QWidget) if w.parentWidget() is body and w.isVisibleTo(win)]
+    bottom = max(p[3] for p in parts)
+    under = min(top for _, top, _, _ in shown if top >= bottom)
+    over_url = max(end for _, _, _, end in shown if end <= url_at[1])
+    assert under - bottom == url_at[1] - over_url, (parts, under, url_at, over_url)
 
 
 @pytest.mark.invariant("CN-1")
