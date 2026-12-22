@@ -561,6 +561,27 @@ def test_a_scheduled_flow_whose_file_cannot_be_read_now_says_so_and_what_to_do(w
         assert eventually(qtbot, lambda: far().says == comes, SOON), far().says
 
 
+@pytest.mark.invariant("RF-2")
+def test_a_scheduled_flow_whose_path_holds_a_nul_says_why_and_the_flows_after_it_stay_listed(win, qtbot, tmp_path):
+    """scheduled.yaml lists, between two scheduled flows, one whose path holds a character no path may hold (a NUL, as
+    a hand edit can leave it: \\0 in its quotes). Its row says that the scheduler service cannot run it, with no time,
+    and not that its file is gone; when you point at it, it says which file and that its path holds a null character.
+    The flows listed before and after it show their next time, and the button counts all three."""
+    scheduled(win, tmp_path / "first.yaml")
+    win.home.set_scheduled(tmp_path / "dri\0ve" / "bad.yaml", True)
+    scheduled(win, tmp_path / "last.yaml")
+    comes = f"next run {next_yearly()}"
+    with service_on(win):
+        says(win, qtbot, "3 scheduled")
+        found = listed(win, qtbot)
+    assert names(found, "Waiting") == ["bad", "first", "last"], [(row.under, row.name, row.says) for row in found]
+    assert the_row(found, "first").says == comes and the_row(found, "last").says == comes
+    row = the_row(found, "bad")
+    assert not re.search(A_DATE, row.says) and not re.search(GONE, row.says), row.says
+    tip = html.unescape(re.sub(r"<[^>]+>", "", row.labels[-1].toolTip()))
+    assert "bad.yaml" in tip and "null" in tip.lower(), tip
+
+
 @pytest.mark.invariant("RF-1")
 @pytest.mark.invariant("RF-2")
 @pytest.mark.parametrize("name", ["going", "waiting"])
