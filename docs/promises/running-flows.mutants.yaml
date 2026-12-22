@@ -265,13 +265,22 @@ kinds:
       are known: that ends the same way whatever `real` was.) No mutation run is on Windows.
     mutants:
       - taskloom.editor.running_flows.x__read__mutmut_1
+  - kind: What a path that no file can have is stamped with
+    why: >-
+      stamp keeps its first value only for a path that fails before its times are known: one no file can have (a NUL
+      character in scheduled.yaml), whose ValueError makes a FlowFile that says why (wrong). Each reader looks at wrong
+      before stamp: _upcoming says the mistake and never reaches "its file is gone"; FlowFile.away is read otherwise
+      only for the path of a flow that is running, and no run can start from such a path. So "" for None shows the
+      same row.
+    mutants:
+      - taskloom.editor.running_flows.x__read__mutmut_2
   - kind: Why a file cannot be read, for an error that does not say
     why: >-
       What can fail here is the system's: looking at the file (stat) and reading it (open, read), and each such error
       comes with its reason in words (strerror: Permission denied, Is a directory...). str(e) is only for an error
       with none, which these never raise, so what it becomes changes nothing.
     mutants:
-      - taskloom.editor.running_flows.x__read__mutmut_42
+      - taskloom.editor.running_flows.x__read__mutmut_43
   - kind: More looks at the runs and the files when nothing has changed
     why: >-
       Each makes the editor work out the rows again when nothing new was read (the reader starts as if something had
