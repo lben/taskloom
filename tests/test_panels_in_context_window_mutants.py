@@ -524,3 +524,41 @@ def test_your_run_ends_while_an_older_scheduled_run_goes_and_the_block_both_run_
         qtbot.wait(TWO_LOOKS)
 
         assert tab.scene.nodes["shared"].status == "success", tab.scene.nodes["shared"].status
+
+
+# --- LG-6, CX-1: when runs have ended ----------------------------------------------------------------------------------
+
+@pytest.mark.invariant("LG-6")
+def test_a_run_of_elsewhere_going_when_you_open_its_flow_keeps_its_results_on_the_canvas_once_it_has_ended(
+        win, qtbot, tmp_path):
+    """The scheduler's run is going when you open its flow; it ends: one and two show its results, two looks later
+    too."""
+    flow = nightly_flow(tmp_path / "opened.yaml")
+    with going(win, flow, "--trigger", "nightly") as proc:
+        wait_without_the_editor(lambda: query(win, "SELECT 1 FROM logs WHERE message = 'two begins'"))
+        tab = win.open_flow(flow)
+        comes(win, qtbot, "two begins")
+        open_gate(flow)
+        assert proc.wait(60) == 0
+    qtbot.wait(TWO_LOOKS)
+
+    assert {block: tab.scene.nodes[block].status for block in ("one", "two")} == {"one": "success", "two": "success"}
+
+
+@pytest.mark.invariant("CX-1")
+def test_the_output_you_chose_in_data_preview_stays_there_after_your_run_has_ended(win, qtbot, tmp_path):
+    """Your run made both outputs of maker and ended. You select maker and choose its second output, count, in Data
+    preview: count is still there two looks later."""
+    flow = write_blocks(tmp_path / "ended.yaml", {"manual": MANUAL, "maker": {"type": "logic.python", "config": {
+        "inputs": [], "outputs": ["orders", "count"], "code": 'orders = {"orders": [1, 2, 3]}\ncount = 3'}}},
+        ["manual.start -> maker.after"])
+    tab = win.open_flow(flow)
+    run_now(win, qtbot, tab)
+    qtbot.wait(TWO_LOOKS)
+    select(win, qtbot, tab, "maker")
+    win.bottom_tabs.setCurrentWidget(win.preview)
+    win.preview.ports.setCurrentText("count")  # as chosen in the box of outputs
+    assert (label(win), box(win)) == ("maker.count:", "3")
+    qtbot.wait(TWO_LOOKS)
+
+    assert (label(win), box(win), win.preview.ports.currentText()) == ("maker.count:", "3", "count")
