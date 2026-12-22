@@ -100,6 +100,14 @@ kinds:
       shown.
     mutants:
       - packaging.catch_up_pdf.x_squashed__mutmut_2
+  - kind: Text from Git that is not UTF-8
+    why: >-
+      What to do with such text (put a mark in its place, or stop) matters only if there is some. Git's own answers are
+      tags and paths, and the files read are the proof modules, which Python reads as UTF-8 too: those of every version
+      so far are.
+    mutants:
+      - packaging.proof_pdf.x_git__mutmut_15
+      - packaging.proof_pdf.x_git__mutmut_16
   - kind: The commit built, named or not
     why: >-
       git tag --points-at means HEAD when no commit is given.
