@@ -2483,7 +2483,8 @@ def run_folder(home, run_id: int, ids: dict[str, str]) -> Path | RunFolder:
     path = home.runs_dir / str(run_id)
     with contextlib.closing(History(home.history_db)) as history:
         then = history.block_ids(run_id)
-    return path if all(then.get(b, b) == kept_by for b, kept_by in ids.items()) else RunFolder(path, then, ids)
+    folder = RunFolder(path, then, ids)  # (the plain folder only when each block has the name it had there)
+    return path if all(folder.then[b] == b for b in ids) else folder
 
 
 def _then_and_now(run_dir: Path | RunFolder) -> tuple:
