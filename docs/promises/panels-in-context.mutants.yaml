@@ -30,7 +30,8 @@ scope:
         - tests/test_lines.py
         - tests/test_new_blocks.py -k elsewhere
         - tests/test_panels_in_context.py -k elsewhere
-        - tests/test_panels_in_context_window_mutants.py -k "9000 or flow_behind or stays_until or older_run or your_run_and or earlier_runs_too or unseen"
+        - tests/test_panels_in_context_window_mutants.py -k "9000 or flow_behind or stays_until or older_run or your_run_and or earlier_runs_too or unseen or unread or stays_there or other_start or tried_again or keeps_your_result or how_its_items_ended or has_not_reached or after_one_your_run_has_taken or run_again_alone"
+        - tests/test_outcomes_editor.py -k after_a_crash_while_post_waits
     - mutate:
         - taskloom/flow.py blocks_about
         - taskloom/editor/log_lines.py about
@@ -84,7 +85,7 @@ scope:
         - tests/test_log_in_context_rest.py
         - tests/test_lines.py
         - tests/test_load_state.py
-        - tests/test_panels_in_context_window_mutants.py -k "clear or older or your_run_and or selected or error_output or status_bar or between or without_start or flow_behind"
+        - tests/test_panels_in_context_window_mutants.py -k "clear or older or your_run_and or selected or error_output or status_bar or between or without_start or flow_behind or after_your_run_has_ended or as_soon_as_the_log or stays_selected_when or other_line_empties"
     - mutate:
         - taskloom/flow.py new_id
         - taskloom/flow.py _own_id
@@ -155,7 +156,7 @@ scope:
         - tests/test_rerun_mutants.py
         - tests/test_paths_editor_running.py
         - tests/test_paths_editor_editing.py
-        - tests/test_panels_in_context_window_mutants.py -k "status_bar or properties or never_run"
+        - tests/test_panels_in_context_window_mutants.py -k "status_bar or properties or never_run or come_back"
 not_tested:
   taskloom/editor/panels.py LogPanel.__init__: >-
     The Log as it is built, to which this change added the switch, where the earlier lines stand and the timer that
@@ -407,6 +408,44 @@ taskloom.editor.window.xǁMainWindowǁ_refresh_history__mutmut_1: >-
   empty, and it lists no run. Either way Run history is empty, as show_runs([]) leaves it.
 taskloom.editor.window.xǁMainWindowǁ_show_blocks__mutmut_22: >-
   ended is only read for its truth (if ended: _mark_old): None is false as False is.
+taskloom.editor.window.xǁMainWindowǁ_show_blocks__mutmut_68: >-
+  Without run_id, a block's result of another run is still shown: its finished is that of its own block_finished
+  event (History records the event's instant, to the microsecond), never the one the canvas shows from another run,
+  and a block shown running has none.
+taskloom.editor.window.xǁMainWindowǁ_show_blocks__mutmut_69: >-
+  As _show_blocks__mutmut_68, with "RUN_ID".
+taskloom.editor.window.xǁMainWindowǁ_taken_since__mutmut_7: >-
+  (result_run(block) or 1) > run_id differs from (… or 0) only for a run_id below 1: run ids start at 1 (runs.id is
+  an AUTOINCREMENT key).
+taskloom.editor.window.xǁMainWindowǁ_taken_since__mutmut_13: >-
+  As _taken_since__mutmut_7: (own.run_id or 1) > run_id is false for every run id, which starts at 1.
+taskloom.editor.window.xǁMainWindowǁ_load_last_run__mutmut_19: >-
+  tab.going only decides for a run older than the newest seen that ends while not followed. Every run records its
+  process (History.start_run writes os.getpid()), so _join_runs follows it from the first look while it goes and
+  _leave_ended takes it out of tab.going and marks it seen as it ends; one that ended before any look is put in
+  tab.going by your run's run_started and read here before this assignment. Left: a run that ended while you looked
+  at an older run opened from Run history; coming back to the newest shows each block's latest result already
+  (show_history_run), and the real code only shows the same results again at the next look.
+taskloom.editor.window.xǁMainWindowǁ_load_last_run__mutmut_20: >-
+  As _load_last_run__mutmut_19, with "RUNNING".
+taskloom.editor.window.xǁMainWindowǁ_join_runs__mutmut_1: >-
+  starting only differs while your run's process starts and has not said its number yet. Without it, a look that falls
+  after the process has written its run in the history and before the editor reads its run_started event (the same
+  turn of the event loop, milliseconds) would follow your own run as one of elsewhere; no test can place a look there.
+taskloom.editor.window.xǁMainWindowǁ_join_runs__mutmut_23: >-
+  Differs only in a look that falls while your run's process starts (before it says its number) and finds a run of
+  the flow not followed yet, begun by the scheduler after Run now or from a terminal before it: that run is followed
+  at the next look, 2 s later, instead of this one. Placing a look there needs the editor stopped between a run's start and its first
+  event, which no user can do.
+taskloom.editor.window.xǁMainWindowǁ_join_runs__mutmut_26: >-
+  As _join_runs__mutmut_23: run["XXscheduledXX"] is only read in a look while your run's process starts and a run of
+  the flow not followed yet is going; that look fails and the next one, 2 s later, follows the run.
+taskloom.editor.window.xǁMainWindowǁ_join_runs__mutmut_27: >-
+  As _join_runs__mutmut_26, with run["SCHEDULED"].
+taskloom.editor.window.xǁMainWindowǁ_join_runs__mutmut_28: >-
+  As _join_runs__mutmut_26, with run["XXstartedXX"], read only for a run not started by the scheduler.
+taskloom.editor.window.xǁMainWindowǁ_join_runs__mutmut_29: >-
+  As _join_runs__mutmut_28, with run["STARTED"].
 taskloom.editor.window.xǁMainWindowǁ_join_runs__mutmut_30: >-
   A run elsewhere started at the very instant (to the microsecond) your run began is joined at the next look instead of
   this one: the history's time and the editor's own are never the same instant.
