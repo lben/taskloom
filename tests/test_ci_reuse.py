@@ -651,7 +651,7 @@ def test_the_test_job_fetches_tlc_1_7_4_on_linux_and_checks_its_sha256(tmp_path,
 # each set from its size before its first full run, and the table stylizer's 40 since 8b's scope (about 12,000 run).
 # Every other feature: 1.
 SPLIT = {"scheduler": 3, "updates": 4, "braces": 2, "rows": 2, "credentials": 4, "server-credentials": 4,
-         "reliable-io": 12, "outcomes": 8, "table-stylizer": 40}
+         "reliable-io": 12, "outcomes": 8, "table-stylizer": 40, "panels-in-context": 6}
 LISTING = re.compile(r"^\S+ \d+ (mutation|feature:\S+)\s*$", re.M)
 
 
