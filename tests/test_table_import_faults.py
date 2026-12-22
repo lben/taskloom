@@ -4,7 +4,8 @@ initial; a cell's normal line height beside px in the rest of its row, or said i
 1 px; a later value for the same cells or table that a browser ignores, or that it draws and the import cannot read
 (calc(), color-mix(), var(), 1vw), and one a browser ignores in a row past the 10th; for every property the import
 reads, a value a browser draws that the import cannot read said alone (a system colour, var() with a fallback, calc(),
-1vw) or as a system colour after one it reads, and a later one a browser ignores. What a browser draws was read in
+1vw) or as a system colour after one it reads, and a later one a browser ignores, also one that reads like a look
+(letter-spacing: 10%, padding: 8 with no unit, rgb(1, 2 3), font-weight: 1001). What a browser draws was read in
 Chromium 140 (Qt WebEngine): border-spacing inherit and initial give 0px, and of 4px then 4px 6px 8px (in one rule or
 two) the 4px stays; border-spacing calc(2px + 2px) gives 4px and 1vw 10px in a window 1000 px wide, -4px the 2px of a
 table that says nothing; of each of LATER's earlier values then a later one, in one rule or two, the earlier stays
@@ -376,21 +377,26 @@ EVERY = {
 # {name in EVERY: a later value of a system colour}: every property the import reads that takes a colour.
 SYSTEM_LATER = {"color": "{}", "background-color": "{}", "background": "{}", "border-color": "{}",
                 "border": "1px dashed {}"}
+# EVERY's, and an earlier weight and style of normal (as EVERY's: a later value a browser ignores, how the table a run
+# writes is read, what it shows of the earlier value).
+LOOKS = {**EVERY,
+         "font-weight normal": (CELLS, "font-weight", "", "normal", "heavy", styled("font-weight"), "normal"),
+         "font-style normal": (CELLS, "font-style", "", "normal", "slanted", styled("font-style"), "normal")}
 
 
 def said_after(tmp_path, name: str, rules: str, later: str):
-    """A reference whose cells or table say what EVERY[name] says before, its earlier value, then `later`, as `rules`
+    """A reference whose cells or table say what LOOKS[name] says before, its earlier value, then `later`, as `rules`
     write them."""
-    where, prop, before, earlier, *_ = EVERY[name]
+    where, prop, before, earlier, *_ = LOOKS[name]
     css = f"{where} {{ {before} }} " if before else ""
     css += rules.format(where=where, prop=prop, earlier=earlier, later=later)
     return reference(tmp_path, "later.html", page(css, PADDED_TABLE))
 
 
 def keeps_the_earlier(env, win, tab, name: str):
-    """The table a run of the saved flow writes has EVERY[name]'s earlier value, in each cell of its header row and
+    """The table a run of the saved flow writes has LOOKS[name]'s earlier value, in each cell of its header row and
     body (or on the table)."""
-    *_, read, shown = EVERY[name]
+    *_, read, shown = LOOKS[name]
     look = run_look(env, win, tab)
     has = read(look, cells(look, "header") + cells(look, "body"))
     assert has == {shown}, f"{name}: the table has {has}, not {shown!r}"
@@ -459,3 +465,64 @@ def test_a_system_colour_after_one_the_import_reads_keeps_that_one_and_says_why(
     lines = naming(said, later)
     assert lines and all(CANNOT_READ.search(why) and KEPT.search(why) and not IGNORED.search(why)
                          for _, why in lines), lines or said
+
+
+# --- a later value a browser ignores that the import would take ------------------------------------------------------
+
+# Read in Chromium 140 (Qt WebEngine) as above, in a page with a doctype: each value of TAKEN after the earlier value of
+# LOOKS, in one rule or two, leaves the earlier: a number with no unit where a length is meant (a page with no doctype
+# draws it); a % where none is meant (letter-spacing, border-width, border-spacing); rgb() or hsl() written as no
+# browser reads it (% beside numbers, commas beside spaces, an alpha with no /, a comma at the end, hsl() with no %); a
+# weight not from 1 to 1000; an oblique angle past 90deg, or an angle after italic; two cases, colours, widths, styles,
+# sizes or lines; middle and -moz-center for text-align, center for vertical-align; a font list ending in a comma, or
+# with inherit, default or serif in it.
+TAKEN = {
+    "color": ("rgb(10%, 20, 30)", "rgb(1, 2 3)", "rgb(1, 2, 3 / 1)", "rgb(1 2 3 4)", "rgb(1,2,3,)", "hsl(120, 50, 50)"),
+    "background-color": ("rgb(1, 2 3)", "hsl(120, 50, 50)"),
+    "background": ("rgb(1, 2 3)", "hsl(120, 50, 50)", "#654321 #fedcba", "red blue"),
+    "border-color": ("rgb(1, 2 3)", "hsl(120, 50, 50)"),
+    "border": ("1px 2px solid", "solid dashed", "red blue", "2 solid #c00000", "1px solid rgb(1, 2 3)",
+               "1px solid hsl(120, 50, 50)"),
+    "border-width": ("2", "2 2", "10%"),
+    "padding": ("8", "0 8"),
+    "font-size": ("12",),
+    "letter-spacing": ("10%", "3", "-2"),
+    "font-weight": ("0", "-100"),
+    "font-weight normal": ("1001",),
+    "font-style": ("normal italic", "10deg"),
+    "font-style normal": ("oblique 100deg", "oblique -91deg", "italic 10deg", "italic italic"),
+    "text-transform": ("lowercase uppercase", "none uppercase", "capitalize none"),
+    "text-align": ("middle", "-moz-center"),
+    "vertical-align": ("center", "5"),
+    "text-decoration": ("line-through line-through", "none underline", "solid dashed underline", "red blue underline",
+                        "1px 2px underline", "line-through 2"),
+    "font": ("bold bold bold bold 12px Arial", "12px Arial,", "12px 13px Arial"),
+    "font-family": ("serif Arial", "Arial, inherit", "Arial, serif Verdana", "default"),
+    "width": ("100",),
+    "margin": ("0 10", "10"),
+    "border-spacing": ("6", "6 6", "10%"),
+}
+TAKEN_CASES = [(name, value) for name, values in TAKEN.items() for value in values]
+TAKEN_IDS = ["-".join((name.replace(" ", "_"), *re.findall(r"[\w%.,-]+", value))) for name, value in TAKEN_CASES]
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.invariant("TS-22")
+@pytest.mark.parametrize("rules", RULES, ids=RULE_IDS)
+@pytest.mark.parametrize("name, ignored", TAKEN_CASES, ids=TAKEN_IDS)
+def test_a_later_value_a_browser_ignores_that_reads_like_a_look_is_not_taken_over_the_earlier_one(
+        env, win, monkeypatch, tmp_path, name, ignored, rules):
+    """A reference says a look of its cells or of its table (color: #123456, letter-spacing: 2px, font-weight: normal),
+    then for the same cells or table, in the same rule or in a later one, a value a browser ignores that reads like one
+    a table here can have (letter-spacing: 10%, padding: 8 with no unit, color: rgb(1, 2 3), font-weight: 1001,
+    text-align: middle): a browser keeps the first. The table a run writes has the first, and Not taken names the
+    second, says a browser ignores it and shows how to write it (as letter-spacing: 1px)."""
+    prop = LOOKS[name][1]
+    tab = open_flow(win, tmp_path)
+
+    said = import_ended(win, monkeypatch, said_after(tmp_path, name, rules, ignored))
+
+    keeps_the_earlier(env, win, tab, name)
+    lines = naming(said, f"{prop} {ignored}")
+    example = re.compile(rf"\b{re.escape(prop)}: \S")  # (how to write it: as {prop}: <a value>)
+    assert lines and all(IGNORED.search(why) and example.search(why) for _, why in lines), lines or said
