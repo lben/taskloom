@@ -54,3 +54,11 @@ RF-5:
     One test, on Windows only, closes a run's process to everybody, as another user's is, and lets the editor look at
     it for 5 seconds; no test starts a run as a second user, nor gives the number of an ended run to a process that
     may not be looked into.
+
+# The checker of this feature: mutation testing of the functions the change touched, which are the scope in
+# running-flows.mutants.yaml. CI runs it in the checkers-features job (.github/workflows/build.yml).
+checkers:
+  - name: Mutation testing
+    kind: mutation
+    command: python packaging/mutants.py . --run --explained docs/promises/running-flows.mutants.yaml --out {out}/mutants.json
+    key: '^(PASSED|FAILED): mutation score'

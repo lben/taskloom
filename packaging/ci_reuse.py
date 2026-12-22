@@ -20,8 +20,9 @@ runs with); CI keeps a check's result under its key and looks for it there. file
   name, every tests/ file they import (followed through) and tests/conftest.py, the files under its reads: (what else
   its code or those tests read), its mutants and evidence yaml, packaging/mutants.py and packaging/checkers.py (which
   run and score it), pyproject.toml and uv.lock. Not the rest of taskloom/, as for the scheduler. A feature with no
-  scope, with a checker other than mutation testing, or naming a file that is not there gets no key (exit 1): its
-  checkers always run.
+  scope, with a checker other than mutation testing, with no checker that runs its mutation testing (of kind mutation,
+  its command naming its mutants yaml), or naming a file that is not there gets no key (exit 1): its checkers always
+  run, and no result of theirs is kept.
 pick reads artifacts as GitHub's API lists them (one JSON object per line) and prints the newest run (the highest id)
 that has, for every NAME, one that is not expired, was uploaded by repository ID (not by a fork's pull request: anyone
 can write what that uploads) and is less than DAYS days old (a result is checked again at least that often); nothing
@@ -32,8 +33,9 @@ comes from keeps that.
 select prints the features whose mutation testing a run runs, one line each, sorted: its name, the CI jobs it runs in
 at once (parts: in its docs/promises/<name>.mutants.yaml, else 1) and the check whose key keeps its result (mutation
 for the scheduler, feature:<name> for the others). Every docs/promises/*.mutants.yaml, or only those NAMES names
-(separated by commas and/or spaces; a run by hand with features). A name that is no feature, NAMES that name none and
-a parts: that is not a whole number of 1 or more are refused (exit 2).
+(separated by commas and/or spaces; a run by hand with features). A name that is no feature, NAMES that name none,
+a parts: that is not a whole number of 1 or more, and a feature listed whose evidence yaml has no checker that runs
+its mutation testing (CI would run none for it, and pass) are refused (exit 2), the last with the entry to add.
 """
 
 from __future__ import annotations
@@ -108,6 +110,21 @@ def mutation(root: Path) -> dict:
     return {name: (root / name).read_bytes() for name in names}
 
 
+def unchecked(root: Path, name: str) -> str | None:
+    """Why CI would run no mutation testing of the feature, with the entry to add: its evidence yaml lists no checker
+    of kind mutation whose command names its mutants yaml (packaging/checkers.py then runs nothing for it, and passes);
+    None when it lists one."""
+    mutants, evidence = f"docs/promises/{name}.mutants.yaml", f"docs/promises/{name}.evidence.yaml"
+    checkers = ((yaml.safe_load((root / evidence).read_text(encoding="utf-8")) or {}).get("checkers") or []
+                if (root / evidence).is_file() else [])
+    if any(c.get("kind") == "mutation" and mutants in shlex.split(str(c.get("command"))) for c in checkers):
+        return None
+    return (f"{name}: {evidence} lists no checker that runs the mutation testing of {mutants}, so CI would run none "
+            "for it and pass. Add this entry under checkers: there (with no checkers: there, all of this at its end):"
+            f"\ncheckers:\n  - name: Mutation testing\n    kind: mutation\n    command: python packaging/mutants.py . "
+            f"--run --explained {mutants} --out {{out}}/mutants.json\n    key: '^(PASSED|FAILED): mutation score'")
+
+
 def feature(root: Path, name: str) -> dict:
     """What a feature's checkers read, all of them mutation testing of the scope in its mutants yaml: path -> its
     bytes."""
@@ -123,6 +140,8 @@ def feature(root: Path, name: str) -> dict:
     others = sorted({str(c.get("kind")) for c in checkers} - {"mutation"})
     if others:
         sys.exit(f"ci_reuse.py: {evidence} lists checkers of kind {', '.join(others)}, which the key does not cover")
+    if wrong := unchecked(root, name):  # (its job would run no checker and pass: a result kept so would hide it)
+        sys.exit(f"ci_reuse.py: {wrong}")
     # The scope and each group in its mutate: (a mutate: and tests: of its own); a mutate: entry is a file and maybe a
     # function, a tests: line one pytest run.
     groups = [scope, *(entry for entry in scope["mutate"] if isinstance(entry, dict))]
@@ -177,6 +196,9 @@ def select(root: Path, features: str | None) -> list[str]:
     if not named or unknown:
         raise ValueError((f"no feature {', '.join(unknown)}" if unknown else f"{features!r} names no feature")
                          + f"; the features: {', '.join(parts)}")
+    wrong = [why for why in (unchecked(root, name) for name in sorted(named)) if why]
+    if wrong:
+        raise ValueError("\n".join(wrong))
     return [f"{name} {parts[name]} {'mutation' if name == 'scheduler' else f'feature:{name}'}"
             for name in sorted(named)]
 

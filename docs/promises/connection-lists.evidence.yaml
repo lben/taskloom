@@ -51,3 +51,11 @@ CN-4:
   not_green: >-
     Tests press New… beside the list of every block, and in the Connections window for each type, with the type and
     the name cancelled too; that the menu shows whole at the edge of a small screen is Qt's own work.
+
+# The checker of this feature: mutation testing of the functions the change touched, which are the scope in
+# connection-lists.mutants.yaml. CI runs it in the checkers-features job (.github/workflows/build.yml).
+checkers:
+  - name: Mutation testing
+    kind: mutation
+    command: python packaging/mutants.py . --run --explained docs/promises/connection-lists.mutants.yaml --out {out}/mutants.json
+    key: '^(PASSED|FAILED): mutation score'

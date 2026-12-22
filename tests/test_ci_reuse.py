@@ -6,10 +6,12 @@ proof PDF can name them (A5). Every other feature's mutation testing is reused t
 files it reads (key feature:<f>, B1); an earlier run's stored results are taken only when none is expired, none comes
 from a fork and none is 30 days old or more, and of those runs the newest (ci_reuse.py pick, B4). A run by hand may name
 the features whose mutation testing it runs: ci_reuse.py select lists them, each with the parts its mutation testing
-runs in and the check whose key keeps its result (I1, W2, W6 of the CI work). An edit to a test's body in
-tests/test_updates.py changes only the keys of the checks whose own tests name that file (W7). The script runs as CI
-runs it, on a copy of the repository's files or on a made-up repository. The test job fetches TLC 1.7.4 on Linux, so
-that the model tests that run TLC run there with the other tests."""
+runs in and the check whose key keeps its result (I1, W2, W6 of the CI work); a feature whose evidence lists no
+mutation testing of its own mutants yaml gets no key, and select refuses it (CI run 50862598010 kept, as three
+features' results, a run of no checker). An edit to a test's body in tests/test_updates.py changes only the keys of
+the checks whose own tests name that file (W7). The script runs as CI runs it, on a copy of the repository's files or
+on a made-up repository. The test job fetches TLC 1.7.4 on Linux, so that the model tests that run TLC run there with
+the other tests."""
 
 import ast
 import datetime as dt
@@ -434,6 +436,12 @@ REFUSED = {
     "a named test file that is not there": (lambda root: (root / "tests/test_dates.py").unlink(), "test_dates.py"),
     "a file under reads: that is not there": (lambda root: (root / "docs/guide.md").unlink(), "guide.md"),
     "no evidence yaml": (lambda root: (root / "docs/promises/plans.evidence.yaml").unlink(), "plans.evidence.yaml"),
+    # (its job would run no checker, pass, and keep that as its result: CI run 50862598010; the message shows the entry)
+    "an evidence yaml with no checkers:": (lambda root: write(root / "docs/promises/plans.evidence.yaml",
+                                                              "P-1:\n  enforced: The planner.\n"), "kind: mutation"),
+    "only another feature's mutation testing": (lambda root: write(
+        root / "docs/promises/plans.evidence.yaml", "P-1:\n  enforced: The planner.\ncheckers:\n"
+        + CHECKER.format(stem="colours")), "kind: mutation"),
 }
 
 
@@ -728,14 +736,16 @@ def test_select_refuses_features_that_name_none(given):
     assert_refused(reuse("select", "--features", given), *mutation_features())
 
 
-# A made-up repository's mutation features: one in 2 parts, one without parts:, the scheduler in 3; and the other files
-# of a feature, which are no mutation feature.
+# A made-up repository's mutation features: one in 2 parts, one without parts:, the scheduler in 3, each evidence yaml
+# listing its mutation testing; and the other files of a feature, which are no mutation feature.
 FAKE_MUTANTS = {
     "docs/promises/alpha.mutants.yaml": "parts: 2\nnot_tested: {}\n",
     "docs/promises/beta.mutants.yaml": "not_tested: {}\n",
     "docs/promises/scheduler.mutants.yaml": "parts: 3\nnot_tested: {}\n",
     "docs/promises/alpha.yaml": "feature: Alpha\nagreed: 2026-11-24\nrows:\n  A-1: Alpha works.\n",
-    "docs/promises/alpha.evidence.yaml": "A-1:\n  enforced: Alpha.\ncheckers: []\n",
+    "docs/promises/alpha.evidence.yaml": "A-1:\n  enforced: Alpha.\ncheckers:\n" + CHECKER.format(stem="alpha"),
+    "docs/promises/beta.evidence.yaml": "checkers:\n" + CHECKER.format(stem="beta"),
+    "docs/promises/scheduler.evidence.yaml": "checkers:\n" + CHECKER.format(stem="scheduler"),
 }
 
 
@@ -750,6 +760,28 @@ def test_select_refuses_parts_that_are_not_a_whole_number_of_at_least_one(tmp_pa
     done = reuse("select", "--root", tmp_path)
     assert_refused(done, "alpha")
     assert "parts" in done.stderr, done.stderr
+
+
+@pytest.mark.parametrize("what", ["no checkers:", "only another feature's mutation testing"])
+def test_select_refuses_a_feature_whose_evidence_lists_no_mutation_testing_of_its_own_and_shows_the_entry(tmp_path,
+                                                                                                          what):
+    """connection-lists, panels-in-context and running-flows each had a mutants yaml with a scope but an evidence yaml
+    with no checkers: CI's job for each ran packaging/checkers.py, which ran nothing, passed, and kept that as the
+    feature's result (CI run 50862598010), so their mutation testing never ran and no run said so. A feature whose
+    evidence yaml lists no mutation testing of its own mutants yaml fails the run at once, the message naming it and
+    showing the entry to add; added as it says, select lists the feature again."""
+    for name, text in FAKE_MUTANTS.items():
+        write(tmp_path / name, text)
+    rows = "B-1:\n  enforced: Beta.\n"
+    given = rows if what == "no checkers:" else rows + "checkers:\n" + CHECKER.format(stem="alpha")
+    write(tmp_path / "docs/promises/beta.evidence.yaml", given)
+    done = reuse("select", "--root", tmp_path)
+    assert_refused(done, "beta")
+    assert "\ncheckers:\n" in done.stderr, f"the message shows no entry to add:\n{done.stderr}"
+    shown = done.stderr[done.stderr.index("\ncheckers:\n") + 1:]
+    added = shown if what == "no checkers:" else shown.partition("\n")[2]  # (the entry alone, under its checkers:)
+    write(tmp_path / "docs/promises/beta.evidence.yaml", given + added)
+    assert selected("--root", tmp_path) == ["alpha 2 feature:alpha", "beta 1 feature:beta", "scheduler 3 mutation"]
 
 
 # --- W7: an edit to a test of updates reruns only the checks that run that test ---------------------------------------
