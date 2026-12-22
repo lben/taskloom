@@ -748,12 +748,13 @@ def _cascade(elements: list, rules: list, matched: dict, first: int, not_taken: 
     """Each element's declared look, {property: (value, source)}, each shorthand as its parts; source: (property,
     value, where) as written. From the lowest: its attributes and tag, its rules in the cascade's order, its style
     attribute, the rules' !important, its style's !important. A rule only a hover or a focus shows is listed; so is a
-    value a browser ignores after another for the same element, which stands, and one it draws but Taskloom cannot
-    read after one it can, which is kept (_passed_over)."""
+    value a browser ignores (said alone too: no look of the element), and one it draws but Taskloom cannot read after
+    one it can, which is kept (_passed_over). An attribute or a tag is as browsers read it: no CSS value to check."""
     declared = []
     for i, e in enumerate(elements):
         label = e.tag + "".join(f".{c}" for c in e.attrs.get("class", "").split())
-        normal, important = _presentational(e), []
+        hints = _presentational(e)
+        normal, important = list(hints), []
         for kind, n, _ in matched.get(i, []):
             selector, found = rules[n]
             for prop, value, strong in found:
@@ -765,11 +766,11 @@ def _cascade(elements: list, rules: list, matched: dict, first: int, not_taken: 
         for prop, value, strong in _declarations(e.attrs.get("style", "")):
             (important if strong else normal).append((prop, value, (prop, value, f"a {label}")))
         look = {}
-        for prop, value, source in normal + important:
+        for n, (prop, value, source) in enumerate(normal + important):
             parts = _longhands(prop, value)
             sets = _FONT_PARTS if prop == "font" else [p for p, _ in parts]  # (font 12px: no part read, all five set)
             earlier = next((look[p][1] for p in sets if p in look), None)
-            why = earlier and _passed_over(prop, value, earlier)
+            why = n >= len(hints) and _passed_over(prop, value, earlier, e.tag)
             if why:
                 not_taken[_what(source)] = why
             else:
@@ -969,8 +970,10 @@ _SIZE = {"length", "number", "%"}  # (0 or more: a number with no unit is in px 
 _SIGNED = {*_SIZE, "-length", "-number", "-%"}
 _COLOURS = ({"colour"}, 1)
 _STRETCHES = {f"{how}{way}" for how in ("", "semi-", "extra-", "ultra-") for way in ("condensed", "expanded")}
-_GRAMMAR = {  # {property read: (its parts, each (what it may be, how many times at most), or a pattern; how to
-    # write it)}
+_EXTENT = (({*_SIZE, "auto", "min-content", "max-content", "fit-content", "stretch", "-webkit-fill-available",
+             "-moz-available"}, 1),)
+_GRAMMAR = {  # {property: (its parts, each (what it may be, how many times at most), or a pattern; how to write it,
+    # None for a property Taskloom does not read)}
     "color": ((_COLOURS,), "write a colour, as color: #1f4e79"),
     "background-color": ((_COLOURS,), "write a colour, as background-color: #f2f2f2"),
     "background": ((_COLOURS, ({*_SIGNED, "url", "/", ",", "none", "left", "right", "top", "bottom", "center", "auto",
@@ -984,8 +987,11 @@ _GRAMMAR = {  # {property read: (its parts, each (what it may be, how many times
     "border-color": ((({"colour"}, 4),), "write a colour, as border-color: #000000"),
     "padding": (((_SIZE, 4),), "write lengths of 0 or more, as padding: 4px"),
     "margin": ((({*_SIGNED, "auto"}, 4),), "write lengths or auto, as margin: 0 auto"),
-    "width": ((({*_SIZE, "auto", "min-content", "max-content", "fit-content", "stretch", "-webkit-fill-available",
-                 "-moz-available"}, 1),), "write a length of 0 or more, as width: 100%"),
+    "width": (_EXTENT, "write a length of 0 or more, as width: 100%"),
+    "height": (_EXTENT, None),
+    "white-space": ((({"normal", "pre", "pre-wrap", "pre-line", "collapse", "preserve", "preserve-breaks",
+                       "preserve-spaces", "break-spaces"}, 1), ({"wrap", "nowrap"}, 1)), None),
+    "text-indent": ((({*_SIGNED}, 1), ({"hanging"}, 1), ({"each-line"}, 1)), None),
     "border-collapse": ((({"collapse", "separate"}, 1),), "write collapse or separate, as border-collapse: collapse"),
     "border-spacing": ((({"length", "number"}, 2),), "write one or two lengths of 0 or more, as border-spacing: 4px "
                        "6px"),
@@ -1033,15 +1039,15 @@ _COLOURED = ("color", "background-color", "background", "border", "border-color"
 
 
 def _unread(prop: str, value: str) -> str | None:
-    """How a browser and Taskloom take a value of a property Taskloom reads: "ignored", a browser passes over it;
+    """How a browser and Taskloom take a value of a property _GRAMMAR knows: "ignored", a browser passes over it;
     "drawn", a browser draws it but Taskloom cannot read it (calc(), var(), color-mix(), 1vw, a system colour, a
-    cell's padding in %…); None: both read it, or it is a keyword every property takes, or the property is one
-    Taskloom does not read."""
+    cell's padding in %…), of a property Taskloom reads; None: both read it, or it is a keyword every property takes,
+    or the property is one _GRAMMAR does not know (or Taskloom does not read, but for a value a browser ignores)."""
     base, v = _SIDE.sub("", prop), value.strip().lower()
     if base not in _GRAMMAR or v in _GLOBAL:
         return None
     if _DRAWN_UNIT.search(v) or set(_FUNCTION.findall(v)) - _READ_FUNCTIONS or base == "font" and v in _SYSTEM_FONTS:
-        return "drawn"
+        return "drawn" if _GRAMMAR[base][1] else None
     if not _fits(base, v, base != prop):
         return "ignored"
     drawn = base == "padding" and "%" in v or base in _COLOURED and _SYSTEM_COLOURS & set(_TOKENS.findall(v))
@@ -1049,7 +1055,7 @@ def _unread(prop: str, value: str) -> str | None:
 
 
 def _fits(prop: str, value: str, side: bool = False) -> bool:
-    """Whether a browser takes a value (in lower case) of a property Taskloom reads, as _GRAMMAR says: each part fits
+    """Whether a browser takes a value (in lower case) of a property _GRAMMAR knows, as it says: each part fits
     one of its parts, each of those said at most as many times as it may be (`side`: once, as padding-top). A font's
     size, line height and font names fit theirs; the parts before its size, its own."""
     allowed = _GRAMMAR[prop][0]
@@ -1088,16 +1094,21 @@ def _cannot_read(source: tuple | None) -> str | None:
     return f"Taskloom cannot read it: {_GRAMMAR[_SIDE.sub('', source[0])][1]}"
 
 
-def _passed_over(prop: str, value: str, earlier: tuple) -> str | None:
-    """Why a declaration is not taken over the one before it for the same element (`earlier`: that one's source): a
-    browser ignores it, so the earlier stands; or a browser draws it but Taskloom cannot read it, so the earlier,
-    which it can, is kept. None: it is taken (over an earlier Taskloom cannot read either, too)."""
+def _passed_over(prop: str, value: str, earlier: tuple | None, tag: str = "") -> str | None:
+    """Why a declaration of a `tag` is not taken (`earlier`: the source of the one before it for the same element, if
+    any): a browser ignores it, so the earlier stands, or none (where it draws nothing however written, said so:
+    _not_there); or a browser draws it but Taskloom cannot read it, so the earlier, which it can, is kept. None: it is
+    taken (over an earlier Taskloom cannot read either, or none, too; a table's only border-spacing: _cell_space lists
+    it, or not when the borders collapse and it shows nothing)."""
     found = _unread(prop, value)
-    if found is None or found == "drawn" and _unread(*earlier[:2]) is not None:
+    if found is None or found == "drawn" and (earlier is None or _unread(*earlier[:2]) is not None):
+        return None
+    if earlier is None and (tag, prop) == ("table", "border-spacing"):
         return None
     hint = _GRAMMAR[_SIDE.sub("", prop)][1]
     if found == "ignored":
-        return f"a browser ignores it: {hint}"
+        return _not_there(tag, prop, False) or (f"a browser ignores it: {hint}" if hint else
+                                                f"a browser ignores it, and it is {NOT_A_LOOK}")
     return f"Taskloom cannot read it, so the {earlier[0]} {earlier[1]} before it is kept: {hint}"
 
 
@@ -1119,7 +1130,8 @@ def look(reference: Reference, which: int = 0, scopes=SCOPES, no_columns: bool =
     declared = _cascade(elements, rules, matched, first, not_taken)
     why = NO_COLUMNS if no_columns else None
     held = [{p: said for p, said in found.items() if p not in _HANDLED} for found in declared[:first]]
-    _not_looks(elements, held + declared[first:], not_taken, why)  # (and what holds the table: its cells inherit it)
+    collapsed = declared[first].get("border-collapse", ("",))[0].strip().lower() == "collapse"
+    _not_looks(elements, held + declared[first:], not_taken, why, collapsed)  # (and what holds the table: inherited)
     _past(table, declared, not_taken)
     if reference.made_up:
         _unmatched(rules, matched, declared, not_taken, why)
@@ -1156,13 +1168,27 @@ _HANDLED = {*_TEXT_KEYS, "font-size", "width", *(f"margin-{s}" for s in SIDES), 
 _WRITTEN = {("border-collapse", "collapse"), ("mso-line-height-rule", "exactly")}  # (as Taskloom writes its look)
 _OUTLOOK = ("-", "box-shadow", "text-shadow", "opacity", "transform", "transition", "animation", "filter", "outline",
             "cursor")  # ("-": another engine's, -webkit-…)
+_ROW_BORDER = ("border", "border-width", "border-style", "border-color")
+_ELSEWHERE = {  # {property: where a browser draws it, with an example}
+    "margin": "the space between cells is the table's, as table { border-spacing: 4px }",
+    "padding": "write it on the cells, as td { padding: 4px }",
+    "width": "write it on the table, as table { width: 100% }",
+    "border-collapse": "write it on the table, as table { border-collapse: collapse }",
+    "border-spacing": "write it on the table, as table { border-spacing: 4px }",
+    "vertical-align": "write it on the cells, as td { vertical-align: top }",
+    **dict.fromkeys(_ROW_BORDER, "write it on the cells, as td { border-bottom: 1px solid #000000 }")}
+_CELL_NOT_THERE = ("a cell", ("margin", "border-collapse", "border-spacing"))
+_NOT_THERE = {"td": _CELL_NOT_THERE, "th": _CELL_NOT_THERE, "table": ("a table", ("vertical-align",)),
+              "tr": ("a row", ("padding", "margin", "width", "border-collapse", "border-spacing", *_ROW_BORDER))}
 
 
-def _not_looks(elements: list, declared: list, not_taken: dict, why: str | None):
+def _not_looks(elements: list, declared: list, not_taken: dict, why: str | None, collapsed: bool = False):
     """What the table's elements say that is not a look a table here can have, and what holds it (`declared`: only
     what no setting reads), listed: a picture, what classic Outlook does not show, a cell's width or a
     <col>'s look (a column's), a fill, padding or border inside a cell, a text-decoration's line, style (but solid) or
-    colour past the line taken, the rest (mso-…; the space between cells too, until _cell_space reads it)."""
+    colour past the line taken, what a browser draws nothing with where it is said (_ignored_there; `collapsed`: the
+    table's borders), the rest (mso-…; the space between cells too, until _cell_space reads it)."""
+    there = _ignored_there(elements, declared, collapsed)
     for e, found in zip(elements, declared):
         for prop, (value, source) in found.items():
             url = re.search(r"url\(\s*['\"]?([^'\")]*)", value)
@@ -1172,6 +1198,8 @@ def _not_looks(elements: list, declared: list, not_taken: dict, why: str | None)
                     w in (*_WORDS[prop], "double", "dotted", "dashed", "wavy") or _colour(w) is not None
                     for w in _PARTS_OF.findall(value.lower())[1:]):  # (a line here is solid: no other style)
                 not_taken[_what(source)] = NOT_A_LOOK
+            elif source in there:
+                not_taken[_what(source)] = there[source]
             elif prop in _HANDLED or (prop, value.lower()) in _WRITTEN:
                 continue
             elif url and re.match(r"[a-zA-Z][\w+.-]*://|//", url.group(1)):
@@ -1183,6 +1211,33 @@ def _not_looks(elements: list, declared: list, not_taken: dict, why: str | None)
                 not_taken[_what(source)] = OUTLOOK
             else:
                 not_taken[_what(source)] = _cannot_read(source) or NOT_A_LOOK
+
+
+def _ignored_there(elements: list, declared: list, collapsed: bool) -> dict:
+    """{source: why} of what styles only cells, rows or tables where it draws nothing (_not_there): what also styles
+    an element where it draws is not here."""
+    found, drawn = {}, set()
+    for e, look in zip(elements, declared):
+        for prop, (_, source) in look.items():
+            why = _not_there(e.tag, prop, collapsed)
+            if why:
+                found[source] = why
+            else:
+                drawn.add(source)
+    return {source: why for source, why in found.items() if source not in drawn}
+
+
+def _not_there(tag: str, prop: str, collapsed: bool) -> str | None:
+    """Why a property is not taken from a cell, a row or a table, where a browser draws nothing with it whatever its
+    value (a cell's margin, a row's padding, a table's vertical-align…; a row's border unless the table's borders
+    collapse: then it draws, but is not taken), with where to write it; None for any other."""
+    name, props = _NOT_THERE.get(tag, ("", ()))
+    base = _SIDE.sub("", prop)
+    if base not in props:
+        return None
+    if collapsed and base in _ROW_BORDER:
+        return f"a row's border is not taken: {_ELSEWHERE[base]}"
+    return f"a browser ignores it on {name}: {_ELSEWHERE[base]}"
 
 
 def _unmatched(rules: list, matched: dict, declared: list, not_taken: dict, why: str | None):
@@ -1307,8 +1362,9 @@ def _line(cell: Element, at: dict) -> list[int]:
 
 def _cell_look(line: list[int], table: int, cell: int, declared: list) -> dict:
     """A cell's look as settings, {setting: (value, source)}: its text's (the deepest element of the line saying
-    it), its fill (the deepest from the table to the cell; "none" when all that say one say none), its padding and
-    borders (the cell's own); a value a table here cannot have as a _No, why; a value as if not set as None."""
+    it; its vertical alignment, below the table: a browser ignores the table's), its fill (the deepest from the table
+    to the cell; "none" when all that say one say none), its padding and borders (the cell's own); a value a table
+    here cannot have as a _No, why; a value as if not set as None."""
     t, k = line.index(table), line.index(cell)
     found, size, sizes = {}, 16.0, []
     for i in line:
@@ -1319,7 +1375,7 @@ def _cell_look(line: list[int], table: int, cell: int, declared: list) -> dict:
             found["size"] = (_No(NOT_A_LOOK) if px is None else _half_up(px), source)
         sizes.append(size)
     for prop, key in _TEXT_KEYS.items():
-        saying = [j for j in (range(t, k + 1) if key == "valign" else range(len(line))) if prop in declared[line[j]]
+        saying = [j for j in (range(t + 1, k + 1) if key == "valign" else range(len(line))) if prop in declared[line[j]]
                   and (key != "color" or declared[line[j]][prop][0].strip().lower() not in _INHERITED)]
         if saying:
             value, source = declared[line[saying[-1]]][prop]
@@ -1445,9 +1501,16 @@ def _joined(settings: dict) -> dict:
     return {scope: {k: _as_setting(v) for k, v in found.items() if v is not None} for scope, found in settings.items()}
 
 
+PLACED = "a table here is on the left or in the centre"
+MARGIN = "a table here has no margin: it is on the left, or centred as margin: 0 auto"
+ALIGN = 'a browser ignores it: write left or center, as align="center"'
+AROUND = "a border around the table alone is not taken: its cells' borders are"
+PADDED = "padding around the table alone is not taken: write it on the cells, as td { padding: 4px }"
+
+
 def _table_settings(table: Element, own: dict, not_taken: dict) -> dict:
-    """The table's own settings: its width (the email's, or as wide as its text) and where it is (centred). Its own
-    border is listed: a table here has its cells' borders."""
+    """The table's own settings: its width (the email's, or as wide as its text) and where it is (centred, or on the
+    left by its align). What else is around it is listed (_around)."""
     found = {}
     if "width" in own:
         value, source = own["width"]
@@ -1461,19 +1524,28 @@ def _table_settings(table: Element, own: dict, not_taken: dict) -> dict:
         found["position"] = "center"
     elif margins[0] == "left":
         found["position"] = "left"
-    elif margins[0] == "right":
-        not_taken[_what(own["margin-left"][1])] = "a table here is on the left or in the centre"
-    for side in ("left", "right"):
-        unread = _cannot_read(own.get(f"margin-{side}", ("", None))[1])
-        if unread:
-            not_taken[_what(own[f"margin-{side}"][1])] = unread
     for side in SIDES:
-        style = own.get(f"border-{side}-style")
-        if style and style[0].lower() not in ("none", "hidden"):
-            not_taken[_what(style[1])] = "a border around the table alone is not taken: its cells' borders are"
+        _around(own, side, "position" in found and side in ("left", "right"), not_taken)
     if table.attrs.get("border", "0").strip() not in ("", "0"):
         not_taken[f"border={table.attrs['border']} on table"] = NOT_A_LOOK
     return found
+
+
+def _around(own: dict, side: str, placed: bool, not_taken: dict):
+    """Lists what the table's own look says on `side` that is not taken: its margin or align (but 0, auto past the
+    left, or one that `placed` it), its padding (but 0) and its border (where one is drawn: a table here has its
+    cells' borders)."""
+    value, source = own.get(f"margin-{side}", ("0", None))
+    margin = value.strip().lower()
+    if source and not placed and _px(margin, 16) != 0 and (margin != "auto" or side == "left"):
+        not_taken[_what(source)] = PLACED if margin == "right" else ALIGN if source[0] == "align" else (
+            _cannot_read(source) or MARGIN)
+    value, source = own.get(f"padding-{side}", ("0", None))
+    if source and _px(value, 16) != 0:
+        not_taken[_what(source)] = PADDED
+    if own.get(f"border-{side}-style", ("none",))[0].lower() not in ("none", "hidden"):
+        not_taken.update({_what(own[f"border-{side}-{part}"][1]): AROUND for part in ("style", "width", "color")
+                          if f"border-{side}-{part}" in own})
 
 
 BROWSERS_SPACE = 2  # px between a table's cells when its page says nothing of them
