@@ -11,11 +11,15 @@ rgb(+31, 78, 121), font-weight: 6e2, border-spacing: revert-layer): taken when t
 with why, as ignored only when a browser ignores it, and then never taken; the same for one value of each of those
 properties on the table's caption, columns, header, body or footer, and for a look said on a div around the table or on
 the page's body, with a doctype or none; a fill on a div, the body or a layout table's cell around the table, taken
-where the table's cells show it, else listed with why; border-spacing: revert-layer after 4px. What a browser draws was
-read in Chromium 140 (Qt WebEngine): border-spacing inherit and initial give 0px, and of 4px then 4px 6px 8px (in one
-rule or two) the 4px stays; border-spacing calc(2px + 2px) gives 4px and 1vw 10px in a window 1000 px wide, -4px the 2px
-of a table that says nothing; of each of LATER's earlier values then a later one, in one rule or two, the earlier stays
-when the later is ignored, and the later is drawn otherwise.
+where the table's cells show it, else listed with why; border-spacing: revert-layer after 4px; a rule for col or
+colgroup (in a <style> block, a linked .css or a .css alone), taken or listed as the same look on each <col> is; a
+padding, width, margin, height or border around the table, listed with why; a column's fill or width where cells span
+columns or rows; border-spacing: inherit in a div, the body or a layout table's cell saying a space or none. What a
+browser draws was read in Chromium 140 (Qt WebEngine): border-spacing inherit and initial give 0px in a page that says
+no space around the table, and of 4px then 4px 6px 8px (in one rule or two) the 4px stays; border-spacing
+calc(2px + 2px) gives 4px and 1vw 10px in a window 1000 px wide, -4px the 2px of a table that says nothing; of each of
+LATER's earlier values then a later one, in one rule or two, the earlier stays when the later is ignored, and the later
+is drawn otherwise.
 
 Driven through the real editor window as the user does (tests/test_table_stylizer_import.py's Importing: Properties'
 import button clicked, the file picker patched to give a made-up reference). What the import says is read in
@@ -998,3 +1002,245 @@ def test_a_fill_around_the_table_is_taken_where_its_cells_show_it_or_listed_with
                                  f"\n{without}"
         between = own == "every_cell" and not collapsed
         assert len(lines) == 1 if own in IN_CELLS or between else len(lines) <= 1, lines or said_now
+
+
+def import_shown(win, monkeypatch, path) -> tuple[str, str]:
+    """Once the import of the file at `path` took its look: the Taken line Properties shows, and all it says (a line it
+    showed for an earlier import too)."""
+    import_ended(win, monkeypatch, path)
+    return taken_shown(win), said(win)
+
+
+def taken_items(shown: str) -> set[tuple[str, str]]:
+    """Each setting a Taken line says, with its part of the table: ("whole table", "fill #f2f2f2")."""
+    parts = shown.removeprefix("Taken: ").rstrip(".").split(" · ")
+    return {(scope, item) for scope, _, rest in (part.partition(": ") for part in parts) for item in rest.split(", ")}
+
+
+# --- case 1: a look said on the columns by a rule, in a <style> block or a .css file, or on each <col> ---------------
+
+# Read in Chromium 140 (Qt WebEngine), the same with a doctype and with none: a rule for col or colgroup saying one of
+# PART_LOOKS draws the very table (each cell's box, fill and text) the same look said in a style attribute on each <col>
+# (or on the <colgroup>) draws: a fill behind the column's cells, a width of each column, nothing of a colour.
+COL_RULES = [(how, where, prop) for how in ("style", "link", "css") for where in ("col", "colgroup")
+             for prop in PART_LOOKS if how != "link" or prop in COLUMN_DRAWS]  # (linked: the looks a column draws)
+
+
+def column_look(prop: str) -> tuple[str, str]:
+    """The rule of a look the import takes on the cells beside PART_LOOKS[prop], and the declarations that say
+    PART_LOOKS[prop] (after what ALONE[CELLS][prop] says before it, so that it draws)."""
+    other = "font-style: italic" if prop == "text-align" else "text-align: right"
+    before = ALONE[CELLS][prop][0]
+    return f"{CELLS} {{ {other} }}", (f"{before}; " if before else "") + f"{prop}: {PART_LOOKS[prop]}"
+
+
+def said_by_rule(win, monkeypatch, tmp_path, how: str, css: str, name: str) -> tuple[str, str]:
+    """What import_shown says of the stylesheet `css` styling PARTS_TABLE: in its page's <style> block (how: style),
+    in name.css its page links beside it (link), or in name.css picked alone (css)."""
+    if how == "css":
+        return import_shown(win, monkeypatch, reference(tmp_path, f"{name}.css", css))
+    if how == "link":
+        reference(tmp_path, f"{name}.css", css)
+    html = page(css, PARTS_TABLE) if how == "style" else page("", PARTS_TABLE, head=f'<link rel="stylesheet" '
+                                                                                   f'href="{name}.css">')
+    return import_shown(win, monkeypatch, reference(tmp_path, f"{name}.html", html))
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.invariant("TS-22")
+@pytest.mark.parametrize("how, where, prop", COL_RULES, ids=["-".join(case) for case in COL_RULES])
+def test_a_rule_for_the_columns_is_taken_or_listed_as_the_same_look_said_on_each_col(env, win, monkeypatch, tmp_path,
+                                                                                    how, where, prop):
+    """Case 1: a rule for col or colgroup says one look (background: #f2f2f2, width: 120px, color: #1f4e79…) in a
+    page's <style> block, in a .css file the page links beside it, or in a .css file picked alone. It is taken or listed
+    exactly as the same look said in a style attribute on each <col> (or on the <colgroup>) of the same table is, never
+    dropped: Taken is word for word the same (for a .css picked alone, whose table is made up, what Taken says over the
+    same file not saying it is what it says over the page not saying it), and so are the whys of the lines of Not taken
+    naming it."""
+    tab = open_flow(win, tmp_path)
+    cells_look, declarations = column_look(prop)
+    tag = "<col>" if where == "col" else "<colgroup>"
+
+    by_rule, said_rule = said_by_rule(win, monkeypatch, tmp_path, how, f"{cells_look} {where} {{ {declarations} }}",
+                                      "look")
+    inline_table = PARTS_TABLE.replace(tag, f'{tag[:-1]} style="{declarations}">')
+    on_each, said_inline = import_shown(win, monkeypatch, reference(tmp_path, "inline.html", page(cells_look,
+                                                                                                    inline_table)))
+    if how == "css":
+        plain = said_by_rule(win, monkeypatch, tmp_path, how, cells_look, "plain")[0]
+        by_rule = taken_items(by_rule) - taken_items(plain)
+        plain = import_shown(win, monkeypatch, reference(tmp_path, "plain.html", page(cells_look, PARTS_TABLE)))[0]
+        on_each = taken_items(on_each) - taken_items(plain)
+    assert win.save(tab), "the flow was not saved"
+
+    whys = [sorted(why for _, why in naming(text, f"{prop} {PART_LOOKS[prop]}")) for text in (said_rule, said_inline)]
+    assert by_rule == on_each, f"Taken by a rule, then on each {where}:\n{by_rule}\n{on_each}"
+    assert whys[0] == whys[1], f"by a rule, then on each {where}:\n{whys[0]}\n{whys[1]}"
+
+
+# --- case 2: a box said around the table: on a div it is in, on the page's body or on a layout table's cell ----------
+
+# Read in Chromium 140 (Qt WebEngine), the same with a doctype and with none: padding: 10px, width: 600px,
+# margin: 10px, height: 200px or border: 1px solid #000000 on a div the table is in, on the page's body or on the cell
+# of a layout table it is in leaves the table's cells as they are (their size, fill and lines) and is drawn around the
+# table (that div, body or cell is bigger or has a line, or the table is further in); a margin on a layout table's cell
+# is drawn with nothing, as a browser ignores a cell's margin.
+BOX = {"padding": "10px", "width": "600px", "margin": "10px", "height": "200px", "border": "1px solid #000000"}
+BOX_CASES = [(where, doctype, prop) for where in BEHIND for doctype in (True, False) for prop in BOX]
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.invariant("TS-22")
+@pytest.mark.parametrize("where, doctype, prop", BOX_CASES,
+                         ids=["-".join((where, "doctype" if doctype else "no_doctype", prop))
+                              for where, doctype, prop in BOX_CASES])
+def test_a_box_said_around_the_table_is_listed_with_why_never_dropped(env, win, monkeypatch, tmp_path, where, doctype,
+                                                                      prop):
+    """Case 2: a div the table is in, the page's body or a layout table's cell it is in says padding: 10px,
+    width: 600px, margin: 10px, height: 200px or border: 1px solid #000000, in a page with a doctype or none. A browser
+    draws it around the table, never on its cells: exactly one line of Not taken names it, saying why in words, never
+    that Taskloom cannot read it or that a browser ignores it. A layout table cell's margin, which a browser ignores,
+    has exactly one line saying so. Taken is word for word that of the same reference not saying it."""
+    tab = open_flow(win, tmp_path)
+    look = f"{prop}: {BOX[prop]}"
+
+    taken, shown = import_shown(win, monkeypatch, behind(tmp_path, "box.html", where, doctype, "no_cell", False, look))
+    without = import_shown(win, monkeypatch, behind(tmp_path, "without.html", where, doctype, "no_cell", False))[0]
+    assert win.save(tab), "the flow was not saved"
+
+    lines = naming(shown, f"{prop} {BOX[prop]}")
+    ignored = (where, prop) == ("layout_td", "margin")
+    assert len(lines) == 1 and len(lines[0][1].split()) >= 2 and not CANNOT_READ.search(lines[0][1]), lines or shown
+    assert bool(IGNORED.search(lines[0][1])) == ignored, lines
+    assert taken == without, f"with {look}, then without it:\n{taken}\n{without}"
+
+
+# --- case 3: a column's fill or width where cells span columns or rows ------------------------------------------------
+
+# Three columns (team, day, runs). Each design: its <colgroup>s, with {f} on each column said, a fill of its cells
+# that hides the columns' fill in the header or in the body, its header's rows and its body's, with {f} on each cell
+# the columns' fill shows in. Read in Chromium 140 (Qt WebEngine), the same with a doctype and with none: a cell that
+# spans columns has the fill of the column it starts in, all across; a cell in a row beside one that spans rows is under
+# the column it is drawn in, not the one its place in its row says; <col span="2"> and <colgroup span="2"> fill two
+# columns. The fill on the columns and the same fill on those cells draw the same table. A width of 120 px on the same
+# columns draws each of them 120 px wide (a cell spanning two the width of both).
+SPAN_HEAD = "<tr><th>Team</th><th>Day</th><th>Runs</th></tr>"
+SPAN_BODY = "".join(f"<tr><td>{team}</td><td>{day}</td><td{{f}}>{runs}</td></tr>"
+                    for team, day, runs in (("Ingest", "Mon", 12), ("Billing", "Tue", 7), ("Search", "Wed", 3)))
+PLAIN_BODY = SPAN_BODY.replace("{f}", "")
+HIDE_IN_BODY, HIDE_IN_HEADER = "td { background-color: #ffffff }", "th { background-color: #1f4e79 }"
+SPANS = {
+    "header_colspan": ("<colgroup><col{f}><col><col{f}></colgroup>", HIDE_IN_BODY,
+                       '<tr><th colspan="2"{f}>Team and day</th><th{f}>Runs</th></tr>', PLAIN_BODY),
+    "header_rowspan": ("<colgroup><col><col{f}><col{f}></colgroup>", HIDE_IN_BODY,
+                       '<tr><th rowspan="2">Team</th><th colspan="2"{f}>This week</th></tr>'
+                       "<tr><th{f}>Day</th><th{f}>Runs</th></tr>", PLAIN_BODY),
+    "total_colspan": ("<colgroup><col><col><col{f}></colgroup>", HIDE_IN_HEADER, SPAN_HEAD,
+                      SPAN_BODY + '<tr><td colspan="2">Total</td><td{f}>22</td></tr>'),
+    "body_rowspan": ("<colgroup><col><col><col{f}></colgroup>", HIDE_IN_HEADER, SPAN_HEAD,
+                     '<tr><td rowspan="2">Ingest</td><td>Mon</td><td{f}>12</td></tr>'
+                     '<tr><td>Tue</td><td{f}>7</td></tr><tr><td rowspan="2">Billing</td><td>Wed</td><td{f}>3</td></tr>'
+                     '<tr><td>Thu</td><td{f}>5</td></tr>'),
+    "col_span": ('<colgroup><col span="2"{f}><col{f}></colgroup>', HIDE_IN_HEADER, SPAN_HEAD,
+                 SPAN_BODY.replace("<td>", "<td{f}>") + '<tr><td colspan="2"{f}>Total</td><td{f}>22</td></tr>'),
+    "colgroup_span": ('<colgroup span="2"{f}></colgroup><colgroup{f}></colgroup>', HIDE_IN_HEADER, SPAN_HEAD,
+                      SPAN_BODY.replace("<td>", "<td{f}>") + '<tr><td colspan="2"{f}>Total</td><td{f}>22</td></tr>'),
+}
+SPAN_CASES = [(design, doctype) for design in SPANS for doctype in (True, False)]
+SPAN_IDS = ["-".join((design, "doctype" if doctype else "no_doctype")) for design, doctype in SPAN_CASES]
+
+
+def spanned(tmp_path, name: str, design: str, doctype: bool, look: str, on_columns: bool):
+    """A reference, with a doctype or none, of the table SPANS[design], with the style attribute `look` on each of its
+    columns said (on_columns), else on each cell their fill shows in."""
+    columns, hide, head, body = SPANS[design]
+    on_them, on_cells = (look, "") if on_columns else ("", look)
+    table = (f"<table>{columns.replace('{f}', on_them)}<thead>{head.replace('{f}', on_cells)}</thead>"
+             f"<tbody>{body.replace('{f}', on_cells)}</tbody></table>")
+    html = page(f"{CELLS} {{ text-align: right }} {hide}", table)
+    return reference(tmp_path, name, html if doctype else html.replace("<!DOCTYPE html>\n", "", 1))
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.invariant("TS-22")
+@pytest.mark.parametrize("design, doctype", SPAN_CASES, ids=SPAN_IDS)
+def test_a_columns_fill_goes_to_the_cells_a_browser_draws_it_in_where_cells_span(env, win, monkeypatch, tmp_path,
+                                                                                 design, doctype):
+    """Case 3: a reference's table of three columns has one or two of them filled (background-color: #f2f2f2 on their
+    <col>, <col span="2"> or <colgroup span="2">), and cells that span columns (a header over two, a total over two) or
+    rows (a header over two, a team over two days), in a page with a doctype or none. Taken is word for word that of
+    the same table whose cells say the fill a browser shows in each instead (a cell spanning columns: that of the column
+    it starts in; a cell beside one spanning rows: that of the column it is drawn in), and the lines of Not taken naming
+    the fill say the same whys."""
+    tab = open_flow(win, tmp_path)
+    fill = ' style="background-color: #f2f2f2"'
+
+    by_columns, said_columns = import_shown(win, monkeypatch, spanned(tmp_path, "columns.html", design, doctype, fill,
+                                                                      True))
+    by_cells, said_cells = import_shown(win, monkeypatch, spanned(tmp_path, "cells.html", design, doctype, fill, False))
+    assert win.save(tab), "the flow was not saved"
+
+    whys = [sorted({why for _, why in naming(text, "background-color #f2f2f2")}) for text in (said_columns, said_cells)]
+    assert by_columns == by_cells, f"the fill on the columns, then on the cells it shows in:\n{by_columns}\n{by_cells}"
+    assert whys[0] == whys[1], f"the fill on the columns, then on the cells it shows in:\n{whys[0]}\n{whys[1]}"
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.invariant("TS-22")
+@pytest.mark.parametrize("design, doctype", SPAN_CASES, ids=SPAN_IDS)
+def test_a_columns_width_where_cells_span_is_listed_once_as_the_columns(env, win, monkeypatch, tmp_path, design,
+                                                                        doctype):
+    """Case 3: the same tables with width: 120px on the columns filled above instead, which a browser draws 120 px wide
+    whatever cells span them. Exactly one line of Not taken names it, saying it is a column's, never that a browser
+    ignores it; Taken is word for word that of the same table with no width."""
+    tab = open_flow(win, tmp_path)
+
+    taken, shown = import_shown(win, monkeypatch, spanned(tmp_path, "wide.html", design, doctype,
+                                                          ' style="width: 120px"', True))
+    without = import_shown(win, monkeypatch, spanned(tmp_path, "without.html", design, doctype, "", True))[0]
+    assert win.save(tab), "the flow was not saved"
+
+    lines = naming(shown, "width 120px")
+    assert len(lines) == 1 and re.search(r"(?i)\bcolumn", lines[0][1]) and not IGNORED.search(lines[0][1]), \
+        lines or shown
+    assert taken == without, f"with the width, then without it:\n{taken}\n{without}"
+
+
+# --- case 4: border-spacing: inherit on the table, with a space said around it or none -------------------------------
+
+# Read in Chromium 140 (Qt WebEngine), the same with a doctype and with none: a table saying border-spacing: inherit
+# has the space between cells of what it is in: border-spacing: 6px on a div it is in, on the page's body or on a
+# layout table's cell gives 6 px; with none said, 0 px in a div or the body, and in a layout table's cell the 2 px of
+# that layout table (0 px when it says cellspacing="0").
+HOLDS = {**BEHIND,
+         "layout_td_no_space": ("td.frame", '<table cellspacing="0"><tr><td class="frame">{}</td></tr></table>')}
+INHERITED = {"div": 0, "body": 0, "layout_td": 2, "layout_td_no_space": 0}  # (with nothing said around)
+INHERIT_CASES = [(where, doctype, around) for where in HOLDS for doctype in (True, False) for around in ("6px", "")]
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.invariant("TS-22")
+@pytest.mark.parametrize("where, doctype, around", INHERIT_CASES,
+                         ids=["-".join((where, "doctype" if doctype else "no_doctype", f"around_{around or 'none'}"))
+                              for where, doctype, around in INHERIT_CASES])
+def test_a_space_between_cells_of_inherit_is_that_of_what_holds_the_table(env, win, monkeypatch, tmp_path, where,
+                                                                          doctype, around):
+    """Case 4: a reference's table says border-spacing: inherit and is in a div, in a layout table's cell (of 2 px
+    between cells, or of cellspacing="0"), and the div, the page's body or that cell says border-spacing: 6px or
+    nothing, in a page with a doctype or none. Over a Table look in Settings of 4 px between cells, the table written
+    has the space a browser draws (6 px; else 0 px, or the layout table's 2 px), Taken says so, no line of Not taken
+    names the 6px, and none naming a border-spacing says a browser ignores it."""
+    write_look(win.home.root, {"table": {"cell_space": 4}})
+    tab = open_flow(win, tmp_path)
+    selector, holder = HOLDS[where]
+    css = f"{CELLS} {{ text-align: right }} " + (f"{selector} {{ border-spacing: {around} }}" if around else "")
+    html = page(css, holder.format(table_with('style="border-spacing: inherit"')))
+    px = 6 if around else INHERITED[where]
+
+    taken, shown = import_shown(win, monkeypatch, reference(tmp_path, "inherit.html", html if doctype else
+                                                            html.replace("<!DOCTYPE html>\n", "", 1)))
+    in_the_html(env, win, tab, px)
+
+    assert re.search(rf"(?i)\bspace between cells {px} px", taken_line(taken)), taken
+    assert not (around and naming(shown, f"border-spacing {around}")), naming(shown, "border-spacing")
+    assert not [why for _, why in naming(shown, "border-spacing") if IGNORED.search(why)], shown
