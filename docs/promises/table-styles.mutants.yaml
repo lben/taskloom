@@ -47,14 +47,13 @@ kinds:
       same page; Taskloom's own readings of a written table are blind to case (mail.py's plain-text part, (?i)) or find
       only the header row's </tr>, written before any body or totals row (editor/stylizer.py header_page).
     mutants:
-      - taskloom.report.x_html_table__mutmut_209
-      - taskloom.report.x_html_table__mutmut_232
+      - taskloom.report.x_html_table__mutmut_207
   - kind: html_table's align attribute given the column's default instead of the look's alignment
     why: >-
       The attribute differs only where the look sets an alignment, and there the cell's style attribute holds the look's
       text-align, which email_document keeps over TABLE_CSS's (td[align=right] included): each cell of the email has the
       look's text-align either way (as a Table Stylizer's cells, which have no align attribute at all).
     mutants:
-      - taskloom.report.x_html_table__mutmut_120
-      - taskloom.report.x_html_table__mutmut_124
-      - taskloom.report.x_html_table__mutmut_125
+      - taskloom.report.x_html_table__mutmut_118
+      - taskloom.report.x_html_table__mutmut_122
+      - taskloom.report.x_html_table__mutmut_123
