@@ -31,6 +31,7 @@ scope:
         - tests/test_lines.py
         - tests/test_new_blocks.py -k elsewhere
         - tests/test_panels_in_context.py -k elsewhere
+        - tests/test_panels_in_context_mutants_history.py
     - mutate:
         - taskloom/flow.py blocks_about
         - taskloom/editor/log_lines.py about
@@ -83,6 +84,7 @@ scope:
         - tests/test_log_in_context_rest.py
         - tests/test_lines.py
         - tests/test_load_state.py
+        - tests/test_panels_in_context_mutants_history.py -k first_run_goes_elsewhere
     - mutate:
         - taskloom/flow.py new_id
         - taskloom/flow.py _own_id
@@ -102,6 +104,8 @@ scope:
         - tests/test_panels_in_context.py
         - tests/test_rerun_old_and_kept.py
         - tests/test_paths_editor_editing.py
+        - tests/test_panels_in_context_mutants_engine.py
+        - tests/test_panels_in_context_mutants_history.py -k undo_brings_back
     - mutate:
         - taskloom/engine.py RunFolder.__init__
         - taskloom/engine.py RunFolder.__truediv__
@@ -113,6 +117,8 @@ scope:
         - tests/test_new_blocks.py
         - tests/test_rerun_carries_on.py
         - tests/test_carry_on.py
+        - tests/test_panels_in_context_mutants_engine.py
+        - tests/test_carry_over_renamed.py
     - mutate:
         - taskloom/history.py History.last_run
         - taskloom/history.py History.block_ids
@@ -133,6 +139,8 @@ scope:
         - tests/test_retention_per_start.py
         - tests/test_scheduler_manual_runs.py
         - tests/test_triggers.py
+        - tests/test_scheduler_mutants_state.py -k turn_off_question
+        - tests/test_scheduler_turn_off_and_restart.py -k restarted_that_then_crashes
     - mutate:
         - taskloom/editor/panels.py _took
         - taskloom/editor/panels.py HistoryPanel._set_columns
@@ -377,6 +385,55 @@ not_tested:
     The Manual Start added to a flow without one, to which this change added one word (its new id):
     test_the_manual_start_taskloom_adds_for_you_is_new.
 kinds:
+  # History, engine, flow
+  - kind: The plain folder when no block was renamed
+    why: >-
+      When each block of the flow has the name it had in the run, a RunFolder maps every name to itself (its then
+      gives each block its own name, now gives back a name it does not have): its / and now give what the run's
+      folder and str give, and every reader (_saved, outcomes, _carry_over, _sources_now, unfinished_items, the
+      editor's kept results) takes either.
+    mutants:
+      - taskloom.engine.x_run_folder__mutmut_15
+  - kind: A name of a block the flow has now
+    why: >-
+      Every caller of / gives the name of a block of the flow now (the blocks before the one that runs, its edges'
+      sources, the block or Loop it runs from, the blocks and Loops the editor shows), and a RunFolder's then has
+      each of them as a key: the default is never used.
+    mutants:
+      - taskloom.engine.xǁRunFolderǁ__truediv____mutmut_3
+      - taskloom.engine.xǁRunFolderǁ__truediv____mutmut_4
+      - taskloom.engine.xǁRunFolderǁ__truediv____mutmut_5
+  - kind: An id one digit longer
+    why: >-
+      A new block's id of 13 hex digits is as new, and as unlike a name, as one of 12; only its length in the flow
+      file changes.
+    mutants:
+      - taskloom.flow.x_new_id__mutmut_1
+  - kind: A key of the runs going that nobody reads
+    why: >-
+      Of History.running, the scheduler service reads id, flow, flow_path, scheduled, schedule, counts_for, pid and
+      began, the editor id, flow_path, scheduled, started, pid and blocks; started_by is read by nobody.
+    mutants:
+      - taskloom.history.xǁHistoryǁrunning__mutmut_15
+  - kind: A run that names no blocks
+    why: >-
+      Every run the engine records names the blocks that take part in it (run_part: at least the block it starts
+      from); an empty column is only in a flow without blocks, which has no block to show.
+    mutants:
+      - taskloom.history.xǁHistoryǁrunning__mutmut_42
+  - kind: How many lines History.look reads
+    why: >-
+      Without the limit, History.look reads all the run's lines after the last one read at once; the Log gets the
+      same lines in the same order, as without RunSoFar.look's limit (below).
+    mutants:
+      - taskloom.history.xǁHistoryǁlook__mutmut_12
+  - kind: The very first line a run history keeps
+    why: >-
+      after=1 leaves out only the line at place 1, the first line a new run history ever keeps, and only where no
+      after is given: History.logs, which only a run notice reads (its last three errors, mail.run_summary). The Log
+      reads by look, which always gives it. No promise of this feature is about run notices.
+    mutants:
+      - taskloom.history.xǁHistoryǁ_logs__mutmut_1
   # Log, panels, history, engine
   - kind: SQL in another letter case
     why: >-
