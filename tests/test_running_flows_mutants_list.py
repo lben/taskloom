@@ -348,9 +348,12 @@ def on_the_second_screen(tmp_path_factory):
         home.set_scheduled(flow.resolve(), True)
     config = folder / "screens.json"
     config.write_text(json.dumps({"screens": [{**each, "logicalDpi": 96, "logicalBaseDpi": 96} for each in SCREENS]}))
-    env = {**os.environ, "QT_QPA_PLATFORM": f"offscreen:configfile={config}"}
+    # (Qt splits the platform's options at each colon, so the config file is named bare, from its own folder: a full
+    # path on Windows has one after its drive. Qt's own fatal message goes to stderr, not to a debugger, on Windows too.)
+    env = {**os.environ, "QT_QPA_PLATFORM": f"offscreen:configfile={config.name}", "QT_FORCE_STDERR_LOGGING": "1",
+           "PYTHONPATH": os.pathsep.join(filter(None, [str(ROOT), os.environ.get("PYTHONPATH")]))}
     program = [sys.executable, "-c", ON_THE_SECOND_SCREEN, str(home.root), "9 scheduled", json.dumps(ROOMS)]
-    done = subprocess.run(program, cwd=ROOT, env=env, capture_output=True, text=True, timeout=180)
+    done = subprocess.run(program, cwd=folder, env=env, capture_output=True, text=True, timeout=180)
     assert done.returncode == 0, done.stderr[-3000:]
     told = json.loads(done.stdout.strip().splitlines()[-1])
     assert told["message boxes"] == []
