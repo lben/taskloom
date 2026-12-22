@@ -22,7 +22,8 @@ from taskloom.editor.panels import CodeEdit  # noqa: E402
 from tests.test_log_runs_from_elsewhere import (SAID, SOON, TWO_LOOKS, comes, going, nightly_flow, open_gate,  # noqa: E402
                                                 query, run_ends, said, speaks_twice)
 from tests.test_long_output_log import box, label  # noqa: E402
-from tests.test_panels_in_context import click_empty_canvas, runs_listed, select_several  # noqa: E402
+from tests.test_panels_in_context import (click_empty_canvas, gives, nothing_in_the_preview, preview_data,  # noqa: E402
+                                         runs_listed, select_several)
 from tests.test_paths_editor_running import (MANUAL, NIGHTLY, eventually, printing, running_run,  # noqa: E402
                                              wait_without_the_editor, write_blocks)
 from tests.test_rerun_carries_on import OLD_BETWEEN, RUN_ONLY, full_run, load_orders_alone  # noqa: E402
@@ -710,3 +711,23 @@ def test_a_block_run_again_alone_from_a_terminal_marks_the_block_after_it_old_on
         meanwhile = set(tab.scene.old)
 
     assert (after_one, meanwhile) == ({"two"}, {"two"})
+
+
+
+@pytest.mark.invariant("CX-4")
+def test_a_scheduled_run_of_the_other_line_empties_the_preview_and_it_stays_empty_while_that_run_goes(
+        win, qtbot, tmp_path):
+    """You ran the manual line and select maker: Data preview shows what it gave. The scheduler runs the other line:
+    the preview shows nothing of the run before, two looks later too."""
+    flow = write_blocks(tmp_path / "lines.yaml", {"manual": MANUAL, "maker": gives("maker gave"), "nightly": NIGHTLY,
+                                                   "two": speaks_twice("two")},
+                        ["manual.start -> maker.after", "nightly.start -> two.after"])
+    tab = win.open_flow(flow)
+    run_now(win, qtbot, tab)
+    select(win, qtbot, tab, "maker")
+    assert preview_data(win) == "maker gave"
+    with going(win, flow, "--trigger", "nightly"):  # (the Log shows maker's lines only: two's state on the canvas)
+        assert eventually(qtbot, lambda: tab.scene.nodes["two"].status == "running", timeout=20_000)
+        qtbot.wait(TWO_LOOKS)
+
+        assert nothing_in_the_preview(win) == "", nothing_in_the_preview(win)
