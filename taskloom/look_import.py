@@ -747,7 +747,8 @@ def _font_size(size: str) -> tuple[str, str]:
 def _cascade(elements: list, rules: list, matched: dict, first: int, not_taken: dict) -> list[dict]:
     """Each element's declared look, {property: (value, source)}, each shorthand as its parts; source: (property,
     value, where) as written. From the lowest: its attributes and tag, its rules in the cascade's order, its style
-    attribute, the rules' !important, its style's !important. A rule only a hover or a focus shows is listed."""
+    attribute, the rules' !important, its style's !important. A rule only a hover or a focus shows is listed; so is a
+    border-spacing a browser passes over after another, which stands."""
     declared = []
     for i, e in enumerate(elements):
         label = e.tag + "".join(f".{c}" for c in e.attrs.get("class", "").split())
@@ -764,7 +765,10 @@ def _cascade(elements: list, rules: list, matched: dict, first: int, not_taken: 
             (important if strong else normal).append((prop, value, (prop, value, f"a {label}")))
         look = {}
         for prop, value, source in normal + important:
-            look.update({p: (v, source) for p, v in _longhands(prop, value)})
+            if prop == "border-spacing" and "border-spacing" in look and _spaces(value, 16.0) is None:
+                not_taken[_what(source)] = IGNORED_SPACE
+            else:
+                look.update({p: (v, source) for p, v in _longhands(prop, value)})
         declared.append(look)
     return declared
 
@@ -1082,13 +1086,21 @@ def _cell_looks(table: Element, elements: list, declared: list, not_taken: dict)
             for key, (value, source) in list(found.items()):
                 if isinstance(value, _No):
                     not_taken[_what(source)] = str(value)
-                if key == "line_height" and source[1].strip().lower() == "normal":  # (kept: listed beside a px)
+                if key == "line_height" and _normal(source):  # (kept: listed beside a px)
                     normal.append((scope, _what(source)))
                 elif value is None or isinstance(value, _No):
                     del found[key]
             cells[scope].append((count[scope], column, found))
         count[scope] += 1
     return cells, normal, colours
+
+
+def _normal(source: tuple) -> bool:
+    """Whether what gives a line height says it is normal: line-height: normal, or a font shorthand with no line
+    height or /normal (it sets the line height too)."""
+    prop, value, _ = source
+    said = (_FONT.match(value).group(3) or "normal") if prop == "font" else value
+    return said.strip().lower() == "normal"
 
 
 def _no_lines(table: Element, own: dict) -> dict:
@@ -1286,11 +1298,16 @@ def _table_settings(table: Element, own: dict, not_taken: dict) -> dict:
 BROWSERS_SPACE = 2  # px between a table's cells when its page says nothing of them
 MOST_SPACE = 20  # px (TS-21)
 IGNORED_SPACE = "a browser ignores it: write one or two lengths of 0 or more, as border-spacing: 4px 6px"
+_KEYWORD_SPACES = {"initial": 0.0, "inherit": 0.0, "unset": 0.0, "revert": float(BROWSERS_SPACE)}
 
 
 def _spaces(value: str, size: float) -> list[float] | None:
-    """A border-spacing's px: one length, across and down, or two, across then down, each 0 or more; None for any
-    other value, which browsers pass over as if none were said."""
+    """A border-spacing's px: one length, across and down, or two, across then down, each 0 or more; initial, inherit
+    and unset are the 0 px of a page that says nothing, revert a table's own 2 px. None for any other value, which
+    browsers pass over."""
+    keyword = _KEYWORD_SPACES.get(value.strip().lower())
+    if keyword is not None:
+        return [keyword]
     spaces = [_px(space, size) for space in value.split()]
     return spaces if len(spaces) in (1, 2) and all(px is not None and px >= 0 for px in spaces) else None
 
@@ -1308,7 +1325,7 @@ def _cell_space(made_up: bool, table: Element, line: list, settings: dict, not_t
     spacing, spacing_source = own.get("border-spacing", ("", None))
     borders, spaces = borders.lower(), _spaces(spacing, size)
     in_css = spaces is not None
-    if spacing_source and not in_css and spacing.strip().lower() not in ("inherit", "initial", "unset", "revert"):
+    if spacing_source and not in_css:
         not_taken[_what(spacing_source)] = IGNORED_SPACE  # (taken off below if the borders collapse: then none counts)
     for source, read in ((borders_source, borders == "separate"), (spacing_source, in_css or borders == "collapse")):
         if source and read:
