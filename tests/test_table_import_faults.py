@@ -10,10 +10,11 @@ on its table, rows or cells, one value said alone (ALONE), also written the othe
 rgb(+31, 78, 121), font-weight: 6e2, border-spacing: revert-layer): taken when the import reads it, else listed once
 with why, as ignored only when a browser ignores it, and then never taken; the same for one value of each of those
 properties on the table's caption, columns, header, body or footer, and for a look said on a div around the table or on
-the page's body, with a doctype or none; border-spacing: revert-layer after 4px. What a browser draws was read in
-Chromium 140 (Qt WebEngine): border-spacing inherit and initial give 0px, and of 4px then 4px 6px 8px (in one rule or
-two) the 4px stays; border-spacing calc(2px + 2px) gives 4px and 1vw 10px in a window 1000 px wide, -4px the 2px of a
-table that says nothing; of each of LATER's earlier values then a later one, in one rule or two, the earlier stays
+the page's body, with a doctype or none; a fill on a div, the body or a layout table's cell around the table, taken
+where the table's cells show it, else listed with why; border-spacing: revert-layer after 4px. What a browser draws was
+read in Chromium 140 (Qt WebEngine): border-spacing inherit and initial give 0px, and of 4px then 4px 6px 8px (in one
+rule or two) the 4px stays; border-spacing calc(2px + 2px) gives 4px and 1vw 10px in a window 1000 px wide, -4px the 2px
+of a table that says nothing; of each of LATER's earlier values then a later one, in one rule or two, the earlier stays
 when the later is ignored, and the later is drawn otherwise.
 
 Driven through the real editor window as the user does (tests/test_table_stylizer_import.py's Importing: Properties'
@@ -931,3 +932,69 @@ def test_a_look_said_around_the_table_is_taken_as_the_table_draws_it_or_listed_a
     else:
         assert len(lines) == 1 and IGNORED.search(whys[0]) and not CANNOT_READ.search(whys[0]), lines or said_now
         assert shown == without, f"with {prop}: {value}, then without it:\n{shown}\n{without}"
+
+
+# --- a fill around the table: on a div it is in, on the page's body, or on the cell of a layout table it is in -------
+
+# Read in Chromium 140 (Qt WebEngine), the same with a doctype and with none: background-color: #f2f2f2 (or background:
+# #f2f2f2) on a div the table is in, on the page's body or on the cell of a layout table the table is in shows in each
+# of the table's cells that has no fill of its own, in the 2 px between its cells (unless its borders collapse) and
+# around the table; a cell's own fill hides it in that cell, and the table's own fill hides it in the whole table.
+BEHIND = {"div": ("div", "<div>{}</div>"), "body": ("body", "<div>{}</div>"),
+          "layout_td": ("td.frame", '<table><tr><td class="frame">{}</td></tr></table>')}
+OWN_FILL = {"no_cell": "", "header": "th { background-color: #1f4e79 }",
+            "every_cell": f"{CELLS} {{ background-color: #ffffff }}", "table": "table { background-color: #ffffff }"}
+IN_CELLS = ("no_cell", "header")  # (the fill around shows in some cells)
+BEHIND_CASES = [(where, doctype, prop, own, collapsed) for where in BEHIND for doctype in (True, False)
+                for prop in ("background-color", "background") for own in OWN_FILL
+                for collapsed in ((False,) if own == "table" else (False, True))]
+
+
+def behind(tmp_path, name: str, where: str, doctype: bool, own: str, collapsed: bool, around: str = "",
+           cells: str = ""):
+    """A reference, with a doctype or none, whose table is in a div (or a layout table's cell), its cells right-aligned
+    and saying `cells`, then filled as OWN_FILL[own] says, its borders collapsed or not, and whose `where` says
+    `around` (a declaration; nothing when "")."""
+    selector, holder = BEHIND[where]
+    css = (f"{CELLS} {{ text-align: right; {cells} }} " + (f"{selector} {{ {around} }} " if around else "")
+           + OWN_FILL[own] + (" table { border-collapse: collapse }" if collapsed else ""))
+    html = page(css, holder.format(table_with()))
+    return reference(tmp_path, name, html if doctype else html.replace("<!DOCTYPE html>\n", "", 1))
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.invariant("TS-22")
+@pytest.mark.parametrize("where, doctype, prop, own, collapsed", BEHIND_CASES,
+                         ids=["-".join((where, "doctype" if doctype else "no_doctype", prop, f"own_fill_{own}",
+                                        "collapsed" if collapsed else "separate"))
+                              for where, doctype, prop, own, collapsed in BEHIND_CASES])
+def test_a_fill_around_the_table_is_taken_where_its_cells_show_it_or_listed_with_why(
+        env, win, monkeypatch, tmp_path, where, doctype, prop, own, collapsed):
+    """A reference's table is in a div (or a layout table's cell), and the div, the page's body or that cell says
+    background-color: #f2f2f2 (or background: #f2f2f2), in a page with a doctype or none; no cell of the table has a
+    fill of its own, or the header's cells have one, or every cell, or the table has one; its borders collapse or not.
+    Where cells show the fill, Taken is word for word that of the same reference whose cells say the fill they show
+    (and at most one line names it), or Taken is that of the reference with no fill around and exactly one line names
+    it, with why. Where it shows only between the cells, Taken is that with no fill around and exactly one line names
+    it. Where it shows only around the table, it is never taken. No line naming it says a browser ignores it."""
+    tab = open_flow(win, tmp_path)
+    fill = f"{prop}: #f2f2f2"
+
+    said_now = import_ended(win, monkeypatch, behind(tmp_path, "around.html", where, doctype, own, collapsed, fill))
+    shown = taken_shown(win)
+    import_ended(win, monkeypatch, behind(tmp_path, "without.html", where, doctype, own, collapsed))
+    without = drawn = taken_shown(win)
+    if own in IN_CELLS:
+        import_ended(win, monkeypatch, behind(tmp_path, "cells.html", where, doctype, own, collapsed, cells=fill))
+        drawn = taken_shown(win)
+    assert win.save(tab), "the flow was not saved"
+
+    lines = naming(said_now, f"{prop} #f2f2f2")
+    assert not any(IGNORED.search(why) for _, why in lines), lines
+    if own in IN_CELLS and shown == drawn:
+        assert len(lines) <= 1, lines
+    else:
+        assert shown == without, f"with {fill} around, then the cells saying it, then without it:\n{shown}\n{drawn}" \
+                                 f"\n{without}"
+        between = own == "every_cell" and not collapsed
+        assert len(lines) == 1 if own in IN_CELLS or between else len(lines) <= 1, lines or said_now
