@@ -1264,3 +1264,22 @@ def test_one_rule_of_inherit_for_a_layout_table_and_the_table_in_it_gives_the_0_
 
     assert re.search(r"(?i)\bspace between cells 0 px", taken_line(taken)), taken
     assert not naming(shown, "border-spacing inherit"), naming(shown, "border-spacing")
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.invariant("TS-22")
+def test_a_background_image_after_a_backgrounds_picture_is_the_one_picture_listed(env, win, monkeypatch, tmp_path):
+    """A reference's cells say background: url(a.png) #eeeeee, then background-image: url(b.png): a browser draws the
+    fill and the later picture, which replaces the earlier one. The import takes the fill, and Not taken lists one
+    picture, b.png, as a picture, and no line names the a.png it replaced."""
+    tab = open_flow(win, tmp_path)
+    css = f"{CELLS} {{ background: url(a.png) #eeeeee; background-image: url(b.png) }}"
+
+    taken, shown = import_shown(win, monkeypatch, reference(tmp_path, "picture.html", page(css, table_with())))
+    assert win.save(tab), "the flow was not saved"
+
+    assert re.search(r"(?i)\bfill #eeeeee\b", taken), taken
+    pictures = [(what, why) for what, why in not_taken(shown) if "url(" in what]
+    assert len(pictures) == 1 and "url(b.png)" in pictures[0][0], pictures
+    assert re.search(r"(?i)\bpicture\b", pictures[0][1]), pictures
+    assert not naming(shown, "url(a.png)"), naming(shown, "url(a.png)")
