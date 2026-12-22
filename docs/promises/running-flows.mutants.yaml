@@ -19,6 +19,7 @@ scope:
       tests:
         - tests/test_running_flows_bar.py
         - tests/test_running_flows_mutants_rows.py
+        - tests/test_running_flows_mutants_list.py
     - mutate:
         - taskloom/scheduler.py counts_from
         - taskloom/scheduler.py counted_from
@@ -134,3 +135,29 @@ kinds:
       edge whichever cell gave them: the row under the mouse is found and shaded the same.
     mutants:
       - taskloom.editor.running_flows.xǁ_Rowsǁplace__mutmut_6
+  # The list of flows
+  - kind: The list's border grey written in capitals
+    why: >-
+      QColor reads a colour's hex digits in either case: "#6B7078" is the same grey as "#6b7078", and "#9A9A9A" the
+      same as "#9a9a9a", so the list's border is drawn the same in the dark theme and the light.
+    mutants:
+      - taskloom.editor.running_flows.xǁFlowListǁpaintEvent__mutmut_8
+      - taskloom.editor.running_flows.xǁFlowListǁpaintEvent__mutmut_10
+  - kind: A margin of 1 pixel left of a row the arrow keys reach
+    why: >-
+      QScrollArea.ensureVisible(x, y, xmargin, ymargin) scrolls sideways to max(0, x - xmargin) when x - xmargin is
+      left of where the view starts. With x 0 and a margin of 1, that is max(0, -1) = 0, the list's left end: the
+      same place a margin of 0 scrolls it to (or leaves it at, if it is there), so a row reached is shown from its
+      left end either way.
+    mutants:
+      - taskloom.editor.running_flows.xǁFlowListǁkeyPressEvent__mutmut_29
+  - kind: The scroll area not resizing the rows in it
+    why: >-
+      Resizing them, a QScrollArea gives the rows its view's size, but never less than their smallest size; not
+      resizing them, it gives them their size hint when they are set in it. show_rows makes the view no wider and no
+      higher than the rows' size hint, and their smallest size is their size hint (a grid of one-line labels and
+      clocks, none of which can be made smaller), so the rows get their size hint, and are drawn the same, either way:
+      in a list that has room, one that scrolls, and one wider than the screen.
+    mutants:
+      - taskloom.editor.running_flows.xǁFlowListǁ__init____mutmut_12
+      - taskloom.editor.running_flows.xǁFlowListǁ__init____mutmut_14
