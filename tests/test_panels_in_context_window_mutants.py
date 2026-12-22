@@ -631,3 +631,29 @@ def test_the_run_you_selected_in_run_history_stays_selected_when_the_scheduler_r
     qtbot.wait(TWO_LOOKS)
 
     assert [table.item(i.row(), 0).text() for i in table.selectionModel().selectedRows()] == [str(first)]
+
+
+@pytest.mark.invariant("LG-6")
+def test_a_block_your_run_has_not_reached_shows_nothing_of_an_older_scheduled_run_that_reaches_it_first(
+        win, qtbot, tmp_path):
+    """The scheduler's run waits in two, before shared; you press Run now, and your run waits in hold, before shared.
+    two goes on and the scheduler's run runs shared: shared shows nothing of it, two looks later. hold goes on: shared
+    shows your run's result."""
+    flow = write_blocks(tmp_path / "ahead.yaml", {
+        "manual": MANUAL, "nightly": NIGHTLY, "hold": speaks_twice("hold"), "two": speaks_twice("two"),
+        "shared": printing("shared speaks")},
+        ["manual.start -> hold.after", "hold.done -> shared.after", "nightly.start -> two.after",
+         "two.done -> shared.after"])
+    tab = win.open_flow(flow)
+    with going(win, flow, "--trigger", "nightly", gates=("two", "hold")):
+        comes(win, qtbot, "two begins")
+        win.run_action.trigger()
+        comes(win, qtbot, "hold begins")
+        open_gate(flow, "two")
+        wait_without_the_editor(lambda: query(win, "SELECT 1 FROM blocks WHERE block = 'shared' AND status = 'success'"))
+        qtbot.wait(TWO_LOOKS)
+        theirs = tab.scene.nodes["shared"].status
+        open_gate(flow, "hold")
+        wait_runs(qtbot, tab, 1)
+
+    assert (theirs, tab.scene.nodes["shared"].status) == (None, "success")
