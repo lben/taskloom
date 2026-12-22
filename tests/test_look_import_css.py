@@ -25,6 +25,9 @@ COLUMN = "a column's {} is not guessed: set it on the column"
 ONE_CELL = "one row's or cell's {} is not guessed"
 NO_COLUMNS = "it applies to some columns only, and this page has no columns"
 PICTURE = "a picture is not a look a table here can have"
+# A value no browser reads (TS-22): it draws as if it were not there, and Not taken says how to write it.
+IGNORED_COLOUR = "a browser ignores it: write a colour, as color: #1f4e79"
+IGNORED_FILL = "a browser ignores it: write a colour, as background-color: #f2f2f2"
 PAD = {f"padding_{side}": 2 for side in ("top", "right", "bottom", "left")}  # what "padding: 2px" sets
 # Before a page's own HTML: its cells share their borders. A table that says nothing of the space between its cells has
 # the 2 px a browser draws, taken too (TS-22, tests/test_table_stylizer_import_spacing.py).
@@ -66,14 +69,14 @@ TEXT_COLOURS = [
     ("#a1b2c3f0", SEE_THROUGH),  # 94 % seen
     ("#abcd", SEE_THROUGH),
     ("#a1b2c300", SEE_THROUGH),
-    ("#abcde", NOT_A_LOOK),
+    ("#abcde", IGNORED_COLOUR),
     ("rgb(100%, 0%, 50%)", "#ff0080"),
     ("rgb(10 20 30 / 1)", "#0a141e"),
     ("rgb(300, -5, 127.5)", "#ff0080"),  # each channel kept from 0 to 255
     ("rgba(10, 20, 30, 50%)", SEE_THROUGH),
     ("rgba(10, 20, 30, 0.5)", SEE_THROUGH),
-    ("rgb(10, 20, 30, 40, 50)", NOT_A_LOOK),
-    ("rgb(10, 20)", NOT_A_LOOK),
+    ("rgb(10, 20, 30, 40, 50)", IGNORED_COLOUR),
+    ("rgb(10, 20)", IGNORED_COLOUR),
     ("hsl(120, 100%, 25%)", "#008000"),
     ("hsl(200deg 50% 40%)", "#337799"),
     ("hsla(30, 80%, 60%, 1)", "#eb9947"),
@@ -86,7 +89,7 @@ TEXT_COLOURS = [
     ("hsl(100, 60%, 75%)", "#b3e699"),  # red 0.7 x 255 = 178.5, rounded up
     ("hsla(300, 30%, 20%, 0.5)", SEE_THROUGH),
     ("transparent", SEE_THROUGH),
-    ("bogus", NOT_A_LOOK),
+    ("bogus", IGNORED_COLOUR),
 ]
 
 
@@ -101,21 +104,25 @@ def test_a_text_colour_is_taken_as_outlook_shows_it(tmp_path, value, expected):
         assert (body_of(settings), not_taken) == ({}, {f"color {value} on td": expected})
 
 
-# A cell's fill as written -> "table" (no fill of its own: the table's shows), why it is listed, or the fill taken.
-FILLS = [("initial", "table"), ("unset", "table"), ("revert", "table"), ("none", "table"), ("transparent", "table"),
-         ("rgba(1, 2, 3, 0)", "table"), ("#33669900", "table"),
-         ("rgba(51, 102, 153, 0.5)", SEE_THROUGH), ("#33669980", SEE_THROUGH), ("bogus", NOT_A_LOOK),
+# A cell's fill as written -> "table" (no fill of its own: the table's shows), IGNORED_FILL (the table's shows too, and
+# it is listed: none is no colour, only background takes it), why it is listed, or the fill taken.
+FILLS = [("initial", "table"), ("unset", "table"), ("revert", "table"), ("none", IGNORED_FILL),
+         ("transparent", "table"), ("rgba(1, 2, 3, 0)", "table"), ("#33669900", "table"),
+         ("rgba(51, 102, 153, 0.5)", SEE_THROUGH), ("#33669980", SEE_THROUGH), ("bogus", IGNORED_FILL),
          ("#336699", "#336699")]
 
 
 @pytest.mark.parametrize("value, expected", FILLS)
 def test_a_cell_s_fill_that_is_not_seen_shows_the_table_s(tmp_path, value, expected):
-    """A cell's background no one sees (none, transparent, a CSS-wide keyword, alpha 0) is no fill: the table's fill
-    shows through and nothing is listed; one partly seen is listed, as is what is not a colour."""
+    """A cell's background no one sees (transparent, a CSS-wide keyword, alpha 0) is no fill: the table's fill shows
+    through and nothing is listed; one a browser ignores (none, what is not a colour) is no fill either, and is listed
+    as ignored; one partly seen is listed."""
     settings, not_taken = imported(
         tmp_path, f"table {{ background-color: #fafafa }} td {{ padding: 2px; background-color: {value} }}")
-    if expected == "table":
-        assert (settings, not_taken) == ({"table": {"fill": "#fafafa"}, "body": PAD, "stripes": {"fill": "none"}}, {})
+    if expected in ("table", IGNORED_FILL):
+        listed = {f"background-color {value} on td": expected} if expected == IGNORED_FILL else {}
+        assert (settings, not_taken) == ({"table": {"fill": "#fafafa"}, "body": PAD, "stripes": {"fill": "none"}},
+                                         listed)
     elif expected.startswith("#"):
         assert (settings, not_taken) == ({"header": {"fill": "#fafafa"}, "body": {**PAD, "fill": expected},
                                           "stripes": {"fill": "none"}}, {})
@@ -167,7 +174,8 @@ TEXT = [
     ("letter-spacing: 1.25px", {"letter_spacing": 1.3}, {}),
     ("letter-spacing: 1pt", {"letter_spacing": 1.3}, {}),
     ("letter-spacing: 0.5rem", {"letter_spacing": 8}, {}),
-    ("letter-spacing: wide", {}, {"letter-spacing wide on td": NOT_A_LOOK}),
+    ("letter-spacing: wide", {}, {"letter-spacing wide on td": "a browser ignores it: write a length or normal, as "
+                                                                "letter-spacing: 1px"}),
     ("line-height: 3vw", {}, {"line-height 3vw on td": "Taskloom cannot read it: write a length of 0 or more, as "
                                                        "line-height: 20px"}),  # (a browser draws it)
     ("text-align: inherit", {}, {}),
@@ -176,7 +184,8 @@ TEXT = [
     ("text-align: revert", {}, {}),
     ("color: inherit", {}, {}),
     ("text-align: justify", {}, {"text-align justify on td": NOT_A_LOOK}),
-    ("text-align: 2", {}, {"text-align 2 on td": NOT_A_LOOK}),
+    ("text-align: 2", {}, {"text-align 2 on td": "a browser ignores it: write left, center or right, as "
+                                                "text-align: right"}),
     ("text-align: end", {"align": "right"}, {}),
     ("text-decoration: underline dotted", {"line": "underline"},
      {"text-decoration underline dotted on td": NOT_A_LOOK}),  # (a line here has no style)
@@ -211,7 +220,7 @@ def test_text_settings_are_taken_in_px_or_listed(tmp_path, declarations, taken, 
 
 # --- fonts ------------------------------------------------------------------------------------------------------------
 
-GENERIC = ("serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui", "inherit", "initial", "unset")
+GENERIC = ("serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui")
 FAMILIES = [
     ("Calibri, 'Trebuchet MS', Arial", "Trebuchet MS",
      {"font-family Calibri": "not on every PC; Trebuchet MS taken"}),
@@ -221,13 +230,17 @@ FAMILIES = [
     ('"Courier New"', "Courier New", {}),
     ("inherit", None, {}),
     *[(f"{generic}, Verdana", "Verdana", {}) for generic in GENERIC],
+    *[(f"{keyword}, Verdana", None, {f"font-family {keyword}, Verdana on td": "a browser ignores it: write font "
+                                     "names, as font-family: Arial, sans-serif"})
+      for keyword in ("inherit", "initial", "unset")],
 ]
 
 
 @pytest.mark.parametrize("families, font, listed", FAMILIES)
 def test_the_first_font_on_every_pc_is_taken(tmp_path, families, font, listed):
     """From a font-family list, the first of Taskloom's fonts (on every Windows and Mac) is taken; the fonts named
-    before it are listed (Arial kept when none is one of them); generic families (serif, system-ui…) are not."""
+    before it are listed (Arial kept when none is one of them); generic families (serif, system-ui…) are not. A list
+    holding inherit, initial or unset is one a browser ignores: nothing is taken, and it is listed."""
     settings, not_taken = imported(tmp_path, f"td {{ padding: 2px; font-family: {families} }}")
     assert (body_of(settings), not_taken) == ({"font": font} if font else {}, listed)
 
@@ -295,7 +308,8 @@ BORDERS = [
     ("border-color: red", NONE, {}),
     ("border: hidden", NONE, {}),
     ("border: none", NONE, {}),
-    ("border: 1px solid bogus", {}, {"border 1px solid bogus on td": NOT_A_LOOK}),
+    ("border: 1px solid bogus", {}, {"border 1px solid bogus on td": "a browser ignores it: write a width, a style "
+                                                                     "and a colour, as border: 1px solid #000000"}),
     ("border: 2vw solid red", {}, {"border 2vw solid red on td": "Taskloom cannot read it: write a width, a style "
                                                      "and a colour, as border: 1px solid #000000"}),
     ("border: 1px solid transparent", {}, {"border 1px solid transparent on td": NOT_A_LOOK}),

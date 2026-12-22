@@ -22,6 +22,8 @@ from tests.table_stylizer_msg import compound_file, plain_rtf, write_msg
 # The words of "Not taken:" a user reads.
 OUTLOOK = "classic Outlook does not show it"
 NOT_A_LOOK = "not one of the looks a table here can have"
+# A value no browser reads (TS-22): it draws as if it were not there, and Not taken says how to write it.
+IGNORED_SIZE = "a browser ignores it: write a length of 0 or more, as font-size: 12px"
 FETCHED = "never fetched: only files beside the reference are read"
 PICTURE = "a picture is not a look a table here can have"
 CID = "a picture inside the email is not a look"
@@ -380,7 +382,8 @@ TAKEN = {  # (the settings, what is not taken and why, the settings in words)
         "Taken: header row: color #ffffff."),
     "font-sizes.html": (
         {"header": {"size": 20}, "body": {"size": 30, "line_height": 45}},
-        {"background-color rainbow on th": NOT_A_LOOK},
+        {"font-size big on table.report": IGNORED_SIZE,
+         "background-color rainbow on th": "a browser ignores it: write a colour, as background-color: #f2f2f2"},
         "Taken: header row: size 20 px · body: size 30 px, line height 45 px."),
     "inside-cells.html": (
         {"header": {"color": "#ffffff"}, "body": {"color": "#444444", "bold": True}},
@@ -401,7 +404,8 @@ TAKEN = {  # (the settings, what is not taken and why, the settings in words)
         "border bottom 1 px solid #000000."),
     "stripes.html": (
         {"header": {"fill": "#1f4e79"}, "body": {"fill": "#ffffff"}, "stripes": {"fill": "#f2f2f2"}},
-        {"font-size huge on th": NOT_A_LOOK, "padding big on td": NOT_A_LOOK,
+        {"font-size huge on th": IGNORED_SIZE,
+         "padding big on td": "a browser ignores it: write lengths of 0 or more, as padding: 4px",
          "color #c00000 on td.amount": column("color")},
         "Taken: header row: fill #1f4e79 · body: fill #ffffff · stripes: fill #f2f2f2."),
     "columns.html": (
