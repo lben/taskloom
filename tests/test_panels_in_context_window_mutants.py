@@ -513,15 +513,19 @@ def test_a_block_of_a_run_of_elsewhere_tried_again_says_so_under_it_and_data_pre
 @pytest.mark.invariant("LG-6")
 def test_your_run_ends_while_an_older_scheduled_run_goes_and_the_block_both_run_keeps_your_result(win, qtbot, tmp_path):
     """The scheduler's run waits in two, before shared; you press Run now, and your run runs shared and ends. shared
-    still shows your run's result two looks later: the scheduler's run, older, has not reached it."""
+    still shows your run's result two looks later, and after you double-click your run in Run history: the scheduler's
+    run, older, has not reached it."""
     flow = write_blocks(tmp_path / "shared.yaml", {
         "manual": MANUAL, "nightly": NIGHTLY, "two": speaks_twice("two"), "shared": printing("shared speaks")},
         ["manual.start -> shared.after", "nightly.start -> two.after", "two.done -> shared.after"])
     tab = win.open_flow(flow)
     with going(win, flow, "--trigger", "nightly"):
         comes(win, qtbot, "two begins")
-        run_now(win, qtbot, tab)
+        mine = run_now(win, qtbot, tab)
         qtbot.wait(TWO_LOOKS)
+        assert tab.scene.nodes["shared"].status == "success", tab.scene.nodes["shared"].status
+        double_click(win, mine)
+        QApplication.processEvents()
 
         assert tab.scene.nodes["shared"].status == "success", tab.scene.nodes["shared"].status
 
@@ -562,3 +566,29 @@ def test_the_output_you_chose_in_data_preview_stays_there_after_your_run_has_end
     qtbot.wait(TWO_LOOKS)
 
     assert (label(win), box(win), win.preview.ports.currentText()) == ("maker.count:", "3", "count")
+
+
+@pytest.mark.invariant("LG-6")
+def test_a_block_inside_a_loop_of_a_run_of_elsewhere_says_how_its_items_ended_once_the_loop_has_ended(
+        win, qtbot, tmp_path):
+    """A Loop over a, b and c, one at a time; inside it make, then hold, which waits for a.txt on item a. The canvas
+    shows make's end on a; a.txt comes, b and c pass, and the block after the Loop waits: make says ✓ 3."""
+    hold = "import os, time\nwhile value == 'a' and not os.path.exists('a.txt'):\n    time.sleep(0.05)\noutput = value"
+    after = "import os, time\nwhile not os.path.exists('end.txt'):\n    time.sleep(0.05)"
+    flow = write_blocks(tmp_path / "items.yaml", {
+        "manual": MANUAL,
+        "names": {"type": "logic.python", "config": {"inputs": [], "code": "output = ['a', 'b', 'c']"}},
+        "each": {"type": "logic.loop", "config": {"at_the_same_time": 1}},
+        "make": {"type": "logic.python", "inside": "each", "config": {"inputs": ["item"], "code": "output = item"}},
+        "hold": {"type": "logic.python", "inside": "each", "config": {"inputs": ["value"], "code": hold}},
+        "after": {"type": "logic.python", "config": {"inputs": ["input"], "code": after}}},
+        ["manual.start -> names.after", "names.output -> each.items", "each.item -> make.item",
+         "make.output -> hold.value", "hold.output -> each.result", "each.results -> after.input"])
+    tab = win.open_flow(flow)
+    with going(win, flow, gates=("a", "end")):
+        assert eventually(qtbot, lambda: tab.scene.nodes["make"].status == "success", timeout=30_000), messages(win)
+        open_gate(flow, "a")
+        assert eventually(qtbot, lambda: tab.scene.nodes["after"].status == "running"), messages(win)
+        qtbot.wait(TWO_LOOKS)
+
+        assert tab.scene.nodes["make"].status_text == "✓ 3", tab.scene.nodes["make"].status_text
