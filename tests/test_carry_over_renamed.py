@@ -21,9 +21,9 @@ NEW_ID = "b-0123456789ab"  # (the id the editor gives a block put on the canvas:
 
 def renamed(flow: Path, old: str, new: str) -> Path:
     """The flow file as the editor saves it once block `old` is renamed `new`: in its place, with an id line naming
-    its old name, and its connections."""
+    its old name (a block renamed before keeps the id line it has), and its connections."""
     data = yaml.safe_load(flow.read_text(encoding="utf-8"))
-    blocks = {(new if block == old else block): ({**spec, "id": old} if block == old else spec)
+    blocks = {(new if block == old else block): ({**spec, "id": spec.get("id", old)} if block == old else spec)
               for block, spec in data["blocks"].items()}
     edges = [" -> ".join(new + end[len(old):] if end.startswith(f"{old}.") else end for end in edge.split(" -> "))
              for edge in data["edges"]]
@@ -125,3 +125,20 @@ def test_a_block_run_alone_again_after_a_block_before_it_was_renamed_gets_its_in
     again = run(tmp_path, flow, only="report", inputs_from=alone.run_id)
 
     assert again.status == "success" and again.output("report", "output") == {"sales": "ordered", "prices": "priced"}
+
+
+@pytest.mark.invariant("NB-4")
+def test_a_block_run_alone_after_an_earlier_block_was_renamed_back_to_its_first_name_gets_its_input(tmp_path):
+    """fetch feeds clean. You rename fetch to load and run the flow, then rename load back to fetch and run clean
+    alone, with the inputs of that run: it runs, with what load gave there."""
+    flow = write_flow(tmp_path, {"manual": MANUAL, "fetch": python("output = 'fetched'", inputs=(), x=-300),
+                                 "clean": python("output = input + ', cleaned'")},
+                      ["manual.start -> fetch.after", "fetch.output -> clean.input"])
+    renamed(flow, "fetch", "load")
+    first = run(tmp_path, flow)
+    assert first.status == "success" and first.output("load", "output") == "fetched"
+    renamed(flow, "load", "fetch")
+
+    again = run(tmp_path, flow, only="clean", inputs_from=first.run_id)
+
+    assert again.status == "success" and again.output("clean", "output") == "fetched, cleaned"
