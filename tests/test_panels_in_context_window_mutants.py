@@ -15,7 +15,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from tests.test_history_list_scheduled import double_click  # noqa: E402
-from tests.test_lines import run_elsewhere, tooltip_lines, wait_runs  # noqa: E402
+from tests.test_lines import click_row, run_elsewhere, tooltip_lines, wait_runs  # noqa: E402
 from tests.test_log_in_context import (EARLIER, LATEST, button, choose_in_the_log, log_lines, messages, press,  # noqa: E402
                                        run_now)
 from taskloom.editor.panels import CodeEdit  # noqa: E402
@@ -592,3 +592,42 @@ def test_a_block_inside_a_loop_of_a_run_of_elsewhere_says_how_its_items_ended_on
         qtbot.wait(TWO_LOOKS)
 
         assert tab.scene.nodes["make"].status_text == "✓ 3", tab.scene.nodes["make"].status_text
+
+
+
+# --- CX-3: a flow behind -----------------------------------------------------------------------------------------------
+
+@pytest.mark.invariant("CX-3")
+def test_the_tab_of_a_flow_run_by_the_scheduler_says_how_it_ended_as_soon_as_the_log_shows_that_run(
+        win, qtbot, tmp_path):
+    """The scheduler runs the flow you look at from start to end between two looks of the editor. When its lines come
+    in the Log, the tab's tooltip already says how its line ended."""
+    flow = nightly_flow(tmp_path / "tab.yaml")
+    open_gate(flow)
+    tab = win.open_flow(flow)
+    run_elsewhere(win, flow, "--trigger", "nightly")
+    assert eventually(qtbot, lambda: "two ends" in messages(win), timeout=10_000), messages(win)
+
+    assert tooltip_lines(win, tab)[1].startswith("nightly: ok "), tooltip_lines(win, tab)
+
+
+@pytest.mark.invariant("CX-3")
+def test_the_run_you_selected_in_run_history_stays_selected_when_the_scheduler_runs_a_flow_behind(
+        win, qtbot, tmp_path):
+    """Flow A ran twice and you select its older run in Run history. The scheduler runs flow B, open behind: the run
+    you selected is still the one selected two looks later."""
+    b = nightly_flow(tmp_path / "b.yaml")
+    open_gate(b)
+    b_tab = win.open_flow(b)
+    a_tab = win.open_flow(one_job(tmp_path / "a.yaml", "print('a')"))
+    first = run_now(win, qtbot, a_tab)
+    run_now(win, qtbot, a_tab)
+    win.bottom_tabs.setCurrentWidget(win.history_panel)
+    table = win.history_panel.table
+    (row,) = [r for r in range(table.rowCount()) if table.item(r, 0).text() == str(first)]
+    click_row(table, row)
+    run_elsewhere(win, b, "--trigger", "nightly")
+    assert eventually(qtbot, lambda: tooltip_lines(win, b_tab)[1].startswith("nightly: ok "), timeout=10_000)
+    qtbot.wait(TWO_LOOKS)
+
+    assert [table.item(i.row(), 0).text() for i in table.selectionModel().selectedRows()] == [str(first)]
