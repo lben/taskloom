@@ -40,6 +40,8 @@ scope:
       tests:
         - tests/test_load_state.py -k "l1_a_loaded or l5_ or l8_ or l9_ or l10_ or l11_ or l14_show or l16"
         - tests/test_done_where_needed.py -k not_kept
+        - tests/test_outcomes_editor.py -k after_a_crash_while_post_waits
+        - tests/test_load_state_leave.py -k follows_a_run_of_elsewhere
     - mutate:
         - taskloom/editor/window.py MainWindow._set_state
         - taskloom/editor/window.py MainWindow._show_bar
@@ -48,11 +50,13 @@ scope:
         - taskloom/history.py History.version
       tests:
         - tests/test_load_state.py -k "l1_a_loaded or l2_ or l3_ or l6_ or l12 or l13 or l14_show or l14_bring_back or l14_after_bring_back or l15 or l17"
+        - tests/test_load_state_leave.py -k first_run_of_all
     - mutate:
         - taskloom/editor/window.py MainWindow._ready_to_run
       tests:
         - tests/test_load_state.py -k "l14_a_rerun or l14_after_ctrl_z"
         - tests/test_paths_editor_editing.py tests/test_paths_editor_running.py tests/test_run_scope.py -k "finds_problems or cancelling_that_runs_nothing or editor_run_run_only_and_run_from or editor_validate_lists_every_problem or new_flow_you_have_not_changed or run_from_stop_at"
+        - tests/test_warnings_before_a_run.py
 not_tested:
   taskloom/editor/window.py FlowTab.__init__: >-
     A flow's tab as it is built, to which this change added the loaded-state bar (its words and its Leave button,
@@ -139,15 +143,13 @@ kinds:
       from what it holds), so what a hidden bar holds is never seen.
     mutants:
       - taskloom.editor.window.xǁMainWindowǁ_show_bar__mutmut_32
-  - kind: A stand-in for None or False where only identity or truth is asked
+  - kind: A stand-in for False where only truth is asked
     why: >-
-      tab.shown_run is only compared by identity with a run's process (run is tab.shown_run, in _on_event and
-      _on_finished, whose run is always a RunProcess): "" is no run's process, as None is not.
-      tab.following_latest is only read for its truth (start_run, inputs_run, _load_last_run): None is false as False
-      is.
+      tab.following_latest is only read for its truth (start_run, inputs_run, _look_elsewhere, _join_runs, _leave_ended,
+      _load_last_run, _take_latest; in _join_runs also through show, which _join_runs and _keep_latest read for its
+      truth only): None is false as False is.
     mutants:
-      - taskloom.editor.window.xǁMainWindowǁ_show_state__mutmut_21
-      - taskloom.editor.window.xǁMainWindowǁ_show_state__mutmut_23
+      - taskloom.editor.window.xǁMainWindowǁ_show_state__mutmut_31
   - kind: The name of a status no drawing has a colour for
     why: >-
       A carried block whose run is gone gets the status "gone", which none of the canvas's lists names
@@ -155,8 +157,8 @@ kinds:
       border and its words in the muted colour, and so are "XXgoneXX" and "GONE". Nothing else reads a block's status
       on the canvas; the words under it and its hover text, which the tests read, say that it is gone.
     mutants:
-      - taskloom.editor.window.xǁMainWindowǁ_show_state__mutmut_55
-      - taskloom.editor.window.xǁMainWindowǁ_show_state__mutmut_56
+      - taskloom.editor.window.xǁMainWindowǁ_show_state__mutmut_67
+      - taskloom.editor.window.xǁMainWindowǁ_show_state__mutmut_68
   - kind: A default never used, as every kept file lists both
     why: >-
       _why_not_kept is asked only about an output in a kept file's list of outputs not saved (WITHHELD), and every
@@ -168,3 +170,21 @@ kinds:
     mutants:
       - taskloom.engine.x__why_not_kept__mutmut_7
       - taskloom.engine.x__why_not_kept__mutmut_9
+  - kind: The outputs not kept of a block that is no longer in the flow
+    why: >-
+      _show_state asks not_kept only about the blocks of the flow; asked about every block the run speaks of, it gets
+      {} for the others all the same. A block not in the flow now comes as a ById (tab.doc.block_kept_by gives the name
+      of a block in tab.doc.blocks, or else a ById), and the run's folder divided by a ById raises TypeError, a Path's
+      and a RunFolder's alike, which not_kept takes as nothing it can read: {} (checked: not_kept(Path("x"),
+      ById("gone")) and not_kept of a RunFolder give {}). Either way the block's result says no output is not kept.
+    mutants:
+      - taskloom.editor.window.xǁMainWindowǁ_show_state__mutmut_44
+  - kind: Load run state's guard for a tab that has no flow file
+    why: >-
+      load_state is only called by Run history's menu, for the tab in front, on a run Run history lists; and Run
+      history lists no run when no flow is open (the last tab closed: show_runs([])) or when the flow in front was
+      never saved (_refresh_history: tab.doc.path is None, show_runs([])), and a saved flow never loses its path (Save
+      As gives it another). So load_state is never called with no tab nor with a tab that has no path, and asking for
+      both at once instead of either changes nothing.
+    mutants:
+      - taskloom.editor.window.xǁMainWindowǁload_state__mutmut_1

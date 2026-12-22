@@ -134,10 +134,16 @@ kinds:
       Taskloom opens one editor window per process (window.main makes one MainWindow), and the window keeps its Zoom
       (self.zoom) until Taskloom quits, whether or not it is also the Zoom's Qt parent. So every pane under the pointer
       is that window's or one of its dialogs'; a pane of another editor window, whose key the Zoom passes on to that
-      window's own Zoom, is only met when tests or proofs open several editor windows in one process.
+      window's own Zoom, is only met when tests or proofs open several editor windows in one process. _mine, which
+      asks whether a pane is the window's, may as well say yes to every pane: each pane marked for zoom (mark() in
+      canvas.py, panels.py, window.py's DocsBrowser, dialogs.py's BlockResultsDialog, source_diff.py's SourceDiff) is
+      built inside the window, or inside a dialog or window whose parent is the window (BlockResultsDialog's is,
+      SourceDiff's is Commit History, whose parent is the window); and _mine is never asked about no pane (None).
     mutants:
       - taskloom.editor.zoom.xǁZoomǁ__init____mutmut_1
       - taskloom.editor.zoom.xǁZoomǁeventFilter__mutmut_46
+      - taskloom.editor.zoom.xǁZoomǁ_mine__mutmut_2
+      - taskloom.editor.zoom.xǁZoomǁ_mine__mutmut_3
   - kind: The canvas's kept size, which is never written
     why: >-
       A pane shown for the first time gets its kind's kept size; the canvas is left out by its name. With the name
