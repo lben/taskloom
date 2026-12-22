@@ -6,6 +6,9 @@
 # functions of their own, so nothing is planted in them: flow.py's _ABOUT, log_lines.py's three limits, and the imports.
 # The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants it explains) or
 # one by one, once a run on CI has listed them.
+# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). Its first run: about 80 functions,
+# many with editor tests, so 6 parts keep each well under the job's limit. To be set again from this run's minutes.
+parts: 6
 scope:
   mutate:
     - mutate:
