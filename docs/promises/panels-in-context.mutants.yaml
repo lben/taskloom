@@ -37,6 +37,7 @@ scope:
         - taskloom/editor/log_lines.py with_ids
         - taskloom/editor/panels.py LogPanel._shown
       tests:
+        - tests/test_panels_in_context_mutants_log.py -k "not_stored or library"
         - tests/test_log_in_context.py
         - tests/test_log_in_context_rest.py
         - tests/test_new_blocks.py -k renamed
@@ -66,6 +67,7 @@ scope:
         - taskloom/editor/panels.py FindBar._search_again
         - taskloom/editor/window.py MainWindow._show_log
       tests:
+        - tests/test_panels_in_context_mutants_log.py -k "clear_log or 200 or before_the_editor or fill or twenty_thousand or find_bar or empty_line or switch_is_as"
         - tests/test_log_in_context.py
         - tests/test_log_in_context_rest.py
         - tests/test_long_output_rest.py -k "50_million or 20050"
@@ -79,6 +81,7 @@ scope:
         - taskloom/editor/window.py MainWindow._load_last_run
         - taskloom/editor/panels.py _LogView.contextMenuEvent
       tests:
+        - tests/test_panels_in_context_mutants_log.py -k right_clicking
         - tests/test_log_in_context.py
         - tests/test_log_in_context_rest.py
         - tests/test_lines.py
@@ -514,3 +517,25 @@ kinds:
       - taskloom.editor.panels.xǁHistoryPanelǁshow_runs__mutmut_37
       - taskloom.editor.panels.xǁHistoryPanelǁshow_runs__mutmut_92
       - taskloom.editor.panels.xǁHistoryPanelǁshow_runs__mutmut_94
+  - kind: A moment that no line's time can equal
+    why: >-
+      `since` is "" or the moment you cleared the Log, written to the microsecond (or to the second when its
+      microseconds are 0), while every time in the run history is written to the millisecond: no line's time and no
+      run's end equals it, so > and >= keep the same lines and the same runs.
+    mutants:
+      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_107
+      - taskloom.editor.log_lines.x_earlier_lines__mutmut_22
+  - kind: A block that runs again is inside a Loop
+    why: >-
+      A block's row in the run history says "running" with tables only when it starts again in the same run after it
+      made them, which happens only for the next item of a Loop or Merger line; its row then also holds the items it
+      is doing ("items", kept even when none is left), which the next condition already leaves out. An attempt that
+      will be retried writes no tables.
+    mutants:
+      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_35
+      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_36
+  - kind: None for False where only truth is read
+    why: >-
+      FindBar._search and _show read `go` only as true or false, where None is false.
+    mutants:
+      - taskloom.editor.panels.xǁFindBarǁ_search_again__mutmut_2
