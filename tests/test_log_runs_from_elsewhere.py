@@ -1,6 +1,7 @@
 """A run started outside the editor (the scheduler service, a terminal) in the Log of its open flow
 (docs/promises/panels-in-context.yaml, LG-6 and LG-8): its lines come while it goes, each once and in order, within 3
-seconds of being written, as for a run started here, and it never changes which tab is in front.
+seconds of being written, as for a run started here, and it never changes which tab is in front. What the editor says
+after it has ended (Validate) stays, with Clear log too (LG-5).
 
 Each such run is a real process, `taskloom run` as the scheduler service or a terminal starts it (once the service
 itself), against the test's own Taskloom folder; the editor is the real window. What the Log shows is read from its
@@ -477,6 +478,63 @@ def test_an_editor_opened_after_a_run_of_elsewhere_has_ended_shows_its_lines_onc
     assert (runs_shown(later), said(later), run_ends(later)) == first_look
 
 
+# --- LG-5, LG-1, LG-4: what the editor says after it has ended --------------------------------------------------------
+
+# A block nothing leads to, with a setting its type does not have: Validate warns about it, ending so; a run says the
+# same warning ending "(not taking part in this run)".
+SPARE = {"type": "logic.python", "config": {"code": "output = 1", "colour": 3}}
+OFF = "(off: not connected to a start block)"
+
+
+def validated(win) -> list[str]:
+    """Validate's warnings in the Log."""
+    return [message for message in messages(win) if message.endswith(OFF)]
+
+
+@pytest.mark.invariant("LG-5")
+def test_what_validate_says_after_clear_log_stays_when_a_run_of_elsewhere_ended_before_the_editor_looked(
+        win, qtbot, tmp_path):
+    """The scheduler's run of the flow ends, and before the editor looks again you choose Clear log, then press
+    Validate, which warns about a block: the Log shows that warning alone, and still does two looks later."""
+    flow = write_blocks(tmp_path / "cleared.yaml", {"nightly": NIGHTLY, "two": speaks_twice("two"), "spare": SPARE},
+                        ["nightly.start -> two.after"])
+    tab = win.open_flow(flow)
+    with going(win, flow, "--trigger", "nightly") as proc:
+        comes(win, qtbot, "two begins")
+        open_gate(flow)
+        wait_without_the_editor(lambda: proc.poll() is not None)
+        win.log.text.clear_log.trigger()  # (the Log's right-click entry; its menu would let the editor look first)
+        win.validate_action.trigger()  # F7
+        warned = messages(win)
+        qtbot.wait(TWO_LOOKS)
+
+    assert len(warned) == 1 and warned[0].endswith(OFF), warned
+    assert tab.scene.nodes["two"].status == "success"  # (the editor has seen the run's end)
+    assert messages(win) == warned
+
+
+@pytest.mark.invariant("LG-1")
+@pytest.mark.invariant("LG-4")
+def test_what_validate_says_after_a_run_of_elsewhere_that_went_between_two_looks_stays_beside_its_lines(
+        win, qtbot, tmp_path):
+    """The scheduler's run of the flow starts and ends between two looks of the editor, and before the next you press
+    Validate, which warns about a block: the Log changes to that run, its lines and its end, and the warning stays
+    there with them, two looks later too."""
+    flow = write_blocks(tmp_path / "unseen.yaml", {"nightly": NIGHTLY, "two": speaks_twice("two"), "spare": SPARE},
+                        ["nightly.start -> two.after"])
+    open_gate(flow)
+    win.open_flow(flow)
+    run_id = run_elsewhere(win, flow, "--trigger", "nightly")  # (the editor gets no turn meanwhile)
+    win.validate_action.trigger()  # F7
+    warned = validated(win)
+    qtbot.wait(TWO_LOOKS)
+
+    assert len(warned) == 1, messages(win)
+    assert [text for text in said(win) if text in SAID] == ["two begins", "two ends"], messages(win)
+    assert run_ends(win) == [(run_id, "success")]
+    assert validated(win) == warned, messages(win)
+
+
 # --- LG-8: the tab in front stays in front ----------------------------------------------------------------------------
 
 @pytest.mark.invariant("LG-8")
@@ -512,3 +570,4 @@ def test_opening_a_flow_that_ran_while_it_was_closed_leaves_the_tab_in_front(win
     win.open_flow(flow)
 
     assert win.bottom_tabs.currentWidget() is win.preview
+
