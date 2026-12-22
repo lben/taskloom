@@ -169,7 +169,16 @@
 # do not show listed by the new _behind), matched by mutmut's own numbering of the code before and after (its mutants
 # listed, none run): _font_parts' 30 and 41 are 31 and 42, _border_parts' 27 and 38 are 23 and 34, _longhands' 50 to
 # 52 are 59 to 61, _cell_looks' 107 is 130, _cell_look's 79 is 86, _table_settings' 33 is 40 and look's 189 to 196
-# are 197 to 204, the other names are kept.
+# are 197 to 204, the other names are kept. After the next (a col or colgroup rule of a .css read on the made-up table's
+# columns, by _made_up; a box said on what holds the table listed with why by _not_there, the new _draws_around leaving
+# out one that draws nothing; each cell's column where cells span read by the new _placed; a border-spacing of inherit
+# or unset on the table read from what holds it by the new _held_space), matched by mutmut's own numbering of the code
+# before and after (its mutants listed, none run): _cell_looks' 130 is 134, _cell_space's 83 is 90, _made_up's 80, 93,
+# 99, 112, 118, 129, 135, 138, 143, 144 and 146 are 100, 103, 109, 122, 128, 139, 157, 160, 165, 166 and 168 and its 148
+# to 151 are 170 to 173, and look's 197 to 204 are 204 to 211, the other names are kept; _cell_space's 69 is no longer
+# explained, as _held_space now takes a line off Not taken too (one rule, such as table { border-spacing: inherit },
+# reaching a layout table and the table in it gives both one line, taken off twice), and the look_import.py line numbers
+# in _cell_space's why are the new code's.
 # parts: the CI jobs its mutants run in at once, each job every Nth mutant (packaging/mutants.py --part K/N), the parts
 # scored as one run in one job. With 8b, 15,589 mutants are planted, 3,057 in the functions under not_tested: 12,532
 # run, 6,630 in 8a's groups and 5,902 in 8b's (3,365 of them the import's). Run 6 (8a alone: 6,293 mutants, 20 parts)
@@ -180,7 +189,7 @@
 # that leaves 26 to 9 minutes for its mutants, or 125 to 730 parts, at most 20 of the account's jobs running at once,
 # each paying those 24 to 41 minutes again. 40 parts: about 300 mutants each, 1 h 45 (fast) to 3 h 25 (slow) a part,
 # well under the job's 330-minute limit (20 parts would take a slow part past it); run as two waves of 20, about 5.5 to
-# 6.5 hours in all. To be set again from this run's minutes. With 8c, 16,591 are planted, 13,534 of them run.
+# 6.5 hours in all. To be set again from this run's minutes. With 8c, 16,853 are planted, 13,796 of them run.
 parts: 40
 scope:
   mutate:
@@ -591,6 +600,7 @@ scope:
         - taskloom/look_import.py _passed_over
         - taskloom/look_import.py look
         - taskloom/look_import.py _looks_drawn
+        - taskloom/look_import.py _draws_around
         - taskloom/look_import.py _place
         - taskloom/look_import.py _not_looks
         - taskloom/look_import.py _ignored_there
@@ -602,6 +612,7 @@ scope:
         - taskloom/look_import.py _cell_looks
         - taskloom/look_import.py _columns
         - taskloom/look_import.py _span
+        - taskloom/look_import.py _placed
         - taskloom/look_import.py _tops
         - taskloom/look_import.py _behind
         - taskloom/look_import.py _named_before
@@ -620,6 +631,7 @@ scope:
         - taskloom/look_import.py _table_settings
         - taskloom/look_import.py _around
         - taskloom/look_import.py _spaces
+        - taskloom/look_import.py _held_space
         - taskloom/look_import.py _cell_space
         - taskloom/look_import.py _doubled
         - taskloom/look_import.py _what
@@ -858,26 +870,16 @@ kinds:
   - kind: Nothing said of the space between cells read as another word that is no value
     why: >-
       With no border-collapse, border-spacing or cellspacing said, _cell_space reads "XXXX" in place of "" for it
-      (look_import.py:1578, 1579 and 1588). The border-collapse is only compared with "separate" and "collapse", which
-      neither is; "XXXX" is no length nor keyword, so the border-spacing gives no space, as none does (_spaces gives
-      None for [None] and [] alike, look_import.py:1566, so in_css is False); and the cellspacing's r"\s*(\d+)" matches
-      neither. Where it is said is None either way, so nothing is put on Not taken nor taken off it (look_import.py:1582
-      and 1586): the same space is taken and the same lines are listed.
+      (look_import.py:1789, 1790 and 1800). The border-collapse is only compared with "separate" and "collapse", which
+      neither is; "XXXX" is no length nor keyword, nor inherit or unset, which alone _held_space reads from what holds
+      the table (look_import.py:1767), so the border-spacing gives no space, as none does (_spaces gives None for [None]
+      and [] alike, look_import.py:1758, so in_css is False); and the cellspacing's r"\s*(\d+)" matches neither. Where
+      it is said is None either way, so nothing is put on Not taken nor taken off it (look_import.py:1794 and 1798):
+      the same space is taken and the same lines are listed.
     mutants:
       - taskloom.look_import.x__cell_space__mutmut_26
       - taskloom.look_import.x__cell_space__mutmut_34
-      - taskloom.look_import.x__cell_space__mutmut_83
-  - kind: A space between cells taken off Not taken with no default
-    why: >-
-      _cell_space takes the table's border-spacing, and its border-collapse when it is separate, off Not taken once it
-      has read them (look_import.py:1587). They are always there: _not_looks (look_import.py:1185) has listed, under the
-      same words, every declaration of the table's but those in _HANDLED, which holds neither, and border-collapse:
-      collapse (_WRITTEN), which is never taken off (a border-spacing browsers pass over or Taskloom cannot read is
-      listed again under the same words, look_import.py:1584; one _passed_over lists never reaches the table's look,
-      look_import.py:774-777); and nothing else takes a line off the list. So pop() with no default finds each:
-      nothing fails and the lists are the same.
-    mutants:
-      - taskloom.look_import.x__cell_space__mutmut_69
+      - taskloom.look_import.x__cell_space__mutmut_90
   - kind: The table's border of no lines read at a font size of 17 px
     why: >-
       _no_lines keeps only the sides _border reads as none (look_import.py:1102): a style of none or hidden, read with
@@ -1580,7 +1582,7 @@ kinds:
       look_import.py:1155-1156; _scope and _keys skip it, 1136, 1127); 0, -1, -2… are even and odd as 0, 1, 2… are (-1 %
       2 == 1) and as many.
     mutants:
-      - taskloom.look_import.x__cell_looks__mutmut_130
+      - taskloom.look_import.x__cell_looks__mutmut_134
   - kind: A cell with no background read as "TRANSPARENT"
     why: >-
       _colour lowercases what it reads before naming it (look_import.py:792), so "TRANSPARENT" is "transparent": no
@@ -1652,20 +1654,20 @@ kinds:
       Only a stylesheet naming the class or the id XXXX, mutmut's own mark, would reach them; their texts are never read
       (_probe writes an x for any text, look_import.py:609-631; a .css's table is "Table 1", 161).
     mutants:
-      - taskloom.look_import.x__made_up__mutmut_80
-      - taskloom.look_import.x__made_up__mutmut_135
+      - taskloom.look_import.x__made_up__mutmut_100
+      - taskloom.look_import.x__made_up__mutmut_157
   - kind: The made-up page's tags in capitals
     why: >-
       _tree lowercases every tag's name and every attribute's (look_import.py:336, 433), so <TD>, <TH>, </DIV>, <TD
       CLASS="">, <HTML><BODY> and </BODY></HTML> are read as <td>, <th>, </div>, <td class="">, <html><body> and
       </body></html>.
     mutants:
-      - taskloom.look_import.x__made_up__mutmut_118
-      - taskloom.look_import.x__made_up__mutmut_138
-      - taskloom.look_import.x__made_up__mutmut_149
-      - taskloom.look_import.x__made_up__mutmut_129
-      - taskloom.look_import.x__made_up__mutmut_144
-      - taskloom.look_import.x__made_up__mutmut_151
+      - taskloom.look_import.x__made_up__mutmut_128
+      - taskloom.look_import.x__made_up__mutmut_160
+      - taskloom.look_import.x__made_up__mutmut_171
+      - taskloom.look_import.x__made_up__mutmut_139
+      - taskloom.look_import.x__made_up__mutmut_166
+      - taskloom.look_import.x__made_up__mutmut_173
   - kind: XXXX written between an element's attributes in the probe page
     why: >-
       It makes one more attribute, xxxx with no value, on an element with two or more (look_import.py:622-625); only a
@@ -1687,13 +1689,13 @@ kinds:
       leaves out (look_import.py:612-613); the probe writes an x for it (look_import.py:624), and no line reads what it
       says: _line and _text read a cell's text (466-467, 1054-1058), and a .css's one table is "Table 1" (161).
     mutants:
-      - taskloom.look_import.x__made_up__mutmut_93
-      - taskloom.look_import.x__made_up__mutmut_99
-      - taskloom.look_import.x__made_up__mutmut_112
-      - taskloom.look_import.x__made_up__mutmut_146
-      - taskloom.look_import.x__made_up__mutmut_148
-      - taskloom.look_import.x__made_up__mutmut_143
-      - taskloom.look_import.x__made_up__mutmut_150
+      - taskloom.look_import.x__made_up__mutmut_103
+      - taskloom.look_import.x__made_up__mutmut_109
+      - taskloom.look_import.x__made_up__mutmut_122
+      - taskloom.look_import.x__made_up__mutmut_168
+      - taskloom.look_import.x__made_up__mutmut_170
+      - taskloom.look_import.x__made_up__mutmut_165
+      - taskloom.look_import.x__made_up__mutmut_172
   - kind: A page's text kept to 201 letters instead of 200
     why: >-
       A text is read only as there or not (look_import.py:624, 1054) and through _text, cut to its first 40 letters
@@ -1724,14 +1726,14 @@ kinds:
       No caller passes scopes (stylizer.py:638, 1770), so it is SCOPES, which holds all four scopes the settings have
       (look_import.py:38, 922-932): the loop listing a scope not asked for never runs.
     mutants:
-      - taskloom.look_import.x_look__mutmut_197
-      - taskloom.look_import.x_look__mutmut_198
-      - taskloom.look_import.x_look__mutmut_199
-      - taskloom.look_import.x_look__mutmut_200
-      - taskloom.look_import.x_look__mutmut_201
-      - taskloom.look_import.x_look__mutmut_202
-      - taskloom.look_import.x_look__mutmut_203
       - taskloom.look_import.x_look__mutmut_204
+      - taskloom.look_import.x_look__mutmut_205
+      - taskloom.look_import.x_look__mutmut_206
+      - taskloom.look_import.x_look__mutmut_207
+      - taskloom.look_import.x_look__mutmut_208
+      - taskloom.look_import.x_look__mutmut_209
+      - taskloom.look_import.x_look__mutmut_210
+      - taskloom.look_import.x_look__mutmut_211
   - kind: The later rows' cascade given None for its rules, or None or 1 for its first element
     why: >-
       _past passes no rule matched ({}, look_import.py:1270), so _cascade's loop over an element's matched rules
