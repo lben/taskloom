@@ -21,6 +21,7 @@ scope:
       tests:
         - tests/test_connection_lists.py
         - tests/test_settings_wording_and_drivers.py
+        - tests/test_connection_lists_word_for_word.py
     - mutate:
         - taskloom/editor/panels.py connection_kinds
         - taskloom/config.py _unreadable
@@ -28,6 +29,7 @@ scope:
       tests:
         - tests/test_connection_lists.py
         - tests/test_paths_editor_editing.py -k validate_finds_problems_in_connections_yaml
+        - tests/test_connection_lists_word_for_word.py -k "two_lines or cannot_be_opened"
     - mutate:
         - taskloom/editor/dialogs.py ConnectionsDialog._new
         - taskloom/editor/dialogs.py ConnectionsDialog._add
@@ -35,6 +37,7 @@ scope:
       tests:
         - tests/test_connection_lists.py -k "connections_window or new_beside"
         - tests/test_settings_wording_and_drivers.py
+        - tests/test_connection_lists_word_for_word.py -k "beside or message_over"
 not_tested:
   taskloom/config.py _load_yaml: >-
     The reading of any of Taskloom's own YAML files, in which this change touched two messages (what is wrong goes
@@ -72,3 +75,113 @@ not_tested:
   taskloom/editor/dialogs.py SettingsDialog._save: >-
     What Save writes in settings.yaml, in which this change touched one line, the connection chosen in Send them with:
     the same two tests read the file.
+kinds:
+  - kind: The second name of a type Taskloom does not know
+    why: >-
+      connection_type gives three names of a type: its name, what it speaks (JDBC, SSH, SMTP, HTTP) and the setting's
+      name. No caller reads the second: Properties, its lists and the servers blocks read the first, setting_label the
+      third, and the Connections window takes the types from CONNECTION_TYPES itself. For a type of a block of your
+      own, "" or "XXXX" there is never shown.
+    mutants:
+      - taskloom.block.x_connection_type__mutmut_5
+  - kind: A setting's key split at every space or at runs of them
+    why: >-
+      split(" ") and split() give the same words unless the key has two _ in a row or one at its start or end
+      (order__id, _id): then split(" ") keeps an empty word, which join turns back into a space. The name is the same
+      in its words, capitals included; it differs only in a space more between or around them.
+    mutants:
+      - taskloom.block.x_setting_label__mutmut_8
+  - kind: A stand-in read as the one it replaces
+    why: >-
+      Where YAML gives no context, "XXXX" holds neither flow nor scanning, as "" does not, so the mistake is looked
+      for where YAML found it either way. str.count from None counts from the start, as from 0. None in place of "",
+      when no line of the file can be an entry, is false as "" is: the file is said to be one that cannot be read,
+      word for word the same.
+    mutants:
+      - taskloom.config.x__unreadable__mutmut_12
+      - taskloom.config.x__unreadable__mutmut_20
+      - taskloom.config.x__unreadable__mutmut_30
+  - kind: What the lines about the file hold for the program
+    why: >-
+      The lines that say what is wrong with connections.yaml, or that no connection is of the type, hold "" for the
+      program, as none does; None (or nothing) in their place is read the same everywhere: choosing one sets the
+      setting to currentData() or None (Properties and Send them with in Settings), and Edit… looks it up among the
+      connections, where neither is. With no connection named, the line chosen is the first: the none line, or with
+      none these lines, which then come first, so findData("") and max(findData(...), 0) are 0 alike.
+    mutants:
+      - taskloom.editor.panels.xǁConnectionListǁ__init____mutmut_24
+      - taskloom.editor.panels.xǁConnectionListǁ__init____mutmut_26
+  - kind: The line looked for when the block names no connection
+    why: >-
+      With no connection named, findData("") finds the first line, the none line or the first that says why the list
+      is empty: each holds "" for the program, and they come first. findData("XXXX") finds no line (no connection is
+      named XXXX) and max(-1, 0) is that first line too.
+    mutants:
+      - taskloom.editor.panels.xǁConnectionListǁ__init____mutmut_64
+  - kind: Send them with's tooltip shown without the list, or the event passed on
+    why: >-
+      Only the list in Settings shows a tooltip of its own: in Properties the row's card takes the event first
+      (RowHelp.eventFilter returns True). The tooltip is shown at the mouse, on the screen the mouse is on, in the
+      colours of the application's palette (theme.apply sets it, and QToolTip's), and no window or box around the list
+      has a style sheet that it would take from the list; it hides when the mouse leaves or a key is pressed with or
+      without the list named. Returning False hands the event on to the list's parent, the Settings window itself,
+      which has no tooltip of its own: it shows nothing, and the event stops at a window.
+    mutants:
+      - taskloom.editor.panels.xǁConnectionListǁevent__mutmut_4
+      - taskloom.editor.panels.xǁConnectionListǁevent__mutmut_7
+      - taskloom.editor.panels.xǁConnectionListǁevent__mutmut_9
+  - kind: The open list's frame
+    why: >-
+      The open list's frame is 0 px wide in the looks the tests run (Fusion and Windows: the style fixture of
+      test_a_line_too_long_for_its_list_is_whole_on_hover_and_in_the_open_list), so two or three times it, added or
+      taken away, is 0. In a look with a frame of a pixel or two, the open list would be a few pixels narrower or wider
+      than its lines need, and the lines already have a few pixels more than their text.
+    mutants:
+      - taskloom.editor.panels.xǁConnectionListǁshowPopup__mutmut_3
+      - taskloom.editor.panels.xǁConnectionListǁshowPopup__mutmut_8
+  - kind: The room for the line asked without the list
+    why: >-
+      The room is the field the look draws the line in. Fusion and Windows compute it from the style option alone,
+      which initStyleOption has filled from the list (its size, frame and look); the list itself would be read only by
+      a style sheet's rules, and none is on a list or on what holds one (Taskloom's style sheets are on labels and
+      notes).
+    mutants:
+      - taskloom.editor.panels.xǁConnectionListǁwhole__mutmut_8
+      - taskloom.editor.panels.xǁConnectionListǁwhole__mutmut_12
+  - kind: The last pixels of the room for the line
+    why: >-
+      Whether a line within 1 to 4 px of the list's room is said again on the card or tooltip: >= or 3 px in place of
+      2 say again a line whose last pixel just fits; 2 px more leaves unsaid a line cut by its last pixels. A size a
+      few pixels off: a line cut by more, or with room enough to spare, is said or not as before (the tests of a long
+      name and of mailer).
+    mutants:
+      - taskloom.editor.panels.xǁConnectionListǁwhole__mutmut_17
+      - taskloom.editor.panels.xǁConnectionListǁwhole__mutmut_18
+      - taskloom.editor.panels.xǁConnectionListǁwhole__mutmut_19
+  - kind: The setting Edit… names
+    why: >-
+      Edit… opens the Connections window on the connection chosen; _open_connections reads the setting's key only to
+      choose a connection New… has just made, and Edit… makes none (no new_kind), so None in its place is never read.
+    mutants:
+      - taskloom.editor.panels.xǁPropertiesPanelǁ_connection_widget__mutmut_44
+  - kind: How much the list grows in its row
+    why: >-
+      Only the list can grow in the row: Edit… and New… are tool buttons, fixed in width. A row gives the room left to
+      what can grow whatever its stretch, 0, 1 or 2, so the list and the buttons are where they were (the test of the
+      row lined up with URL measures them).
+    mutants:
+      - taskloom.editor.panels.xǁPropertiesPanelǁ_connection_widget__mutmut_72
+      - taskloom.editor.panels.xǁPropertiesPanelǁ_connection_widget__mutmut_73
+  - kind: What goes between the lines of a row's lists
+    why: >-
+      A row of Properties has one list of connections at most (a connection setting's row: one list, Edit… and New…),
+      so the card has one line "In the list: …" or none, and nothing is ever put between two.
+    mutants:
+      - taskloom.editor.panels.xǁRowHelpǁtext__mutmut_4
+  - kind: The menu of types without the Connections window as its parent
+    why: >-
+      New… in Tools > Connections opens its menu of types at New…'s corner, a place on the screen, and waits for it
+      (exec): with or without a parent it opens there, in front, in the application's colours, and is deleted once a
+      type is chosen or it is closed.
+    mutants:
+      - taskloom.editor.dialogs.xǁConnectionsDialogǁ_new__mutmut_2
