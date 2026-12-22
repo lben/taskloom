@@ -682,3 +682,24 @@ def test_a_block_of_a_scheduled_run_after_one_your_run_has_taken_still_shows_how
         wait_runs(qtbot, tab, 1)
 
     assert two == "success"
+
+
+@pytest.mark.invariant("LG-6")
+def test_a_block_run_again_alone_from_a_terminal_marks_the_block_after_it_old_on_the_canvas(win, qtbot, tmp_path):
+    """You ran the flow whole. From a terminal, one is run again alone (taskloom run --only one) and waits; it ends:
+    two, after it, is marked old on the canvas, as after Run only this block here."""
+    flow = write_blocks(tmp_path / "again.yaml", {"manual": MANUAL, "one": speaks_twice("one"),
+                                                   "two": printing("two speaks")},
+                        ["manual.start -> one.after", "one.done -> two.after"])
+    open_gate(flow, "one")
+    tab = win.open_flow(flow)
+    first = run_now(win, qtbot, tab)
+    (tmp_path / "one.txt").unlink()
+    with going(win, flow, "--only", "one", "--inputs-from", str(first), gates=("one",)) as proc:
+        assert eventually(qtbot, lambda: tab.scene.nodes["one"].status == "running", timeout=20_000), messages(win)
+        open_gate(flow, "one")
+        assert proc.wait(60) == 0
+    assert eventually(qtbot, lambda: tab.scene.nodes["one"].status == "success"), messages(win)
+    qtbot.wait(TWO_LOOKS)
+
+    assert set(tab.scene.old) == {"two"}, tab.scene.old
