@@ -657,3 +657,28 @@ def test_a_block_your_run_has_not_reached_shows_nothing_of_an_older_scheduled_ru
         wait_runs(qtbot, tab, 1)
 
     assert (theirs, tab.scene.nodes["shared"].status) == (None, "success")
+
+
+@pytest.mark.invariant("LG-6")
+def test_a_block_of_a_scheduled_run_after_one_your_run_has_taken_still_shows_how_it_ends(win, qtbot, tmp_path):
+    """The scheduler's run has run shared and waits in two, then rest; you press Run now, and your run waits in hold,
+    before shared. two goes on and ends: it says success two looks later, while rest waits."""
+    flow = write_blocks(tmp_path / "beside.yaml", {
+        "manual": MANUAL, "nightly": NIGHTLY, "shared": printing("shared speaks"), "hold": speaks_twice("hold"),
+        "two": speaks_twice("two"), "rest": speaks_twice("rest")},
+        ["nightly.start -> shared.after", "nightly.start -> two.after", "manual.start -> hold.after",
+         "hold.done -> shared.after", "two.done -> rest.after"])
+    tab = win.open_flow(flow)
+    with going(win, flow, "--trigger", "nightly", gates=("two", "rest", "hold")):
+        comes(win, qtbot, "shared speaks")
+        comes(win, qtbot, "two begins")
+        win.run_action.trigger()
+        comes(win, qtbot, "hold begins")
+        open_gate(flow, "two")
+        comes(win, qtbot, "rest begins")
+        qtbot.wait(TWO_LOOKS)
+        two = tab.scene.nodes["two"].status
+        open_gate(flow, "hold")
+        wait_runs(qtbot, tab, 1)
+
+    assert two == "success"
