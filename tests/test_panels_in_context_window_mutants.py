@@ -10,7 +10,7 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtCore import QPointF, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
@@ -18,13 +18,16 @@ from tests.test_history_list_scheduled import double_click  # noqa: E402
 from tests.test_lines import run_elsewhere, tooltip_lines, wait_runs  # noqa: E402
 from tests.test_log_in_context import (EARLIER, LATEST, button, choose_in_the_log, log_lines, messages, press,  # noqa: E402
                                        run_now)
+from taskloom.editor.panels import CodeEdit  # noqa: E402
 from tests.test_log_runs_from_elsewhere import (SAID, SOON, TWO_LOOKS, comes, going, nightly_flow, open_gate,  # noqa: E402
                                                 query, run_ends, said, speaks_twice)
+from tests.test_long_output_log import box, label  # noqa: E402
 from tests.test_panels_in_context import click_empty_canvas, runs_listed, select_several  # noqa: E402
 from tests.test_paths_editor_running import (MANUAL, NIGHTLY, eventually, printing, running_run,  # noqa: E402
                                              wait_without_the_editor, write_blocks)
 from tests.test_rerun_carries_on import OLD_BETWEEN, RUN_ONLY, full_run, load_orders_alone  # noqa: E402
 from tests.test_rerun_refusal_seen import right_click_and_choose, select  # noqa: E402
+from tests.test_wait_countdown import counting, line  # noqa: E402
 
 MANY = 9_000  # lines: more than four looks' worth (the editor reads 2000 of a run's lines at a time)
 
@@ -386,3 +389,137 @@ def test_with_earlier_runs_too_a_run_of_elsewhere_seen_late_shows_each_of_its_li
         assert eventually(qtbot, lambda: "two begins" in said(win)), messages(win)
         qtbot.wait(TWO_LOOKS)
         assert (runs_shown_now(win), said(win)) == ([mine, scheduled], ["mine speaks", "two begins"])
+
+
+# --- LG-5: Clear log while a run's lines are still unread ---------------------------------------------------------------
+
+@pytest.mark.invariant("LG-5")
+def test_clear_log_while_9000_lines_of_a_run_of_elsewhere_are_unread_its_next_line_comes_within_3_seconds_alone(
+        win, qtbot, tmp_path):
+    """A run from a terminal prints 9000 lines before the editor looks, and you choose Clear log: the line it prints
+    next is in the Log within 3 seconds, alone (the editor reads the cleared lines a piece at a time without waiting
+    for its next look, and shows none of them)."""
+    flow = one_job(tmp_path / "cleared.yaml", "import os, time\nfor i in range(%d):\n    print(f'line {i}')\n"
+                   "while not os.path.exists('done.txt'):\n    time.sleep(0.05)\nprint('after')\n" % MANY)
+    win.open_flow(flow)
+    with going(win, flow, gates=("done",)):
+        run_id = wait_without_the_editor(lambda: running_run(win, flow))
+        wait_without_the_editor(lambda: lines_written(win, run_id) >= MANY)
+        win.log.text.clear_log.trigger()  # (its entry in the Log's menu, without the menu's own wait)
+        open_gate(flow, "done")
+        took = comes(win, qtbot, "after")
+
+    assert said(win) == ["after"]
+    assert took < SOON, f"{took:.1f} s"
+
+
+# --- CX-1: the output you chose in Data preview, while a run of elsewhere goes on -------------------------------------
+
+@pytest.mark.invariant("CX-1")
+def test_the_output_you_chose_in_data_preview_stays_there_while_a_run_of_elsewhere_goes_on(win, qtbot, tmp_path):
+    """The scheduler's run has made both outputs of maker and goes on in two. You select maker and choose its second
+    output, count, in Data preview: count is still there two looks later."""
+    flow = write_blocks(tmp_path / "chosen.yaml", {
+        "nightly": NIGHTLY, "maker": {"type": "logic.python", "config": {
+            "inputs": [], "outputs": ["orders", "count"], "code": 'orders = {"orders": [1, 2, 3]}\ncount = 3'}},
+        "two": speaks_twice("two")}, ["nightly.start -> maker.after", "nightly.start -> two.after"])
+    tab = win.open_flow(flow)
+    with going(win, flow, "--trigger", "nightly"):
+        comes(win, qtbot, "two begins")
+        assert eventually(qtbot, lambda: tab.scene.nodes["maker"].status == "success"), tab.scene.nodes["maker"].status
+        select(win, qtbot, tab, "maker")
+        win.bottom_tabs.setCurrentWidget(win.preview)
+        win.preview.ports.setCurrentText("count")  # as chosen in the box of outputs
+        assert (label(win), box(win)) == ("maker.count:", "3")
+        qtbot.wait(TWO_LOOKS)
+
+        assert (label(win), box(win), win.preview.ports.currentText()) == ("maker.count:", "3", "count")
+
+
+# --- CX-3: a text selected on the canvas, after a change of tab --------------------------------------------------------
+
+def properties_texts(win) -> list[str]:
+    """The texts Properties shows in its text boxes (a text's words, a Python Code block's code)."""
+    QApplication.processEvents()
+    return [edit.toPlainText() for edit in win.properties.findChildren(CodeEdit) if edit.isVisibleTo(win.properties)]
+
+
+@pytest.mark.invariant("CX-3")
+def test_a_text_selected_in_a_flow_is_in_properties_again_when_you_come_back_to_its_tab(win, qtbot, tmp_path):
+    """In flow A you put a text on the canvas, write its words and save (it stays selected); in flow B you select a
+    block. Back on A, Properties shows A's text, and nothing of B's block nor of A's own."""
+    a = win.open_flow(one_job(tmp_path / "a.yaml", "print('code of A')"))
+    win.add_text(a, QPointF(0, -150))
+    words = win.properties.findChild(CodeEdit)
+    words.setPlainText("words of A")
+    words.editing_finished.emit()
+    assert win.save(a)
+    b = win.open_flow(one_job(tmp_path / "b.yaml", "print('code of B')"))
+    select(win, qtbot, b, "job")
+    assert "print('code of B')" in properties_texts(win)
+
+    win.tabs.setCurrentWidget(a)
+
+    texts = properties_texts(win)
+    assert "words of A" in texts and not any("code of" in text for text in texts), texts
+
+
+# --- LG-6: the waits and tries of a run on the canvas, as for a run started here -------------------------------------
+
+@pytest.mark.invariant("LG-6")
+def test_your_runs_wait_keeps_counting_down_when_the_scheduler_runs_the_flows_other_start(win, qtbot, tmp_path):
+    """You press Run now and your run waits 60 seconds in pause; the scheduler's run of the flow's other start goes on
+    in two: under pause the time left still counts down."""
+    flow = write_blocks(tmp_path / "yours.yaml", {
+        "manual": MANUAL, "pause": {"type": "logic.wait", "config": {"seconds": 60}},
+        "nightly": NIGHTLY, "two": speaks_twice("two")},
+        ["manual.start -> pause.after", "nightly.start -> two.after"])
+    tab = win.open_flow(flow)
+    win.run_action.trigger()
+    assert eventually(qtbot, lambda: counting(line(tab, "pause")), timeout=30_000), line(tab, "pause")
+    with going(win, flow, "--trigger", "nightly"):
+        comes(win, qtbot, "two begins")
+        qtbot.wait(TWO_LOOKS)
+        counted = line(tab, "pause")
+    win.stop_action.trigger()  # Stop (Shift+F5): your run ends
+    wait_runs(qtbot, tab, 1)
+
+    assert counting(counted), counted
+
+
+TRIED_AGAIN = ("import os, pathlib, time\nif not pathlib.Path('tried.txt').exists():\n"
+               "    pathlib.Path('tried.txt').write_text('')\n    raise RuntimeError('the first try fails')\n"
+               "while not os.path.exists('go.txt'):\n    time.sleep(0.05)\n")
+
+
+@pytest.mark.invariant("LG-6")
+def test_a_block_of_a_run_of_elsewhere_tried_again_says_so_under_it_and_data_preview_says_it_runs(win, qtbot, tmp_path):
+    """The scheduler's run tries job a second time (its Retry allows two tries) and job waits: under job the canvas says
+    running · attempt 2, as for a run started here, and with job selected Data preview says it is running."""
+    flow = write_blocks(tmp_path / "again.yaml", {"nightly": NIGHTLY, "job": {
+        "type": "logic.python", "config": {"inputs": [], "outputs": [], "code": TRIED_AGAIN},
+        "retry": {"policy": "fixed", "delay": "0s", "max_attempts": 2}}}, ["nightly.start -> job.after"])
+    tab = win.open_flow(flow)
+    with going(win, flow, "--trigger", "nightly", gates=("go",)):
+        node = tab.scene.nodes["job"]
+        assert eventually(qtbot, lambda: node.status_text == "running · attempt 2", timeout=30_000), node.status_text
+        select(win, qtbot, tab, "job")
+        win.bottom_tabs.setCurrentWidget(win.preview)
+
+        assert label(win) == "job: running, no output"
+
+
+@pytest.mark.invariant("LG-6")
+def test_your_run_ends_while_an_older_scheduled_run_goes_and_the_block_both_run_keeps_your_result(win, qtbot, tmp_path):
+    """The scheduler's run waits in two, before shared; you press Run now, and your run runs shared and ends. shared
+    still shows your run's result two looks later: the scheduler's run, older, has not reached it."""
+    flow = write_blocks(tmp_path / "shared.yaml", {
+        "manual": MANUAL, "nightly": NIGHTLY, "two": speaks_twice("two"), "shared": printing("shared speaks")},
+        ["manual.start -> shared.after", "nightly.start -> two.after", "two.done -> shared.after"])
+    tab = win.open_flow(flow)
+    with going(win, flow, "--trigger", "nightly"):
+        comes(win, qtbot, "two begins")
+        run_now(win, qtbot, tab)
+        qtbot.wait(TWO_LOOKS)
+
+        assert tab.scene.nodes["shared"].status == "success", tab.scene.nodes["shared"].status
