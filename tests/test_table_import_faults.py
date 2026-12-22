@@ -1244,3 +1244,23 @@ def test_a_space_between_cells_of_inherit_is_that_of_what_holds_the_table(env, w
     assert re.search(rf"(?i)\bspace between cells {px} px", taken_line(taken)), taken
     assert not (around and naming(shown, f"border-spacing {around}")), naming(shown, "border-spacing")
     assert not [why for _, why in naming(shown, "border-spacing") if IGNORED.search(why)], shown
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.invariant("TS-22")
+def test_one_rule_of_inherit_for_a_layout_table_and_the_table_in_it_gives_the_0_px_a_browser_draws(
+        env, win, monkeypatch, tmp_path):
+    """A reference's one rule table { border-spacing: inherit } says it of a layout table and of the table in its cell
+    alike: a browser draws the layout table's cells touching (the page says no space), and so the table's. Over a Table
+    look in Settings of 4 px between cells, the import takes the look, the table written has its cells touching, Taken
+    says a space between cells of 0 px, and no line of Not taken names the rule's border-spacing."""
+    write_look(win.home.root, {"table": {"cell_space": 4}})
+    tab = open_flow(win, tmp_path)
+    css = f"table {{ border-spacing: inherit }} {CELLS} {{ text-align: right }}"
+    html = page(css, HOLDS["layout_td"][1].format(table_with()))
+
+    taken, shown = import_shown(win, monkeypatch, reference(tmp_path, "inherit.html", html))
+    in_the_html(env, win, tab, 0)
+
+    assert re.search(r"(?i)\bspace between cells 0 px", taken_line(taken)), taken
+    assert not naming(shown, "border-spacing inherit"), naming(shown, "border-spacing")
