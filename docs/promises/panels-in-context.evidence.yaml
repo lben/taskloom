@@ -152,3 +152,11 @@ NB-4:
   not_green: >-
     Tests run a later block again alone and with what follows it, right after the rename and after the flow was
     closed and opened; a renamed Loop, and one block with an input from several, are not tried.
+
+# The checker of this feature: mutation testing of the functions the change touched, which are the scope in
+# panels-in-context.mutants.yaml. CI runs it in the checkers-features job (.github/workflows/build.yml).
+checkers:
+  - name: Mutation testing
+    kind: mutation
+    command: python packaging/mutants.py . --run --explained docs/promises/panels-in-context.mutants.yaml --out {out}/mutants.json
+    key: '^(PASSED|FAILED): mutation score'
