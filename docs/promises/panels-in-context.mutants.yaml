@@ -376,3 +376,37 @@ not_tested:
   taskloom/upgrade.py add_manual_start: >-
     The Manual Start added to a flow without one, to which this change added one word (its new id):
     test_the_manual_start_taskloom_adds_for_you_is_new.
+# MainWindow (window.py)
+taskloom.editor.window.xǁMainWindowǁ_look_elsewhere__mutmut_18: >-
+  With no limit a look reads all of a run's unread lines at once instead of LINES_AT_ONCE at a time: the same lines,
+  each once and in order, and no later (LG-6); only the window answers later while it reads a very long run.
+taskloom.editor.window.xǁMainWindowǁ_look_elsewhere__mutmut_29: >-
+  read only caps one look over several runs: each run's look stays at LINES_AT_ONCE lines and its run.more still asks
+  for the next look at once, so counting only the last run's lines reads the same lines as soon, the window answering
+  less often in between.
+taskloom.editor.window.xǁMainWindowǁ_look_elsewhere__mutmut_30: >-
+  As _look_elsewhere__mutmut_29: with read counted down, only run.more asks for the next look at once; each run's look
+  stays at LINES_AT_ONCE lines and its lines come as soon.
+taskloom.editor.window.xǁMainWindowǁ_look_elsewhere__mutmut_34: >-
+  read is exactly LINES_AT_ONCE with run.more false only when the lines of several runs add up to it (or a run's last
+  lines with its start and end do): the next tabs are then read in the same look instead of one at 0 ms, the same lines
+  in the same moment.
+taskloom.editor.window.xǁMainWindowǁ_look_elsewhere__mutmut_37: >-
+  The timer's context is the window, which lives as long as Taskloom (closing it quits); a 0 ms timer fires before the
+  window could be gone, so with no context it calls _look_elsewhere the same.
+taskloom.editor.window.xǁMainWindowǁ_look_elsewhere__mutmut_40: >-
+  As _look_elsewhere__mutmut_37: QTimer.singleShot(0, functor) without the window as context fires the same while the
+  window lives, which is as long as Taskloom.
+taskloom.editor.window.xǁMainWindowǁ_look_elsewhere__mutmut_42: >-
+  The next piece of a long run is read 1 ms later instead of at once: within LG-6's 3 seconds by far.
+taskloom.editor.window.xǁMainWindowǁ_open_log__mutmut_20: >-
+  "Showing run #…" stays 5.001 s in the status bar instead of 5 s: a millisecond no one sees.
+taskloom.editor.window.xǁMainWindowǁ_refresh_history__mutmut_1: >-
+  An unsaved flow with a history file: Run history asks for the runs of the path "None", which no run has (each records
+  its flow's absolute path), and lists none. A saved flow with no history file yet: opening the history creates it
+  empty, and it lists no run. Either way Run history is empty, as show_runs([]) leaves it.
+taskloom.editor.window.xǁMainWindowǁ_show_blocks__mutmut_22: >-
+  ended is only read for its truth (if ended: _mark_old): None is false as False is.
+taskloom.editor.window.xǁMainWindowǁ_join_runs__mutmut_30: >-
+  A run elsewhere started at the very instant (to the microsecond) your run began is joined at the next look instead of
+  this one: the history's time and the editor's own are never the same instant.

@@ -400,9 +400,10 @@ def test_clear_log_while_9000_lines_of_a_run_of_elsewhere_are_unread_its_next_li
     next is in the Log within 3 seconds, alone (the editor reads the cleared lines a piece at a time without waiting
     for its next look, and shows none of them)."""
     flow = one_job(tmp_path / "cleared.yaml", "import os, time\nfor i in range(%d):\n    print(f'line {i}')\n"
-                   "while not os.path.exists('done.txt'):\n    time.sleep(0.05)\nprint('after')\n" % MANY)
+                   "while not os.path.exists('done.txt'):\n    time.sleep(0.05)\nprint('after')\n"
+                   "while not os.path.exists('end.txt'):\n    time.sleep(0.05)\n" % MANY)
     win.open_flow(flow)
-    with going(win, flow, gates=("done",)):
+    with going(win, flow, gates=("done", "end")):  # (it goes on after its line: the editor reads it as it goes)
         run_id = wait_without_the_editor(lambda: running_run(win, flow))
         wait_without_the_editor(lambda: lines_written(win, run_id) >= MANY)
         win.log.text.clear_log.trigger()  # (its entry in the Log's menu, without the menu's own wait)
