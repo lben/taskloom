@@ -201,6 +201,8 @@ def _combo(choices: dict, current, chosen) -> QComboBox:
 
 def _spin(value: int, low: int, high: int, chosen, suffix: str = " px") -> QSpinBox:
     box = QSpinBox(minimum=low, maximum=high, suffix=suffix, keyboardTracking=False)
+    if type(value) is float and low <= value <= high and value.is_integer():  # (7.0, written by hand: 7)
+        value = int(value)
     box.setValue(value if type(value) is int else low)  # (another type: as unset)
     box.valueChanged.connect(chosen)  # (typed: on Enter or leaving the box; the arrows: each step)
     return box
