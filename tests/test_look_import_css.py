@@ -168,7 +168,8 @@ TEXT = [
     ("letter-spacing: 1pt", {"letter_spacing": 1.3}, {}),
     ("letter-spacing: 0.5rem", {"letter_spacing": 8}, {}),
     ("letter-spacing: wide", {}, {"letter-spacing wide on td": NOT_A_LOOK}),
-    ("line-height: 3vw", {}, {"line-height 3vw on td": NOT_A_LOOK}),
+    ("line-height: 3vw", {}, {"line-height 3vw on td": "Taskloom cannot read it: write a length of 0 or more, as "
+                                                       "line-height: 20px"}),  # (a browser draws it)
     ("text-align: inherit", {}, {}),
     ("text-align: initial", {}, {}),
     ("text-align: unset", {}, {}),
@@ -295,7 +296,8 @@ BORDERS = [
     ("border: hidden", NONE, {}),
     ("border: none", NONE, {}),
     ("border: 1px solid bogus", {}, {"border 1px solid bogus on td": NOT_A_LOOK}),
-    ("border: 2vw solid red", {}, {"border 2vw solid red on td": NOT_A_LOOK}),
+    ("border: 2vw solid red", {}, {"border 2vw solid red on td": "Taskloom cannot read it: write a width, a style "
+                                                     "and a colour, as border: 1px solid #000000"}),
     ("border: 1px solid transparent", {}, {"border 1px solid transparent on td": NOT_A_LOOK}),
     ("border: 1px solid rgba(0, 0, 0, 0.5)", {}, {"border 1px solid rgba(0, 0, 0, 0.5) on td": SEE_THROUGH}),
     ("border: 12px solid red", {}, {"border 12px solid red on td": "width: 12 is not a whole number from 0 to 8"}),

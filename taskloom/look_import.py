@@ -767,7 +767,8 @@ def _cascade(elements: list, rules: list, matched: dict, first: int, not_taken: 
         look = {}
         for prop, value, source in normal + important:
             parts = _longhands(prop, value)
-            earlier = next((look[p][1] for p, _ in parts if p in look), None)
+            sets = _FONT_PARTS if prop == "font" else [p for p, _ in parts]  # (font 12px: no part read, all five set)
+            earlier = next((look[p][1] for p in sets if p in look), None)
             why = earlier and _passed_over(prop, value, earlier)
             if why:
                 not_taken[_what(source)] = why
@@ -782,19 +783,23 @@ _FOUR = ((0, 0, 0, 0), (0, 1, 0, 1), (0, 1, 2, 1), (0, 1, 2, 3))  # which value 
 _WIDTHS = {"thin": "1px", "medium": "3px", "thick": "5px"}
 _STYLES = {"none", "hidden", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset"}
 _FONT = re.compile(r"(.*?)([\d.]+[a-z%]+|(?:xx?-)?(?:small|large)|medium)(?:\s*/\s*(\S+))?\s+(.+)$")
+_FONT_PARTS = ("font-style", "font-weight", "font-size", "line-height", "font-family")
 
 
 def _longhands(prop: str, value: str) -> list[tuple[str, str]]:
     """A declaration as the properties it sets: a shorthand as each of its parts (those it does not give at their
-    first values)."""
+    first values); one a browser draws but Taskloom cannot read (var()…), as each part, each the whole value."""
     if prop in ("padding", "margin", "border-width", "border-style", "border-color"):
         return _sides(prop, value)
     if prop == "border" or prop in (f"border-{side}" for side in SIDES):
         return _border_parts(prop, value)
+    drawn = _unread(prop, value) == "drawn"
     if prop == "background":
         colours = [p for p in _PARTS_OF.findall(value) if _colour(p) is not None]
-        return [("background-color", colours[-1] if colours else "transparent")] + [
+        return [("background-color", value if drawn else colours[-1] if colours else "transparent")] + [
             ("background-image", image) for image in re.findall(r"url\([^)]*\)", value)]
+    if prop == "font" and drawn:
+        return [(part, value) for part in _FONT_PARTS]
     found = _FONT.match(value) if prop == "font" else None
     if found:
         return _font_parts(found)
@@ -840,19 +845,33 @@ def _colour(value: str):
     if re.fullmatch(r"#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})", v):
         digits = v[1:] if len(v) > 5 else "".join(c * 2 for c in v[1:])
         return _seen(digits[:6], int(digits[6:] or "ff", 16) / 255)
-    found = re.fullmatch(r"(rgba?|hsla?)\(\s*([^)]*)\)", v)
-    numbers = [n for n in re.split(r"[\s,/]+", found.group(2)) if n] if found else []
-    if len(numbers) not in (3, 4) or not all(re.fullmatch(r"-?\d*\.?\d+(%|deg)?", n) for n in numbers):
+    found = re.fullmatch(r"(rgba?|hsla?)\(\s*([^)]*?)\s*\)", v)
+    numbers = _numbers(*found.groups()) if found else None
+    if numbers is None:
         return None
     alpha = _fraction(numbers[3]) if len(numbers) == 4 else 1
     if found.group(1).startswith("hsl"):
-        hue, saturation, lightness = float(numbers[0].removesuffix("deg")), _fraction(numbers[1]), _fraction(numbers[2])
+        hue = float(numbers[0].removesuffix("deg"))
+        saturation, lightness = (float(n.removesuffix("%")) / 100 for n in numbers[1:3])
         a = saturation * min(lightness, 1 - lightness)
         channels = [lightness - a * max(-1, min((k + hue / 30) % 12 - 3, 9 - (k + hue / 30) % 12, 1))
                     for k in (0, 8, 4)]
     else:
         channels = [_fraction(n) if n.endswith("%") else float(n) / 255 for n in numbers[:3]]
     return _seen("".join(f"{_half_up(min(max(c, 0), 1) * 255):02x}" for c in channels), alpha)
+
+
+def _numbers(function: str, inside: str) -> list[str] | None:
+    """An rgb()'s or hsl()'s numbers (`inside`: what is in its brackets) as a browser reads them: three and an alpha,
+    with a comma between each, or a space and a / before the alpha; with commas, rgb()'s all numbers or all %, and
+    hsl()'s last two in %. None for what a browser ignores."""
+    hsl, commas = function.startswith("hsl"), "," in inside
+    spaced = re.fullmatch(r"(\S+)\s+(\S+)\s+([^\s/]+)(?:\s*/\s*(\S+))?", inside)
+    numbers = re.split(r"\s*,\s*", inside) if commas else [n for n in spaced.groups() if n] if spaced else []
+    units = ("(deg)?" if hsl else "%?", *["%" if hsl and commas else "%?"] * 2, "%?")  # (what each may end in)
+    if len(numbers) not in (3, 4) or not all(re.fullmatch(rf"-?\d*\.?\d+{u}", n) for n, u in zip(numbers, units)):
+        return None
+    return None if commas and not hsl and len({n.endswith("%") for n in numbers[:3]}) > 1 else numbers
 
 
 def _seen(digits: str, alpha: float):
@@ -906,9 +925,9 @@ _WORDS = {"font-weight": {"bold": True, "bolder": True, "normal": False, "lighte
           "text-transform": {"uppercase": "upper", "lowercase": "lower", "capitalize": "capitalize",
                              "none": "as_typed"},
           "text-align": {"left": "left", "center": "center", "right": "right", "start": "left", "end": "right",
-                         "-webkit-center": "center", "-moz-center": "center", "middle": "center"},
+                         "-webkit-center": "center"},
           "text-decoration-line": {"underline": "underline", "line-through": "strikethrough", "none": "none"},
-          "vertical-align": {"top": "top", "middle": "middle", "center": "middle", "bottom": "bottom"}}
+          "vertical-align": {"top": "top", "middle": "middle", "bottom": "bottom"}}
 _TEXT_KEYS = {"color": "color", "font-family": "font", "font-weight": "bold", "font-style": "italic",
               "text-transform": "case", "letter-spacing": "letter_spacing", "line-height": "line_height",
               "text-align": "align", "text-decoration-line": "line", "vertical-align": "valign"}
@@ -941,42 +960,59 @@ def _setting(prop: str, value: str, size: float):
 
 # --- what a browser ignores, and what it draws that Taskloom cannot read ------------------------------------------
 
-_GRAMMAR = {  # {property read: (most parts, what each may be, how to write it)}; None: any number, or not checked
-    "color": (1, {"colour"}, "write a colour, as color: #1f4e79"),
-    "background-color": (1, {"colour"}, "write a colour, as background-color: #f2f2f2"),
-    "background": (None, None, "write a colour, as background: #f2f2f2"),
-    "border": (3, {"length", "colour", *_STYLES, *_WIDTHS}, "write a width, a style and a colour, as border: 1px solid "
-               "#000000"),
-    "border-width": (4, {"length", *_WIDTHS}, "write lengths of 0 or more, as border-width: 1px"),
-    "border-style": (4, _STYLES, "write a style, as border-style: solid"),
-    "border-color": (4, {"colour"}, "write a colour, as border-color: #000000"),
-    "padding": (4, {"length"}, "write lengths of 0 or more, as padding: 4px"),
-    "margin": (4, {"signed", "auto"}, "write lengths or auto, as margin: 0 auto"),
-    "width": (1, {"length", "auto", "min-content", "max-content", "fit-content", "stretch", "-webkit-fill-available",
-                  "-moz-available"}, "write a length of 0 or more, as width: 100%"),
-    "border-collapse": (1, {"collapse", "separate"}, "write collapse or separate, as border-collapse: collapse"),
-    "border-spacing": (2, {"length"}, "write one or two lengths of 0 or more, as border-spacing: 4px 6px"),
-    "font": (None, None, "write a size and a font, as font: bold 12px Arial"),
-    "font-family": (None, None, "write font names, as font-family: Arial, sans-serif"),
-    "font-size": (1, {"length", *_KEYWORD_SIZES, "xxx-large", "math"}, "write a length of 0 or more, as font-size: "
-                  "12px"),
-    "font-weight": (1, {"number", "normal", "bold", "bolder", "lighter"}, "write a weight, as font-weight: bold"),
-    "font-style": (2, {"normal", "italic", "oblique", "angle"}, "write normal, italic or oblique, as font-style: "
-                   "italic"),
-    "text-transform": (None, {*_WORDS["text-transform"], "full-width", "full-size-kana", "math-auto"}, "write a "
-                       "case, as text-transform: uppercase"),
-    "letter-spacing": (1, {"signed", "normal"}, "write a length or normal, as letter-spacing: 1px"),
-    "line-height": (1, {"length", "normal"}, "write a length of 0 or more, as line-height: 20px"),
-    "text-align": (1, {*_WORDS["text-align"], "justify", "justify-all", "match-parent", "-webkit-match-parent",
-                       "-webkit-left", "-webkit-right", "-moz-left", "-moz-right"}, "write left, center or right, as "
-                   "text-align: right"),
-    "vertical-align": (1, {"signed", *_WORDS["vertical-align"], "baseline", "sub", "super", "text-top", "text-bottom",
-                           "-webkit-baseline-middle"}, "write top, middle or bottom, as vertical-align: top"),
-    "text-decoration": (None, {"colour", "length", *_WORDS["text-decoration-line"], "overline", "blink", "solid",
-                               "double", "dotted", "dashed", "wavy", "auto", "from-font"},
-                        "write a line, as text-decoration: underline"),
-}
-_GRAMMAR["text-decoration-line"] = _GRAMMAR["text-decoration"]
+_GENERIC = r"(?:serif|sans-serif|monospace|cursive|fantasy|system-ui|math|emoji|fangsong|ui-[a-z-]+|-webkit-body)"
+_ONE_FAMILY = (r"""\s*(?:"[^"]*"|'[^']*'|(?!(?:inherit|initial|unset|revert|revert-layer|default)\s*(?:,|$))"""
+               rf"""(?!{_GENERIC}\s+[^\s,])-?[^\W\d][\w-]*(?:\s+-?[^\W\d][\w-]*)*)\s*""")  # (serif alone, as a name)
+_FAMILIES = re.compile(rf"{_ONE_FAMILY}(?:,{_ONE_FAMILY})*")
+_FONT_STYLE = re.compile(r"normal|italic|oblique(?:\s+[+-]?(?:[1-8]?\d(?:\.\d+)?|\.\d+|90(?:\.0+)?)deg)?")
+_SIZE = {"length", "number", "%"}  # (0 or more: a number with no unit is in px in a page with no doctype)
+_SIGNED = {*_SIZE, "-length", "-number", "-%"}
+_COLOURS = ({"colour"}, 1)
+_STRETCHES = {f"{how}{way}" for how in ("", "semi-", "extra-", "ultra-") for way in ("condensed", "expanded")}
+_GRAMMAR = {  # {property read: (its parts, each (what it may be, how many times at most), or a pattern; how to
+    # write it)}
+    "color": ((_COLOURS,), "write a colour, as color: #1f4e79"),
+    "background-color": ((_COLOURS,), "write a colour, as background-color: #f2f2f2"),
+    "background": ((_COLOURS, ({*_SIGNED, "url", "/", ",", "none", "left", "right", "top", "bottom", "center", "auto",
+                                "cover", "contain", "repeat", "repeat-x", "repeat-y", "no-repeat", "space", "round",
+                                "scroll", "fixed", "local", "border-box", "padding-box", "content-box", "text"},
+                               math.inf)), "write a colour, as background: #f2f2f2"),
+    "border": ((({"length", *_WIDTHS}, 1), (_STYLES, 1), _COLOURS), "write a width, a style and a colour, as border: "
+               "1px solid #000000"),
+    "border-width": ((({"length", "number", *_WIDTHS}, 4),), "write lengths of 0 or more, as border-width: 1px"),
+    "border-style": (((_STYLES, 4),), "write a style, as border-style: solid"),
+    "border-color": ((({"colour"}, 4),), "write a colour, as border-color: #000000"),
+    "padding": (((_SIZE, 4),), "write lengths of 0 or more, as padding: 4px"),
+    "margin": ((({*_SIGNED, "auto"}, 4),), "write lengths or auto, as margin: 0 auto"),
+    "width": ((({*_SIZE, "auto", "min-content", "max-content", "fit-content", "stretch", "-webkit-fill-available",
+                 "-moz-available"}, 1),), "write a length of 0 or more, as width: 100%"),
+    "border-collapse": ((({"collapse", "separate"}, 1),), "write collapse or separate, as border-collapse: collapse"),
+    "border-spacing": ((({"length", "number"}, 2),), "write one or two lengths of 0 or more, as border-spacing: 4px "
+                       "6px"),
+    "font": ((({"normal"}, 4), ({"italic", "oblique"}, 1), ({"small-caps"}, 1),  # (the parts before its size)
+              ({"weight", "bold", "bolder", "lighter"}, 1), (_STRETCHES, 1)), "write a size and a font, as font: bold "
+             "12px Arial"),
+    "font-family": (_FAMILIES, "write font names, as font-family: Arial, sans-serif"),
+    "font-size": ((({*_SIZE, *_KEYWORD_SIZES, "xxx-large", "math"}, 1),), "write a length of 0 or more, as "
+                  "font-size: 12px"),
+    "font-weight": ((({"weight", "normal", "bold", "bolder", "lighter"}, 1),), "write a weight, as font-weight: bold"),
+    "font-style": (_FONT_STYLE, "write normal, italic or oblique, as font-style: italic"),
+    "text-transform": ((({"capitalize", "uppercase", "lowercase", "none", "math-auto"}, 1),
+                        ({"full-width", "none", "math-auto"}, 1), ({"full-size-kana", "none", "math-auto"}, 1)),
+                       "write a case, as text-transform: uppercase"),  # (none alone)
+    "letter-spacing": ((({"length", "number", "-length", "-number", "normal"}, 1),), "write a length or normal, as "
+                       "letter-spacing: 1px"),
+    "line-height": ((({*_SIZE, "normal"}, 1),), "write a length of 0 or more, as line-height: 20px"),
+    "text-align": ((({*_WORDS["text-align"], "justify", "justify-all", "match-parent", "-webkit-match-parent",
+                      "-webkit-left", "-webkit-right", "-moz-left", "-moz-right"}, 1),), "write left, center or right, "
+                   "as text-align: right"),
+    "vertical-align": ((({*_SIGNED, *_WORDS["vertical-align"], "baseline", "sub", "super", "text-top", "text-bottom",
+                          "-webkit-baseline-middle"}, 1),), "write top, middle or bottom, as vertical-align: top"),
+    "text-decoration": ((*(({line, "none"}, 1) for line in ("underline", "overline", "line-through", "blink")),
+                         ({"solid", "double", "dotted", "dashed", "wavy"}, 1), _COLOURS,
+                         ({"length", "%", "auto", "from-font"}, 1)), "write a line, as text-decoration: underline"),
+}  # (none, a word of each part, takes them all)
+_GRAMMAR["text-decoration-line"] = (_GRAMMAR["text-decoration"][0][:4], _GRAMMAR["text-decoration"][1])
 _GLOBAL = ("inherit", "initial", "unset", "revert", "revert-layer")  # (every property takes them)
 _SIDE = re.compile(r"-(?:top|right|bottom|left)(?=-|$)")
 _READ_FUNCTIONS = {"rgb", "rgba", "hsl", "hsla", "url"}
@@ -984,38 +1020,72 @@ _FUNCTION = re.compile(r"([a-z-][\w-]*)\(")
 _DRAWN_UNIT = re.compile(r"(?<![\w#.])[+-]?\d*\.?\d+(?:[sld]?v(?:w|h|i|b|min|max)|cq(?:w|h|i|b|min|max)|"
                          r"r?(?:ex|ch|lh|cap|ic)|q)\b")  # (1vw, 2ch…: lengths browsers draw, Taskloom cannot read)
 _NUMBER = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(px|pt|pc|in|cm|mm|em|rem|%|deg|grad|rad|turn)?")
-_ONE_FAMILY = r"""\s*(?:"[^"]*"|'[^']*'|-?[^\W\d][\w-]*(?:\s+-?[^\W\d][\w-]*)*)\s*"""
-_FAMILIES = re.compile(rf"{_ONE_FAMILY}(?:,{_ONE_FAMILY})*")
+_TOKENS = re.compile(r"(?:[^\s(/,]|\([^)]*\))+|[/,]")
+_SYSTEM_COLOURS = {  # (each reader's system says which colour; windowtext is read: Taskloom's black)
+    "accentcolor", "accentcolortext", "activetext", "buttonborder", "buttonface", "buttontext", "canvas", "canvastext",
+    "field", "fieldtext", "graytext", "highlight", "highlighttext", "linktext", "mark", "marktext", "selecteditem",
+    "selecteditemtext", "visitedtext", "activeborder", "activecaption", "appworkspace", "background",
+    "buttonhighlight", "buttonshadow", "captiontext", "inactiveborder", "inactivecaption", "inactivecaptiontext",
+    "infobackground", "infotext", "menu", "menutext", "scrollbar", "threeddarkshadow", "threedface", "threedhighlight",
+    "threedlightshadow", "threedshadow", "window", "windowframe"} - set(_NAMED)
+_SYSTEM_FONTS = {"caption", "icon", "menu", "message-box", "small-caption", "status-bar"}
+_COLOURED = ("color", "background-color", "background", "border", "border-color")  # (a colour Taskloom reads)
 
 
 def _unread(prop: str, value: str) -> str | None:
     """How a browser and Taskloom take a value of a property Taskloom reads: "ignored", a browser passes over it;
-    "drawn", a browser draws it but Taskloom cannot read it (calc(), var(), color-mix(), 1vw…); None: both read it,
-    or it is a keyword every property takes, or the property is one Taskloom does not read."""
+    "drawn", a browser draws it but Taskloom cannot read it (calc(), var(), color-mix(), 1vw, a system colour, a
+    cell's padding in %…); None: both read it, or it is a keyword every property takes, or the property is one
+    Taskloom does not read."""
     base, v = _SIDE.sub("", prop), value.strip().lower()
     if base not in _GRAMMAR or v in _GLOBAL:
         return None
-    if _DRAWN_UNIT.search(v) or set(_FUNCTION.findall(v)) - _READ_FUNCTIONS:
+    if _DRAWN_UNIT.search(v) or set(_FUNCTION.findall(v)) - _READ_FUNCTIONS or base == "font" and v in _SYSTEM_FONTS:
         return "drawn"
-    most, allowed, _ = _GRAMMAR[base]
-    if base == "font-family":
-        return None if _FAMILIES.fullmatch(v) else "ignored"
-    parts = _PARTS_OF.findall(v)
-    most = 1 if base != prop and most == 4 else most or len(parts)  # (padding-top: one of padding's four)
-    fits = allowed is None or 0 < len(parts) <= most and all(_kinds(part) & allowed for part in parts)
-    return None if fits else "ignored"
+    if not _fits(base, v, base != prop):
+        return "ignored"
+    drawn = base == "padding" and "%" in v or base in _COLOURED and _SYSTEM_COLOURS & set(_TOKENS.findall(v))
+    return "drawn" if drawn else None
+
+
+def _fits(prop: str, value: str, side: bool = False) -> bool:
+    """Whether a browser takes a value (in lower case) of a property Taskloom reads, as _GRAMMAR says: each part fits
+    one of its parts, each of those said at most as many times as it may be (`side`: once, as padding-top). A font's
+    size, line height and font names fit theirs; the parts before its size, its own."""
+    allowed = _GRAMMAR[prop][0]
+    if isinstance(allowed, re.Pattern):
+        return allowed.fullmatch(value) is not None
+    found = _FONT.match(value) if prop == "font" else None
+    if prop == "font" and not (found and _fits("font-size", found.group(2)) and _fits("font-family", found.group(4))
+                               and _fits("line-height", found.group(3) or "normal")):
+        return False
+    kinds = [_kinds(part) for part in _TOKENS.findall(found.group(1) if found else value)]
+    said = Counter(i for k in kinds for i, (may, _) in enumerate(allowed) if k & may)
+    return bool(kinds or found) and all(any(k & may for may, _ in allowed) for k in kinds) and all(
+        said[i] <= (1 if side else most) for i, (_, most) in enumerate(allowed))
 
 
 def _kinds(part: str) -> set[str]:
-    """What one part of a value can be: a "length" (0 or more; a number with no unit too, as a page with no doctype
-    draws it), "signed" (a length of any sign), a "number" (one with no unit), an "angle", a "colour", or the word it
+    """What one part of a value can be: a "length" (with a unit, or 0), a "number" (with none; a "weight" too, from 1
+    to 1000), a "%" or an "angle", each with "-" before it below 0; a "colour", a "url" (a picture), or the word it
     is."""
     found = _NUMBER.fullmatch(part)
     if found is None:
-        return {part} | ({"colour"} if part == "currentcolor" or _colour(part) is not None else set())
-    if found.group(1) in ("deg", "grad", "rad", "turn"):
-        return {"angle"}
-    return {"signed"} | ({"length"} if part[0] != "-" else set()) | ({"number"} if not found.group(1) else set())
+        colour = part in ("currentcolor", *_SYSTEM_COLOURS) or part not in ("none", *_GLOBAL) and _colour(part)
+        return {part} | ({"colour"} if colour else set()) | ({"url"} if part.startswith("url(") else set())
+    unit = found.group(1) or ""
+    kind = "angle" if unit in ("deg", "grad", "rad", "turn") else "%" if unit == "%" else "length" if unit else "number"
+    n = float(part[:len(part) - len(unit)])
+    return {f"-{kind}" if n < 0 else kind} | ({"length"} if n == 0 else set()) | (
+        {"weight"} if kind == "number" and 1 <= n <= 1000 else set())
+
+
+def _cannot_read(source: tuple | None) -> str | None:
+    """Why a value a browser draws but Taskloom cannot read is not taken, with how to write it; None for any other
+    (`source`: (property, value, where), as said)."""
+    if source is None or _unread(*source[:2]) != "drawn":
+        return None
+    return f"Taskloom cannot read it: {_GRAMMAR[_SIDE.sub('', source[0])][1]}"
 
 
 def _passed_over(prop: str, value: str, earlier: tuple) -> str | None:
@@ -1025,7 +1095,7 @@ def _passed_over(prop: str, value: str, earlier: tuple) -> str | None:
     found = _unread(prop, value)
     if found is None or found == "drawn" and _unread(*earlier[:2]) is not None:
         return None
-    hint = _GRAMMAR[_SIDE.sub("", prop)][2]
+    hint = _GRAMMAR[_SIDE.sub("", prop)][1]
     if found == "ignored":
         return f"a browser ignores it: {hint}"
     return f"Taskloom cannot read it, so the {earlier[0]} {earlier[1]} before it is kept: {hint}"
@@ -1112,7 +1182,7 @@ def _not_looks(elements: list, declared: list, not_taken: dict, why: str | None)
             elif prop.startswith(_OUTLOOK) or "radius" in prop or "gradient" in value:
                 not_taken[_what(source)] = OUTLOOK
             else:
-                not_taken[_what(source)] = NOT_A_LOOK
+                not_taken[_what(source)] = _cannot_read(source) or NOT_A_LOOK
 
 
 def _unmatched(rules: list, matched: dict, declared: list, not_taken: dict, why: str | None):
@@ -1176,9 +1246,7 @@ def _cell_looks(table: Element, elements: list, declared: list, not_taken: dict)
             found = _cell_look(_line(cell, at), at[id(table)], at[id(cell)], declared)
             found = {**found, **{side: none for side, none in no_lines.items() if side not in found}}
             colours.add((scope, found.get("color", (None,))[0]))
-            if "font" in found:
-                prop, value, _ = found["font"][1]
-                not_taken.update(_family(_FONT.match(value).group(4) if prop == "font" else value)[1])
+            not_taken.update(_named_before(found.get("font")))
             for key, (value, source) in list(found.items()):
                 if isinstance(value, _No):
                     not_taken[_what(source)] = str(value)
@@ -1191,11 +1259,21 @@ def _cell_looks(table: Element, elements: list, declared: list, not_taken: dict)
     return cells, normal, colours
 
 
+def _named_before(font: tuple | None) -> dict:
+    """The fonts a cell's font-family names before the one taken (`font`: its (setting, source)), listed with why;
+    none when it is not taken."""
+    if font is None or isinstance(font[0], _No):
+        return {}
+    prop, value, _ = font[1]
+    return _family(_FONT.match(value).group(4) if prop == "font" else value)[1]
+
+
 def _normal(source: tuple) -> bool:
     """Whether what gives a line height says it is normal: line-height: normal, or a font shorthand with no line
-    height or /normal (it sets the line height too)."""
+    height or /normal (it sets the line height too; not one Taskloom cannot read)."""
     prop, value, _ = source
-    said = (_FONT.match(value).group(3) or "normal") if prop == "font" else value
+    found = _FONT.match(value) if prop == "font" and _unread(prop, value) != "drawn" else None
+    said = (found.group(3) or "normal") if found else value
     return said.strip().lower() == "normal"
 
 
@@ -1262,14 +1340,14 @@ def _cell_look(line: list[int], table: int, cell: int, declared: list) -> dict:
             found[f"padding_{side}"] = (_No(NOT_A_LOOK) if px is None else _half_up(px), source)
         if any(f"border-{side}-{p}" in own for p in ("style", "width", "color")):
             found[f"border_{side}"] = _border(own, side, found.get("color", (None,))[0], sizes[k])
-    return {key: (_checked(key, value), source) for key, (value, source) in found.items()}
+    return {key: (_checked(key, value, source), source) for key, (value, source) in found.items()}
 
 
 def _border(own: dict, side: str, colour, size: float) -> tuple:
     """A cell's border on `side`, (width, style, colour) or "none", and where it is said."""
     style, width, color = (own.get(f"border-{side}-{p}", (d, None)) for p, d in (
         ("style", "none"), ("width", "medium"), ("color", "currentcolor")))
-    source = style[1] or width[1] or color[1]
+    source = style[1] or width[1] or color[1]  # (where a part not read is said, if it is not taken)
     if style[0].lower() in ("none", "hidden"):
         return "none", source
     px = _px(_WIDTHS.get(width[0].lower(), width[0]), size)
@@ -1277,16 +1355,19 @@ def _border(own: dict, side: str, colour, size: float) -> tuple:
         return "none", source
     current = colour if isinstance(colour, str) and not isinstance(colour, _No) else "#000000"
     shade = current if color[0].lower() == "currentcolor" else _colour(color[0])
-    if isinstance(shade, _No):
-        return shade, source
-    if px is None or shade in (None, "none"):
-        return _No(NOT_A_LOOK), source
+    if isinstance(shade, _No) or shade in (None, "none"):
+        return shade if isinstance(shade, _No) else _No(NOT_A_LOOK), color[1] or source
+    if px is None:
+        return _No(NOT_A_LOOK), width[1] or source
     px = max(px, 1) if px > 0 else px  # (a browser draws a line above 0 px 1 px wide at least)
     return (_half_up(px), style[0].lower(), shade), source
 
 
-def _checked(key: str, value):
-    """The value, or why a table here cannot have it (TS-6)."""
+def _checked(key: str, value, source: tuple | None):
+    """The value, or why a table here cannot have it (TS-6), or why Taskloom cannot read what `source` says."""
+    unread = _cannot_read(source)
+    if unread:
+        return _No(unread)
     if value is None or isinstance(value, _No):
         return value
     why = _LEVELS["body"][key](_as_setting(value))
@@ -1374,7 +1455,7 @@ def _table_settings(table: Element, own: dict, not_taken: dict) -> dict:
         if width:
             found["width"] = width
         else:
-            not_taken[_what(source)] = "a table here is as wide as its text or as the email"
+            not_taken[_what(source)] = _cannot_read(source) or "a table here is as wide as its text or as the email"
     margins = [own.get(f"margin-{side}", ("",))[0].strip().lower() for side in ("left", "right")]
     if margins == ["auto", "auto"] or margins[0] == "center":
         found["position"] = "center"
@@ -1382,6 +1463,10 @@ def _table_settings(table: Element, own: dict, not_taken: dict) -> dict:
         found["position"] = "left"
     elif margins[0] == "right":
         not_taken[_what(own["margin-left"][1])] = "a table here is on the left or in the centre"
+    for side in ("left", "right"):
+        unread = _cannot_read(own.get(f"margin-{side}", ("", None))[1])
+        if unread:
+            not_taken[_what(own[f"margin-{side}"][1])] = unread
     for side in SIDES:
         style = own.get(f"border-{side}-style")
         if style and style[0].lower() not in ("none", "hidden"):
