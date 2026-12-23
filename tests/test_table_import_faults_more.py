@@ -10,7 +10,10 @@ with no doctype; the space between cells a table inherits; a table with two head
 align; align="right" beside a margin-left or auto margins; align="center" beside a margin-left, or both margins. A
 size a browser works out from a font size Taskloom cannot read (calc(), vw, vh, var(), max(), or the page's for rem):
 a cell's font size in em, % or larger, its padding, border width, letter spacing or line height in em, a line height
-of a number, the space between cells in em; and a size in rem of the page's font size in px.
+of a number, the space between cells in em; and a size in rem of the page's font size in px. A font size of initial
+(16 px, whatever is around it) on the cells, the rows or the table, and what is in em under it; inherit, unset, revert
+or revert-layer on the cells (their parent's size); and with no doctype, a table's inherit or unset (the size around
+it, not the 16 px a browser starts a table at there).
 
 The import is driven through look_import.read, look_import.look and Imported.over, the calls the Stylizer's "Import
 look from file…" makes over the Table look in Settings (editor/stylizer.py): the settings `over` gives are what it
@@ -473,6 +476,71 @@ def test_text_in_em_of_a_font_size_taskloom_cannot_read_is_not_written_by_a_run(
     for where in ("header", "body"):
         none_has(look, where, "font-size", "24px")
     assert naming(said_now, "1.5em") == [("font-size 1.5em on th, td", SIZED_BY_UNREAD)], said_now
+
+
+# --- a font size of initial, inherit, unset or revert -----------------------------------------------------------------
+# As Chromium (Qt WebEngine) draws them: initial is medium, 16 px, whatever is around it; inherit, unset, revert and
+# revert-layer on a cell are its parent's size. With no doctype a browser starts a table at 16 px whatever is around it,
+# but a table saying font-size: inherit or unset (or font: inherit) has the size around it.
+
+def drawn(found: look_import.Imported, key: str) -> dict:
+    """The setting `key` the header's and the body's cells are written with: their own, else the whole table's."""
+    return {scope: found.settings.get(scope, {}).get(key, found.settings["table"].get(key))
+            for scope in ("header", "body")}
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("keyword, px", [("initial", 16), ("inherit", 20), ("unset", 20), ("revert", 20),
+                                         ("revert-layer", 20)])
+def test_a_cells_font_size_of_initial_inherit_unset_or_revert_is_the_size_a_browser_draws(tmp_path, keyword, px):
+    """A table says font-size: 20px and its cells font-size: <keyword> and padding: 1em: a browser draws their text
+    16 px for initial, 20 px (the table's) for inherit, unset, revert and revert-layer, and their padding as large. The
+    header and the body are written with that size and that padding, and no line of Not taken names the keyword."""
+    css = f"table {{ font-size: 20px }} th, td {{ font-size: {keyword}; padding: 1em }}"
+    found = imported(tmp_path, page(css + COLOURED))
+
+    assert (drawn(found, "size"), drawn(found, "padding_top")) == ({"header": px, "body": px},) * 2, \
+        (found.settings, found.not_taken)
+    assert not [what for what in found.not_taken if keyword in what], found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("css, settings", [
+    ("body { font-size: 20px } table { font-size: initial } th, td { padding: 1em }", {"size": 16, "padding_top": 16}),
+    ("body { font-size: 20px } table { font-size: initial } th, td { font-size: 1.5em }", {"size": 24}),
+    ("body { font-size: 20px } tr { font-size: initial } th, td { font-size: 1.5em }", {"size": 24}),
+    ("body { font: 20px Arial } table { font: initial } th, td { font-size: 1.5em }", {"size": 24}),
+    ("table { font-size: 20px } th, td { font-size: initial; line-height: 1.5; letter-spacing: 0.1em }",
+     {"size": 16, "line_height": 24, "letter_spacing": 1.6}),
+], ids=["table", "table-em", "rows-em", "font-shorthand-em", "cells-line-height-letter-spacing"])
+def test_sizes_under_a_font_size_of_initial_are_of_16_px(tmp_path, css, settings):
+    """The page's body says a font size of 20 px; its table or its rows say font-size: initial (or the table
+    font: initial), or the table says 20 px and its cells initial: a browser draws that text 16 px, the cells'
+    padding of 1em 16 px, their font-size of 1.5em 24 px, a line height of 1.5 24 px and a letter spacing of 0.1em
+    1.6 px. The header and the body are written with those, not with sizes of the 20 px around them."""
+    found = imported(tmp_path, page(css + COLOURED))
+
+    assert {key: drawn(found, key) for key in settings} == \
+        {key: {"header": px, "body": px} for key, px in settings.items()}, (found.settings, found.not_taken)
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("css, around", [
+    ("body { font-size: 20px } table { font-size: inherit }", ("", "")),
+    ("body { font-size: 20px } table { font-size: unset }", ("", "")),
+    ("body { font: 20px Arial } table { font: inherit }", ("", "")),
+    ("div { font-size: 20px } table { font-size: inherit }", IN_A_DIV),
+], ids=["inherit", "unset", "font-inherit", "inherit-in-a-div"])
+def test_with_no_doctype_a_tables_font_size_of_inherit_or_unset_is_the_one_around_it(tmp_path, css, around):
+    """A page with no doctype, as email often is, whose body or a div around the table says a font size of 20 px:
+    a browser starts the table at 16 px, but the table says font-size: inherit or unset (or font: inherit), so it
+    draws the table's text 20 px and the cells' padding of 1em 20 px. The header and the body are written with those,
+    and no line of Not taken says a font or font size is not taken, nor that a browser ignores the 20 px."""
+    found = imported(tmp_path, page(css + " th, td { padding: 1em }" + COLOURED, around=around, doctype=False))
+
+    assert (drawn(found, "size"), drawn(found, "padding_top")) == ({"header": 20, "body": 20},) * 2, \
+        (found.settings, found.not_taken)
+    assert not [what for what in found.not_taken if what.startswith("font")], found.not_taken
 
 
 # --- the Padding box --------------------------------------------------------------------------------------------------

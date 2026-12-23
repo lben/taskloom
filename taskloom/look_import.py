@@ -822,8 +822,8 @@ _FONT_PARTS = ("font-style", "font-weight", "font-size", "line-height", "font-fa
 
 def _longhands(prop: str, value: str) -> list[tuple[str, str]]:
     """A declaration as the properties it sets: a shorthand as each of its parts (those it does not give at their
-    first values); one a browser draws but Taskloom cannot read (var()…), as each part, each the whole value.
-    revert-layer is revert (no @layer is read)."""
+    first values); one a browser draws but Taskloom cannot read (var()…), or a font of a keyword every property takes
+    (inherit…), as each part, each the whole value. revert-layer is revert (no @layer is read)."""
     value = "revert" if value.strip().lower() == "revert-layer" else value
     if prop in ("padding", "margin", "border-width", "border-style", "border-color"):
         return _sides(prop, value)
@@ -834,7 +834,7 @@ def _longhands(prop: str, value: str) -> list[tuple[str, str]]:
         colours = [p for p in _PARTS_OF.findall(value) if _colour(p) is not None]
         return [("background-color", value if drawn else colours[-1] if colours else "transparent")] + [
             ("background-image", image) for image in re.findall(r"url\([^)]*\)", value)]
-    if prop == "font" and drawn:
+    if prop == "font" and (drawn or value.strip().lower() in _GLOBAL):
         return [(part, value) for part in _FONT_PARTS]
     found = _FONT.match(value) if prop == "font" else None
     if found:
@@ -926,8 +926,9 @@ def _half_up(x: float) -> int:
 _UNITS = {"px": 1, "pt": 4 / 3, "pc": 16, "in": 96, "cm": 96 / 2.54, "mm": 96 / 25.4, "": 1}
 _KEYWORD_SIZES = {"xx-small": "9px", "x-small": "10px", "small": "13px", "medium": "16px", "large": "18px",
                   "x-large": "24px", "xx-large": "32px", "xxx-large": "48px", "smaller": f"{1 / 1.2}em",
-                  "larger": "1.2em"}  # (as browsers draw them)
+                  "larger": "1.2em", "initial": "16px"}  # (as browsers draw them; initial: medium)
 _NO_LOOK_SIZES = ("xxx-large",)  # (listed as no look here; what is said in em of one is of its px all the same)
+_AS_PARENTS = ("inherit", "unset", "revert", "revert-layer")  # (a font size so said is its parent's)
 
 
 def _quantity(value: str) -> tuple[float, str] | None:
@@ -982,11 +983,12 @@ def _root_size(top: Element, look: dict):
 
 def _font_sizes(line, looks: list, root) -> tuple[list, tuple | None]:
     """The font size of each of `line` (the indexes in `looks` of the elements from the page down) in px, as _font_px
-    (`root`: the page's, _root_size); and the deepest said, as the setting's (_whole) with its source, or None."""
+    (`root`: the page's, _root_size); and the deepest said, as the setting's (_whole) with its source, or None (one of
+    _AS_PARENTS is as if not said)."""
     size, sizes, said = 16.0, [], None
     for i in line:
-        if "font-size" in looks[i]:
-            value, source = looks[i]["font-size"]
+        value, source = looks[i].get("font-size", (_AS_PARENTS[0], None))
+        if value.strip().lower() not in _AS_PARENTS:
             px = _font_px((value, source), size, root if i else 16.0)  # (the page's own rem: of 16 px)
             size = size if px is None else px
             said = (_No(NOT_A_LOOK) if value.strip().lower() in _NO_LOOK_SIZES else _whole(px), source)
@@ -1298,11 +1300,13 @@ def _looks_drawn(elements: list, declared: list, first: int, quirks: bool, colla
     `collapsed`: the table's borders). What they say that is not a look a table here can have is listed (_not_looks);
     of a box around the table, what draws something (_draws_around)."""
     places, tags = [_place(e, i < first, quirks) for i, e in enumerate(elements)], [e.tag for e in elements]
-    there = _ignored_there(places, tags, declared, collapsed)
+    inherits = {p for p, said in declared[first].items() if said[0].strip().lower() in ("inherit", "unset")}
+    there = _ignored_there(places, tags, declared, collapsed, inherits)
     held = [{p: said for p, said in found.items() if p not in _HANDLED or said[1] in there and _draws_around(
         p, said[0], found)} for found in declared[:first]]
     _not_looks(elements, held + declared[first:], not_taken, why, there)  # (what holds the table: what is inherited)
-    return [{p: said for p, said in found.items() if not _not_there(place, p, collapsed, said[1][0], tag)}
+    return [{p: said for p, said in found.items() if not _not_there(_reached(place, p, inherits), p, collapsed,
+                                                                    said[1][0], tag)}
             for place, tag, found in zip(places, tags, declared)]
 
 
@@ -1323,6 +1327,13 @@ def _place(e: Element, holds: bool, quirks: bool) -> str:
     if not quirks:
         return "around"
     return "quirks" if e.tag in ("html", "body") else "quirks, in the body"
+
+
+def _reached(place: str, prop: str, inherits) -> str:
+    """Where an element's property is, as _not_there reads it (`place`: the element's, _place): in a page with no
+    doctype, one the table says inherit or unset for (`inherits`) reaches it from what holds it as in a page with one
+    (the table's own rule is over a browser's own look of a table there)."""
+    return "around" if place.startswith("quirks") and prop in inherits else place
 
 
 def _not_looks(elements: list, declared: list, not_taken: dict, why: str | None, there: dict):
@@ -1356,16 +1367,17 @@ def _not_looks(elements: list, declared: list, not_taken: dict, why: str | None,
                 not_taken[_what(source)] = _cannot_read(source) or NOT_A_LOOK
 
 
-def _ignored_there(places: list, tags: list, declared: list, collapsed: bool) -> dict:
+def _ignored_there(places: list, tags: list, declared: list, collapsed: bool, inherits) -> dict:
     """{source: why} of what styles only elements where a browser draws nothing with it, or a table here does not
     hold what it draws (_not_there; `places`: where each element is, _place; `tags`: their tags): what also styles an
     element where it draws and is held is not here, unless a part of it a browser draws nowhere (with no doctype, a
-    font shorthand around a table, but its font)."""
+    font shorthand around a table, but its font; `inherits`: _reached)."""
     found, drawn = {}, {}
     for place, tag, look in zip(places, tags, declared):
         for prop, (_, source) in look.items():
-            if _not_there(place, prop, collapsed, source[0], tag):
-                found.setdefault(source, {})[prop] = place, tag
+            at = _reached(place, prop, inherits)
+            if _not_there(at, prop, collapsed, source[0], tag):
+                found.setdefault(source, {})[prop] = at, tag
             else:
                 drawn.setdefault(source, set()).add(prop)
     there = {}
@@ -1559,10 +1571,12 @@ def _behind(holders: list, cells: dict, not_taken: dict):
 
 def _named_before(font: tuple | None) -> dict:
     """The fonts a cell's font-family names before the one taken (`font`: its (setting, source)), listed with why;
-    none when it is not taken."""
+    none when it is not taken, or a font shorthand of a keyword every property takes (inherit…) names none."""
     if font is None or isinstance(font[0], _No):
         return {}
     prop, value, _ = font[1]
+    if prop == "font" and value.strip().lower() in _GLOBAL:
+        return {}
     return _family(_FONT.match(value).group(4) if prop == "font" else value)[1]
 
 
