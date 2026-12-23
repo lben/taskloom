@@ -18,7 +18,6 @@ scope:
         - taskloom/editor/log_lines.py RunSoFar.__init__
         - taskloom/editor/log_lines.py RunSoFar.look
         - taskloom/editor/log_lines.py _in_order
-        - taskloom/editor/log_lines.py _place
         - taskloom/editor/window.py MainWindow._look_elsewhere
         - taskloom/editor/window.py MainWindow._join_runs
         - taskloom/editor/window.py MainWindow._leave_ended
@@ -314,10 +313,15 @@ not_tested:
   taskloom/editor/panels.py LogPanel.append: >-
     Lines at the end of the Log, several at once since this change: every test of a run that goes reads them.
   taskloom/history.py History.__init__: >-
-    The run history's file as it is opened, to which this change added two columns: without them no run is recorded.
+    The run history's file as it is opened, to which this change added three columns (the blocks that take part in a
+    run, what each does now, the last log line the run had written as each finished) and where that line is kept while
+    the run goes: without the columns a run or its blocks are not recorded; without where the line is kept,
+    test_a_blocks_tables_line_follows_its_own_line_of_the_same_millisecond_before_the_next_blocks fails.
   taskloom/history.py History.__call__: >-
     What a run writes to the run history as it goes, to which this change added what each block does now (_now_doing,
-    tested above).
+    tested above) and, as a block finishes, the last log line the run had written:
+    test_a_blocks_tables_line_follows_its_own_line_of_the_same_millisecond_before_the_next_blocks and
+    test_a_table_made_as_the_run_began_before_the_clocks_went_back_comes_before_what_it_said_after fail without it.
   taskloom/history.py History.logs: >-
     A run's messages, whose reading this change moved to _logs, tested above.
   taskloom/engine.py Context.__init__: >-
@@ -443,7 +447,7 @@ kinds:
       Without the limit, History.look reads all the run's lines after the last one read at once; the Log gets the
       same lines in the same order, as without RunSoFar.look's limit (below).
     mutants:
-      - taskloom.history.xǁHistoryǁlook__mutmut_12
+      - taskloom.history.xǁHistoryǁlook__mutmut_24
   - kind: The very first line a run history keeps
     why: >-
       after=1 leaves out only the line at place 1, the first line a new run history ever keeps, and only where no
@@ -487,7 +491,9 @@ kinds:
       - taskloom.history.xǁHistoryǁlatest_block_results__mutmut_9
       - taskloom.history.xǁHistoryǁlatest_block_results__mutmut_10
       - taskloom.history.xǁHistoryǁlook__mutmut_4
-      - taskloom.history.xǁHistoryǁlook__mutmut_15
+      - taskloom.history.xǁHistoryǁlook__mutmut_12
+      - taskloom.history.xǁHistoryǁlook__mutmut_13
+      - taskloom.history.xǁHistoryǁlook__mutmut_27
       - taskloom.history.xǁHistoryǁnow__mutmut_3
       - taskloom.history.xǁHistoryǁnow__mutmut_7
       - taskloom.history.xǁHistoryǁnow__mutmut_8
@@ -508,15 +514,14 @@ kinds:
       - taskloom.editor.log_lines.x_earlier_lines__mutmut_11
   - kind: None for False, or a first value set before it is read
     why: >-
-      running, more and _told_start are only read as true or false, where None is false, and _last only through `or`,
-      where None is as empty as ""; more is set by each look before the window reads it.
+      running, more and _told_start are only read as true or false, where None is false; more is set by each look
+      before the window reads it.
     mutants:
       - taskloom.editor.log_lines.xǁRunSoFarǁ__init____mutmut_4
       - taskloom.editor.log_lines.xǁRunSoFarǁ__init____mutmut_5
-      - taskloom.editor.log_lines.xǁRunSoFarǁ__init____mutmut_8
-      - taskloom.editor.log_lines.xǁRunSoFarǁ__init____mutmut_11
-      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_19
-      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_124
+      - taskloom.editor.log_lines.xǁRunSoFarǁ__init____mutmut_9
+      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_27
+      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_122
   - kind: A line without a level
     why: >-
       The Log shows a line without a level as INFO (LogPanel._entry), the level these lines have; about() reads the
@@ -603,22 +608,17 @@ kinds:
       is doing ("items", kept even when none is left), which the next condition already leaves out. An attempt that
       will be retried writes no tables.
     mutants:
-      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_54
-      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_55
+      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_58
+      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_59
   - kind: None for False where only truth is read
     why: >-
       FindBar._search and _show read `go` only as true or false, where None is false.
     mutants:
       - taskloom.editor.panels.xǁFindBarǁ_search_again__mutmut_2
-# _place (log_lines.py)
-taskloom.editor.log_lines.x__place__mutmut_24: >-
-  Past the first message, `before` (when the run began, or the last line read before) in place of the message before
-  this one gives the same answer: both were said before this message. If the clocks went back just before it, both are
-  stamped later than it, and the finish is no earlier than both (else the search had stopped at the first message
-  after the finish) or, after the change, earlier than both. If they went back between `before` and the message before,
-  this message is no earlier than that one, and `before` is later than the finish (the search passed the first message
-  after the change, so the finish came after the change). Otherwise neither is later than this message. The clocks go
-  back once in a run, by an hour.
+# RunSoFar (log_lines.py)
+taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_25: >-
+  The places History.look gives grow from one line to the next (it reads the lines in the order they were written):
+  the greater of the last two is the last.
 # MainWindow (window.py)
 taskloom.editor.window.xǁMainWindowǁ_look_elsewhere__mutmut_18: >-
   With no limit a look reads all of a run's unread lines at once instead of LINES_AT_ONCE at a time: the same lines,

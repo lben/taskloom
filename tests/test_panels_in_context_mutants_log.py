@@ -217,6 +217,35 @@ def test_a_run_of_elsewhere_that_wrote_thousands_of_lines_between_two_looks_show
     assert [line.message for line in lines[5:-1]] == [f"talk {i:04d}" for i in range(TALKS)]
 
 
+@pytest.mark.invariant("LG-6")
+def test_a_table_made_after_more_lines_than_one_look_reads_comes_after_the_last_of_them(win, qtbot, tmp_path):
+    """A terminal runs the flow: the editor sees "two begins"; then, before it looks again, `two` prints 4,500 lines
+    (more than the editor reads at one look), `load` makes a table, `last` says "last speaks" and the run ends. The Log
+    shows load's line with its table after all 4,500 lines and before "last speaks", as the run wrote them."""
+    talk = f"for i in range({TALKS}):\n    print(f'talk {{i:04d}}')"
+    flow = write_blocks(tmp_path / "after_many.yaml", {
+        "nightly": NIGHTLY, "two": speaks_twice("two", talk),
+        "load": {"type": "logic.python", "config": {"inputs": [], "outputs": ["rows"],
+                                                    "code": "import polars as pl\nrows = pl.DataFrame({'n': [1]})"}},
+        "last": printing("last speaks"),
+    }, ["nightly.start -> two.after", "two.done -> load.after", "load.done -> last.after"])
+    win.open_flow(flow)
+    with going(win, flow, "--trigger", "nightly") as proc:
+        assert eventually(qtbot, lambda: "two begins" in messages(win), timeout=20_000), messages(win)
+        run_id = running_run(win, flow)
+        open_gate(flow)
+        wait_without_the_editor(lambda: proc.poll() is not None)
+
+    assert eventually(qtbot, lambda: (run_id, "success") in run_ends(win), timeout=20_000), messages(win)
+    lines = [line for line in log_lines(win) if line.block or line.run == run_id]
+    blocks = [line.block for line in lines]
+    assert blocks == [None, "two", "two", *["two"] * TALKS, "load", "last", None], [
+        (place, b) for place, b in enumerate(blocks) if b != "two"]
+    assert [line.message for line in lines[3:-3]] == [f"talk {i:04d}" for i in range(TALKS)]
+    assert lines[-3].message.startswith("success") and lines[-3].message.endswith(".parquet"), lines[-3]
+    assert lines[-2].message == "last speaks"
+
+
 # --- a run opened from Run history, a Loop's tables, Clear log -------------------------------------------------------
 
 TABLE = {"type": "logic.python", "config": {"inputs": [], "outputs": ["rows"],

@@ -62,6 +62,10 @@ found:
     found_by: the main session's test writers
     fixed_in: 4ba8c8b (its tests, failing before it, in f4dbf3a)
     guarded_by: tests/test_log_latest_run_as_the_clocks_go_back.py::test_the_log_shows_the_run_that_ended_last_though_by_the_clock_it_ended_first
+  - what: "A table made after the clocks went back, as in the hour that comes twice when summer time ends, showed in the Log before lines the run said earlier: its line was put among them by its time, which reads earlier than theirs (LG-6). Never thought of, not a regression: so since v0.21.0 (d6d6a16), which first put a table's line among a run's lines by its time."
+    found_by: the main session's test writers
+    fixed_in: d495e1c (its test, failing before it, in caaaa0e)
+    guarded_by: tests/test_log_latest_run_as_the_clocks_go_back.py::test_a_table_made_after_the_clocks_went_back_comes_after_what_the_run_said_before
 lighter:
   - "A block copied by hand in the flow file, deleted, and copied by hand once more under the same name before a save in the editor: it shows the first copy's results."
   - "How long the window takes to answer while earlier lines are read is measured by hand (10,000 to 60,000 lines), not by a test."
