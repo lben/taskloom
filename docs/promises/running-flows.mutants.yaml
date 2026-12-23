@@ -287,45 +287,45 @@ kinds:
       been, or stays so after it was shown, or takes every read for a change), or read again a file whose times and
       size have not changed instead of keeping what it said. It gets what it had: the same runs, the same files, so
       the same rows; the list keeps rows equal to those it shows as they are (FlowList.show_rows), and the button's
-      text is the same. Only the editor's work grows (one of them makes the rows again at each look, every 50 ms, so
-      a change may show sooner than at the editor's look every 2 seconds: never later).
+      text is the same. Only the editor's work grows (two of them read the files and make the rows again at each look,
+      every 50 ms, as making the rows reads the files again, so a change may show sooner than at the editor's look
+      every 2 seconds: never later).
     mutants:
       - taskloom.editor.running_flows.xǁFlowFilesǁ__init____mutmut_3
-      - taskloom.editor.running_flows.xǁFlowFilesǁ_look__mutmut_3
+      - taskloom.editor.running_flows.xǁFlowFilesǁ_look__mutmut_20
       - taskloom.editor.running_flows.xǁFlowFilesǁ_read__mutmut_3
       - taskloom.editor.running_flows.xǁFlowFilesǁ_read__mutmut_6
       - taskloom.editor.running_flows.xǁFlowFilesǁ_read__mutmut_8
-  - kind: None for False
+  - kind: A read exactly half a second old at a look taken as late
     why: >-
-      After the rows are shown, whether a read has changed something is set back to False; None is false as False
-      is, so the next look does not show them again either.
+      A look takes a read older than half a second (LATE) for one whose drive does not answer, and stops once every
+      read is that old; with >= in one place, a read exactly 0.5 s old counts too. On a clock of nanoseconds (Linux,
+      where the mutation run is, and macOS; Windows from Python 3.13) no read is ever exactly 0.5 s old at a look, so
+      the rows and when they come are the same. Only Windows' clock of 15.6 ms steps before Python 3.13 can make it
+      so: then one makes the row of the file not read come a look (50 ms) sooner, and the other stops the looks before
+      that row is made, so it comes once another file's read starts them again, at the editor's next look at the runs,
+      or not while that read waits if no other file is read. No test of what a user does can set the clock to that
+      nanosecond.
     mutants:
-      - taskloom.editor.running_flows.xǁFlowFilesǁ_look__mutmut_2
+      - taskloom.editor.running_flows.xǁFlowFilesǁ_look__mutmut_5
+      - taskloom.editor.running_flows.xǁFlowFilesǁ_look__mutmut_18
   - kind: The timer that looks whether the files are read, with no window as its parent
     why: >-
       A timer with no parent works the same in the window's thread; the reader of the files (FlowFiles), which the
       window keeps, keeps it. The editor has one window, which lasts as long as its program, so the timer goes when the
       program ends either way.
     mutants:
-      - taskloom.editor.running_flows.xǁFlowFilesǁ__init____mutmut_6
-      - taskloom.editor.running_flows.xǁFlowFilesǁ__init____mutmut_8
+      - taskloom.editor.running_flows.xǁFlowFilesǁ__init____mutmut_7
+      - taskloom.editor.running_flows.xǁFlowFilesǁ__init____mutmut_9
   - kind: How often the editor looks whether a read is done
     why: >-
       Every 50 ms, every 51, or at each turn of the window's event loop (with no interval, 0 ms: such a timer waits for
-      the window's other events, so the window goes on as ever). The rows come at most 50 ms sooner or 1 ms later,
-      which no one can tell: what they say is the same.
+      the window's other events, so the window goes on as ever). The rows come at the first look after a read ends, or
+      after half a second for a file whose drive does not answer: less than 51 ms sooner or later, which no one can
+      tell; what they say is the same.
     mutants:
-      - taskloom.editor.running_flows.xǁFlowFilesǁ__init____mutmut_9
       - taskloom.editor.running_flows.xǁFlowFilesǁ__init____mutmut_10
-  - kind: The look stops while a read goes on, not once it is done
-    why: >-
-      A file on a disk that answers is read before the first look, 50 ms on, which then shows the rows as ever (and
-      goes on looking, with nothing more to see). A read that takes longer than that is shown at the editor's next look
-      at the runs (every 2 seconds, MainWindow._poll), which makes the rows from what was read, instead of at once:
-      what the rows say is the same, up to 2 seconds later. Where in its 2 seconds the editor's own look is cannot be
-      seen from outside, so a test could only catch it by chance (about one time in two, a busy machine's pause aside).
-    mutants:
-      - taskloom.editor.running_flows.xǁFlowFilesǁ_look__mutmut_1
+      - taskloom.editor.running_flows.xǁFlowFilesǁ__init____mutmut_11
   - kind: The wait for the read when none is given
     why: >-
       read()'s one caller, MainWindow._show_running_flows, always gives how long to wait (0, or 0.3 s as the list
