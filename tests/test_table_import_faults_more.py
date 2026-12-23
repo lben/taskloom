@@ -4,10 +4,10 @@ margin, a column's colour or height, a row's border, a padding around the table)
 a browser ignores, or draws and Taskloom cannot read, after one it reads; a value a browser takes that is no look here
 (a length too large to draw, xxx-large, currentcolor); angles and a side's second length, which a browser ignores; a
 font-weight from 1 to 1000; font-family's keywords; a font shorthand Taskloom cannot read; a fill around the table, a
-column's over the table's, a col's span and a cell's colspan; a .css naming col or the header as the table's first
-child; a font shorthand's normal line height; the colour of the page's html with no doctype; the space between cells a
-table inherits; a table with two headers; a margin-right beside a table's align; align="right" beside a margin-left;
-align="center" beside a margin-left, or both margins.
+column's over the table's, a col's span, a cell's colspan and a cell spanning two rows; a .css naming col, the last
+colgroup or the header as the table's first child; a font shorthand's normal line height; the colour of the page's html
+with no doctype; the space between cells a table inherits; a table with two headers; a margin-right beside a table's
+align; align="right" beside a margin-left or auto margins; align="center" beside a margin-left, or both margins.
 
 The import is driven through look_import.read, look_import.look and Imported.over, the calls the Stylizer's "Import
 look from file…" makes over the Table look in Settings (editor/stylizer.py): the settings `over` gives are what it
@@ -206,13 +206,19 @@ def test_a_fill_around_the_table_is_taken_where_its_cells_show_it_else_listed(tm
      '#ff0000"></colgroup><thead><tr><th colspan="1001">Team</th><th>Runs</th></tr></thead><tbody>'
      + '<tr><td colspan="1001">Ingest</td><td>12</td></tr>' * 3 + "</tbody>", None,
      {"background-color #0000ff on a col": COLUMN}),
-], ids=["columns-over-the-table", "cols-with-no-colgroup", "span-2", "span-0-is-1", "colspan-past-1000-is-1000"])
+    ("", "", f'<colgroup><col span="2" style="background-color: #ff0000"></colgroup><thead>{HEAD}</thead><tbody>'
+     '<tr><td>Ingest</td><td rowspan="2">12</td></tr><tr><td>Billing</td></tr><tr><td>Search</td><td>30</td></tr>'
+     "</tbody>", "#ff0000", {}),
+], ids=["columns-over-the-table", "cols-with-no-colgroup", "span-2", "span-0-is-1", "colspan-past-1000-is-1000",
+        "a-cell-spanning-two-rows"])
 def test_columns_fill_their_cells_as_a_browser_places_them(tmp_path, css, cols, inner, fill, listed):
     """A browser draws a column's fill over the table's, and places columns and cells as it reads span and colspan:
     green columns over a red table give green; a col.a red with no colgroup around it is the first column's (listed:
     a column's fill is not guessed); a col of span 2 fills both columns; span 0 is 1 (the second column's blue
     listed); a cell's colspan of 1001 spans 1000 columns, so the cell after it is under the 1001st col, blue (listed),
-    not the red one after."""
+    not the red one after. Two red columns whose second column's first body cell spans two rows: the next row's one
+    cell is in the first column, red like every cell, so the table is red and nothing is listed (in Chromium that cell
+    is drawn under the first column's)."""
     found = imported(tmp_path, page(css + PADDED, cols=cols, inner=inner))
 
     assert found.settings["table"].get("fill") == fill, found.settings
@@ -227,11 +233,13 @@ def test_columns_fill_their_cells_as_a_browser_places_them(tmp_path, css, cols, 
     ("col { background-color: #ff0000 } th, td { padding: 4px }", "table", ("fill", "#ff0000")),
     ("COL { background-color: #ff0000 } th, td { padding: 4px }", "table", ("fill", "#ff0000")),
     ("thead:first-child th { color: #ff0000 } th, td { padding: 4px }", "header", ("color", "#ff0000")),
-], ids=["col-before-another-rule", "col-in-capitals", "header-as-first-child"])
+    ("colgroup:last-of-type { background-color: #ff0000 } th, td { padding: 4px }", "table", ("fill", "#ff0000")),
+], ids=["col-before-another-rule", "col-in-capitals", "header-as-first-child", "last-colgroup"])
 def test_a_stylesheet_alone_is_taken_as_on_a_page(tmp_path, css, scope, setting):
     """A .css alone: a rule for col, before another rule or written COL, fills the columns' cells, so the table has the
     fill; a rule for the header as the table's first child (thead:first-child th, as on a page whose table has no
-    colgroup) gives the header its colour."""
+    colgroup) gives the header its colour; a rule for the last colgroup (colgroup:last-of-type) fills the table's one
+    column group, holding every column, so the table has the fill (in Chromium that colgroup is red)."""
     found = imported(tmp_path, css, "look.css")
 
     assert found.settings.get(scope, {}).get(setting[0]) == setting[1], (found.settings, found.not_taken)
@@ -315,6 +323,21 @@ def test_a_right_align_beside_the_tables_margin_left_is_listed(tmp_path):
     assert "position" not in found.settings["table"], found.settings
     assert found.not_taken.get("align right on table") == PLACED, found.not_taken
     assert found.not_taken.get("margin-left 10px on a table") == MARGIN, found.not_taken
+
+
+@pytest.mark.invariant("TS-22")
+def test_a_right_align_beside_auto_margins_is_not_taken_as_a_centre(tmp_path):
+    """A reference's table with align="right" and margin: 0 auto: its align floats it right, where auto margins are
+    0, so a browser draws it on the right, not centred. The import takes no position, as Taken says, and Not taken
+    lists the align, as a table here is on the left or in the centre; the auto margins draw nothing and are not
+    listed. Measured in Chromium, the table in a 600 px div: float right, margin-left 0 px, 0 px from the div's right
+    edge."""
+    found = imported(tmp_path, page(PADDED, attrs=' align="right" style="margin: 0 auto"'))
+
+    assert "position" not in found.settings["table"], found.settings
+    assert "position" not in found.taken, found.taken
+    assert {what: why for what, why in found.not_taken.items() if what.startswith(("align", "margin"))} == \
+        {"align right on table": PLACED}, found.not_taken
 
 
 @pytest.mark.invariant("TS-22")

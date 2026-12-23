@@ -2361,6 +2361,13 @@ kinds:
       page's elements, and what each rule matches, are the same.
     mutants:
       - taskloom.look_import.x__made_up__mutmut_152
+  - kind: The made-up page's cols written in capitals
+    why: >-
+      The page made up for a .css alone is read by _tree and nothing else (look_import.py:196-197), and _tree reads
+      every tag name in small letters (look_import.py:393): <COL> gives the same col elements as <col>, in the same
+      colgroup, so the same rules reach the same cells.
+    mutants:
+      - taskloom.look_import.x__made_up__mutmut_146
   - kind: A header's top border looked for in every part of the table
     why: >-
       `or` also keeps, for a thead with no top border and for each tbody or tfoot, its first row with {}: the cells read
@@ -2411,6 +2418,16 @@ kinds:
       and listed only `if source and …` (look_import.py:1730): the table's position and Not taken are the same.
     mutants:
       - taskloom.look_import.x__table_settings__mutmut_41
+  - kind: A centred table's margin-right not counted as what centred it
+    why: >-
+      centred is true only where the table's margin-right is auto or, beside align="center", not said
+      (look_import.py:1722-1725): what it says is never empty nor spaces (_declarations trims each value and drops an
+      empty one, look_import.py:636-639; _sides gives each side a part of it or all of it, look_import.py:844). _around
+      lists neither, placed or not: a margin not said has no source, and an auto margin-right fails `margin != "auto"
+      or side == "left"` (look_import.py:1746). So placed decides only on the left, and the same lines are listed.
+    mutants:
+      - taskloom.look_import.x__table_settings__mutmut_122
+      - taskloom.look_import.x__table_settings__mutmut_123
   - kind: What an element draws of a source read as None when it draws none of it
     why: >-
       _ignored_there reads `kept` only through `if not kept` (look_import.py:1325), true for None as for an empty set,
@@ -2444,6 +2461,15 @@ kinds:
       - taskloom.look_import.x__placed__mutmut_33
       - taskloom.look_import.x__placed__mutmut_46
       - taskloom.look_import.x__placed__mutmut_69
+  - kind: Each part's rows counted from 1, not 0
+    why: >-
+      _placed empties `below` as it sets y at each part's first row (look_import.py:1471; every row is of a part, so y
+      is set before it is read), and compares y only with the last rows of the cells above in that part, each worked
+      out from their y (look_import.py:1474, 1478, 1480). Counting a part's rows from 1 adds 1 to both sides of each
+      comparison (math.inf stays math.inf), and -1, a column no cell above reaches, stays under y: every cell is placed
+      in the same column.
+    mutants:
+      - taskloom.look_import.x__placed__mutmut_5
   - kind: The next cell looked for from a column before the last cell's end
     why: >-
       Past a cell, every column before its end is taken in its row, by it or by the cells before it or by cells above
