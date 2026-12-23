@@ -40,3 +40,25 @@ def test_a_padding_written_7_0_in_the_flow_file_shows_as_7_px(win, tmp_path, px,
     said = " ".join(plain(w) for w in shown if isinstance(w, QLabel))
     read = one(shown, QAbstractSpinBox).text()
     assert read == box and re.fullmatch(words, said), f"the Padding row reads {read!r}, then {said!r}"
+
+
+@pytest.mark.invariant("TS-23")
+@pytest.mark.parametrize("px, words", [
+    ((True, 1, 1, 1), r"The sides differ: top [Tt]rue px, right 1 px, bottom 1 px, left 1 px\. A number typed here "
+                      r"sets all four\."),
+    ((1, True, 1, 1), r"The sides differ: top 1 px, right [Tt]rue px, bottom 1 px, left 1 px\. A number typed here "
+                      r"sets all four\.")],
+    ids=["top-true-the-others-1", "right-true-the-others-1"])
+def test_a_padding_side_written_true_is_no_number_so_the_sides_differ(win, tmp_path, px, words):
+    """A flow file whose Stylizer's padding_top was edited by hand to true, the other sides 1, opened in the editor.
+    Validate refuses true there (it is no whole number of pixels), so the flow does not run and no email draws it as
+    1 px: the sides differ. Table settings' Padding box reads "mixed" and the sentence beside it names each side's
+    value, true as written; never 0 px (the box's lowest) nor 1 px (the others') beside "every side". The same with
+    the right side written true."""
+    path = flow(tmp_path / "report.yaml", DATA, {"table": {f"padding_{side}": n for side, n in zip(SIDES, px)}})
+    assert ": true\n" in path.read_text(encoding="utf-8"), "the test's flow file holds no true"
+    opened(win, path)
+    shown = [w for w in dict.fromkeys(table_settings(win, "Padding:")) if visible(w)]
+    said = " ".join(plain(w) for w in shown if isinstance(w, QLabel))
+    read = one(shown, QAbstractSpinBox).text()
+    assert read == "mixed" and re.fullmatch(words, said), f"the Padding row reads {read!r}, then {said!r}"
