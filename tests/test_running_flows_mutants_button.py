@@ -180,16 +180,19 @@ def on_slow_drives():
 def test_a_flow_on_a_slow_drive_scheduled_a_moment_ago_is_in_the_list_that_a_click_opens(win, qtbot, tmp_path):
     """A flow on a slow drive (its file takes a tenth of a second to read) is scheduled, and you click the button at
     once, before the editor's next look at the runs: the list that opens already has it, as the click waits a moment
-    for the file. On a busy machine that moment may pass first: then another such flow is tried, five at most, each
-    once the one before is off the schedule and its read has ended (the editor reads one file at a time, and a named
-    pipe's times change as it answers, so a flow left on the schedule would be read again before the next)."""
+    (0.3 s) for the file. A click back sooner without it did not wait. On a busy machine the moment may pass before the
+    file is read (the flow then shows a moment later): then another such flow is tried, twenty at most, a second apart
+    as a busy machine's pauses come and go, each once the one before is off the schedule (a click waits for every
+    scheduled flow's file, and a named pipe's times change as it answers: one left there is read again)."""
     text = write_blocks(tmp_path / "flow.txt", {"manual": MANUAL, "timer": YEARLY, "work": printing("hi")},
                         ["manual.start -> work.after", "timer.start -> work.after"]).read_text()
     with on_slow_drives() as slow:
-        for n in range(5):
+        for n in range(20):
             flow = slow(tmp_path / f"new{n}.yaml", text)
             win.home.set_scheduled(flow.resolve(), True)  # (as saving it in the editor does)
+            began = time.monotonic()
             QTest.mouseClick(win.running_flows, Qt.LeftButton)
+            took = time.monotonic() - began
             opened = the_list()
             found = [] if opened is None else [row.name for row in rows(opened)]
             if opened is not None:
@@ -197,8 +200,11 @@ def test_a_flow_on_a_slow_drive_scheduled_a_moment_ago_is_in_the_list_that_a_cli
             win.home.set_scheduled(flow.resolve(), False)
             if flow.stem in found:
                 break
-            qtbot.wait(1_000)  # (its read, a tenth of a second, ends meanwhile, also after a busy machine's pause)
-    assert flow.stem in found, f"five times, a flow scheduled just before the click was not in its list: {found}"
+            assert took > 0.29, (f"the click was back in {took:.3f} s, before its moment of 0.3 s (less a rounding's "
+                                 f"worth), without the flow scheduled just before it in its list: {found}")
+            qtbot.wait(1_000)
+    assert flow.stem in found, (f"twenty times, a click waited its moment and a flow scheduled just before it was not "
+                                f"in its list: {found}")
 
 
 # --- the rows while the scheduler service starts (RF-2) --------------------------------------------------------------
