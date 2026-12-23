@@ -35,7 +35,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from tests.test_table_look import this_computer, write_look  # noqa: E402
 from tests.test_table_stylizer_editor import said, wait_for  # noqa: E402
 from tests.test_table_stylizer_import import (FIRST_ROWS, IMPORT_WAIT, ROWS, Importing, all_have, cells,  # noqa: E402
-                                              data_table, not_taken, open_flow, page, reference, run_look)
+                                              data_table, eml, not_taken, open_flow, page, reference, run_look)
 from tests.test_table_stylizer_import_spacing import (attribute, imported, in_the_html, styled,  # noqa: E402
                                                       taken_line, written_in)
 from tests.test_table_stylizer_import_spacing import table as table_with  # noqa: E402
@@ -938,6 +938,93 @@ def test_a_look_said_around_the_table_is_taken_as_the_table_draws_it_or_listed_a
         assert shown == without, f"with {prop}: {value}, then without it:\n{shown}\n{without}"
 
 
+# As the HTML standard says (the "initial" insertion mode), a browser draws a page in quirks mode (as with no doctype)
+# when text comes before its doctype, or the doctype is HTML 4.0 transitional's, or HTML 4.01 transitional's or
+# frameset's with no system id; HTML 4.01 transitional's with its system id is not, nor <!DOCTYPE html> after a
+# byte-order mark (an email's HTML part may begin with one: it is no text of the page). In quirks mode a div's
+# font-size: 12px does not reach the table's cells (AROUND above).
+DOCTYPES = [("text_before_it", "X\n<!DOCTYPE html>", True, False),
+            ("html_4_0_transitional", '<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.0 Transitional//EN">', True, False),
+            ("html_4_01_transitional", '<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">', True, False),
+            ("html_4_01_frameset", '<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Frameset//EN">', True, False),
+            ("html_4_01_transitional_with_its_system_id",
+             '<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN" "http://www.w3.org/TR/html4/loose.dtd">',
+             False, False),
+            ("html_after_a_byte_order_mark_in_an_email", "\ufeff<!DOCTYPE html>", False, True)]
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.invariant("TS-22")
+@pytest.mark.parametrize("doctype, quirks, in_email", [case[1:] for case in DOCTYPES], ids=[c[0] for c in DOCTYPES])
+def test_a_pages_doctype_says_whether_a_font_size_around_the_table_reaches_it(env, win, monkeypatch, tmp_path,
+                                                                             doctype, quirks, in_email):
+    """A reference (a page, or an email's HTML) has its table in a div saying font-size: 12px, and its doctype is one a
+    browser draws in quirks mode (text before it, HTML 4.0 transitional, HTML 4.01 transitional or frameset with no
+    system id), or not (HTML 4.01 transitional with its system id, <!DOCTYPE html> after a byte-order mark). In quirks
+    mode Taken has no size 12 px, and exactly one line of Not taken names it, saying a browser ignores it; else Taken
+    has the size 12 px, and no line names it."""
+    tab = open_flow(win, tmp_path)
+    html = page(f"{CELLS} {{ text-align: right }} div {{ font-size: 12px }}", f"<div>{table_with()}</div>")
+    html = html.replace("<!DOCTYPE html>", doctype, 1)
+
+    path = eml(tmp_path, "doctype.eml", html, text=None) if in_email else reference(tmp_path, "doctype.html", html)
+    taken, shown = import_shown(win, monkeypatch, path)
+    assert win.save(tab), "the flow was not saved"
+
+    lines = naming(shown, "font-size 12px")
+    if quirks:
+        assert not re.search(r"\bsize 12 px\b", taken) and len(lines) == 1 and IGNORED.search(lines[0][1]), \
+            lines or shown
+    else:
+        assert re.search(r"\bsize 12 px\b", taken) and not lines, lines or taken
+
+
+# With no doctype, of font-size: 12px on a div the table is in a browser draws nothing on its cells, and of
+# font: bold 12px Arial only the font (AROUND above).
+IGNORED_AROUND = {"font-size": ("12px", IGNORED, "td { font-size: 12px }"),
+                  "font": ("bold 12px Arial", re.compile(r"(?i)\bbrowsers? ignores? all but its font-family\b"),
+                           "td { font: bold 12px Arial }")}
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.invariant("TS-22")
+@pytest.mark.parametrize("prop", IGNORED_AROUND)
+def test_a_look_around_the_table_a_browser_ignores_says_how_to_write_it_on_the_cells(env, win, monkeypatch, tmp_path,
+                                                                                     prop):
+    """A reference with no doctype has its table in a div saying font-size: 12px, or font: bold 12px Arial, of which a
+    browser draws nothing, or only the font, on the table's cells. Exactly one line of Not taken names it, saying what a
+    browser ignores (it, or all but its font-family) and how to write it on the cells instead (as
+    td { font-size: 12px })."""
+    tab = open_flow(win, tmp_path)
+    value, ignored, written = IGNORED_AROUND[prop]
+
+    said_now = import_ended(win, monkeypatch, around(tmp_path, "around.html", "div", False, prop, value))
+    assert win.save(tab), "the flow was not saved"
+
+    lines = naming(said_now, f"{prop} {value}")
+    assert len(lines) == 1 and ignored.search(lines[0][1]) and written in lines[0][1], lines or said_now
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.invariant("TS-22")
+def test_one_rule_of_a_font_for_the_div_around_the_table_and_its_caption_gives_the_font_and_one_line(
+        env, win, monkeypatch, tmp_path):
+    """A reference with no doctype has its table, which has a caption, in a div, and its one rule
+    div, caption { font: bold 12px Arial } says the font of both. A browser draws only the font on the table's cells
+    (around the table it ignores the size and the bold, and a table here has no caption): Taken has the font Arial,
+    neither the size 12 px nor bold, and exactly one line of Not taken names the rule, saying why in words."""
+    tab = open_flow(win, tmp_path)
+    css = f"{CELLS} {{ text-align: right }} div, caption {{ font: bold 12px Arial }}"
+    html = page(css, f"<div>{PARTS_TABLE}</div>").replace("<!DOCTYPE html>\n", "", 1)
+
+    taken, shown = import_shown(win, monkeypatch, reference(tmp_path, "caption.html", html))
+    assert win.save(tab), "the flow was not saved"
+
+    lines = naming(shown, "font bold 12px Arial")
+    assert re.search(FONT_ONLY, taken), taken
+    assert len(lines) == 1 and len(lines[0][1].split()) >= 2, lines or shown
+
+
 # --- a fill around the table: on a div it is in, on the page's body, or on the cell of a layout table it is in -------
 
 # Read in Chromium 140 (Qt WebEngine), the same with a doctype and with none: background-color: #f2f2f2 (or background:
@@ -1115,6 +1202,70 @@ def test_a_box_said_around_the_table_is_listed_with_why_never_dropped(env, win, 
     assert taken == without, f"with {look}, then without it:\n{taken}\n{without}"
 
 
+# As CSS draws them, on a div the table is in or on the table: a padding or margin of 0em (0 at any font size), a
+# width of auto (a div's or a table's own), margin: auto above and below a table (0, and centred), a border of style
+# none or hidden, or a border width with no style (none) draws nothing around the table; padding: 1px and
+# margin-top: 10px draw a space.
+BOXES = [("div", "padding", "0em", False), ("div", "width", "auto", False), ("div", "border", "none", False),
+         ("div", "border", "hidden", False), ("div", "border-width", "2px", False), ("div", "padding", "1px", True),
+         ("table", "margin", "auto", False), ("table", "margin", "0em", False), ("table", "padding", "0em", False),
+         ("table", "border-width", "2px", False), ("table", "margin-top", "10px", True),
+         ("table", "padding", "1px", True)]
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.invariant("TS-22")
+@pytest.mark.parametrize("where, prop, value, draws", BOXES, ids=["-".join(case[:3]) for case in BOXES])
+def test_a_box_of_the_table_or_around_it_that_draws_nothing_has_no_line(env, win, monkeypatch, tmp_path, where, prop,
+                                                                       value, draws):
+    """A reference's table is in a div, and the div or the table says padding: 0em, width: auto, border: none,
+    border: hidden, border-width: 2px with no style, margin: auto or margin: 0em, which draw nothing around the table,
+    or padding: 1px or margin-top: 10px, which do. What draws has exactly one line of Not taken naming it, saying why
+    in words; what draws nothing has none."""
+    tab = open_flow(win, tmp_path)
+
+    said_now = import_ended(win, monkeypatch, around(tmp_path, "box.html", where, True, prop, value))
+    assert win.save(tab), "the flow was not saved"
+
+    lines = naming(said_now, f"{prop} {value}")
+    if draws:
+        assert len(lines) == 1 and len(lines[0][1].split()) >= 2, lines or said_now
+    else:
+        assert not lines, lines
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.invariant("TS-22")
+def test_a_tables_align_a_browser_ignores_is_listed_as_ignored_with_how_to_write_it(env, win, monkeypatch, tmp_path):
+    """A reference's table says align="middle", which a browser ignores (a table is aligned left, center or right).
+    Exactly one line of Not taken names it, saying a browser ignores it and how to write it, as align="center"."""
+    tab = open_flow(win, tmp_path)
+    html = page(f"{CELLS} {{ text-align: right }}", table_with('align="middle"'))
+
+    said_now = import_ended(win, monkeypatch, reference(tmp_path, "align.html", html))
+    assert win.save(tab), "the flow was not saved"
+
+    lines = naming(said_now, "align middle")
+    assert len(lines) == 1 and IGNORED.search(lines[0][1]) and 'align="center"' in lines[0][1], lines or said_now
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.invariant("TS-22")
+def test_one_rule_of_a_margin_for_a_layout_cell_and_the_table_in_it_gives_one_line(env, win, monkeypatch, tmp_path):
+    """A reference's table is in a layout table's cell, and one rule says margin: 4px for both, a later one the
+    table's left margin: a browser ignores a cell's margin and draws the table's around it. Exactly one line of Not
+    taken names margin: 4px, saying a table here has no margin."""
+    tab = open_flow(win, tmp_path)
+    css = f"{CELLS} {{ text-align: right }} td.frame, table.data {{ margin: 4px }} table.data {{ margin-left: 0 }}"
+    html = page(css, BEHIND["layout_td"][1].format(table_with('class="data"')))
+
+    said_now = import_ended(win, monkeypatch, reference(tmp_path, "margin.html", html))
+    assert win.save(tab), "the flow was not saved"
+
+    lines = naming(said_now, "margin 4px")
+    assert len(lines) == 1 and "has no margin" in lines[0][1], lines or said_now
+
+
 # --- case 3: a column's fill or width where cells span columns or rows ------------------------------------------------
 
 # Three columns (team, day, runs). Each design: its <colgroup>s, with {f} on each column said, a fill of its cells
@@ -1123,7 +1274,10 @@ def test_a_box_said_around_the_table_is_listed_with_why_never_dropped(env, win, 
 # spans columns has the fill of the column it starts in, all across; a cell in a row beside one that spans rows is under
 # the column it is drawn in, not the one its place in its row says; <col span="2"> and <colgroup span="2"> fill two
 # columns. The fill on the columns and the same fill on those cells draw the same table. A width of 120 px on the same
-# columns draws each of them 120 px wide (a cell spanning two the width of both).
+# columns draws each of them 120 px wide (a cell spanning two the width of both). As the HTML standard's table model
+# says, a cell spanning two columns and two rows covers both columns in both rows, and one spanning rows ends with its
+# header, body or footer (rowspan="2" in a header of one row spans that row only); a cell's span="2" (an attribute of
+# col and colgroup) spans nothing.
 SPAN_HEAD = "<tr><th>Team</th><th>Day</th><th>Runs</th></tr>"
 SPAN_BODY = "".join(f"<tr><td>{team}</td><td>{day}</td><td{{f}}>{runs}</td></tr>"
                     for team, day, runs in (("Ingest", "Mon", 12), ("Billing", "Tue", 7), ("Search", "Wed", 3)))
@@ -1145,6 +1299,13 @@ SPANS = {
                  SPAN_BODY.replace("<td>", "<td{f}>") + '<tr><td colspan="2"{f}>Total</td><td{f}>22</td></tr>'),
     "colgroup_span": ('<colgroup span="2"{f}></colgroup><colgroup{f}></colgroup>', HIDE_IN_HEADER, SPAN_HEAD,
                       SPAN_BODY.replace("<td>", "<td{f}>") + '<tr><td colspan="2"{f}>Total</td><td{f}>22</td></tr>'),
+    "header_colspan_rowspan": ("<colgroup><col><col><col{f}></colgroup>", HIDE_IN_BODY,
+                               '<tr><th colspan="2" rowspan="2">Team and day</th><th{f}>Runs</th></tr>'
+                               "<tr><th{f}>This week</th></tr>", PLAIN_BODY),
+    "header_rowspan_past_the_header": ("<colgroup><col><col><col{f}></colgroup>", HIDE_IN_HEADER,
+                                       '<tr><th rowspan="2">Team</th><th>Day</th><th>Runs</th></tr>', SPAN_BODY),
+    "cell_says_span": ("<colgroup><col><col><col{f}></colgroup>", HIDE_IN_HEADER, SPAN_HEAD,
+                       SPAN_BODY + '<tr><td span="2">Total</td><td>Week</td><td{f}>22</td></tr>'),
 }
 SPAN_CASES = [(design, doctype) for design in SPANS for doctype in (True, False)]
 SPAN_IDS = ["-".join((design, "doctype" if doctype else "no_doctype")) for design, doctype in SPAN_CASES]
@@ -1167,8 +1328,9 @@ def spanned(tmp_path, name: str, design: str, doctype: bool, look: str, on_colum
 def test_a_columns_fill_goes_to_the_cells_a_browser_draws_it_in_where_cells_span(env, win, monkeypatch, tmp_path,
                                                                                  design, doctype):
     """Case 3: a reference's table of three columns has one or two of them filled (background-color: #f2f2f2 on their
-    <col>, <col span="2"> or <colgroup span="2">), and cells that span columns (a header over two, a total over two) or
-    rows (a header over two, a team over two days), in a page with a doctype or none. Taken is word for word that of
+    <col>, <col span="2"> or <colgroup span="2">), and cells that span columns (a header over two, a total over two),
+    rows (a header over two, a team over two days, a header cell of rowspan="2" in a header of one row) or both, or a
+    total cell saying span="2", which spans nothing, in a page with a doctype or none. Taken is word for word that of
     the same table whose cells say the fill a browser shows in each instead (a cell spanning columns: that of the column
     it starts in; a cell beside one spanning rows: that of the column it is drawn in), and the lines of Not taken naming
     the fill say the same whys."""
