@@ -7,12 +7,16 @@ font-weight from 1 to 1000; font-family's keywords; a font shorthand Taskloom ca
 column's over the table's, a col's span, a cell's colspan and a cell spanning two rows; a .css naming col, the last
 colgroup or the header as the table's first child; a font shorthand's normal line height; the colour of the page's html
 with no doctype; the space between cells a table inherits; a table with two headers; a margin-right beside a table's
-align; align="right" beside a margin-left or auto margins; align="center" beside a margin-left, or both margins.
+align; align="right" beside a margin-left or auto margins; align="center" beside a margin-left, or both margins. A
+size a browser works out from a font size Taskloom cannot read (calc(), vw, vh, var(), max(), or the page's for rem):
+a cell's font size in em, % or larger, its padding, border width, letter spacing or line height in em, a line height
+of a number, the space between cells in em; and a size in rem of the page's font size in px.
 
 The import is driven through look_import.read, look_import.look and Imported.over, the calls the Stylizer's "Import
 look from file…" makes over the Table look in Settings (editor/stylizer.py): the settings `over` gives are what it
 writes to the flow, its Not taken what it shows under "Not taken:". Each reference is a made-up page, refs/look.html, or
-a stylesheet alone, refs/look.css.
+a stylesheet alone, refs/look.css. One case is also driven through the real editor window and a run of the saved flow,
+with the helpers of tests/test_table_stylizer_import.py and tests/test_table_import_faults.py.
 
 TS-23: a padding written 50.0 in a flow file by hand, the most the Padding box takes, shows as 50 px; that one is driven
 through the real editor window with the helpers of tests/test_table_stylizer_editor.py."""
@@ -26,8 +30,11 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QAbstractSpinBox, QLabel  # noqa: E402
 
 from taskloom import look_import  # noqa: E402
+from tests.test_table_import_faults import import_ended, naming  # noqa: E402
 from tests.test_table_look import this_computer  # noqa: E402
 from tests.test_table_stylizer_editor import flow, one, opened, plain, table_code, table_settings, visible  # noqa: E402
+from tests.test_table_stylizer_import import none_has, open_flow, reference, run_look  # noqa: E402
+from tests.test_table_stylizer_import import page as report_page  # noqa: E402
 
 assert this_computer  # (a fixture these tests use: it runs by itself, the Taskloom folder a made-up one)
 
@@ -43,6 +50,9 @@ MARGIN = "a table here has no margin: it is on the left, or centred as margin: 0
 PLACED = "a table here is on the left or in the centre"
 UNCENTRED = ("the table's margin-left undoes it: a browser draws the table on the left, its margin-left from the edge; "
              "centre it as margin: 0 auto")
+UNREAD_SIZE = "Taskloom cannot read it: write a length of 0 or more, as font-size: 12px"
+SIZED_BY_UNREAD = ("a browser works it out from a font size Taskloom cannot read: write that font-size in px or pt, as "
+                   "font-size: 12px")
 HEAD = "<tr><th>Team</th><th>Runs</th></tr>"
 BODY = "<tr><td>Ingest</td><td>12</td></tr><tr><td>Billing</td><td>7</td></tr><tr><td>Search</td><td>30</td></tr>"
 PADDED = " th, td { padding: 4px }"
@@ -359,6 +369,110 @@ def test_a_centre_align_beside_the_tables_margin_left_is_listed_as_undone_by_it(
     assert "position" not in found.taken, found.taken
     assert {what: why for what, why in found.not_taken.items() if what.startswith(("align", "margin"))} == \
         {"align center on table": UNCENTRED, **listed}, found.not_taken
+
+
+# --- sizes a browser works out from a font size Taskloom cannot read --------------------------------------------------
+
+COLOURED = " th, td { color: #1f4e79 }"  # (a look the import reads, so a reference has one to take)
+TWELVE = "table { font-size: calc(12px) }"  # (12 px, which Taskloom cannot read)
+ON_TWELVE = "font-size calc(12px) on table"
+SIZE = ("size",)
+PADDINGS = tuple(f"padding_{side}" for side in ("top", "right", "bottom", "left"))
+BORDERS = ("border", *(f"border_{side}" for side in ("top", "right", "bottom", "left")))  # (one for all four, or each)
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("css, around, what, origin, keys", [
+    (TWELVE + " th, td { font-size: 1.5em }", ("", ""), "font-size 1.5em on th, td", ON_TWELVE, SIZE),
+    ("table { font-size: 2vw } th, td { font-size: 1.5em }", ("", ""), "font-size 1.5em on th, td",
+     "font-size 2vw on table", SIZE),
+    ("tr { font-size: 1vh } th, td { font-size: 1.5em }", ("", ""), "font-size 1.5em on th, td",
+     "font-size 1vh on tr", SIZE),
+    ("table { font-size: var(--size, 12px) } th, td { font-size: 1.5em }", ("", ""), "font-size 1.5em on th, td",
+     "font-size var(--size, 12px) on table", SIZE),
+    ("div { font-size: max(12px, 1vw) } th, td { font-size: 1.5em }", IN_A_DIV, "font-size 1.5em on th, td",
+     "font-size max(12px, 1vw) on div", SIZE),
+    (TWELVE + " th, td { font-size: 150% }", ("", ""), "font-size 150% on th, td", ON_TWELVE, SIZE),
+    (TWELVE + " th, td { font-size: larger }", ("", ""), "font-size larger on th, td", ON_TWELVE, SIZE),
+    (TWELVE + " th, td { padding: 0.5em }", ("", ""), "padding 0.5em on th, td", ON_TWELVE, PADDINGS),
+    ("table { border-collapse: collapse; font-size: calc(12px) } th, td { border: 0.25em solid #000000 }", ("", ""),
+     "border 0.25em solid #000000 on th, td", ON_TWELVE, BORDERS),
+    (TWELVE + " th, td { letter-spacing: 0.1em }", ("", ""), "letter-spacing 0.1em on th, td", ON_TWELVE,
+     ("letter_spacing",)),
+    (TWELVE + " th, td { line-height: 1.5 }", ("", ""), "line-height 1.5 on th, td", ON_TWELVE, ("line_height",)),
+    (TWELVE + " th, td { line-height: 1.5em }", ("", ""), "line-height 1.5em on th, td", ON_TWELVE,
+     ("line_height",)),
+    ("th, td { font-size: 2vw; padding: 0.5em }", ("", ""), "padding 0.5em on th, td", "font-size 2vw on th, td",
+     PADDINGS),
+    ("html { font-size: 2vw } table { font-size: 20px } th, td { font-size: 1rem }", ("", ""),
+     "font-size 1rem on th, td", "font-size 2vw on html", SIZE),
+], ids=["em-of-calc", "em-of-vw", "em-of-the-rows-vh", "em-of-var", "em-of-max-on-a-div-around", "percent", "larger",
+        "padding-em", "border-width-em", "letter-spacing-em", "line-height-number", "line-height-em",
+        "padding-em-of-the-cells-own-vw", "rem-of-the-pages-vw"])
+def test_a_size_worked_out_from_a_font_size_taskloom_cannot_read_is_listed_not_written(tmp_path, css, around, what,
+                                                                                       origin, keys):
+    """A reference whose cells' font size, padding, border width, letter spacing or line height a browser works out
+    from a font size Taskloom cannot read: 1.5em, 150% or larger of a table's calc(12px) (a browser draws 18 px, 18 px
+    and 14.4 px), of its 2vw or var(), of its rows' 1vh, of a div's max() around it; padding: 0.5em, border: 0.25em,
+    letter-spacing: 0.1em, line-height: 1.5 or 1.5em under the table's calc(12px) (6 px, 3 px, 1.2 px, 18 px), or
+    padding: 0.5em of the cells' own 2vw; 1rem of the page's html at 2vw (a table's 20 px is not what rem is of). The
+    import writes none of them (not 24 px for 1.5em of 16 px, nor 8 px for 0.5em: nothing a browser does not draw), and
+    Not taken lists each, saying a browser works it out from a font size Taskloom cannot read and how to write that
+    font size so it is taken, and lists that font size with its own why."""
+    found = imported(tmp_path, page(css + COLOURED, around=around))
+
+    written = {f"{scope} {key}": value for scope, values in found.settings.items() for key, value in values.items()
+               if key in keys}
+    assert not written, (written, found.not_taken)
+    assert found.not_taken.get(what) == SIZED_BY_UNREAD, found.not_taken
+    assert found.not_taken.get(origin) == UNREAD_SIZE, found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+def test_a_space_between_cells_in_em_of_a_font_size_taskloom_cannot_read_is_listed_not_written(tmp_path):
+    """A table of font-size: 2vw and border-spacing: 0.5em: a browser draws half that font size between its cells
+    (10 px in a window 1000 px wide), which Taskloom cannot know. The table does not have the 8 px of 0.5em of 16 px,
+    and Not taken lists the space, saying a browser works it out from a font size Taskloom cannot read and how to write
+    that font size, and the font size with its own why."""
+    found = imported(tmp_path, page("table { font-size: 2vw; border-spacing: 0.5em }" + COLOURED))
+
+    assert found.settings["table"].get("cell_space") != 8, (found.settings, found.not_taken)
+    assert found.not_taken.get("border-spacing 0.5em on table") == SIZED_BY_UNREAD, found.not_taken
+    assert found.not_taken.get("font-size 2vw on table") == UNREAD_SIZE, found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("css, key, px", [
+    ("html { font-size: 20px } table { font-size: 10px } th, td { font-size: 1rem }", "size", 20),
+    ("html { font-size: 20px } th, td { padding: 0.5rem }", "padding_top", 10),
+], ids=["font-size", "padding"])
+def test_a_size_in_rem_is_of_the_pages_font_size(tmp_path, css, key, px):
+    """A page whose html says font-size: 20px, a size the import can know: its table's cells at font-size: 1rem have
+    20 px text (the table's own 10 px is not what rem is of), and at padding: 0.5rem 10 px of padding, as a browser
+    draws them, in the header and the body; Not taken has no line of the rem."""
+    found = imported(tmp_path, page(css + COLOURED))
+
+    has = {scope: found.settings.get(scope, {}).get(key, found.settings["table"].get(key))
+           for scope in ("header", "body")}
+    assert has == {"header": px, "body": px}, found.settings
+    assert not [what for what in found.not_taken if "rem " in what], found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+def test_text_in_em_of_a_font_size_taskloom_cannot_read_is_not_written_by_a_run(env, win, monkeypatch, tmp_path):
+    """In the editor, Import look from file… of a page whose table says font-size: calc(12px) and whose cells say
+    font-size: 1.5em (a browser draws their text 18 px), then a run of the saved flow: no cell of the table it writes
+    has the 24 px of 1.5em of 16 px, and Not taken lists font-size 1.5em on th, td, saying a browser works it out from
+    a font size Taskloom cannot read and how to write that font size."""
+    tab = open_flow(win, tmp_path)
+    css = TWELVE + " th, td { font-size: 1.5em; color: #1f4e79 }"
+
+    said_now = import_ended(win, monkeypatch, reference(tmp_path, "sizes.html", report_page(css)))
+    look = run_look(env, win, tab)
+
+    for where in ("header", "body"):
+        none_has(look, where, "font-size", "24px")
+    assert naming(said_now, "1.5em") == [("font-size 1.5em on th, td", SIZED_BY_UNREAD)], said_now
 
 
 # --- the Padding box --------------------------------------------------------------------------------------------------

@@ -54,6 +54,8 @@ NO_ROWS = "the table has no body rows"
 NO_FILE = "it names no file"
 NO_SELECTOR = "its rule has no selector, so it styles nothing"
 AN_ID = "what an id alone styles is not guessed: name the table, row or cell"
+SIZED_BY_UNREAD = ("a browser works it out from a font size Taskloom cannot read: write that font-size in px or pt, as "
+                   "font-size: 12px")
 
 _NAMED = dict(pair.split(":") for pair in """\
 aliceblue:f0f8ff antiquewhite:faebd7 aqua:00ffff aquamarine:7fffd4 azure:f0ffff beige:f5f5dc bisque:ffe4c4
@@ -165,7 +167,9 @@ class Imported:
 
 
 class _No(str):
-    """Why a value is not taken (in place of the value)."""
+    """Why a value is not taken (in place of the value); `also`: what it names that is not taken either, (what, why)
+    each."""
+    also = ()
 
 
 class _ByColumn(tuple):
@@ -920,8 +924,10 @@ def _half_up(x: float) -> int:
 
 
 _UNITS = {"px": 1, "pt": 4 / 3, "pc": 16, "in": 96, "cm": 96 / 2.54, "mm": 96 / 25.4, "": 1}
-_KEYWORD_SIZES = {"xx-small": 9, "x-small": 10, "small": 13, "medium": 16, "large": 18, "x-large": 24,
-                  "xx-large": 32, "smaller": 1 / 1.2, "larger": 1.2}
+_KEYWORD_SIZES = {"xx-small": "9px", "x-small": "10px", "small": "13px", "medium": "16px", "large": "18px",
+                  "x-large": "24px", "xx-large": "32px", "xxx-large": "48px", "smaller": f"{1 / 1.2}em",
+                  "larger": "1.2em"}  # (as browsers draw them)
+_NO_LOOK_SIZES = ("xxx-large",)  # (listed as no look here; what is said in em of one is of its px all the same)
 
 
 def _quantity(value: str) -> tuple[float, str] | None:
@@ -932,20 +938,60 @@ def _quantity(value: str) -> tuple[float, str] | None:
     return (number, found.group(2).lower()) if math.isfinite(number) else None
 
 
-def _px(value: str, size: float, percent_of: float | None = None) -> float | None:
-    """A length in px (em: of `size`; %: of `percent_of`, where a % is one); None for what is not a length."""
+def _px(value: str, size, percent_of=None, root=16.0):
+    """A length in px (em: of `size`; rem: of `root`, the page's font size; %: of `percent_of`, where a % is one); None
+    for what is not a length. Of a font size Taskloom cannot know, given as the source of the one it cannot read that a
+    browser works it out from (_font_px), that source (but 0 px for 0)."""
     found = _quantity(value)
     if not found:
         return None
-    per = {**_UNITS, "em": size, "rem": 16, "%": percent_of / 100 if percent_of else None}.get(found[1])
-    return None if per is None else found[0] * per
+    per = {**_UNITS, "em": size, "rem": root, "%": percent_of or None}.get(found[1])
+    if isinstance(per, tuple):
+        return per if found[0] else 0.0
+    return None if per is None else found[0] * (per / 100 if found[1] == "%" else per)
 
 
-def _font_px(value: str, parent: float) -> float | None:
-    known = _KEYWORD_SIZES.get(value.strip().lower())
-    if known is None:
-        return _px(value, parent, parent)
-    return known * parent if known < 2 else known
+def _font_px(said: tuple, parent, root):
+    """A font size, said (value, source), in px: of its parent's `parent` (em, %, smaller, larger), of the page's
+    `root` (rem). Where Taskloom cannot read it, or what it is of is a size Taskloom cannot know, the source of the
+    font size it cannot read that a browser works it out from. None for one as if not said (inherit…: the parent's)."""
+    value, source = said
+    if _cannot_read(source):
+        return source
+    return _px(_KEYWORD_SIZES.get(value.strip().lower(), value), parent, parent, root)
+
+
+def _whole(px):
+    """A size in px (_px) in whole px; or why it is not taken: for None, no length; for the source of a font size
+    Taskloom cannot read that a browser works it out from (_font_px), that."""
+    if px is None:
+        return _No(NOT_A_LOOK)
+    if not isinstance(px, tuple):
+        return _half_up(px)
+    found = _No(SIZED_BY_UNREAD)
+    found.also = ((_what(px), _cannot_read(px)),)  # (that font size, with how to write it)
+    return found
+
+
+def _root_size(top: Element, look: dict):
+    """The page's font size, that rem is of (_font_px): its html's, `top` (`look`: its declared look; there em, % and
+    rem are of a browser's own 16 px), or that 16 px where it says none or the page has no html."""
+    px = _font_px(look["font-size"], 16.0, 16.0) if top.tag == "html" and "font-size" in look else None
+    return 16.0 if px is None else px
+
+
+def _font_sizes(line, looks: list, root) -> tuple[list, tuple | None]:
+    """The font size of each of `line` (the indexes in `looks` of the elements from the page down) in px, as _font_px
+    (`root`: the page's, _root_size); and the deepest said, as the setting's (_whole) with its source, or None."""
+    size, sizes, said = 16.0, [], None
+    for i in line:
+        if "font-size" in looks[i]:
+            value, source = looks[i]["font-size"]
+            px = _font_px((value, source), size, root if i else 16.0)  # (the page's own rem: of 16 px)
+            size = size if px is None else px
+            said = (_No(NOT_A_LOOK) if value.strip().lower() in _NO_LOOK_SIZES else _whole(px), source)
+        sizes.append(size)
+    return sizes, said
 
 
 def _family(value: str) -> tuple[str | None, dict]:
@@ -976,8 +1022,9 @@ _TEXT_KEYS = {"color": "color", "font-family": "font", "font-weight": "bold", "f
 _INHERITED = ("inherit", "unset", "revert")  # (a colour so said is the one around it)
 
 
-def _setting(prop: str, value: str, size: float):
-    """A text property's value as its setting's (a _No: why it is not taken; None: as if not set)."""
+def _setting(prop: str, value: str, size, root):
+    """A text property's value as its setting's (a _No: why it is not taken; None: as if not set); `size`: the font
+    size it is said with, `root` the page's (_font_px)."""
     v = value.strip().lower()
     if v in ("inherit", "initial", "unset", "revert") or (prop == "line-height" and v == "normal"):
         return None
@@ -990,11 +1037,11 @@ def _setting(prop: str, value: str, size: float):
     if prop == "font-weight" and number and not number[1]:
         return number[0] >= 600
     if prop == "line-height" and number and not number[1]:
-        return _half_up(number[0] * size)
+        v = f"{number[0]}em"  # (a number alone: that many times the font size)
     if prop in ("letter-spacing", "line-height"):
-        px = 0 if v == "normal" else _px(v, size, size)
-        if px is None:
-            return _No(NOT_A_LOOK)
+        px = 0 if v == "normal" else _px(v, size, size, root)
+        if px is None or isinstance(px, tuple):
+            return _whole(px)
         return math.floor(px * 10 + 0.5) / 10 if prop == "letter-spacing" else _half_up(px)
     found = _WORDS[prop].get(v.split()[0] if v else v)
     return _No(NOT_A_LOOK) if found is None else found
@@ -1040,7 +1087,7 @@ _GRAMMAR = {  # {property: (its parts, each (what it may be, how many times at m
               ({"weight", "bold", "bolder", "lighter"}, 1), (_STRETCHES, 1)), "write a size and a font, as font: bold "
              "12px Arial"),
     "font-family": (_FAMILIES, "write font names, as font-family: Arial, sans-serif"),
-    "font-size": ((({*_SIZE, *_KEYWORD_SIZES, "xxx-large", "math"}, 1),), "write a length of 0 or more, as "
+    "font-size": ((({*_SIZE, *_KEYWORD_SIZES, "math"}, 1),), "write a length of 0 or more, as "
                   "font-size: 12px"),
     "font-weight": ((({"weight", "normal", "bold", "bolder", "lighter"}, 1),), "write a weight, as font-weight: bold"),
     "font-style": (_FONT_STYLE, "write normal, italic or oblique, as font-style: italic"),
@@ -1169,13 +1216,14 @@ def look(reference: Reference, which: int = 0, scopes=SCOPES, no_columns: bool =
     page, elements = _probe(table)
     first, matched = elements.index(table), _matched(page, rules, reference.made_up)
     declared = _cascade(elements, rules, matched, first, not_taken)
+    root = _root_size(elements[0], declared[0])
     why = NO_COLUMNS if no_columns else None
     collapsed = declared[first].get("border-collapse", ("",))[0].strip().lower() == "collapse"
     drawn = _looks_drawn(elements, declared, first, reference.quirks, collapsed, not_taken, why)
     _past(table, declared, not_taken)
     if reference.made_up:
         _unmatched(rules, matched, declared, not_taken, why)
-    cells, normal, colours = _cell_looks(table, elements, drawn, not_taken)
+    cells, normal, colours = _cell_looks(table, elements, drawn, not_taken, root)
     _behind(drawn[:first], cells, not_taken)
     header, body = cells["header"], cells["body"]
     fill, stripes = _fills(body, not_taken, why)
@@ -1185,7 +1233,7 @@ def look(reference: Reference, which: int = 0, scopes=SCOPES, no_columns: bool =
                          "fill": fill},
                 "stripes": stripes}
     space = _cell_space(reference.made_up, table, drawn[:first + 1], settings, not_taken,
-                        list(zip(elements[:first], declared[:first])))
+                        list(zip(elements[:first], declared[:first])), root)
     for _, _, found in cells["footer"]:  # (the footer's own look: what its cells show that the body's do not)
         for key, (value, source) in found.items():
             if value != settings["body"].get(key) and not _unfilled(key, value, settings["body"].get(key)):
@@ -1409,11 +1457,12 @@ def _in_cell(e: Element) -> bool:
     return False
 
 
-def _cell_looks(table: Element, elements: list, declared: list, not_taken: dict) -> tuple[dict, list, set]:
+def _cell_looks(table: Element, elements: list, declared: list, not_taken: dict, root) -> tuple[dict, list, set]:
     """The header's, the body's and the footer's cells: (their row, column, look) each, look {setting: (value,
-    source)}. A value a table here cannot have is listed, not kept; so are the fonts named before the one taken; a line
-    height said normal is kept as None. And what says that a line height is normal: (header, body or footer; it in
-    words) each; and the colours of the text, (header, body or footer; the colour, None where none is said) each."""
+    source)}. A value a table here cannot have is listed, not kept, with what its why names (_No.also); so are the
+    fonts named before the one taken; a line height said normal is kept as None. And what says that a line height is
+    normal: (header, body or footer; it in words) each; and the colours of the text, (header, body or footer; the
+    colour, None where none is said) each. root: the page's font size (_root_size)."""
     at = {id(e): i for i, e in enumerate(elements)}
     rows = [(part, row) for part, row in _rows(table) if part.tag != "tfoot"]
     heads = [row for part, row in rows if part.tag == "thead"]
@@ -1428,13 +1477,14 @@ def _cell_looks(table: Element, elements: list, declared: list, not_taken: dict)
         for cell in _cells(row):
             column = placed[id(cell)]
             found = _cell_look(_line(cell, at), at[id(table)], at[id(cell)], declared, columns.get(column, ()),
-                               tops.get(id(row), {}))
+                               tops.get(id(row), {}), root)
             found = {**found, **{side: none for side, none in no_lines.items() if side not in found}}
             colours.add((scope, found.get("color", (None,))[0]))
             not_taken.update(_named_before(found.get("font")))
             for key, (value, source) in list(found.items()):
                 if isinstance(value, _No):
                     not_taken[_what(source)] = str(value)
+                    not_taken.update(value.also)
                 if key == "line_height" and _normal(source):  # (kept: listed beside a px)
                     normal.append((scope, _what(source)))
                 elif value is None or isinstance(value, _No):
@@ -1553,27 +1603,23 @@ def _line(cell: Element, at: dict) -> list[int]:
     return line
 
 
-def _cell_look(line: list[int], table: int, cell: int, declared: list, columns: tuple, top: dict) -> dict:
+def _cell_look(line: list[int], table: int, cell: int, declared: list, columns: tuple, top: dict, root) -> dict:
     """A cell's look as settings, {setting: (value, source)}: its text's (the deepest element of the line saying
     it; its vertical alignment, below the table: a browser ignores the table's), its fill (the deepest of what holds
     the table, the table, its `columns` (colgroup, col), then down to the cell; "none" when all that say one say none),
     its padding and borders (the cell's own; its top border over `top`, its header's); a value a table here cannot
-    have as a _No, why; a value as if not set as None."""
+    have as a _No, why; a value as if not set as None. root: the page's font size (_root_size)."""
     t, k = line.index(table), line.index(cell)
-    found, size, sizes = {}, 16.0, []
-    for i in line:
-        if "font-size" in declared[i]:
-            value, source = declared[i]["font-size"]
-            px = _font_px(value, size)
-            size = size if px is None else px
-            found["size"] = (_No(NOT_A_LOOK) if px is None else _half_up(px), source)
-        sizes.append(size)
+    found = {}
+    sizes, said = _font_sizes(line, declared, root)
+    if said:
+        found["size"] = said
     for prop, key in _TEXT_KEYS.items():
         saying = [j for j in (range(t + 1, k + 1) if key == "valign" else range(len(line))) if prop in declared[line[j]]
                   and (key != "color" or declared[line[j]][prop][0].strip().lower() not in _INHERITED)]
         if saying:
             value, source = declared[line[saying[-1]]][prop]
-            found[key] = (_setting(prop, value, sizes[saying[-1]]), source)
+            found[key] = (_setting(prop, value, sizes[saying[-1]], root), source)
     for i in reversed(line[:t + 1] + list(columns) + line[t + 1:k + 1]):
         value, source = declared[i].get("background-color", ("transparent", None))
         fill = _colour(value)
@@ -1586,29 +1632,29 @@ def _cell_look(line: list[int], table: int, cell: int, declared: list, columns: 
     for side in SIDES:
         if f"padding-{side}" in own:
             value, source = own[f"padding-{side}"]
-            px = _px(value, sizes[k])
-            found[f"padding_{side}"] = (_No(NOT_A_LOOK) if px is None else _half_up(px), source)
+            found[f"padding_{side}"] = (_whole(_px(value, sizes[k], root=root)), source)
         if any(f"border-{side}-{p}" in own for p in ("style", "width", "color")):
-            found[f"border_{side}"] = _border(own, side, found.get("color", (None,))[0], sizes[k])
+            found[f"border_{side}"] = _border(own, side, found.get("color", (None,))[0], sizes[k], root)
     return {key: (_checked(key, value, source), source) for key, (value, source) in found.items()}
 
 
-def _border(own: dict, side: str, colour, size: float) -> tuple:
-    """A cell's border on `side`, (width, style, colour) or "none", and where it is said."""
+def _border(own: dict, side: str, colour, size, root=16.0) -> tuple:
+    """A cell's border on `side`, (width, style, colour) or "none", and where it is said; `size`: the cell's font size,
+    `root` the page's (_font_px)."""
     style, width, color = (own.get(f"border-{side}-{p}", (d, None)) for p, d in (
         ("style", "none"), ("width", "medium"), ("color", "currentcolor")))
     source = style[1] or width[1] or color[1]  # (where a part not read is said, if it is not taken)
     if style[0].lower() in ("none", "hidden"):
         return "none", source
-    px = _px(_WIDTHS.get(width[0].lower(), width[0]), size)
+    px = _px(_WIDTHS.get(width[0].lower(), width[0]), size, root=root)
     if px == 0:
         return "none", source
     current = colour if isinstance(colour, str) and not isinstance(colour, _No) else "#000000"
     shade = current if color[0].lower() == "currentcolor" else _colour(color[0])
     if isinstance(shade, _No) or shade in (None, "none"):
         return shade if isinstance(shade, _No) else _No(NOT_A_LOOK), color[1] or source
-    if px is None:
-        return _No(NOT_A_LOOK), width[1] or source
+    if px is None or isinstance(px, tuple):
+        return _whole(px), width[1] or source
     px = max(px, 1) if px > 0 else px  # (a browser draws a line above 0 px 1 px wide at least)
     return (_half_up(px), style[0].lower(), shade), source
 
@@ -1760,15 +1806,19 @@ UNREAD_SPACE = "Taskloom cannot read it: write it in px, as border-spacing: 4px"
 _KEYWORD_SPACES = {"initial": 0.0, "revert": float(BROWSERS_SPACE)}  # (inherit and unset: _held_space)
 
 
-def _spaces(value: str, size: float) -> list[float] | None:
-    """A border-spacing's px: one length, across and down, or two, across then down, each 0 or more; initial is the
-    0 px of a page that says nothing, revert a table's own 2 px. None for any other value: one browsers pass over, or
-    one they draw that Taskloom cannot read (calc(), 1vw…)."""
+def _spaces(value: str, size, root):
+    """A border-spacing's px (`size`: the table's font size, `root` the page's, _font_px): one length, across and down,
+    or two, across then down, each 0 or more; initial is the 0 px of a page that says nothing, revert a table's own
+    2 px. None for any other value: one browsers pass over, or one they draw that Taskloom cannot read (calc(), 1vw…);
+    a _No (_whole) for one a browser works out from a font size Taskloom cannot read."""
     keyword = _KEYWORD_SPACES.get(value.strip().lower())
     if keyword is not None:
         return [keyword]
-    spaces = [_px(space, size) for space in value.split()]
-    return spaces if len(spaces) in (1, 2) and all(px is not None and px >= 0 for px in spaces) else None
+    spaces = [_px(space, size, root=root) for space in value.split()]
+    if len(spaces) not in (1, 2) or None in spaces or any(not isinstance(px, tuple) and px < 0 for px in spaces):
+        return None
+    unknown = [px for px in spaces if isinstance(px, tuple)]
+    return _whole(unknown[0]) if unknown else spaces
 
 
 def _held_space(value: str, holders: list, not_taken: dict) -> str:
@@ -1788,25 +1838,24 @@ def _held_space(value: str, holders: list, not_taken: dict) -> str:
     return "initial" if value.strip().lower() in ("inherit", "unset") else value
 
 
-def _cell_space(made_up: bool, table: Element, line: list, settings: dict, not_taken: dict,
-                holders: list) -> int | None:
+def _cell_space(made_up: bool, table: Element, line: list, settings: dict, not_taken: dict, holders: list,
+                root) -> int | None:
     """Puts in `settings` the px between the table's cells that the reference says: in its border-spacing, over its
     cellspacing, or by setting its borders apart. Returns what is not put there: the px a browser draws unasked, 0 for
     cells that touch (collapsed borders, or 0 said); None: nothing, or a .css says nothing. `line`: the drawn looks
     from the page down to the table; `holders`: what holds it, with its declared look (_held_space). Listed: a
     border-spacing browsers pass over or Taskloom cannot read, a space down other than the one across, one past
-    MOST_SPACE, and the lines of cells that touch and do not share them."""
-    own, size = line[-1], 16.0
-    for found in line:
-        size = _font_px(found["font-size"][0], size) or size if "font-size" in found else size
+    MOST_SPACE, and the lines of cells that touch and do not share them. root: the page's font size (_root_size)."""
+    own, size = line[-1], _font_sizes(range(len(line)), line, root)[0][-1]
     borders, borders_source = own.get("border-collapse", ("", None))
     spacing, spacing_source = own.get("border-spacing", ("", None))
     spacing = _held_space(spacing, holders, not_taken)
-    borders, spaces = borders.lower(), _spaces(spacing, size)
-    in_css = spaces is not None
+    borders, spaces = borders.lower(), _spaces(spacing, size, root)
+    in_css = isinstance(spaces, list)
     if spacing_source and not in_css:  # (taken off below if the borders collapse: then none counts)
         drawn = _unread("border-spacing", spacing) == "drawn"
-        not_taken[_what(spacing_source)] = UNREAD_SPACE if drawn else IGNORED_SPACE
+        not_taken[_what(spacing_source)] = str(spaces or (UNREAD_SPACE if drawn else IGNORED_SPACE))
+        not_taken.update(getattr(spaces, "also", ()))
     for source, read in ((borders_source, borders == "separate"), (spacing_source, in_css or borders == "collapse")):
         if source and read:
             not_taken.pop(_what(source), None)
