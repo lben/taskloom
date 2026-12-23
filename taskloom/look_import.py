@@ -774,17 +774,23 @@ def _font_size(size: str) -> tuple[str, str]:
     return "font-size", f"{_FONT_PX[min(max(n, 1), 7) - 1]}px"
 
 
+_ROLLED_BACK = {*(f"padding-{s}" for s in SIDES),  # (what revert-layer takes back to its attributes' look, or to none)
+                *(f"border-{s}-{p}" for s in SIDES for p in ("style", "width", "color"))}
+
+
 def _cascade(elements: list, rules: list, matched: dict, first: int, not_taken: dict) -> list[dict]:
     """Each element's declared look, {property: (value, source)}, each shorthand as its parts; source: (property,
     value, where) as written. From the lowest: its attributes and tag, its rules in the cascade's order, its style
     attribute, the rules' !important, its style's !important. A rule only a hover or a focus shows is listed; so is a
     value a browser ignores (said alone too: no look of the element), and one it draws but Taskloom cannot read after
-    one it can, which is kept (_passed_over). An attribute or a tag is as browsers read it: no CSS value to check."""
+    one it can, which is kept (_passed_over). An attribute or a tag is as browsers read it: no CSS value to check.
+    revert-layer on a padding or a border's width, style or colour takes it back, as a browser does, to what the
+    attributes say (a table's cellpadding), or to none (no @layer is read)."""
     declared = []
     for i, e in enumerate(elements):
         label = e.tag + "".join(f".{c}" for c in e.attrs.get("class", "").split())
-        hints = _presentational(e)
-        normal, important = list(hints), []
+        hinted = {p: (v, source) for prop, value, source in _presentational(e) for p, v in _longhands(prop, value)}
+        normal, important = [], []
         for kind, n, _ in matched.get(i, []):
             selector, found = rules[n]
             for prop, value, strong in found:
@@ -795,16 +801,21 @@ def _cascade(elements: list, rules: list, matched: dict, first: int, not_taken: 
                     (important if strong else normal).append((prop, value, source))
         for prop, value, strong in _declarations(e.attrs.get("style", "")):
             (important if strong else normal).append((prop, value, (prop, value, f"a {label}")))
-        look = {}
-        for n, (prop, value, source) in enumerate(normal + important):
+        look = dict(hinted)
+        for prop, value, source in normal + important:
             parts = _longhands(prop, value)
             sets = _FONT_PARTS if prop == "font" else [p for p, _ in parts]  # (font 12px: no part read, all five set)
             earlier = next((look[p][1] for p in sets if p in look), None)
-            why = n >= len(hints) and _passed_over(prop, value, earlier, e.tag)
+            why = _passed_over(prop, value, earlier, e.tag)
             if why:
                 not_taken[_what(source)] = why
             else:
                 look.update({p: (v, source) for p, v in parts})
+                for p in (p for p, _ in parts if p in _ROLLED_BACK and value.strip().lower() == "revert-layer"):
+                    if p in hinted:
+                        look[p] = hinted[p]
+                    else:
+                        del look[p]
         declared.append(look)
     return declared
 
