@@ -53,7 +53,8 @@ from .commits import CommitHistory
 from .credentials_window import CredentialsDialog
 from .dialogs import AskDialog, ConnectionsDialog, OverlapDialog, PythonEnvDialog, RunDialog, SettingsDialog
 from .document import ByBlock, ById, FlowDocument
-from .log_lines import LINES_AT_ONCE, MAX_LOG_CHARACTERS, RunSoFar, earlier_lines, event_line, run_lines, with_ids
+from .log_lines import (LINES_AT_ONCE, MAX_LOG_CHARACTERS, Cleared, RunSoFar, earlier_lines, event_line, run_lines,
+                        with_ids)
 from .panels import (FindToggles, FlowSettingsPanel, FlowTabsStatus, HistoryPanel, LogPanel, Palette, ParametersPanel,
                      PreviewPanel, PropertiesPanel, mermaid_picture, scheduler_icon)
 from .running_flows import FlowFiles, FlowsButton, flow_rows
@@ -359,7 +360,7 @@ class FlowTab(QWidget):
         self.latest_run: int | None = None
         self.opened: list[dict] | None = None  # instead, the lines of the run opened from Run history
         self.earlier = False  # Earlier runs too
-        self.cleared = ""  # when you last cleared the Log: what was said until then does not come back into it
+        self.cleared = Cleared()  # what Run history held as you last cleared the Log: it does not come back into it
         self.block_info = ByBlock(doc)  # block -> status, tables, …, run_id: the result it shows
         self.shown_run: RunProcess | None = None  # the run going whose events the canvas shows
         self.waits = ByBlock(doc)  # Wait block -> when its wait ends (a datetime), while it waits in that run
@@ -1741,7 +1742,10 @@ class MainWindow(QMainWindow):
         """Clear log: empty the Log of this flow, until you open the flow again; its runs stay in Run history."""
         tab = self.current
         if tab is not None:
-            tab.entries, tab.opened, tab.cleared = [], None, dt.datetime.now().isoformat()
+            tab.entries, tab.opened, tab.cleared = [], None, Cleared()
+            if self.home.history_db.exists():
+                with closing(self._history()) as history:
+                    tab.cleared = Cleared(*history.now())
             self._show_log(tab)
 
     def _on_event(self, tab: FlowTab, run: RunProcess, e: dict):
