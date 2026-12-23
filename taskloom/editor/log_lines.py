@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from bisect import bisect_left
 from contextlib import closing
 from dataclasses import dataclass, field
 from operator import itemgetter
@@ -64,14 +63,15 @@ class Cleared:
 
 class RunSoFar:
     """A run as the run history has it, read a look at a time while it goes: a run started elsewhere (the scheduler
-    service, a terminal). `began`, `running` and `run_id` as a RunProcess has them; `part`: the blocks that take part in
-    it, by the ids their results are kept by; `blocks`: what each has done until the last look (see History.blocks)."""
+    service, a terminal). `running` and `run_id` as a RunProcess has them; `part`: the blocks that take part in it, by
+    the ids their results are kept by; `blocks`: what each has done until the last look (see History.blocks)."""
 
-    def __init__(self, run_id: int, began: str = "", part=()):
-        self.run_id, self.began, self.part = run_id, began, part
+    def __init__(self, run_id: int, part=()):
+        self.run_id, self.part = run_id, part
         self.running, self.blocks = True, {}
         self.more = False  # the last look did not read all there was
         self._read = 0  # the last line read (its place, see History.look)
+        self._last = ""  # when the last line read was written (see _place)
         self._told: set[str] = set()  # the blocks whose tables' line was given
         self._told_start = False
 
@@ -85,15 +85,17 @@ class RunSoFar:
             self.running = self.more = False
             return []
         self.more = len(said) == limit
+        before, self._last = self._last or run["started"], said[-1]["ts"] if said else self._last
         tables = [_block_line(self.run_id, block, result["finished"], result) for block, result in self.blocks.items()
                   if block not in self._told and result["tables"] and result["status"] != "running"
                   and "items" not in result.get("doing", {})  # (inside a Loop: once, over its items)
-                  and result["finished"] != finished.get(block)  # (not as it had finished by Clear log)
-                  and not (self.more and result["finished"] >= said[-1]["ts"])]  # (after lines still to be read)
-        self._told.update(line["block"] for line in tables)
+                  and result["finished"] != finished.get(block)]  # (not as it had finished by Clear log)
+        placed = [(at, line) for at, line in ((_place(said, line, before), line) for line in tables)
+                  if at < len(said) or not self.more]  # (not past the lines read: lines still to read may come first)
+        self._told.update(line["block"] for _, line in placed)
         told = self._told_start or self.run_id <= since.newest  # (it began before Clear log: so did its start line)
         lines = [] if told else [_started_line(self.run_id, run["started"], json.loads(run["params"]))]
-        lines += _in_order([{**line, "run_id": self.run_id} for line in said], tables)
+        lines += _in_order([{**line, "run_id": self.run_id} for line in said], placed)
         self._told_start = True
         if run["finished"] and not self.more:
             lines.append(_finished_line(self.run_id, run["status"], run["finished"]))
@@ -102,14 +104,26 @@ class RunSoFar:
         return [] if since.ended(self.run_id) else [with_ids(line, ids) for line in lines]
 
 
-def _in_order(said: list[dict], tables: list[dict]) -> list[dict]:
-    """A run's messages with the lines of its blocks' tables among them, as the run told them: in the millisecond in
-    which a block finished, its line follows what the block said, before what the blocks after it say."""
-    own = {(line["block"], line["ts"]): place for place, line in enumerate(said, 1)}
-    placed = [(own.get((line["block"], line["ts"])) or bisect_left(said, line["ts"], key=itemgetter("ts")), 0, line)
-              for line in sorted(tables, key=itemgetter("ts"))]
-    return [line for *_, line in sorted([*placed, *((place, 1, line) for place, line in enumerate(said))],
-                                        key=itemgetter(0, 1))]
+def _place(said: list[dict], table: dict, before: str) -> int:
+    """Where the line of a block's tables goes among a run's messages `said` (len(said): after them all), as the run
+    told it. The block finished after the last of them it said; its line comes before the first message after that one
+    which the run said after the block finished: the first stamped no earlier than the finish, or else the first said
+    after the clock went back (stamped earlier than the message before it, or than `before` for the first: as summer
+    time ends, an hour comes twice) if the finish is stamped no earlier than that message before. The order of the
+    messages is the order the run said them in, which their stamps keep only while the clock does not go back."""
+    own = [place for place, line in enumerate(said, 1) if line["block"] == table["block"]]
+    for place in range(own[-1] if own else 0, len(said)):
+        ts, previous = said[place]["ts"], said[place - 1]["ts"] if place else before
+        if ts >= table["ts"] or ts < previous <= table["ts"]:
+            return place
+    return len(said)
+
+
+def _in_order(said: list[dict], placed: list[tuple[int, dict]]) -> list[dict]:
+    """A run's messages with the lines of its blocks' tables among them, each at its place (see _place); at one place,
+    in the order the blocks finished."""
+    return [line for *_, line in sorted([*((at, 0, line) for at, line in sorted(placed, key=lambda p: p[1]["ts"])),
+                                         *((place, 1, line) for place, line in enumerate(said))], key=itemgetter(0, 1))]
 
 
 def run_lines(history: History, run_id: int, since: Cleared = Cleared()) -> list[dict]:

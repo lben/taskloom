@@ -270,9 +270,15 @@ class History:
         return run_label(run_id, run["started"] if run else None)
 
     def ended_last(self, flow_path: str) -> int | None:
-        """The run of the flow file that ended last (not always the one that began last)."""
-        row = self._exec("SELECT id FROM runs WHERE flow_path=? AND status != 'running' "
-                         "ORDER BY finished DESC, id DESC LIMIT 1", (flow_path,)).fetchone()
+        """The run of the flow file that ended last (not always the one that began last): the newest that has ended, by
+        the runs' numbers, which only grow; or an earlier one still going when that began, which ended after it. Their
+        times say which, unless the clock went back between the two (as summer time ends, an hour comes twice): when the
+        newest is stamped as beginning before the earlier one began. Then the newest."""
+        row = self._exec(
+            "SELECT r.id FROM runs r JOIN runs n ON n.id = (SELECT MAX(id) FROM runs WHERE flow_path=? AND "
+            "status != 'running') WHERE r.flow_path=? AND r.status != 'running' AND (r.id = n.id OR r.started <= "
+            "n.started AND r.finished > n.started AND r.finished > n.finished) ORDER BY r.id = n.id, r.finished DESC "
+            "LIMIT 1", (flow_path, flow_path)).fetchone()
         return row[0] if row else None
 
     def run(self, run_id: int) -> dict | None:
