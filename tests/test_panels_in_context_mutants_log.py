@@ -1,9 +1,9 @@
 """The Log's lines word for word, where the tests of the promises read them only as their runs compare: a run's first
 and last lines (its number, when it started, its parameters, how it ended, in bold), whether the editor started the
 run, a terminal did, or Run history opens it; a block's line about the tables it made, in its place among the lines of
-the same millisecond; a run of elsewhere that wrote thousands of lines between two looks of the editor; a Loop's
-tables; Clear log and Earlier runs too as far back as Run history; a run that cannot start and a library's own line;
-the find bar, a link and the switch of the Log.
+the same millisecond or of an hour that comes twice; a run of elsewhere that wrote thousands of lines between two looks
+of the editor; a Loop's tables; Clear log and Earlier runs too as far back as Run history; a run that cannot start and
+a library's own line; the find bar, a link and the switch of the Log.
 Through the real editor (the `win` fixture), real runs, and runs written to the run history as a run writes them."""
 
 import datetime as dt
@@ -121,6 +121,69 @@ def test_a_blocks_tables_line_follows_its_own_line_of_the_same_millisecond_befor
     assert [(line.block, line.level, line.message) for line in log_lines(win) if line.block] == [
         ("load", "INFO", "loading"), ("load", "INFO", f"success · {table}"), ("talk", "INFO", "talk one"),
         ("talk", "INFO", "talk two")]
+
+
+def tables_in_place(win, tmp_path, events: list[tuple]) -> list[tuple[str, str]]:
+    """A run as the run history has it: `load`, then `keep`, start; then, one after another, a block says a line (time,
+    block, message) or finishes with a table (time, block); the run ends. Opened from Run history: the blocks' lines in
+    the Log (one with its table: "table")."""
+    flow = write_blocks(tmp_path / "placed.yaml",
+                        {"manual": MANUAL, "load": TABLE, "keep": TABLE, "talk": printing("talk")}, [])
+    made = [block for _, block, *said in events if not said]
+    run_id = record(win, flow, [
+        *((events[0][0], {"event": "block_started", "block": block, "attempt": 1}) for block in ("load", "keep")
+          if block in made),
+        *((ts, {"event": "log", "block": block, "level": "INFO", "message": said[0]} if said else
+           {"event": "block_finished", "block": block, "status": "success", "attempts": 1,
+            "tables": {"rows": str(tmp_path / f"{block}.parquet")}}) for ts, block, *said in events),
+        (events[-1][0], {"event": "run_finished", "status": "success"})])
+    win.open_flow(flow)
+    double_click(win, run_id)
+    return [(line.block, "table" if line.message.endswith(".parquet") else line.message)
+            for line in log_lines(win) if line.block]
+
+
+@pytest.mark.invariant("LG-6")
+def test_a_table_made_after_all_a_run_said_comes_last_also_after_two_lines_of_one_millisecond(win, tmp_path):
+    """A run as the run history has it: `talk` says two lines in the same millisecond and a third later; then `load`
+    finishes with a table. Opened from Run history, the Log shows talk's three lines, then load's line with its
+    table."""
+    t = "2026-11-20T09:00:00.{:03d}".format
+    assert tables_in_place(win, tmp_path, [(t(1), "talk", "talk one"), (t(1), "talk", "talk two"),
+                                           (t(5), "talk", "talk three"), (t(9), "load")]) == [
+        ("talk", "talk one"), ("talk", "talk two"), ("talk", "talk three"), ("load", "table")]
+
+
+@pytest.mark.invariant("LG-6")
+def test_two_tables_made_between_two_lines_come_in_the_order_their_blocks_finished(win, tmp_path):
+    """A run as the run history has it: `load` starts, then `keep`; `talk` says its first line, keep finishes with a
+    table, then load does, then talk says its second line. Opened from Run history, the Log shows talk's first line,
+    keep's line with its table, load's, then talk's second line."""
+    t = "2026-11-20T09:00:00.{:03d}".format
+    assert tables_in_place(win, tmp_path, [(t(1), "talk", "talk one"), (t(4), "keep"), (t(5), "load"),
+                                           (t(9), "talk", "talk two")]) == [
+        ("talk", "talk one"), ("keep", "table"), ("load", "table"), ("talk", "talk two")]
+
+
+@pytest.mark.invariant("LG-6")
+def test_a_table_made_in_the_millisecond_of_its_own_line_before_the_clocks_went_back_comes_between(win, tmp_path):
+    """A run as the run history has it: `load` says "loading" and finishes with a table in the same millisecond, in the
+    last second of summer time; the clocks go back an hour, and `talk` says its line. Opened from Run history, the Log
+    shows "loading", load's line with its table, then talk's line."""
+    assert tables_in_place(win, tmp_path, [("2026-10-25T02:59:59.995", "load", "loading"),
+                                           ("2026-10-25T02:59:59.995", "load"),
+                                           ("2026-10-25T02:00:00.010", "talk", "talk one")]) == [
+        ("load", "loading"), ("load", "table"), ("talk", "talk one")]
+
+
+@pytest.mark.invariant("LG-6")
+def test_a_table_made_as_the_run_began_before_the_clocks_went_back_comes_before_what_it_said_after(win, tmp_path):
+    """A run as the run history has it: it begins in the last second of summer time, and `load` finishes with a table
+    in that same millisecond; the clocks go back an hour, and `talk` says its line. Opened from Run history, the Log
+    shows load's line with its table, then talk's line."""
+    assert tables_in_place(win, tmp_path, [("2026-10-25T02:59:59.995", "load"),
+                                           ("2026-10-25T02:00:00.010", "talk", "talk one")]) == [
+        ("load", "table"), ("talk", "talk one")]
 
 
 @pytest.mark.invariant("LG-6")
@@ -254,6 +317,26 @@ def test_earlier_runs_too_leaves_out_what_a_run_said_before_clear_log(win, qtbot
     assert runs_shown(win) == [second], messages(win)
     assert messages(win)[:2] == ["job ends", f"run #{first} success"]
     assert messages(win)[3:] == ["job begins", "job ends", f"run #{second} success"]
+
+
+@pytest.mark.invariant("LG-5")
+def test_earlier_runs_too_leaves_out_a_tables_line_said_before_clear_log(win, qtbot, tmp_path):
+    """A run's block `load` makes a table, then `job` says "job begins" and waits; you choose Clear log, and job says
+    "job ends" and the run ends. You run the flow again, then press Earlier runs too: of the first run the Log has "job
+    ends" and its end, not load's line with its table."""
+    flow = write_blocks(tmp_path / "cleared_table.yaml", {"manual": MANUAL, "load": TABLE, "job": speaks_twice("job")},
+                        ["manual.start -> load.after", "load.done -> job.after"])
+    tab = win.open_flow(flow)
+    win.run_action.trigger()
+    assert eventually(qtbot, lambda: "job begins" in messages(win), timeout=30_000), messages(win)
+    choose_in_the_log(win, qtbot, "Clear log")
+    open_gate(flow, "job")
+    first = wait_runs(qtbot, tab, 1)
+    second = run_now(win, qtbot, tab)
+
+    press(win, EARLIER)
+    assert runs_shown(win) == [second], messages(win)
+    assert messages(win)[:2] == ["job ends", f"run #{first} success"], messages(win)
 
 
 # --- Earlier runs too: as far back as Run history, a run not yet followed, a Log full to its last character ---------
@@ -521,6 +604,31 @@ def test_a_table_made_between_the_last_two_lines_of_a_look_comes_between_them(wi
     assert eventually(qtbot, lambda: run_ends(win) == [(run_id, "success")], timeout=20_000), messages(win)
     assert [line.message for line in log_lines(win) if line.block] == [
         *(f"talk {n:04d}" for n in range(2000)), f"success · {table}", *(f"talk {n:04d}" for n in range(2000, 2501))]
+
+
+@pytest.mark.invariant("LG-6")
+def test_a_table_made_before_the_clocks_went_back_in_a_run_of_an_hour_comes_before_what_it_said_after(
+        win, qtbot, tmp_path):
+    """A run of elsewhere (written here as a run writes the run history) began just after two in the night summer time
+    ends and goes on: `talk` says "one" a second before three, which the Log shows. Then `load` makes a table, the
+    clocks go back an hour, and talk says "two" at one second past two, later by the clock than the run began. When the
+    run has ended, the Log shows "one", load's line with its table, then "two"."""
+    flow = write_blocks(tmp_path / "hour.yaml", {"manual": MANUAL, "talk": printing("talk"), "load": TABLE}, [])
+    table = str(tmp_path / "rows.parquet")
+    t = "2026-10-25T{}".format
+    run_id = record(win, flow, [
+        (t("02:00:00.500"), {"event": "block_started", "block": "load", "attempt": 1}),
+        (t("02:59:59.000"), {"event": "log", "block": "talk", "level": "INFO", "message": "one"})])
+    win.open_flow(flow)
+    assert eventually(qtbot, lambda: "one" in messages(win), timeout=20_000), messages(win)
+    record(win, flow, [
+        (t("02:59:59.500"), {"event": "block_finished", "block": "load", "status": "success", "attempts": 1,
+                             "tables": {"rows": table}}),
+        (t("02:00:01.000"), {"event": "log", "block": "talk", "level": "INFO", "message": "two"}),
+        (t("02:00:02.000"), {"event": "run_finished", "status": "success"})], run_id)
+
+    assert eventually(qtbot, lambda: run_ends(win) == [(run_id, "success")], timeout=20_000), messages(win)
+    assert [line.message for line in log_lines(win) if line.block] == ["one", f"success · {table}", "two"]
 
 
 @pytest.mark.invariant("LG-1")

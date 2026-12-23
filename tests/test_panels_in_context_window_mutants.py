@@ -998,3 +998,18 @@ def test_what_validate_said_while_a_run_of_elsewhere_went_between_two_looks_stan
     assert eventually(qtbot, lambda: "two ends" in messages(win)), messages(win)
     shown = messages(win)
     assert shown.index("two begins") < shown.index(warning) < shown.index("two ends"), shown
+
+
+@pytest.mark.invariant("LG-4")
+def test_what_validate_says_as_soon_as_you_press_run_now_stays_with_that_run(win, qtbot, tmp_path):
+    """You press Run now and at once Validate, which warns about spare, before the run has begun in Run history (its
+    process is still starting): once the run has ended, the Log shows that run and the warning with it."""
+    tab = win.open_flow(write_blocks(tmp_path / "at_once.yaml", {"manual": MANUAL, "job": printing("job"),
+                                                                  "spare": SPARE}, ["manual.start -> job.after"]))
+    win.run_action.trigger()  # Run now
+    win.validate_action.trigger()  # F7, before the editor gets a turn
+    warned, begun = validated(win), query(win, "SELECT id FROM runs")
+    run_id = wait_runs(qtbot, tab, 1)
+
+    assert len(warned) == 1 and begun == [], (warned, begun, messages(win))
+    assert runs_shown(win) == [run_id] and validated(win) == warned, messages(win)
