@@ -2283,6 +2283,15 @@ kinds:
       the box leaves: it takes the row's width either way (the test of the padding sentence checks that).
     mutants:
       - taskloom.editor.stylizer.xǁStylizerEditorǁ_padding__mutmut_74
+  - kind: The padding's sides marked as no true or false, in place of true or false
+    why: >-
+      The four sides are the same when each side's (number, mark) equals the first side's (editor/stylizer.py:979-980).
+      The mark is then the opposite on every side, and two opposite marks are equal exactly when the marks were:
+      (a, not x) equals (b, not y) just when (a, x) equals (b, y). So the same sides read as the same and the box and
+      the sentence do not change (the same answer for each of the 28,561 sets of four sides of 0, 1, 7, 50, 60, 7.0,
+      0.0, 1.0, true, false, none, "7" and -1).
+    mutants:
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_padding__mutmut_10
   # Import: ignored on, kinds, held space, behind, cells
   - kind: A keyword the import reads in small letters given in capitals by default
     why: >-
@@ -2295,6 +2304,37 @@ kinds:
       - taskloom.look_import.x__held_space__mutmut_16
       - taskloom.look_import.x__held_space__mutmut_44
       - taskloom.look_import.x__normal__mutmut_24
+  - kind: revert-layer read as "REVERT" in place of "revert"
+    why: >-
+      Each reader of a declaration's value lowers it before comparing it with a keyword, or finds no number, colour,
+      picture or gradient in "REVERT" as in "revert": _unread (look_import.py:1087), _colour (872), _setting (981-982,
+      before any font name is read), _font_px and _quantity (945, 930), _cell_look's colour (1573), _border
+      (1601-1607), _draws_around (1266-1267), _table_settings and _around (1715, 1721-1722, 1745, 1749), _held_space,
+      _spaces and _cell_space (1780, 1767, 1805), _not_looks (1289, 1296, 1298, 1305); what Not taken names is the
+      value as written, its source's. The import gave the same, settings and Not taken, for 12,168 references saying
+      revert-layer (in three spellings) for each property it knows, on cells, rows, parts, columns, the caption, the
+      table and what holds it, with a doctype and with none.
+    mutants:
+      - taskloom.look_import.x__longhands__mutmut_5
+  - kind: A part of a value in deg, grad, rad or turn named another word than angle
+    why: >-
+      _kinds is read only by _fits, which asks whether each part's kinds meet a part a property may have
+      (look_import.py:1109-1112), and no part in _GRAMMAR is an angle (look_import.py:1016-1062; font-style's
+      oblique 10deg is _FONT_STYLE, a pattern that reads no kinds, look_import.py:1009). "angle", "XXangleXX" and
+      "ANGLE" meet none alike, so a value with an angle fits as before (_unread gave the same for 34,944 properties
+      and values).
+    mutants:
+      - taskloom.look_import.x__kinds__mutmut_35
+      - taskloom.look_import.x__kinds__mutmut_36
+  - kind: A part of a value of 0 also read as one below 0
+    why: >-
+      A 0 (0, 0px, 0%, 0deg) is a "length" too (look_import.py:1126), and each part in _GRAMMAR that takes a number, a
+      % or a length, or one below 0, takes "length" (look_import.py:1010-1011, 1016-1062: _SIZE, _SIGNED, border,
+      border-width, border-spacing, letter-spacing and text-decoration's last part). So {"number", "length"} and
+      {"-number", "length"} meet the same parts, and _fits reads only whether they meet (look_import.py:1110-1112):
+      a value fits as before (_unread gave the same for 34,944 properties and values).
+    mutants:
+      - taskloom.look_import.x__kinds__mutmut_64
   - kind: A default with no digits, or one never read, given another text
     why: >-
       A cellspacing or span not there is "", in which \s*(\d+) finds no number; it finds none in "XXXX" either

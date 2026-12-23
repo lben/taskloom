@@ -1203,11 +1203,12 @@ def test_a_box_said_around_the_table_is_listed_with_why_never_dropped(env, win, 
 
 
 # As CSS draws them, on a div the table is in or on the table: a padding or margin of 0em (0 at any font size), a
-# width of auto (a div's or a table's own), margin: auto above and below a table (0, and centred), a border of style
-# none or hidden, or a border width with no style (none) draws nothing around the table; padding: 1px and
-# margin-top: 10px draw a space.
+# width of auto (a div's or a table's own), margin: auto (0 on a div as wide as what holds it; on a table 0 above and
+# below, and centred), a border of style none or hidden, or a border width with no style (none) draws nothing around
+# the table; padding: 1px and margin-top: 10px draw a space.
 BOXES = [("div", "padding", "0em", False), ("div", "width", "auto", False), ("div", "border", "none", False),
          ("div", "border", "hidden", False), ("div", "border-width", "2px", False), ("div", "padding", "1px", True),
+         ("div", "margin", "0em", False), ("div", "margin", "auto", False),
          ("table", "margin", "auto", False), ("table", "margin", "0em", False), ("table", "padding", "0em", False),
          ("table", "border-width", "2px", False), ("table", "margin-top", "10px", True),
          ("table", "padding", "1px", True)]
@@ -1219,9 +1220,9 @@ BOXES = [("div", "padding", "0em", False), ("div", "width", "auto", False), ("di
 def test_a_box_of_the_table_or_around_it_that_draws_nothing_has_no_line(env, win, monkeypatch, tmp_path, where, prop,
                                                                        value, draws):
     """A reference's table is in a div, and the div or the table says padding: 0em, width: auto, border: none,
-    border: hidden, border-width: 2px with no style, margin: auto or margin: 0em, which draw nothing around the table,
-    or padding: 1px or margin-top: 10px, which do. What draws has exactly one line of Not taken naming it, saying why
-    in words; what draws nothing has none."""
+    border: hidden, border-width: 2px with no style, margin: auto or margin: 0em (on either), which draw nothing around
+    the table, or padding: 1px or margin-top: 10px, which do. What draws has exactly one line of Not taken naming it,
+    saying why in words; what draws nothing has none."""
     tab = open_flow(win, tmp_path)
 
     said_now = import_ended(win, monkeypatch, around(tmp_path, "box.html", where, True, prop, value))
@@ -1473,3 +1474,40 @@ def test_a_background_image_after_a_backgrounds_picture_is_the_one_picture_liste
     assert len(pictures) == 1 and "url(b.png)" in pictures[0][0], pictures
     assert re.search(r"(?i)\bpicture\b", pictures[0][1]), pictures
     assert not naming(shown, "url(a.png)"), naming(shown, "url(a.png)")
+
+
+@pytest.mark.invariant("TS-12")
+def test_sizes_in_em_under_a_tables_font_size_of_inherit_are_of_the_pages_16_px(env, win, monkeypatch, tmp_path):
+    """A reference's table says font-size: inherit, so its text is the page's 16 px, and its cells say
+    font-size: 1.5em and padding: 0.5em: a browser draws their text 24 px and their padding 12 px. The body of the
+    table a run of the saved flow writes has those in each cell, and no line of Not taken names them."""
+    tab = open_flow(win, tmp_path)
+    css = f"table {{ font-size: inherit }} {CELLS} {{ text-align: right; font-size: 1.5em; padding: 0.5em }}"
+
+    said_now = import_ended(win, monkeypatch, reference(tmp_path, "em.html", page(css)))
+    look = run_look(env, win, tab)
+
+    all_have(look, "body", "font-size", "24px")
+    for side in SIDES:
+        all_have(look, "body", f"padding-{side}", "12px")
+    assert not naming(said_now, "1.5em") and not naming(said_now, "0.5em"), said_now
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.invariant("TS-22")
+def test_a_padding_for_the_rows_and_the_cells_names_each_part_a_browser_draws_on_the_cells(env, win, monkeypatch,
+                                                                                          tmp_path):
+    """One rule says padding: 4px for the rows and the cells, a later one 8 px on the cells' left: a browser draws
+    nothing with a row's padding, and of that rule only the cells' top, right and bottom. Exactly one line of Not taken
+    names padding: 4px, saying a browser ignores all but its padding-top, padding-right and padding-bottom on a row,
+    each named apart as CSS names it."""
+    tab = open_flow(win, tmp_path)
+    css = f"tr, {CELLS} {{ padding: 4px }} {CELLS} {{ padding-left: 8px }}"
+
+    said_now = import_ended(win, monkeypatch, reference(tmp_path, "rows.html", page(css)))
+    assert win.save(tab), "the flow was not saved"
+
+    lines = naming(said_now, "padding 4px")
+    assert len(lines) == 1, lines or said_now
+    found = re.search(r"(?i)\bbrowsers? ignores? all but its (.+?) on a row\b", lines[0][1])
+    assert found and set(found[1].split(", ")) == {"padding-top", "padding-right", "padding-bottom"}, lines
