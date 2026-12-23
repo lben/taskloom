@@ -444,6 +444,12 @@ kinds:
       reads by look, which always gives it. No promise of this feature is about run notices.
     mutants:
       - taskloom.history.xǁHistoryǁ_logs__mutmut_1
+  - kind: The same SQL in other letter case
+    why: >-
+      SQLite reads its keywords and the names of tables and columns whatever their letter case, so the query in lower
+      case asks the same thing and gives the same blocks' ids.
+    mutants:
+      - taskloom.history.xǁHistoryǁblock_ids__mutmut_7
   # Log, panels, history, engine
   - kind: SQL in another letter case
     why: >-

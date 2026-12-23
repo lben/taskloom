@@ -193,7 +193,10 @@
 # each paying those 24 to 41 minutes again. 40 parts: about 300 mutants each, 1 h 45 (fast) to 3 h 25 (slow) a part,
 # well under the job's 330-minute limit (20 parts would take a slow part past it); run as two waves of 20, about 5.5 to
 # 6.5 hours in all. To be set again from this run's minutes. With 8c, 16,853 are planted, 13,796 of them run.
-parts: 40
+# 8c's first run (40 parts, about 370 mutants each) took 195 to over 330 minutes a part: four were stopped at the
+# limit with their mutants not judged. 60 parts: about 245 mutants each, so a part as slow as those stays well under
+# it; three waves of 20.
+parts: 60
 scope:
   mutate:
     # Validate: each setting checked against its fixed list, each rule against its kind (TS-7, TS-9, TS-13, TS-14).
