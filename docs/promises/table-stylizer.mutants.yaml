@@ -2357,8 +2357,13 @@ kinds:
   - kind: Text on the made-up page of a stylesheet where no col is said
     why: >-
       A .css alone is matched on a made-up page; with no col or colgroup in its rules, "XXXX" is text between <table>
-      and <thead> there (look_import.py:573-574). _tree keeps elements only, never text (look_import.py:378-384), so the
-      page's elements, and what each rule matches, are the same.
+      and <thead> there (look_import.py:573-575), which _tree keeps as the table's text (look_import.py:385-387): its
+      elements are the same. A table's text is read only by _probe, which writes an x after the table's start tag
+      (look_import.py:684); _text and _line read a cell's and what is in it (look_import.py:1547-1551), and _described
+      is not used for a .css (look_import.py:197-198). css_inline, as the HTML standard says, moves text written in a
+      table out before it, into the div holding it (its output puts the x there), so the probe's elements are the same,
+      and the one selector that reads text, :empty, finds neither the table nor that div empty: each holds elements. So
+      the same rules reach the same elements.
     mutants:
       - taskloom.look_import.x__made_up__mutmut_152
   - kind: The made-up page's cols written in capitals
