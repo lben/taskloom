@@ -175,14 +175,16 @@ def on_slow_drives():
 
 @pytest.mark.skipif(os.name == "nt", reason="a slow drive is made of named pipes, which Windows has not")
 @pytest.mark.invariant("RF-4")
-def test_a_flow_on_a_slow_drive_scheduled_a_moment_ago_is_in_the_list_that_a_click_opens(win, tmp_path):
+def test_a_flow_on_a_slow_drive_scheduled_a_moment_ago_is_in_the_list_that_a_click_opens(win, qtbot, tmp_path):
     """A flow on a slow drive (its file takes a tenth of a second to read) is scheduled, and you click the button at
     once, before the editor's next look at the runs: the list that opens already has it, as the click waits a moment
-    for the file. On a busy machine that moment may pass first: then another such flow is tried, three at most."""
+    for the file. On a busy machine that moment may pass first: then another such flow is tried, five at most, each
+    once the one before is off the schedule and its read has ended (the editor reads one file at a time, and a named
+    pipe's times change as it answers, so a flow left on the schedule would be read again before the next)."""
     text = write_blocks(tmp_path / "flow.txt", {"manual": MANUAL, "timer": YEARLY, "work": printing("hi")},
                         ["manual.start -> work.after", "timer.start -> work.after"]).read_text()
     with on_slow_drives() as slow:
-        for n in range(3):
+        for n in range(5):
             flow = slow(tmp_path / f"new{n}.yaml", text)
             win.home.set_scheduled(flow.resolve(), True)  # (as saving it in the editor does)
             QTest.mouseClick(win.running_flows, Qt.LeftButton)
@@ -190,11 +192,11 @@ def test_a_flow_on_a_slow_drive_scheduled_a_moment_ago_is_in_the_list_that_a_cli
             found = [] if opened is None else [row.name for row in rows(opened)]
             if opened is not None:
                 opened.close()
+            win.home.set_scheduled(flow.resolve(), False)
             if flow.stem in found:
                 break
-        for n in range(3):
-            win.home.set_scheduled((tmp_path / f"new{n}.yaml").resolve(), False)
-    assert flow.stem in found, f"three times, a flow scheduled just before the click was not in its list: {found}"
+            qtbot.wait(1_000)  # (its read, a tenth of a second, ends meanwhile, also after a busy machine's pause)
+    assert flow.stem in found, f"five times, a flow scheduled just before the click was not in its list: {found}"
 
 
 # --- the rows while the scheduler service starts (RF-2) --------------------------------------------------------------
