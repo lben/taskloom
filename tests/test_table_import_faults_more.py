@@ -1,0 +1,292 @@
+"""TS-12 and TS-22 (stage 8c): what importing a look takes from a reference, and the why of each line under "Not
+taken:", for the cases CI's mutation testing found no test for: where a browser draws nothing with a look (a cell's
+margin, a column's colour or height, a row's border, a padding around the table), with where to write it; a later value
+a browser ignores, or draws and Taskloom cannot read, after one it reads; a value a browser takes that is no look here
+(a length too large to draw, xxx-large, currentcolor); angles and a side's second length, which a browser ignores; a
+font-weight from 1 to 1000; font-family's keywords; a font shorthand Taskloom cannot read; a fill around the table, a
+column's over the table's, a col's span and a cell's colspan; a .css naming col or the header as the table's first
+child; a font shorthand's normal line height; the colour of the page's html with no doctype; the space between cells a
+table inherits; a table with two headers.
+
+The import is driven through look_import.read, look_import.look and Imported.over, the calls the Stylizer's "Import
+look from file…" makes over the Table look in Settings (editor/stylizer.py): the settings `over` gives are what it
+writes to the flow, its Not taken what it shows under "Not taken:". Each reference is a made-up page, refs/look.html, or
+a stylesheet alone, refs/look.css.
+
+TS-23: a padding written 50.0 in a flow file by hand, the most the Padding box takes, shows as 50 px; that one is driven
+through the real editor window with the helpers of tests/test_table_stylizer_editor.py."""
+
+import os
+
+import pytest
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtWidgets import QAbstractSpinBox, QLabel  # noqa: E402
+
+from taskloom import look_import  # noqa: E402
+from tests.test_table_look import this_computer  # noqa: E402
+from tests.test_table_stylizer_editor import flow, one, opened, plain, table_code, table_settings, visible  # noqa: E402
+
+assert this_computer  # (a fixture these tests use: it runs by itself, the Taskloom folder a made-up one)
+
+# Why a thing is not taken, in the words the user reads.
+NOT_A_LOOK = "not one of the looks a table here can have"
+COLUMN = "a column's background-color is not guessed: set it on the column"
+IGNORED_PADDING = "a browser ignores it: write lengths of 0 or more, as padding: 4px"
+BEHIND = ("a fill around the table shows only between its cells or around it, which a table here does not fill: fill "
+          "the cells, as td { background-color: %s }")
+NORMAL = ("a line height here is in px: this table has that of the Table look in Settings (change it in Line height, "
+          "in More…)")
+HEAD = "<tr><th>Team</th><th>Runs</th></tr>"
+BODY = "<tr><td>Ingest</td><td>12</td></tr><tr><td>Billing</td><td>7</td></tr><tr><td>Search</td><td>30</td></tr>"
+PADDED = " th, td { padding: 4px }"
+TWO_COLS = "<colgroup><col><col></colgroup>"
+IN_A_DIV = ("<div>", "</div>")
+
+
+def page(css: str, attrs: str = "", cols: str = "", around: tuple = ("", ""), doctype: bool = True,
+         inner: str | None = None) -> str:
+    """A reference page with a doctype (or none): one table, with the <table> attributes `attrs`, the columns `cols`,
+    a header row and three body rows (or `inner` in their place), inside `around`, under the stylesheet `css`."""
+    inner = f"{cols}<thead>{HEAD}</thead><tbody>{BODY}</tbody>" if inner is None else inner
+    return (("<!DOCTYPE html>" if doctype else "") + f"<html><head><style>{css}</style></head><body>{around[0]}"
+            f"<table{attrs}>{inner}</table>{around[1]}</body></html>")
+
+
+def imported(tmp_path, text: str, name: str = "look.html", look: dict | None = None) -> look_import.Imported:
+    """"Import look from file…" of the made-up reference `text`, saved as refs/<name>, over the Table look in Settings
+    `look`."""
+    folder = tmp_path / "refs"
+    folder.mkdir(exist_ok=True)
+    (folder / name).write_text(text, encoding="utf-8")
+    return look_import.look(look_import.read(folder / name)).over(look or {})
+
+
+# --- what Not taken says, and where to write it -----------------------------------------------------------------------
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("text, what, why", [
+    (page("td { margin: 4px }" + PADDED), "margin 4px on td",
+     "a browser ignores it on a cell: the space between cells is the table's, as table { border-spacing: 4px }"),
+    (page("td { margin: foo }" + PADDED), "margin foo on td",
+     "a browser ignores it on a cell: the space between cells is the table's, as table { border-spacing: 4px }"),
+    (page("col { color: #ff0000 }" + PADDED, cols=TWO_COLS), "color #ff0000 on col",
+     "a browser ignores it on a column: write it on the cells, as td { color: #1f4e79 }"),
+    (page("col { height: 10px }" + PADDED, cols=TWO_COLS), "height 10px on col",
+     "a browser ignores it on a column, and it is not one of the looks a table here can have"),
+    (page("td { white-space: foo }" + PADDED), "white-space foo on td",
+     "a browser ignores it, and it is not one of the looks a table here can have"),
+    (page("td { color: #ff0000; color: var(--x, red) }" + PADDED), "color var(--x, red) on td",
+     "Taskloom cannot read it, so the color #ff0000 before it is kept: write a colour, as color: #1f4e79"),
+    (page("td { height: calc(1px + 2px) }" + PADDED), "height calc(1px + 2px) on td", NOT_A_LOOK),
+    (page("div { padding: 4px }" + PADDED, around=IN_A_DIV), "padding 4px on div",
+     "a browser draws it around the table, never in its cells: write it on the cells, as td { padding: 4px }"),
+    (page("table { border-collapse: collapse } tr { border-bottom: 1px solid #000000 }" + PADDED),
+     "border-bottom 1px solid #000000 on tr",
+     "a border on a row is not taken: write it on the cells, as td { border-bottom: 1px solid #000000 }"),
+], ids=["cell-margin", "cell-margin-not-a-length", "column-colour", "column-height", "white-space-not-a-word",
+        "colour-var-after-a-colour", "height-calc", "padding-around-the-table", "row-border-collapsed"])
+def test_not_taken_says_why_and_where_to_write_it(tmp_path, text, what, why):
+    """A look a browser draws nothing with where it is said (a cell's margin, even one that is no length; a column's
+    colour or height; a row's border with the borders collapsed; a padding around the table), a value a browser ignores
+    of a property Taskloom does not read, a var() after a colour (the colour kept), a height in calc(): Not taken lists
+    each with its why, and where a browser draws it, where to write it with an example."""
+    found = imported(tmp_path, text)
+
+    assert found.not_taken.get(what) == why, found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("value", ["1px 2px", "1deg", "1grad", "1rad", "1turn"])
+def test_a_padding_a_browser_ignores_is_listed_and_the_4_px_before_it_taken(tmp_path, value):
+    """Cells of 4 px padding, then padding-top: 1px 2px (one side takes one length) or padding: 1deg (an angle, as
+    1grad, 1rad and 1turn, is no length): a browser ignores the later one, so the table has the 4 px on every side,
+    and Not taken lists the later one, as a browser ignores it, with how to write it."""
+    prop = "padding-top" if " " in value else "padding"
+    found = imported(tmp_path, page(f"th {{ padding: 4px }} td {{ padding: 4px; {prop}: {value} }}"))
+
+    assert {side: found.settings["table"].get(f"padding_{side}") for side in ("top", "right", "bottom", "left")} == \
+        dict.fromkeys(("top", "right", "bottom", "left"), 4), found.settings
+    assert found.not_taken.get(f"{prop} {value} on td") == IGNORED_PADDING, found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("weight, bold", [("1", False), ("1000", True)])
+def test_a_font_weight_of_1_or_1000_is_taken(tmp_path, weight, bold):
+    """font-weight takes a number from 1 to 1000: the body's cells at 1 are not bold, at 1000 bold, and Not taken has
+    no line for it."""
+    found = imported(tmp_path, page(f"td {{ font-weight: {weight} }}" + PADDED))
+
+    assert found.settings["body"].get("bold") is bold, found.settings
+    assert not [what for what in found.not_taken if "font-weight" in what], found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("css, what", [
+    ("td { font-size: xxx-large }", "font-size xxx-large on td"),
+    ("td { font-size: 1e999px }", "font-size 1e999px on td"),
+    ("td { padding: 1e999px }", "padding 1e999px on td"),
+    ("table { border-collapse: collapse } td { border: 1e999px solid #000000 }", "border 1e999px solid #000000 on td"),
+    ("td { background-color: currentcolor }", "background-color currentcolor on td"),
+    ("td { color: currentcolor }", "color currentcolor on td"),
+    ("td { letter-spacing: 1e999px }", "letter-spacing 1e999px on td"),
+    ("td { line-height: 1e999px }", "line-height 1e999px on td"),
+])
+def test_a_value_a_browser_takes_that_is_no_look_here_is_listed_as_such(tmp_path, css, what):
+    """A font size of xxx-large, a length too large to draw (1e999px) as a cell's font size, padding, border width,
+    letter spacing or line height, currentcolor as a cell's fill or text colour: a browser takes each, a table here
+    cannot have it, and Not taken says so."""
+    found = imported(tmp_path, page(PADDED + css))  # (td's own padding after the 4 px)
+
+    assert found.not_taken.get(what) == NOT_A_LOOK, found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+def test_family_keywords_name_no_font(tmp_path):
+    """font-family: initial on the body's cells and unset on the header's: neither names a font, so Not taken has no
+    line of a font not on every PC."""
+    found = imported(tmp_path, page("td { font-family: initial } th { font-family: unset }" + PADDED))
+
+    assert not [what for what in found.not_taken if what.startswith("font-family")], found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+def test_a_font_shorthand_taskloom_cannot_read_keeps_the_tables_size_from_the_body(tmp_path):
+    """A table of 20 px text whose body cells say font: caption (a system font, drawn in its own size): the header
+    has 20 px, the body not (nor the whole table), and Not taken says Taskloom cannot read the shorthand."""
+    found = imported(tmp_path, page("table { font-size: 20px } td { font: caption }" + PADDED))
+
+    assert found.settings["header"].get("size") == 20, found.settings
+    assert "size" not in found.settings.get("body", {}) and "size" not in found.settings["table"], found.settings
+    assert found.not_taken.get("font caption on td", "").startswith("Taskloom cannot read it"), found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+def test_a_font_shorthand_with_no_line_height_says_its_normal_one_is_not_taken(tmp_path):
+    """Body cells saying font: 12px Arial (no line height: it sets the line height normal), imported over a Table look
+    in Settings with a line height of 20 px: Not taken says a line height here is in px, so the table has 20 px."""
+    found = imported(tmp_path, page("td { font: 12px Arial }" + PADDED), look={"table": {"line_height": 20}})
+
+    assert found.not_taken.get("font 12px Arial on td") == NORMAL, found.not_taken
+
+
+# --- fills, columns and spans -----------------------------------------------------------------------------------------
+
+@pytest.mark.invariant("TS-22")
+@pytest.mark.parametrize("around, cells, fill, line", [
+    ("#ff0000", "", "#ff0000", None),
+    ("#ff0000", " th, td { background-color: #ffffff }", "#ffffff", BEHIND % "#ff0000"),
+    ("currentcolor", " th, td { background-color: #ffffff }", "#ffffff", BEHIND % "#f2f2f2"),
+], ids=["cells-show-it", "cells-fill-over-it", "not-a-colour-under-filled-cells"])
+def test_a_fill_around_the_table_is_taken_where_its_cells_show_it_else_listed(tmp_path, around, cells, fill, line):
+    """A div around the table filled red: its cells, with no fill of their own, show it, so the table has it, and Not
+    taken has no line of it. Cells filled white hide it: Not taken says it shows only between or around them, with an
+    example in its colour (#f2f2f2 for currentcolor, no colour of its own)."""
+    found = imported(tmp_path, page(f"div {{ background-color: {around} }}{cells}" + PADDED, around=IN_A_DIV))
+
+    assert found.settings["table"].get("fill") == fill, found.settings
+    assert found.not_taken.get(f"background-color {around} on div") == line, found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("css, cols, inner, fill, listed", [
+    ("table { background-color: #ff0000 } col { background-color: #00ff00 }", TWO_COLS, None, "#00ff00", {}),
+    ("col.a { background-color: #ff0000 }", '<col class="a"><col>', None, None,
+     {"background-color #ff0000 on col.a": COLUMN}),
+    ("", '<colgroup><col span="2" style="background-color: #ff0000"><col></colgroup>', None, "#ff0000", {}),
+    ("", '<colgroup><col span="0" style="background-color: #ff0000"><col style="background-color: #0000ff">'
+     "</colgroup>", None, "#ff0000", {"background-color #0000ff on a col": COLUMN}),
+    ("", "", '<colgroup><col span="1000"><col style="background-color: #0000ff"><col style="background-color: '
+     '#ff0000"></colgroup><thead><tr><th colspan="1001">Team</th><th>Runs</th></tr></thead><tbody>'
+     + '<tr><td colspan="1001">Ingest</td><td>12</td></tr>' * 3 + "</tbody>", None,
+     {"background-color #0000ff on a col": COLUMN}),
+], ids=["columns-over-the-table", "cols-with-no-colgroup", "span-2", "span-0-is-1", "colspan-past-1000-is-1000"])
+def test_columns_fill_their_cells_as_a_browser_places_them(tmp_path, css, cols, inner, fill, listed):
+    """A browser draws a column's fill over the table's, and places columns and cells as it reads span and colspan:
+    green columns over a red table give green; a col.a red with no colgroup around it is the first column's (listed:
+    a column's fill is not guessed); a col of span 2 fills both columns; span 0 is 1 (the second column's blue
+    listed); a cell's colspan of 1001 spans 1000 columns, so the cell after it is under the 1001st col, blue (listed),
+    not the red one after."""
+    found = imported(tmp_path, page(css + PADDED, cols=cols, inner=inner))
+
+    assert found.settings["table"].get("fill") == fill, found.settings
+    assert {what: why for what, why in found.not_taken.items() if what.startswith("background-color")} == listed, \
+        found.not_taken
+
+
+# --- a stylesheet alone -----------------------------------------------------------------------------------------------
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("css, scope, setting", [
+    ("col { background-color: #ff0000 } th, td { padding: 4px }", "table", ("fill", "#ff0000")),
+    ("COL { background-color: #ff0000 } th, td { padding: 4px }", "table", ("fill", "#ff0000")),
+    ("thead:first-child th { color: #ff0000 } th, td { padding: 4px }", "header", ("color", "#ff0000")),
+], ids=["col-before-another-rule", "col-in-capitals", "header-as-first-child"])
+def test_a_stylesheet_alone_is_taken_as_on_a_page(tmp_path, css, scope, setting):
+    """A .css alone: a rule for col, before another rule or written COL, fills the columns' cells, so the table has the
+    fill; a rule for the header as the table's first child (thead:first-child th, as on a page whose table has no
+    colgroup) gives the header its colour."""
+    found = imported(tmp_path, css, "look.css")
+
+    assert found.settings.get(scope, {}).get(setting[0]) == setting[1], (found.settings, found.not_taken)
+
+
+# --- a page with no doctype, the space between cells, two headers -----------------------------------------------------
+
+@pytest.mark.invariant("TS-22")
+def test_with_no_doctype_the_pages_html_colour_reaches_the_table(tmp_path):
+    """A page with no doctype whose html says color: #c00000: a browser draws the table's text in it, so the table has
+    that colour, and Not taken has no line of it."""
+    found = imported(tmp_path, page("html { color: #c00000 }" + PADDED, doctype=False))
+
+    assert found.settings["table"].get("color") == "#c00000", found.settings
+    assert "color #c00000 on html" not in found.not_taken, found.not_taken
+
+
+@pytest.mark.invariant("TS-22")
+@pytest.mark.parametrize("css, around, space", [
+    ("div { border-spacing: 6px } table { border-spacing: unset }", IN_A_DIV, 6),
+    ("html { border-spacing: 6px } table { border-spacing: inherit }", ("", ""), 6),
+    ("html { border-spacing: unset } table { border-spacing: unset }", ("", ""), 0),
+    ("div, body { border-spacing: inherit } table { border-spacing: inherit }", IN_A_DIV, 0),
+], ids=["unset-under-a-div-of-6", "inherit-from-the-html", "unset-all-the-way-up", "inherit-by-one-rule-of-two"])
+def test_a_space_between_cells_the_table_inherits_is_taken(tmp_path, css, around, space):
+    """border-spacing unset or inherit on the table is that of what holds it: 6 px from a div around it or from the
+    page's html, which then have no line of Not taken; unset all the way up, or inherit from a div and the body that
+    one rule makes inherit it, is the 0 px of a page that says nothing (cells that touch). Not taken has no line of the
+    table's."""
+    found = imported(tmp_path, page(css + PADDED, around=around))
+
+    assert found.settings["table"].get("cell_space") == space, found.settings
+    assert not [what for what in found.not_taken if what.startswith("border-spacing")], found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+def test_two_headers_each_with_a_top_line_give_the_header_its_top_line(tmp_path):
+    """A table of collapsed borders with two thead parts, each with a red top line of 3 px: each header row has it,
+    so the header has that top line, and Not taken has no line of it."""
+    head = f"<thead>{HEAD}</thead>"
+    found = imported(tmp_path, page("table { border-collapse: collapse } thead { border-top: 3px solid #ff0000 }"
+                                    + PADDED, inner=f"{head}{head}<tbody>{BODY}</tbody>"))
+
+    assert found.settings["header"].get("border_top") == {"width": 3, "style": "solid", "color": "#ff0000"}, \
+        found.settings
+    assert "border-top 3px solid #ff0000 on thead" not in found.not_taken, found.not_taken
+
+
+# --- the Padding box --------------------------------------------------------------------------------------------------
+
+@pytest.mark.invariant("TS-23")
+def test_a_padding_written_50_0_the_most_the_box_takes_shows_as_50_px(win, tmp_path):
+    """A flow file whose Stylizer's padding was edited by hand to 50.0 on every side (50 px, the most the Padding box
+    takes), opened in the editor: Table settings' Padding box reads 50 px, then "every side" (not 0 px)."""
+    data = table_code({"team": ["Ingest", "Billing", "Search"], "runs": [1240, 860, 2315]})
+    path = flow(tmp_path / "report.yaml", data, {"table": {f"padding_{side}": 50.0
+                                                           for side in ("top", "right", "bottom", "left")}})
+    assert "padding_top: 50.0\n" in path.read_text(encoding="utf-8"), "the test's flow file holds no 50.0"
+    opened(win, path)
+    shown = [w for w in dict.fromkeys(table_settings(win, "Padding:")) if visible(w)]
+    said = " ".join(plain(w) for w in shown if isinstance(w, QLabel))
+    read = one(shown, QAbstractSpinBox).text()
+    assert (read, said) == ("50 px", "every side"), f"the Padding row reads {read!r}, then {said!r}"
