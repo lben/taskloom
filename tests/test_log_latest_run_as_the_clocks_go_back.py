@@ -174,3 +174,26 @@ def test_a_table_made_before_the_clocks_went_back_comes_where_the_run_made_it(wi
 
         said = [("two", "two begins"), ("two", "two ends"), *(("two", f"line {n}") for n in range(more))]
         assert shown == [("make", ""), *said], [place for place, (block, _) in enumerate(shown) if block == "make"]
+
+
+@pytest.mark.invariant("LG-6")
+def test_a_table_made_after_the_clocks_went_back_comes_after_what_the_run_said_before(win, qtbot, tmp_path):
+    """The scheduler's run goes in the last seconds of summer time: its first block says "one speaks", then hold waits.
+    The clocks go back an hour, and hold goes on: make makes a table, then two says "two speaks". You open the flow
+    once the run has ended: "one speaks" comes first, then the line of make's table, then "two speaks", as the run said
+    them."""
+    flow = write_blocks(tmp_path / "after.yaml", {
+        "start": NIGHTLY, "one": printing("one speaks"), "hold": gated("hold.txt"), "make": MAKE,
+        "two": printing("two speaks")},
+        ["start.start -> one.after", "one.done -> hold.after", "hold.done -> make.after", "make.done -> two.after"])
+    with summer_time_ending(SUMMER_LEFT):
+        with going(win, flow, "--trigger", "start", gates=("hold",)) as proc:
+            wait_without_the_editor(lambda: written(win, "one speaks"))
+            wait_for_the_clocks_to_go_back(qtbot, editor=False)
+            open_gate(flow, "hold")
+            assert proc.wait(60) == 0
+        win.open_flow(flow)
+
+        assert eventually(qtbot, lambda: "two speaks" in messages(win), timeout=10_000), messages(win)
+        shown = [(line.block, "" if line.block == "make" else line.message) for line in log_lines(win) if line.block]
+        assert shown == [("one", "one speaks"), ("make", ""), ("two", "two speaks")], shown

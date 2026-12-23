@@ -79,14 +79,15 @@ class History:
         # for, the version of the flow file they ran, when they began, for which schedule the scheduler service started
         # them, where they were started from, before log lines said how the Log shows them, before blocks kept the query
         # they sent, or how a block inside a Loop ended over its items, or before a run said which blocks take part in
-        # it and what each does while it runs: it gets the column (a run from before has no version, nor where it was
-        # started from: NULL).
+        # it and what each does while it runs, or before a block noted where its tables' line goes among the run's log
+        # lines: it gets the column (a run from before has no version, nor where it was started from: NULL).
         for table, name, kind in (("runs", "pid", "INTEGER"), ("runs", "started_by", "TEXT NOT NULL DEFAULT ''"),
                                   ("runs", "counts_for", "TEXT NOT NULL DEFAULT ''"), ("runs", "version", "TEXT"),
                                   ("runs", "began", "REAL"), ("runs", "schedule", "TEXT"),
                                   ("runs", "started_from", "TEXT"),
                                   ("logs", "show", "TEXT"), ("blocks", "query", "TEXT"), ("blocks", "items", "TEXT"),
-                                  ("runs", "blocks", "TEXT NOT NULL DEFAULT ''"), ("blocks", "doing", "TEXT")):
+                                  ("runs", "blocks", "TEXT NOT NULL DEFAULT ''"), ("blocks", "doing", "TEXT"),
+                                  ("blocks", "said", "INTEGER NOT NULL DEFAULT 0")):
             if name not in columns[table]:
                 try:
                     self._db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
@@ -94,6 +95,7 @@ class History:
                     pass  # another process added it just now
         self._lock = threading.Lock()
         self._doing: dict = {}  # (run, block) -> what the block does now, for the run this process records (see blocks)
+        self._said: dict[int, int] = {}  # run -> the place of its last log line, for the run this process records
 
     def _exec(self, sql, args=()):
         # SQLite takes UTF-8 text only: a file name that is not (Linux's bytes, Windows' half pairs) is kept escaped,
@@ -155,22 +157,23 @@ class History:
             status = "running" if self._doing[run_id, event["block"]].get("items") else event["status"]
             self._exec(
                 "INSERT INTO blocks (run_id, block, status, finished, attempts, error, summary, tables, previews, "
-                "items, doing) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "items, doing, said) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT (run_id, block) DO UPDATE SET status=excluded.status, finished=excluded.finished, "
                 "attempts=excluded.attempts, error=excluded.error, summary=excluded.summary, tables=excluded.tables, "
-                "previews=excluded.previews, items=excluded.items, doing=excluded.doing",
+                "previews=excluded.previews, items=excluded.items, doing=excluded.doing, said=excluded.said",
                 (run_id, event["block"], status, ts, event.get("attempts", 0), event.get("error"),
                  event.get("summary"), json.dumps(event.get("tables") or {}), json.dumps(event.get("previews") or {}),
-                 json.dumps(event["items"], ensure_ascii=False) if event.get("items") else None, doing),
+                 json.dumps(event["items"], ensure_ascii=False) if event.get("items") else None, doing,
+                 self._said.get(run_id, 0)),
             )
         elif kind in ("waiting", "progress"):
             self._exec("UPDATE blocks SET doing=? WHERE run_id=? AND block=?",
                        (self._now_doing(event), run_id, event["block"]))
         elif kind == "log":
-            self._exec(
+            self._said[run_id] = self._exec(
                 "INSERT INTO logs (run_id, block, ts, level, message, show) VALUES (?, ?, ?, ?, ?, ?)",
                 (run_id, event.get("block"), ts, event["level"], event["message"], event.get("show")),
-            )
+            ).lastrowid
         elif kind == "query":
             query = {k: event[k] for k in ("title", "sql", "values")}
             self._exec("UPDATE blocks SET query=? WHERE run_id=? AND block=?",
@@ -354,20 +357,22 @@ class History:
         "markdown")."""
         return self._logs(run_id)[0]
 
-    def _logs(self, run_id: int, after: int = 0, limit: int = -1) -> tuple[list[dict], int]:
-        """The run's log lines after its line `after` (a place in the file), at most `limit` (-1: all), and the last's
-        place."""
+    def _logs(self, run_id: int, after: int = 0, limit: int = -1) -> tuple[list[dict], list[int]]:
+        """The run's log lines after its line `after` (a place in the file, which only grows as lines are written), at
+        most `limit` (-1: all), and the place of each."""
         rows = self._exec("SELECT block, ts, level, message, show, rowid FROM logs WHERE run_id=? AND rowid>? "
                           "ORDER BY rowid LIMIT ?", (run_id, after, limit)).fetchall()
-        return ([dict(zip(("block", "ts", "level", "message", "show"), r)) for r in rows],
-                rows[-1][-1] if rows else after)
+        return [dict(zip(("block", "ts", "level", "message", "show"), r)) for r in rows], [r[-1] for r in rows]
 
-    def look(self, run_id: int, after: int = 0, limit: int = -1) -> tuple[dict | None, dict, list[dict], int]:
-        """A run at one moment, also while it goes: the run, its blocks (see blocks), its log lines after its line
-        `after`, at most `limit`, and the place of the last of them, to go on from (see _logs)."""
+    def look(self, run_id: int, after: int = 0, limit: int = -1) -> tuple[dict | None, dict, list[dict], list[int]]:
+        """A run at one moment, also while it goes: the run; its blocks (see blocks), each also with said: the place of
+        the last log line the run had written as the block last finished (0: none); its log lines after its line
+        `after`, at most `limit`, and the place of each (see _logs)."""
         self._exec("BEGIN")  # (one moment: none of the three knows more than another)
         try:
-            return self.run(run_id), self.blocks(run_id), *self._logs(run_id, after, limit)
+            said = dict(self._exec("SELECT block, said FROM blocks WHERE run_id=?", (run_id,)).fetchall())
+            blocks = {block: {**result, "said": said[block]} for block, result in self.blocks(run_id).items()}
+            return self.run(run_id), blocks, *self._logs(run_id, after, limit)
         finally:
             self._exec("COMMIT")
 
