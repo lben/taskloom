@@ -738,10 +738,11 @@ _FONT_PX = (10, 13, 16, 18, 24, 32, 48)  # <font size> 1 to 7
 
 
 def _presentational(e: Element) -> list[tuple[str, str, tuple]]:
-    """What an element's attributes and tag say of its look, as CSS below every rule: (property, value, source)."""
+    """What an element's attributes and tag say of its look, as CSS below every rule: (property, value, source). A
+    table's align is kept as "table:align" (no CSS property, so a margin said too does not hide it: _table_settings)."""
     found = [(prop, e.attrs[attr], (attr, e.attrs[attr], e.tag)) for attr, prop in _ATTR_CSS.items() if attr in e.attrs]
     if "align" in e.attrs and e.tag != "font":
-        found.append(("margin-left" if e.tag == "table" else "text-align", e.attrs["align"],
+        found.append(("table:align" if e.tag == "table" else "text-align", e.attrs["align"],
                       ("align", e.attrs["align"], e.tag)))
     if e.tag in _TAG_CSS:
         found.append((*_TAG_CSS[e.tag], (*_TAG_CSS[e.tag], e.tag)))
@@ -1205,7 +1206,7 @@ def look(reference: Reference, which: int = 0, scopes=SCOPES, no_columns: bool =
 
 _BOX = {"background-color", *(f"padding-{s}" for s in SIDES),
         *(f"border-{s}-{p}" for s in SIDES for p in ("style", "width", "color"))}  # (a cell's, not taken inside it)
-_HANDLED = {*_TEXT_KEYS, "font-size", "width", *(f"margin-{s}" for s in SIDES), *_BOX}
+_HANDLED = {*_TEXT_KEYS, "font-size", "width", *(f"margin-{s}" for s in SIDES), "table:align", *_BOX}
 _WRITTEN = {("border-collapse", "collapse"), ("mso-line-height-rule", "exactly")}  # (as Taskloom writes its look)
 _OUTLOOK = ("-", "box-shadow", "text-shadow", "opacity", "transform", "transition", "animation", "filter", "outline",
             "cursor")  # ("-": another engine's, -webkit-…)
@@ -1238,7 +1239,8 @@ NO_CAPTION = "a table here has no caption"
 BEHIND = "a fill around the table shows only between its cells or around it, which a table here does not fill"
 DRAWN_AROUND = "a browser draws it around the table, never in its cells: {}"
 _DRAWN_AROUND = {**{base: _ELSEWHERE[base] for base in ("padding", "width", *_ROW_BORDER)},
-                 "margin": "a table here has no margin; it is on the left, or centred as margin: 0 auto"}
+                 **dict.fromkeys(("margin", "table:align"),  # (a layout table's align: it moves the table in it)
+                                 "a table here has no margin; it is on the left, or centred as margin: 0 auto")}
 
 
 def _looks_drawn(elements: list, declared: list, first: int, quirks: bool, collapsed: bool, not_taken: dict,
@@ -1696,13 +1698,16 @@ def _joined(settings: dict) -> dict:
 PLACED = "a table here is on the left or in the centre"
 MARGIN = "a table here has no margin: it is on the left, or centred as margin: 0 auto"
 ALIGN = 'a browser ignores it: write left or center, as align="center"'
+UNCENTRED = "a browser ignores it where the table says its margin-left and margin-right: centre it as margin: 0 auto"
 AROUND = "a border around the table alone is not taken: its cells' borders are"
 PADDED = "padding around the table alone is not taken: write it on the cells, as td { padding: 4px }"
 
 
 def _table_settings(table: Element, own: dict, not_taken: dict) -> dict:
-    """The table's own settings: its width (the email's, or as wide as its text) and where it is (centred, or on the
-    left by its align). What else is around it is listed (_around)."""
+    """The table's own settings: its width (the email's, or as wide as its text) and where it is: on the left or
+    centred by its align (a browser floats a table left or right whatever its margins say; it centres it by auto
+    margins, unless both are said), or centred by margin: 0 auto. Its align not taken is listed, and what else is
+    around it (_around)."""
     found = {}
     if "width" in own:
         value, source = own["width"]
@@ -1711,27 +1716,31 @@ def _table_settings(table: Element, own: dict, not_taken: dict) -> dict:
             found["width"] = width
         else:
             not_taken[_what(source)] = _cannot_read(source) or "a table here is as wide as its text or as the email"
+    align, source = own.get("table:align", ("", None))
+    align = align.strip().lower()
     margins = [own.get(f"margin-{side}", ("",))[0].strip().lower() for side in ("left", "right")]
-    if margins == ["auto", "auto"] or margins[0] == "center":
-        found["position"] = "center"
-    elif margins[0] == "left":
+    centred = margins == ["auto", "auto"]
+    if align == "left":
         found["position"] = "left"
+    elif align != "right" and (centred or align == "center" and "" in margins):
+        found["position"] = "center"
+    if source and found.get("position") != align:
+        not_taken[_what(source)] = PLACED if align == "right" else UNCENTRED if align == "center" else ALIGN
     for side in SIDES:
-        _around(own, side, "position" in found and side in ("left", "right"), not_taken)
+        _around(own, side, centred and side in ("left", "right"), not_taken)
     if table.attrs.get("border", "0").strip() not in ("", "0"):
         not_taken[f"border={table.attrs['border']} on table"] = NOT_A_LOOK
     return found
 
 
 def _around(own: dict, side: str, placed: bool, not_taken: dict):
-    """Lists what the table's own look says on `side` that is not taken: its margin or align (but 0, auto past the
-    left, or one that `placed` it), its padding (but 0) and its border (where one is drawn: a table here has its
-    cells' borders)."""
+    """Lists what the table's own look says on `side` that is not taken: its margin (but 0, auto past the left, or
+    one that `placed` it), its padding (but 0) and its border (where one is drawn: a table here has its cells'
+    borders)."""
     value, source = own.get(f"margin-{side}", ("0", None))
     margin = value.strip().lower()
     if source and not placed and _px(margin, 16) != 0 and (margin != "auto" or side == "left"):
-        not_taken[_what(source)] = PLACED if margin == "right" else ALIGN if source[0] == "align" else (
-            _cannot_read(source) or MARGIN)
+        not_taken[_what(source)] = _cannot_read(source) or MARGIN
     value, source = own.get(f"padding-{side}", ("0", None))
     if source and _px(value, 16) != 0:
         not_taken[_what(source)] = PADDED
