@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from bisect import bisect_left
 from contextlib import closing
+from dataclasses import dataclass, field
 from operator import itemgetter
 
 from ..engine import finished_text
@@ -48,6 +49,19 @@ def event_line(e: dict) -> dict | None:
     return None
 
 
+@dataclass(frozen=True)
+class Cleared:
+    """What Run history held as you last chose Clear log (History.now): none of it comes back into the Log, and all
+    that is written after it does. Told by the runs' numbers and their lines' places, which only grow, not by the
+    clock, which can go back (as summer time ends, an hour comes twice). Cleared(): nothing was cleared."""
+    newest: int = 0  # the newest run then: those after it began after Clear log
+    going: dict = field(default_factory=dict)  # each run going then: (its last line's place, {block: finished}) then
+
+    def ended(self, run_id: int) -> bool:
+        """Whether the run had ended by then: nothing of it comes back."""
+        return run_id <= self.newest and run_id not in self.going
+
+
 class RunSoFar:
     """A run as the run history has it, read a look at a time while it goes: a run started elsewhere (the scheduler
     service, a terminal). `began`, `running` and `run_id` as a RunProcess has them; `part`: the blocks that take part in
@@ -61,10 +75,12 @@ class RunSoFar:
         self._told: set[str] = set()  # the blocks whose tables' line was given
         self._told_start = False
 
-    def look(self, history: History, since: str = "", limit: int = -1) -> list[dict]:
-        """What it has said since the last look, and after the moment `since`: that it started, its messages, at most
-        `limit` of them, and the tables its blocks made, each where the run had it, and how it ended, if it has."""
-        run, self.blocks, said, self._read = history.look(self.run_id, self._read, limit)
+    def look(self, history: History, since: Cleared = Cleared(), limit: int = -1) -> list[dict]:
+        """What it has said since the last look, and after you last chose Clear log (`since`): that it started, its
+        messages, at most `limit` of them, and the tables its blocks made, each where the run had it, and how it ended,
+        if it has."""
+        place, finished = since.going.get(self.run_id, (0, {}))  # (going then: what it had said and done until then)
+        run, self.blocks, said, self._read = history.look(self.run_id, max(self._read, place), limit)
         if run is None:  # (its history was cleaned up)
             self.running = self.more = False
             return []
@@ -72,16 +88,18 @@ class RunSoFar:
         tables = [_block_line(self.run_id, block, result["finished"], result) for block, result in self.blocks.items()
                   if block not in self._told and result["tables"] and result["status"] != "running"
                   and "items" not in result.get("doing", {})  # (inside a Loop: once, over its items)
+                  and result["finished"] != finished.get(block)  # (not as it had finished by Clear log)
                   and not (self.more and result["finished"] >= said[-1]["ts"])]  # (after lines still to be read)
         self._told.update(line["block"] for line in tables)
-        lines = [] if self._told_start else [_started_line(self.run_id, run["started"], json.loads(run["params"]))]
+        told = self._told_start or self.run_id <= since.newest  # (it began before Clear log: so did its start line)
+        lines = [] if told else [_started_line(self.run_id, run["started"], json.loads(run["params"]))]
         lines += _in_order([{**line, "run_id": self.run_id} for line in said], tables)
         self._told_start = True
         if run["finished"] and not self.more:
             lines.append(_finished_line(self.run_id, run["status"], run["finished"]))
             self.running = False
         ids = history.block_ids(self.run_id)
-        return [with_ids(line, ids) for line in lines if line["ts"] > since]
+        return [] if since.ended(self.run_id) else [with_ids(line, ids) for line in lines]
 
 
 def _in_order(said: list[dict], tables: list[dict]) -> list[dict]:
@@ -94,19 +112,19 @@ def _in_order(said: list[dict], tables: list[dict]) -> list[dict]:
                                         key=itemgetter(0, 1))]
 
 
-def run_lines(history: History, run_id: int, since: str = "") -> list[dict]:
-    """What a run has said after the moment `since`, from the run history (see RunSoFar)."""
+def run_lines(history: History, run_id: int, since: Cleared = Cleared()) -> list[dict]:
+    """What a run has said after you last chose Clear log (`since`), from the run history (see RunSoFar)."""
     return RunSoFar(run_id).look(history, since)
 
 
-def earlier_lines(open_history, flow_path: str, but: set[int], since: str, room: int):
-    """What the flow's runs, all `but` those, have said after the moment `since` (see run_lines), a piece at a time:
-    whole runs, together LINES_AT_ONCE lines or more, the newest piece first, the oldest line of each first. The first
-    run whose messages do not fit in `room` characters with those of the newer ones ends it: the oldest line then says
-    where that run and those before it are."""
+def earlier_lines(open_history, flow_path: str, but: set[int], since: Cleared, room: int):
+    """What the flow's runs, all `but` those, have said after you last chose Clear log (`since`, see run_lines), a
+    piece at a time: whole runs, together LINES_AT_ONCE lines or more, the newest piece first, the oldest line of each
+    first. The first run whose messages do not fit in `room` characters with those of the newer ones ends it: the oldest
+    line then says where that run and those before it are."""
     with closing(open_history()) as history:
         left = [run["id"] for run in reversed(history.runs(flow_path, limit=-1))  # (-1: all it keeps)
-                if run["id"] not in but and (run["finished"] is None or run["finished"] > since)]
+                if run["id"] not in but and not since.ended(run["id"])]
     while left:
         lines = []
         with closing(open_history()) as history:

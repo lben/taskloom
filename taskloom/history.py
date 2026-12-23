@@ -365,6 +365,20 @@ class History:
         finally:
             self._exec("COMMIT")
 
+    def now(self) -> tuple[int, dict[int, tuple[int, dict[str, str | None]]]]:
+        """Where the history is at one moment, by what only grows (not by a clock, which can go back): the newest run
+        (0: none) and, of each run going, the place of its last log line (0: none yet, see _logs) and when each of its
+        blocks finished, by its name then (None: not yet)."""
+        self._exec("BEGIN")  # (one moment, as look)
+        try:
+            (newest,) = self._exec("SELECT COALESCE(MAX(id), 0) FROM runs").fetchone()
+            going = [run_id for (run_id,) in self._exec("SELECT id FROM runs WHERE status='running'").fetchall()]
+            return newest, {run_id: (
+                self._exec("SELECT COALESCE(MAX(rowid), 0) FROM logs WHERE run_id=?", (run_id,)).fetchone()[0],
+                {block: result["finished"] for block, result in self.blocks(run_id).items()}) for run_id in going}
+        finally:
+            self._exec("COMMIT")
+
     def running(self) -> list[dict]:
         """Runs in progress, of any flow, with the process running each (None: from before runs said), the moment it
         began, the start blocks that started it, those it counts for, the schedule it was for, where it was started from
