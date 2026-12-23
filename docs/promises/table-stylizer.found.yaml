@@ -331,6 +331,28 @@ found:
     found_by: closing the case of the text whose fill a reference takes away
     fixed_in: 625d7ea (its tests, failing before it, in 61c70e4)
     guarded_by: tests/test_table_stylizer_import_spacing.py::test_text_on_a_fill_the_reference_gives_no_colour_is_black
+  - what: >-
+      A reference's table placed by align beside a margin of its own lost a line under Not taken (TS-22): with
+      align="center" or "left" and margin-right: 10px the margin was dropped, and align="center", which that margin
+      undoes (a browser draws the table on the right), was taken as centred; with align="right" or "center" and
+      margin-left: 10px the align was dropped. The import read a table's align as its margin-left, so a margin said
+      beside it hid it or was taken as placed by it. Not a regression: so since the import was first written (017ac0a,
+      released in v0.47.0), which listed no margin of a table either. Now the align is read on its own, and the table
+      is placed where a browser draws it, or the align and each margin are listed with why
+      (tests/test_table_import_faults_more.py::test_a_right_align_beside_the_tables_margin_left_is_listed and
+      tests/test_table_import_faults_more.py::test_a_centre_align_beside_the_tables_margin_left_is_listed_as_undone_by_it
+      guard the margin-left).
+    found_by: the main session's test writers
+    fixed_in: c531fc0 and f6b096e (their tests, failing before them, in c68e699, 2c2e50a, 8ac3a2d and d69b7ad)
+    guarded_by: tests/test_table_import_faults_more.py::test_a_margin_right_beside_the_tables_align_is_listed_where_a_browser_draws_it
+  - what: >-
+      Table settings' Padding read one number beside "every side", 1 px or 0 px, when a side was written true or false
+      by hand in a flow file and the others 1 or 0 (TS-23): Validate refuses true and false as a padding, so the sides
+      differ, but they were counted as 1 and 0. Now the box reads mixed and the sentence beside it names each side, true
+      as written. Not a regression: in code new since v0.47.1, never released.
+    found_by: the main session's test writers
+    fixed_in: cc705ab (its test, failing before it, in aa4cd11)
+    guarded_by: tests/test_table_padding_shown.py::test_a_padding_side_written_true_is_no_number_so_the_sides_differ
 lighter:
   - "Nobody opens real Outlook before the release: what the email shows there rests on caniemail's published tables for classic Outlook and Outlook.com, and dashed, dotted and double borders have no entry there."
   - "The sample is read as pixels, offscreen, as Qt draws it on the test's system; what it cannot show (mso-line-height-rule, the tr, th and td tags, cellpadding) is checked in the HTML only."
