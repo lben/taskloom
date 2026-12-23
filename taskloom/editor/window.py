@@ -81,6 +81,15 @@ def _latest(entries: list[dict]) -> list[dict]:
     return entries[first:]
 
 
+def _said_since(tab: FlowTab, line: dict, run_id: int) -> bool:
+    """Whether the editor said a line of no run after the run began: after you started it here, or else once Run history
+    had it. Told by what the line noted as it was said (MainWindow._log): how many runs had been started here, and the
+    newest run in Run history; these only grow, unlike the clock, which can go back (as summer time ends)."""
+    here, newest = line["said"]
+    own = [place for place, run in enumerate(tab.runs) if run.run_id == run_id]
+    return here > own[0] if own else newest >= run_id
+
+
 def schedule_countdown(config: dict, now: dt.datetime, scheduled: bool, scheduler_on: bool,
                        unsaved: bool, start: dt.datetime | None = None) -> tuple[str, str]:
     """(Text under a Schedule block, its tooltip): when it starts the flow next. `start`: where the scheduler
@@ -1655,7 +1664,10 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("Stopping…", 3000)
 
     def _log(self, tab: FlowTab, entry: dict, run: RunProcess | None = None):
-        """A line of `run`, or (None, or it did not start) of the editor on the flow as it is now."""
+        """A line of `run`, or (None, or it did not start) of the editor on the flow as it is now: that line notes when
+        it was said, as _said_since reads it."""
+        if entry.get("run_id") is None:
+            entry = {**entry, "said": (len(tab.runs), self._newest_run())}
         entry = with_ids(entry, run.ids if run is not None and run.run_id is not None else
                          {block: kept_by for block, kept_by in tab.doc.result_ids().items() if kept_by != block})
         tab.entries.append(entry)
@@ -1702,14 +1714,14 @@ class MainWindow(QMainWindow):
 
     def _keep_latest(self, tab: FlowTab, show: bool = False):
         """As a run starts or ends, the tab's lines are again those of the runs going now, or else of the one that ended
-        last (it said the last line), with what the editor said since they were started. The Log is shown again if any
-        left, or if `show`."""
+        last (it said the last line), with what the editor said since they were started (_said_since). The Log is shown
+        again if any left, or if `show`."""
         runs = {r.run_id: r for r in (*tab.runs, *tab.elsewhere.values()) if r.run_id is not None}
         last = max((e for e in tab.entries if e.get("run_id") in runs), key=lambda e: e["ts"], default=None)
         latest = [r for r in runs.values() if r.running] or ([runs[last["run_id"]]] if last else [])
-        ids, since = {r.run_id for r in latest}, min((r.began for r in latest), default="")
+        ids = {r.run_id for r in latest}
         kept = _latest([e for e in tab.entries if e.get("run_id") in ids
-                        or e.get("run_id") is None and e["ts"] >= since])
+                        or e.get("run_id") is None and (not ids or any(_said_since(tab, e, i) for i in ids))])
         left, tab.entries = len(kept) < len(tab.entries), kept
         if tab is self.current and tab.opened is None and (
                 show or left or len(_latest(self.log.entries)) < len(self.log.entries)):  # (with the earlier runs' too)
@@ -1842,7 +1854,7 @@ class MainWindow(QMainWindow):
                   and (starting is None or run["scheduled"] or run["started"] < starting)
                   and run["pid"] is not None]  # (from before runs recorded their process: it may never end)
         for run in joined:
-            tab.elsewhere[run["id"]] = RunSoFar(run["id"], run["started"], run["blocks"])
+            tab.elsewhere[run["id"]] = RunSoFar(run["id"], run["blocks"])
             if tab.following_latest:
                 self._run_begun(tab, run["id"])
                 self._show_blocks(tab, tab.elsewhere[run["id"]], afresh=True)
@@ -2013,6 +2025,13 @@ class MainWindow(QMainWindow):
     def _history(self) -> History:
         return History(self.home.history_db)
 
+    def _newest_run(self) -> int:
+        """The newest run in Run history, of any flow (0: none yet)."""
+        if not self.home.history_db.exists():
+            return 0
+        with closing(self._history()) as history:
+            return history.now()[0]
+
     def _load_last_run(self, tab: FlowTab):
         if tab.doc.path is None:
             return
@@ -2056,9 +2075,8 @@ class MainWindow(QMainWindow):
         since it was started (as _keep_latest keeps it), each line in its time among the run's."""
         if tab.latest_run is None:
             return
+        said = [e for e in tab.entries if e.get("run_id") is None and _said_since(tab, e, tab.latest_run)]
         with closing(self._history()) as history:
-            run = history.run(tab.latest_run)  # (None: its history was cleaned up)
-            said = [e for e in tab.entries if e.get("run_id") is None and e["ts"] >= (run["started"] if run else "")]
             tab.entries = _latest(list(merge(run_lines(history, tab.latest_run, tab.cleared), said,
                                              key=lambda e: e["ts"])))
         if tab.following_latest:
