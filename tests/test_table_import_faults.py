@@ -1368,6 +1368,34 @@ def test_a_columns_width_where_cells_span_is_listed_once_as_the_columns(env, win
     assert taken == without, f"with the width, then without it:\n{taken}\n{without}"
 
 
+# As the HTML standard's table model says, a cell of rowspan="0" spans the rest of its header, body or footer: in a
+# header of one row, that row only, so each body cell is drawn under its own column.
+@pytest.mark.invariant("TS-12")
+@pytest.mark.invariant("TS-22")
+def test_a_header_cell_spanning_to_the_headers_end_leaves_each_body_cell_under_its_column(env, win, monkeypatch,
+                                                                                         tmp_path):
+    """Case 3: a reference's table of two columns, each filled by its <col> (background-color: #f2f2f2), has a header
+    of one row whose first cell says rowspan="0", which spans that row only: a browser fills every body cell. Taken
+    has the body's fill #f2f2f2, word for word as for the same table whose body cells say the fill instead, and no
+    line of Not taken names it."""
+    tab = open_flow(win, tmp_path)
+    fill = ' style="background-color: #f2f2f2"'
+    body = "".join(f"<tr><td{{f}}>{team}</td><td{{f}}>{runs}</td></tr>"
+                   for team, runs in (("Ingest", 12), ("Billing", 7), ("Search", 3)))
+    shown = []
+    for on_columns, on_cells in ((fill, ""), ("", fill)):
+        table = (f'<table><colgroup><col{on_columns}><col{on_columns}></colgroup><thead><tr><th rowspan="0">Team</th>'
+                 f"<th>Runs</th></tr></thead><tbody>{body.replace('{f}', on_cells)}</tbody></table>")
+        html = page(f"{CELLS} {{ text-align: right }} {HIDE_IN_HEADER}", table)
+        shown.append(import_shown(win, monkeypatch, reference(tmp_path, f"filled{len(shown)}.html", html)))
+    assert win.save(tab), "the flow was not saved"
+
+    (by_columns, said_columns), (by_cells, _) = shown
+    assert re.search(r"\bfill #f2f2f2\b", by_columns), by_columns
+    assert by_columns == by_cells, f"the fill on the columns, then on the body cells:\n{by_columns}\n{by_cells}"
+    assert not naming(said_columns, "background-color #f2f2f2"), naming(said_columns, "background-color #f2f2f2")
+
+
 # --- case 4: border-spacing: inherit on the table, with a space said around it or none -------------------------------
 
 # Read in Chromium 140 (Qt WebEngine), the same with a doctype and with none: a table saying border-spacing: inherit
