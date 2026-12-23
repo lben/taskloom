@@ -1698,16 +1698,17 @@ def _joined(settings: dict) -> dict:
 PLACED = "a table here is on the left or in the centre"
 MARGIN = "a table here has no margin: it is on the left, or centred as margin: 0 auto"
 ALIGN = 'a browser ignores it: write left or center, as align="center"'
-UNCENTRED = "a browser ignores it where the table says its margin-left and margin-right: centre it as margin: 0 auto"
+UNCENTRED = ("the table's margin-left undoes it: a browser draws the table on the left, its margin-left from the edge; "
+             "centre it as margin: 0 auto")
 AROUND = "a border around the table alone is not taken: its cells' borders are"
 PADDED = "padding around the table alone is not taken: write it on the cells, as td { padding: 4px }"
 
 
 def _table_settings(table: Element, own: dict, not_taken: dict) -> dict:
-    """The table's own settings: its width (the email's, or as wide as its text) and where it is: on the left or
-    centred by its align (a browser floats a table left or right whatever its margins say; it centres it by auto
-    margins, unless both are said), or centred by margin: 0 auto. Its align not taken is listed, and what else is
-    around it (_around)."""
+    """The table's own settings: its width (the email's, or as wide as its text) and where it is: on the left by its
+    align (a browser floats a table left or right whatever its margins say), or centred by auto margins on both sides
+    (margin: 0 auto; align="center" gives both sides auto, which a margin said on either side undoes). Its align not
+    taken is listed, and what else is around it (_around)."""
     found = {}
     if "width" in own:
         value, source = own["width"]
@@ -1719,13 +1720,16 @@ def _table_settings(table: Element, own: dict, not_taken: dict) -> dict:
     align, source = own.get("table:align", ("", None))
     align = align.strip().lower()
     margins = [own.get(f"margin-{side}", ("",))[0].strip().lower() for side in ("left", "right")]
+    if align == "center":
+        margins = [margin or "auto" for margin in margins]
     centred = margins == ["auto", "auto"]
     if align == "left":
         found["position"] = "left"
-    elif align != "right" and (centred or align == "center" and "" in margins):
+    elif align != "right" and centred:
         found["position"] = "center"
-    if source and found.get("position") != align:
-        not_taken[_what(source)] = PLACED if align == "right" else UNCENTRED if align == "center" else ALIGN
+    if source and found.get("position") != align:  # (a centre undone by the margin-right is on the right)
+        not_taken[_what(source)] = UNCENTRED if align == "center" and margins[0] != "auto" else (
+            PLACED if align in ("center", "right") else ALIGN)
     for side in SIDES:
         _around(own, side, centred and side in ("left", "right"), not_taken)
     if table.attrs.get("border", "0").strip() not in ("", "0"):
