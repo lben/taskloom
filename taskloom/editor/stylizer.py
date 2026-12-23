@@ -976,7 +976,8 @@ class StylizerEditor(QWidget):
         """One number for the four sides that have it; else each side's, and a box reading "mixed" until a number typed
         in it is set on all four (TS-23)."""
         px = [self._look("table", f"padding_{side}") for side in SIDES]
-        same = px.count(px[0]) == len(px)
+        marks = [(n, type(n) is bool) for n in px]  # (true and false are no numbers, though Python counts them 1 and 0)
+        same = marks.count(marks[0]) == len(marks)
         box = _spin(px[0] if same else -1, 0 if same else -1, 50, self._set_padding)
         if not same:
             box.setSpecialValueText("mixed")
