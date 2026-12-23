@@ -354,6 +354,7 @@ scope:
         - tests/test_table_stylizer_mut_h.py -k "table_settings or bar_shows or leaves_properties or hides_its_card"
         - tests/test_table_stylizer_mut_i.py -k the_form
         - tests/test_table_padding_shown.py
+        - tests/test_table_import_faults_more.py -k padding_written_50
         - tests/test_table_stylizer_mut_j.py
         - tests/test_table_stylizer_mut_k.py -k "names_the_colour or no_colour or no_fill"
         - tests/test_table_stylizer_mut_l.py -k as_the_email
@@ -662,6 +663,7 @@ scope:
         - tests/test_table_stylizer_import_spacing.py
         - tests/test_table_stylizer_mutants_import.py -k "not written"
         - tests/test_table_import_faults.py
+        - tests/test_table_import_faults_more.py -k "not padding_written_50"
         - tests/test_table_stylizer_editor_8b.py -k "import_in_properties or import_in_the_table_look_window or says_which_file_it_imports or still_reading or cancel_while or scrolled_down or ok_under or wraps_in_properties"
     # The Table look in Settings: read and checked (a refused value fails Validate only where a table may be written),
     # every table Taskloom writes in it (Send Email's, HTML Template's, the run notices', html_table), the Table look
@@ -2263,3 +2265,95 @@ kinds:
       the box leaves: it takes the row's width either way (the test of the padding sentence checks that).
     mutants:
       - taskloom.editor.stylizer.xǁStylizerEditorǁ_padding__mutmut_71
+  # Import: ignored on, kinds, held space, behind, cells
+  - kind: A keyword the import reads in small letters given in capitals by default
+    why: >-
+      Each is read only after .lower(), so its capitals change nothing: a holder with no fill's "TRANSPARENT" by _colour
+      (look_import.py:871); "INHERIT", the border-spacing of a holder that says none, by _held_space's next test
+      (look_import.py:1767, 1775); "INITIAL", the space of a table that inherits it all the way up, by _spaces
+      (look_import.py:1754); a font shorthand's "NORMAL" line height by _normal's test (look_import.py:1523).
+    mutants:
+      - taskloom.look_import.x__behind__mutmut_16
+      - taskloom.look_import.x__held_space__mutmut_16
+      - taskloom.look_import.x__held_space__mutmut_44
+      - taskloom.look_import.x__normal__mutmut_24
+  - kind: A default with no digits, or one never read, given another text
+    why: >-
+      A cellspacing or span not there is "", in which \s*(\d+) finds no number; it finds none in "XXXX" either
+      (look_import.py:1458, 1773). A table that says no border-collapse is not collapsed: "xxxx" is no more "collapse"
+      than "" (look_import.py:1172). A place not in _NOT_THERE has no properties, so _ignored_on returns None before
+      its name is read (look_import.py:1358-1361), and _not_there reads only the default's properties
+      (look_import.py:1346).
+    mutants:
+      - taskloom.look_import.x__held_space__mutmut_36
+      - taskloom.look_import.x__span__mutmut_13
+      - taskloom.look_import.x_look__mutmut_54
+      - taskloom.look_import.x__ignored_on__mutmut_8
+      - taskloom.look_import.x__not_there__mutmut_42
+  - kind: A default argument no call leaves out where it counts
+    why: >-
+      _passed_over's one call gives the element's tag (look_import.py:798). The calls to _fits that leave side out are
+      for a font shorthand's size, line height and font names (look_import.py:1105-1106): font-family's grammar is a
+      pattern, read before side is (look_import.py:1102), and font-size and line-height have one part each, which may
+      be said once (look_import.py:1042, 1051), so once is their most either way.
+    mutants:
+      - taskloom.look_import.x__passed_over__mutmut_1
+      - taskloom.look_import.x__fits__mutmut_1
+  - kind: A border's px compared with 0 where it is above 0
+    why: >-
+      A width of 0 px is "none" before this line (look_import.py:1602-1603) and one Taskloom cannot read is not a look
+      (1608-1609); a negative width a browser ignores, so the cascade passes it over (_fits, as "write lengths of 0 or
+      more", look_import.py:1025) and it never reaches _border. So px is above 0 there, and max(px, 1) is taken either
+      way (look_import.py:1610). A line in the settings _doubled reads is "none" or has that width, 1 or more
+      (look_import.py:1611, 1829), so > 0 and >= 0 split them alike.
+    mutants:
+      - taskloom.look_import.x__border__mutmut_80
+      - taskloom.look_import.x__border__mutmut_86
+      - taskloom.look_import.x__doubled__mutmut_11
+  - kind: The parts a font shorthand sets taken from its longhands
+    why: >-
+      Which parts a font sets counts only for `earlier`, and _passed_over reads earlier only for a value a browser draws
+      but Taskloom cannot read (look_import.py:1144, 1152): _longhands gives such a font as each of its five parts
+      (look_import.py:832-833), _FONT_PARTS. Any other font's why does not read earlier.
+    mutants:
+      - taskloom.look_import.x__cascade__mutmut_64
+      - taskloom.look_import.x__cascade__mutmut_67
+      - taskloom.look_import.x__cascade__mutmut_68
+  - kind: A cell's fill read again from its row's part, after the columns
+    why: >-
+      line[:t + 2] adds line[t + 1], the thead, tbody or tfoot holding the cell's row, after the columns; it is read
+      before them already (line[t + 1:k + 1], look_import.py:1575). Had it a fill, the loop stopped there (1578-1580); a
+      "none" it says is set with setdefault, as it was the first time (1581-1582). So reading it again changes nothing.
+    mutants:
+      - taskloom.look_import.x__cell_look__mutmut_72
+  - kind: Where to write a look a browser draws nothing with, found another way
+    why: >-
+      _SIDE.sub("XXXX", said) gives a name _GRAMMAR has not, so no hint, only where `said` has a side (padding-top,
+      border-top…); the base is then margin, padding or a border's, the only properties with a side that _NOT_THERE
+      lists (look_import.py:1212-1236), whose where _ELSEWHERE gives before the hint is read (look_import.py:1213-1220,
+      1363). Every hint of _GRAMMAR holds ", as " once (look_import.py:1015-1061), so partition and rpartition cut it
+      alike.
+    mutants:
+      - taskloom.look_import.x__ignored_on__mutmut_25
+      - taskloom.look_import.x__ignored_on__mutmut_32
+  - kind: Text on the made-up page of a stylesheet where no col is said
+    why: >-
+      A .css alone is matched on a made-up page; with no col or colgroup in its rules, "XXXX" is text between <table>
+      and <thead> there (look_import.py:573-574). _tree keeps elements only, never text (look_import.py:378-384), so the
+      page's elements, and what each rule matches, are the same.
+    mutants:
+      - taskloom.look_import.x__made_up__mutmut_152
+  - kind: A header's top border looked for in every part of the table
+    why: >-
+      `or` also keeps, for a thead with no top border and for each tbody or tfoot, its first row with {}: the cells read
+      tops.get(id(row), {}) (look_import.py:1429), so {} is the same as no entry. A tbody's or tfoot's own top border
+      never stays in what _tops reads: _not_there lists it, as not taken with the borders collapsed, else as ignored on
+      it (look_import.py:1346-1350); _rows gives only thead, tbody and tfoot parts (look_import.py:506).
+    mutants:
+      - taskloom.look_import.x__tops__mutmut_8
+  - kind: A spin box's whole float equal to its lowest
+    why: >-
+      A float such as 0.0 at the box's lowest is set as int(value) by the original, and by the mutant as the lowest (a
+      float is set as low: editor/stylizer.py:206): the same number, so the box reads the same.
+    mutants:
+      - taskloom.editor.stylizer.x__spin__mutmut_17
