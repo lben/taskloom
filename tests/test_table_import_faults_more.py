@@ -6,7 +6,8 @@ a browser ignores, or draws and Taskloom cannot read, after one it reads; a valu
 font-weight from 1 to 1000; font-family's keywords; a font shorthand Taskloom cannot read; a fill around the table, a
 column's over the table's, a col's span and a cell's colspan; a .css naming col or the header as the table's first
 child; a font shorthand's normal line height; the colour of the page's html with no doctype; the space between cells a
-table inherits; a table with two headers; a margin-right beside a table's align; align="right" beside a margin-left.
+table inherits; a table with two headers; a margin-right beside a table's align; align="right" beside a margin-left;
+align="center" beside a margin-left, or both margins.
 
 The import is driven through look_import.read, look_import.look and Imported.over, the calls the Stylizer's "Import
 look from file…" makes over the Table look in Settings (editor/stylizer.py): the settings `over` gives are what it
@@ -40,6 +41,8 @@ NORMAL = ("a line height here is in px: this table has that of the Table look in
           "in More…)")
 MARGIN = "a table here has no margin: it is on the left, or centred as margin: 0 auto"
 PLACED = "a table here is on the left or in the centre"
+UNCENTRED = ("the table's margin-left undoes it: a browser draws the table on the left, its margin-left from the edge; "
+             "centre it as margin: 0 auto")
 HEAD = "<tr><th>Team</th><th>Runs</th></tr>"
 BODY = "<tr><td>Ingest</td><td>12</td></tr><tr><td>Billing</td><td>7</td></tr><tr><td>Search</td><td>30</td></tr>"
 PADDED = " th, td { padding: 4px }"
@@ -312,6 +315,27 @@ def test_a_right_align_beside_the_tables_margin_left_is_listed(tmp_path):
     assert "position" not in found.settings["table"], found.settings
     assert found.not_taken.get("align right on table") == PLACED, found.not_taken
     assert found.not_taken.get("margin-left 10px on a table") == MARGIN, found.not_taken
+
+
+@pytest.mark.invariant("TS-22")
+@pytest.mark.parametrize("margins, listed", [
+    ("margin-left: 10px", {"margin-left 10px on a table": MARGIN}),
+    ("margin-left: 10px; margin-right: 10px", {"margin-left 10px on a table": MARGIN,
+                                               "margin-right 10px on a table": MARGIN}),
+], ids=["margin-left", "both-margins"])
+def test_a_centre_align_beside_the_tables_margin_left_is_listed_as_undone_by_it(tmp_path, margins, listed):
+    """A reference's table with align="center" and its own margin-left: 10px, or margin-left and margin-right of 10px
+    each. align="center" only sets both margins to auto, so the margin-left said undoes the centring and a browser
+    draws the table on the left, its margin-left from the edge: the import takes no position, and Not taken lists the
+    align, saying that the margin-left undoes it and how to centre the table (margin: 0 auto), and each margin, as a
+    table here has no margin. Measured in Chromium, each table in a 600 px div: both are at left 10, while
+    align="center" with no margin is centred."""
+    found = imported(tmp_path, page(PADDED, attrs=f' align="center" style="{margins}"'))
+
+    assert "position" not in found.settings["table"], found.settings
+    assert "position" not in found.taken, found.taken
+    assert {what: why for what, why in found.not_taken.items() if what.startswith(("align", "margin"))} == \
+        {"align center on table": UNCENTRED, **listed}, found.not_taken
 
 
 # --- the Padding box --------------------------------------------------------------------------------------------------

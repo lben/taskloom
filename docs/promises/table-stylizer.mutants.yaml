@@ -181,7 +181,18 @@
 # in _cell_space's why are the new code's. Then the line numbers in every why were set to the current code's, and
 # _longhands' 60 and 61 are no longer explained: a background's picture and a background-image said after it on one
 # element are one property, the later replacing the earlier, so renamed both are listed (td { background: url(a.png)
-# #eeeeee; background-image: url(b.png) } lists the background's picture too).
+# #eeeeee; background-image: url(b.png) } lists the background's picture too). After c531fc0 and f6b096e (TS-22: a
+# table's align read on its own, not as its margin-left; align="center" undone by a margin said on either side) and
+# cc705ab (TS-23: a padding side written true or false told from 1 and 0), matched by mutmut's own numbering of the
+# code before and after (29 mutants more: _table_settings 136, was 99; _around 69, was 80; _padding 74, was 71):
+# _around's 47, 53 and 64 are 36, 42 and 53 and _padding's 10, 25 and 71 are 13, 28 and 74 (the same change on the
+# same line); _table_settings' 40 (a margin not said read as "xxxx") is 50 and no longer explained: align="center"
+# alone then has margins "xxxx", not auto, so the table is not centred, which
+# test_a_table_s_align_is_its_position_on_the_left_or_in_the_centre catches, by reading. Planted by hand one at a
+# time: _table_settings' 93, 97 and 98 (no line saying the margin-left undoes the centre) are caught by
+# test_a_centre_align_beside_the_tables_margin_left_is_listed_as_undone_by_it; its 41 and _padding's 26 are explained
+# below. The look_import.py line numbers in the whys of _around's kinds and of _table_settings' 41 are the new code's;
+# the other whys' are still those of the code before c531fc0.
 # parts: the CI jobs its mutants run in at once, each job every Nth mutant (packaging/mutants.py --part K/N), the parts
 # scored as one run in one job. With 8b, 15,589 mutants are planted, 3,057 in the functions under not_tested: 12,532
 # run, 6,630 in 8a's groups and 5,902 in 8b's (3,365 of them the import's). Run 6 (8a alone: 6,293 mutants, 20 parts)
@@ -1594,12 +1605,6 @@ kinds:
       fill, as before.
     mutants:
       - taskloom.look_import.x__cell_look__mutmut_86
-  - kind: A table with no margin read as margin "xxxx"
-    why: >-
-      A table's margins are compared only with auto, center, left and right (look_import.py:1714-1717); "xxxx" is none
-      of them, as "" is not, so the table's position is the same.
-    mutants:
-      - taskloom.look_import.x__table_settings__mutmut_40
   - kind: The element holding a whole page named otherwise or given no attributes
     why: >-
       That element is never a table, a part of one or a cell, whatever its name, and its attributes are never read:
@@ -2255,19 +2260,29 @@ kinds:
       The four sides are the same when each equals the first one, which holds exactly when each equals the second one
       (two values a flow can hold that equal a third equal each other), so the same row shows.
     mutants:
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ_padding__mutmut_10
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_padding__mutmut_13
+  - kind: The padding's one number taken from the second side
+    why: >-
+      The box is given a side's number only where the four are the same: each equal to the first, and true or false
+      where the first is (editor/stylizer.py:979-980). The second is then the first's number, which the box reads the
+      same, written whole or with .0 (7 and 7.0: 7.0 is set as 7, editor/stylizer.py:204-205), but past 50, the most it
+      takes: 60 reads 50 px and 60.0 reads 0 px (editor/stylizer.py:206). So it differs only where the sides are one
+      number past 50 written both ways (60 and 60.0): Validate refuses each (a whole number from 0 to 50), and the box
+      reads 50 px or 0 px, neither of them the 60 px the flow holds, so neither reading is one to keep.
+    mutants:
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_padding__mutmut_26
   - kind: Mixed padding's box given -2 instead of -1
     why: >-
       The box's lowest value is -1 when the sides differ, and Qt sets a value below it to the lowest: -2 is set as -1,
       so the box reads "mixed" the same and no change is written.
     mutants:
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ_padding__mutmut_25
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_padding__mutmut_28
   - kind: The padding sentence's stretch 2 instead of 1
     why: >-
       The sentence is the only part of the Padding row with a stretch, so 2 and 1 give it the same share, all the room
       the box leaves: it takes the row's width either way (the test of the padding sentence checks that).
     mutants:
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ_padding__mutmut_71
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_padding__mutmut_74
   # Import: ignored on, kinds, held space, behind, cells
   - kind: A keyword the import reads in small letters given in capitals by default
     why: >-
@@ -2371,23 +2386,31 @@ kinds:
       - taskloom.look_import.x__quirks__mutmut_14
   - kind: A box around the table or of the table read at a font size of 17 px, or with a style default of "NONE"
     why: >-
-      Whether a margin or padding around the table or of it draws is _px(value, 16) != 0 (look_import.py:1265, 1732,
-      1736): an em length is 0 at 16 px and at 17 px alike (0 × 16 = 0 × 17), and one not 0 is not 0 at both; no other
+      Whether a margin or padding around the table or of it draws is _px(value, 16) != 0 (look_import.py:1267, 1746,
+      1749): an em length is 0 at 16 px and at 17 px alike (0 × 16 = 0 × 17), and one not 0 is not 0 at both; no other
       unit reads the size. A border's style not said is ("none",); ("NONE",) is lowered to "none" before it is compared
-      (look_import.py:1264, 1738).
+      (look_import.py:1266, 1751).
     mutants:
       - taskloom.look_import.x__draws_around__mutmut_24
       - taskloom.look_import.x__draws_around__mutmut_48
       - taskloom.look_import.x__around__mutmut_17
+      - taskloom.look_import.x__around__mutmut_42
       - taskloom.look_import.x__around__mutmut_53
-      - taskloom.look_import.x__around__mutmut_64
   - kind: The table's margin or padding not said read as "XX0XX"
     why: >-
       A side of the table's margin or padding it does not say has no source (None), and `if source and …` stops there
-      (look_import.py:1732, 1736): its value, "0" or "XX0XX", is never read.
+      (look_import.py:1746, 1749): its value, "0" or "XX0XX", is never read.
     mutants:
       - taskloom.look_import.x__around__mutmut_6
-      - taskloom.look_import.x__around__mutmut_47
+      - taskloom.look_import.x__around__mutmut_36
+  - kind: A table with no align read as align "xxxx"
+    why: >-
+      A table has an align in what it says only where its <table> has the attribute, which is its source
+      (_presentational, look_import.py:744-746); with none, the default is read, with no source (None). That align is
+      compared only with "center", "left" and "right" (look_import.py:1723, 1726, 1728), none of which "" or "xxxx" is,
+      and listed only `if source and …` (look_import.py:1730): the table's position and Not taken are the same.
+    mutants:
+      - taskloom.look_import.x__table_settings__mutmut_41
   - kind: What an element draws of a source read as None when it draws none of it
     why: >-
       _ignored_there reads `kept` only through `if not kept` (look_import.py:1325), true for None as for an empty set,
