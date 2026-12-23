@@ -7,6 +7,7 @@ import datetime as dt
 import html
 import os
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -71,36 +72,50 @@ def _read(path: Path, known: FlowFile | None) -> FlowFile:
 
 
 class FlowFiles:
-    """What the files of the flows say, read in a thread of their own: a drive on the network may take long to answer,
-    and the window goes on meanwhile. then() is called, in the window's thread, when one says something else."""
+    """What the files of the flows say, each read in a thread of its own: a drive on the network may take long to
+    answer, or never, and the window and the other files go on meanwhile. then() is called, in the window's thread, when
+    one says something else. A file never read before that has not answered within LATE seconds cannot be read now (its
+    drive does not answer) until it does; one read before keeps what it said meanwhile."""
+    LATE = 0.5  # (its flow shows within 3 s of being scheduled: the editor looks at the runs every 2 s)
 
     def __init__(self, window: QWidget, then):
         self.known: dict[Path, FlowFile] = {}  # (by the path asked for; none yet: not read yet)
         self._changed, self._then = False, then
-        self._thread: threading.Thread | None = None
+        self._reading: dict[Path, float] = {}  # the files being read, one read of each at a time: when it began
+        self._lock = threading.Condition()  # (on what the threads and the window share; told as each read ends)
         self._timer = QTimer(window, interval=50)
         self._timer.timeout.connect(self._look)
 
     def read(self, paths: list[Path], wait: float = 0):
-        """Reads those that changed, one read at a time; waits for it `wait` seconds at most."""
-        if self._thread is None or not self._thread.is_alive():
-            self._thread = threading.Thread(target=self._read, args=(paths,), daemon=True)
-            self._thread.start()
-            self._timer.start()
-        self._thread.join(wait)
+        """Reads those that changed, each not being read already; waits for them `wait` seconds at most."""
+        with self._lock:
+            for path in paths:
+                if path not in self._reading:
+                    self._reading[path] = time.monotonic()
+                    threading.Thread(target=self._read, args=(path,), daemon=True).start()
+                    self._timer.start()
+            self._lock.wait_for(lambda: self._reading.keys().isdisjoint(paths), wait)
 
-    def _read(self, paths: list[Path]):  # (in the thread)
-        for path in paths:
-            file = _read(path, self.known.get(path))
+    def _read(self, path: Path):  # (in a thread of its own)
+        file = _read(path, self.known.get(path))
+        with self._lock:
+            del self._reading[path]
             if file != self.known.get(path):
                 self.known[path] = file
                 self._changed = True
+            self._lock.notify_all()
 
     def _look(self):
-        if not self._thread.is_alive():
-            self._timer.stop()
-        if self._changed:
-            self._changed = False
+        with self._lock:
+            now = time.monotonic()
+            for path, began in self._reading.items():
+                if path not in self.known and now - began > self.LATE:
+                    self.known[path] = FlowFile(path, None, unread="its drive does not answer")
+                    self._changed = True
+            if all(now - began > self.LATE for began in self._reading.values()):
+                self._timer.stop()  # (a file that answers late shows at the editor's next look at the runs)
+            changed, self._changed = self._changed, False
+        if changed:
             self._then()
 
 
