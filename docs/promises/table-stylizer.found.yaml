@@ -353,6 +353,22 @@ found:
     found_by: the main session's test writers
     fixed_in: cc705ab (its test, failing before it, in aa4cd11)
     guarded_by: tests/test_table_padding_shown.py::test_a_padding_side_written_true_is_no_number_so_the_sides_differ
+  - what: >-
+      Sizes a browser works out from a font size were written wrong (TS-12). Under a font size the import cannot read
+      (calc(), vw, vh, var() or max()), a cell's font size in em, % or larger, its padding, border width, letter
+      spacing or line height in em, a line height of a number and the space between cells in em were written against
+      16 px (24 px text where a browser draws 18 px). A font size of initial kept the size around it (a cell's padding
+      of 1em under a table of 20 px written 20 px, where a browser draws 16), one of inherit, unset or revert was
+      listed as no look, not read as the parent's size, and with no doctype a table's inherit or unset was written
+      16 px, the 20 px around it said to be ignored. A size in rem ignored the page's html font size. Not a
+      regression: so since the import was first written (017ac0a, released in v0.47.0), never thought of. Now each
+      size worked out from a font size the import cannot read is listed under Not taken with how to write that font
+      size, those keywords give the size a browser draws, and rem is of the html's size
+      (tests/test_table_import_faults_more.py::test_a_cells_font_size_of_initial_inherit_unset_or_revert_is_the_size_a_browser_draws
+      and tests/test_table_import_faults_more.py::test_a_size_in_rem_is_of_the_pages_font_size guard the others).
+    found_by: the main session's test writers
+    fixed_in: 6468c5e and 32914b9 (their tests, failing before them, in 84ae73e and 239e2ec)
+    guarded_by: tests/test_table_import_faults_more.py::test_a_size_worked_out_from_a_font_size_taskloom_cannot_read_is_listed_not_written
 lighter:
   - "Nobody opens real Outlook before the release: what the email shows there rests on caniemail's published tables for classic Outlook and Outlook.com, and dashed, dotted and double borders have no entry there."
   - "The sample is read as pixels, offscreen, as Qt draws it on the test's system; what it cannot show (mso-line-height-rule, the tr, th and td tags, cellpadding) is checked in the HTML only."
