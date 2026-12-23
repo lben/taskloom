@@ -2360,3 +2360,81 @@ kinds:
       float is set as low: editor/stylizer.py:206): the same number, so the box reads the same.
     mutants:
       - taskloom.editor.stylizer.x__spin__mutmut_17
+  # Import: boxes around, ignored, quirks, placed
+  - kind: A page's doctype read with a public id of "xxxx" when it has none, or when no doctype is found
+    why: >-
+      With no public id, _quirks reads "xxxx" in place of "" (look_import.py:225): no quirky public id begins so
+      (_QUIRKY), none is it (_QUIRKY_IDS), nor does an HTML 4.01 one, so the page is drawn as before. With no doctype
+      found, "XXXX" in place of "": `not found` makes it quirks first (look_import.py:227).
+    mutants:
+      - taskloom.look_import.x__quirks__mutmut_13
+      - taskloom.look_import.x__quirks__mutmut_14
+  - kind: A box around the table or of the table read at a font size of 17 px, or with a style default of "NONE"
+    why: >-
+      Whether a margin or padding around the table or of it draws is _px(value, 16) != 0 (look_import.py:1265, 1732,
+      1736): an em length is 0 at 16 px and at 17 px alike (0 × 16 = 0 × 17), and one not 0 is not 0 at both; no other
+      unit reads the size. A border's style not said is ("none",); ("NONE",) is lowered to "none" before it is compared
+      (look_import.py:1264, 1738).
+    mutants:
+      - taskloom.look_import.x__draws_around__mutmut_24
+      - taskloom.look_import.x__draws_around__mutmut_48
+      - taskloom.look_import.x__around__mutmut_17
+      - taskloom.look_import.x__around__mutmut_53
+      - taskloom.look_import.x__around__mutmut_64
+  - kind: The table's margin or padding not said read as "XX0XX"
+    why: >-
+      A side of the table's margin or padding it does not say has no source (None), and `if source and …` stops there
+      (look_import.py:1732, 1736): its value, "0" or "XX0XX", is never read.
+    mutants:
+      - taskloom.look_import.x__around__mutmut_6
+      - taskloom.look_import.x__around__mutmut_47
+  - kind: What an element draws of a source read as None when it draws none of it
+    why: >-
+      _ignored_there reads `kept` only through `if not kept` (look_import.py:1325), true for None as for an empty set,
+      and past it only when kept is not empty (look_import.py:1327): drawn.get(source, None) and drawn.get(source) give
+      the same whys.
+    mutants:
+      - taskloom.look_import.x__ignored_there__mutmut_36
+      - taskloom.look_import.x__ignored_there__mutmut_38
+  - kind: The last part of a box or a font said where it is not drawn, listed with no collapse or with its value
+    why: >-
+      The last _not_there in _ignored_there (look_import.py:1329) is reached only where the source's last part is said
+      on a caption, or on a table part holding the table (a layout table's cell), and a browser draws another of its
+      parts elsewhere: on any other element _not_there finds it not there only where _ignored_on does
+      (look_import.py:1347-1350). On a caption _not_there gives NO_CAPTION (look_import.py:1345) before it reads the
+      collapse or what was written. On what holds the table it reads no collapse (look_import.py:1341-1343), and what
+      was written only for a hint that each property a table part ignores never needs: its where is in _ELSEWHERE
+      (look_import.py:1213-1220, taken first at 1363). So None or the value give the same why.
+    mutants:
+      - taskloom.look_import.x__ignored_there__mutmut_70
+      - taskloom.look_import.x__ignored_there__mutmut_78
+  - kind: Where a cell is drawn worked out with bounds or defaults no row reaches
+    why: >-
+      _placed's first row is of a part, never None, so y is set to 0 before it is read (look_import.py:1466-1469);
+      y is 0 or more, so -1 and -2 are alike below it (look_import.py:1472, 1478); a cell with no rowspan reads ""
+      or "XXXX", which r"\s*(\d+)" matches neither (look_import.py:1475); 65534 and 65535 rows down both reach past
+      every row read: a page's table keeps the first MAX_ROWS (10) rows of each part (look_import.py:201), and the
+      table made up for a .css file has no rowspan (look_import.py:196-197).
+    mutants:
+      - taskloom.look_import.x__placed__mutmut_2
+      - taskloom.look_import.x__placed__mutmut_14
+      - taskloom.look_import.x__placed__mutmut_33
+      - taskloom.look_import.x__placed__mutmut_46
+      - taskloom.look_import.x__placed__mutmut_69
+  - kind: The next cell looked for from a column before the last cell's end
+    why: >-
+      Past a cell, every column before its end is taken in its row, by it or by the cells before it or by cells above
+      spanning down (below[column] >= y, look_import.py:1472-1478). So x set to its colspan, or moved on by 1, finds
+      the same free column through the while at look_import.py:1472 as x moved on by its colspan.
+    mutants:
+      - taskloom.look_import.x__placed__mutmut_70
+      - taskloom.look_import.x__placed__mutmut_73
+      - taskloom.look_import.x__placed__mutmut_76
+      - taskloom.look_import.x__placed__mutmut_77
+  - kind: Cells that overlap, a table model error
+    why: >-
+      max(below.get(column, -1), last) and last differ only where below[column] is already past this cell's last row
+      (look_import.py:1478): the cell's first column is free (look_import.py:1472), so only where it spans columns into
+      one a cell above spans down past it, cells overlapping (a table model error, as the HTML standard names it).
+    mutants:
+      - taskloom.look_import.x__placed__mutmut_64
