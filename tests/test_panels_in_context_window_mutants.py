@@ -3,7 +3,10 @@ test that would see it go wrong: the Log of runs started here and elsewhere (LG-
 its own tab (CX-1, CX-2, CX-3). Each test drives the real window as a user does (clicks, menus, Run now, runs started
 from a terminal or by the scheduler) and reads what is on screen."""
 
+import contextlib
+import datetime as dt
 import os
+import sqlite3
 import time
 
 import pytest
@@ -446,6 +449,17 @@ def test_clear_log_while_9000_lines_of_a_run_of_elsewhere_are_unread_its_next_li
     assert took < SOON, f"{took:.1f} s"
 
 
+def talks(win, after: str, lines: int):
+    """The block that said `after` says `lines` lines more ("talk 0", "talk 1", …), as its run writes them to the run
+    history, all in one go (a run that prints them on Windows writes each to the disk alone: 30,000 take minutes)."""
+    now = dt.datetime.now().isoformat(timespec="milliseconds")
+    with contextlib.closing(sqlite3.connect(win.home.history_db, timeout=30)) as db, db:
+        (run_id, block, level, show), = db.execute("SELECT run_id, block, level, show FROM logs WHERE message = ?",
+                                                   (after,)).fetchall()
+        db.executemany("INSERT INTO logs (run_id, block, ts, level, message, show) VALUES (?, ?, ?, ?, ?, ?)",
+                       [(run_id, block, now, level, f"talk {i}", show) for i in range(lines)])
+
+
 @pytest.mark.invariant("LG-5")
 def test_your_run_after_clear_log_of_30000_unread_lines_of_a_run_of_elsewhere_that_ended_stays_in_the_log_when_it_ends(
         win, qtbot, tmp_path):
@@ -453,13 +467,13 @@ def test_your_run_after_clear_log_of_30000_unread_lines_of_a_run_of_elsewhere_th
     looks later you press Run now. When your run has ended the Log shows its line and its end, and still does two looks
     later, with none of the cleared lines (the editor reads those at once, a piece at a time, so that the run they are
     of has left before yours ends, and does not keep the Log on it)."""
-    talk = "for i in range(30_000):\n    print(f'talk {i}')"
     flow = write_blocks(tmp_path / "talked.yaml", {
-        "manual": MANUAL, "mine": printing("mine speaks"), "nightly": NIGHTLY, "two": speaks_twice("two", talk)},
+        "manual": MANUAL, "mine": printing("mine speaks"), "nightly": NIGHTLY, "two": speaks_twice("two")},
         ["manual.start -> mine.after", "nightly.start -> two.after"])
     tab = win.open_flow(flow)
     with going(win, flow, "--trigger", "nightly") as proc:
         comes(win, qtbot, "two begins")
+        talks(win, "two begins", 30_000)
         open_gate(flow)
         wait_without_the_editor(lambda: proc.poll() is not None)
         win.log.text.clear_log.trigger()  # (its entry in the Log's menu, without the menu's own wait)
