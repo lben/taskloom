@@ -207,6 +207,29 @@ def test_a_flow_on_a_slow_drive_scheduled_a_moment_ago_is_in_the_list_that_a_cli
                                 f"in its list: {found}")
 
 
+@pytest.mark.invariant("RF-1")
+def test_a_click_opens_the_list_at_once_when_the_flows_files_answer_at_once(win, qtbot, tmp_path):
+    """A flow is scheduled, its file on a drive that answers at once; you click the button: the list opens at once with
+    it, not after the moment (0.3 s) a click waits at most for a slow drive. A busy machine may hold a click up now and
+    then: of five clicks, a second apart, one at least opens it in less than 0.25 s."""
+    scheduled(win, tmp_path / "quiet.yaml")
+    says(win, qtbot, "1 scheduled")
+    took = []
+    for _ in range(5):
+        began = time.monotonic()
+        QTest.mouseClick(win.running_flows, Qt.LeftButton)
+        took.append(time.monotonic() - began)
+        opened = the_list()
+        found = [] if opened is None else [row.name for row in rows(opened)]
+        if opened is not None:
+            opened.close()
+        assert found == ["quiet"], found
+        if took[-1] < 0.25:
+            break
+        qtbot.wait(1_000)
+    assert min(took) < 0.25, f"each click opened the list after the moment for a slow drive: {took}"
+
+
 # --- the rows while the scheduler service starts (RF-2) --------------------------------------------------------------
 
 @pytest.mark.invariant("RF-2")
@@ -374,6 +397,31 @@ def test_a_flow_scheduled_while_another_flows_drive_does_not_answer_shows_within
         answer_reads(far)  # (the read that waits ends)
 
 
+@contextlib.contextmanager
+def asked(flow: Path):
+    """Make `flow` a file on a drive that does not answer: a named pipe that is opened, but a read of it waits for what
+    is never written. Yields the moment the editor first asks the drive for it (once it does), and ends that read 20 s
+    after at most, or as the test ends."""
+    moments, done = [], threading.Event()
+
+    def drive():
+        end = os.open(flow, os.O_WRONLY)  # (waits for a read to begin)
+        moments.append(time.monotonic())
+        done.wait(20)
+        os.close(end)  # (the read that waits gets an end of file)
+
+    os.mkfifo(flow)
+    thread = threading.Thread(target=drive, daemon=True)
+    thread.start()
+    try:
+        yield moments
+    finally:
+        done.set()
+        with contextlib.suppress(OSError):  # (never asked: the drive's wait for a read ends)
+            os.close(os.open(flow, os.O_RDONLY | os.O_NONBLOCK))
+        thread.join(5)
+
+
 @pytest.mark.skipif(os.name == "nt", reason="a file that never answers is made as a named pipe, which Windows has not")
 @pytest.mark.invariant("RF-2")
 @pytest.mark.invariant("RF-4")
@@ -382,28 +430,33 @@ def test_a_scheduled_flow_whose_drive_does_not_answer_is_listed_within_3_seconds
     """You keep the list open on a scheduled flow. Another flow is scheduled whose file is on a drive that does not
     answer: reading it waits, and waits. Within 3 seconds, without a click, the list has it under Waiting, and its row
     says what the row of any file that cannot be read now says: that, and what to check; when you point at it, which
-    file and what to do."""
+    file, that its drive does not answer, and what to do. The editor asks the drive at its next look at the runs (every
+    2 s), and the row comes half a second after it asks (a second more on a busy machine), not at the look after that,
+    which would be too late for a flow scheduled just after a look."""
     scheduled(win, tmp_path / "always.yaml")
     says(win, qtbot, "1 scheduled")
     far = tmp_path / "far.yaml"
-    os.mkfifo(far)
-    popup = open_list(win, qtbot)
-    rescue = threading.Timer(20, lambda: (win.home.set_scheduled(far.resolve(), False), answer_reads(far)))
-    rescue.start()  # (should the editor wait for the read: it goes on 20 s later)
-    try:
-        win.home.set_scheduled(far.resolve(), True)
-        assert eventually(qtbot, lambda: "far" in [row.name for row in rows(popup)], SOON), \
-            f"a flow whose file has not answered for 4 s is not in the list: {[row.name for row in rows(popup)]}"
-        row = the_row(rows(popup), "far")
-        assert (row.under, row.says) == ("Waiting", "its file cannot be read now: check its drive and permissions")
-        tip = html.unescape(re.sub(r"<[^>]+>", "", row.labels[-1].toolTip()))
-        assert tip.startswith(f"Taskloom cannot read the file {far} now ("), tip
-        assert all(word in tip for word in ("connect", "permissions", "scheduled.yaml")), tip
-    finally:
-        rescue.cancel()
-        popup.close()
-        win.home.set_scheduled(far.resolve(), False)
-        answer_reads(far)  # (the read that waits ends)
+    with asked(far) as moments:
+        popup = open_list(win, qtbot)
+        rescue = threading.Timer(20, lambda: (win.home.set_scheduled(far.resolve(), False), answer_reads(far)))
+        rescue.start()  # (should the editor wait for the read: it goes on 20 s later)
+        try:
+            win.home.set_scheduled(far.resolve(), True)
+            assert eventually(qtbot, lambda: "far" in [row.name for row in rows(popup)], SOON), \
+                f"a flow whose file has not answered for 4 s is not in the list: {[row.name for row in rows(popup)]}"
+            shown = time.monotonic()
+            assert moments and shown - moments[0] < 1.5, \
+                f"the row came {shown - moments[0]:.2f} s after the editor asked the drive for the file, not 0.5 s"
+            row = the_row(rows(popup), "far")
+            assert (row.under, row.says) == ("Waiting", "its file cannot be read now: check its drive and permissions")
+            tip = html.unescape(re.sub(r"<[^>]+>", "", row.labels[-1].toolTip()))
+            assert tip.startswith(f"Taskloom cannot read the file {far} now (its drive does not answer), so "), tip
+            assert all(word in tip for word in ("connect", "permissions", "scheduled.yaml")), tip
+        finally:
+            rescue.cancel()
+            popup.close()
+            win.home.set_scheduled(far.resolve(), False)
+    answer_reads(far)  # (each read that waits ends)
 
 
 # --- an Every N schedule after Taskloom's folder was deleted (SCH-7) -------------------------------------------------

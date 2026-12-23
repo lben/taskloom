@@ -198,6 +198,22 @@ def test_a_flow_that_runs_and_is_not_scheduled_says_only_since_when(win, qtbot, 
     assert tip(row.labels[-1]) == ""
 
 
+@pytest.mark.invariant("RF-1")
+@pytest.mark.parametrize("breaks", [two_wrong_times, no_flow], ids=["two wrong times", "no flow"])
+def test_a_flow_that_runs_and_is_not_scheduled_whose_file_breaks_is_not_said_to_be_gone(win, qtbot, tmp_path, breaks):
+    """You run a flow that is not scheduled in a terminal, and while it runs its file gets two wrong times, or is no
+    flow any more: its file is still there, so its row says since when it runs and which run it is, and nothing after
+    that; only the row of a flow whose file is not there says that its file is gone."""
+    flow = held(tmp_path / "plain.yaml")
+    with from_a_terminal(win, flow):
+        qtbot.waitUntil(lambda: running_run(win, flow) is not None, timeout=STARTED)
+        assert eventually(qtbot, lambda: [row.name for row in listed(win, qtbot)] == ["plain"], SOON)
+        with breaks(flow):
+            qtbot.wait(SOON)  # (the editor reads the file again at its next look at the runs, every 2 s)
+            (row,) = listed(win, qtbot)
+    assert row.under == "Running now" and re.fullmatch(RUNNING, row.says), row.says
+
+
 # --- a drive that does not answer (RF-2) ------------------------------------------------------------------------------
 
 CLOSES = """
