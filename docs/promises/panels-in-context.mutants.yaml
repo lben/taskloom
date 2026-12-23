@@ -18,6 +18,7 @@ scope:
         - taskloom/editor/log_lines.py RunSoFar.__init__
         - taskloom/editor/log_lines.py RunSoFar.look
         - taskloom/editor/log_lines.py _in_order
+        - taskloom/editor/log_lines.py _place
         - taskloom/editor/window.py MainWindow._look_elsewhere
         - taskloom/editor/window.py MainWindow._join_runs
         - taskloom/editor/window.py MainWindow._leave_ended
@@ -60,7 +61,7 @@ scope:
         - tests/test_log_in_context_rest.py
         - tests/test_rerun_refusal_seen.py
         - tests/test_lines.py
-        - tests/test_panels_in_context_window_mutants.py -k "refused or error_output or stays_until or older_run or beside_a_refusal or renamed_while_it_runs"
+        - tests/test_panels_in_context_window_mutants.py -k "refused or error_output or stays_until or older_run or beside_a_refusal or renamed_while_it_runs or validate"
     - mutate:
         - taskloom/editor/log_lines.py earlier_lines
         - taskloom/editor/panels.py LogPanel.set_entries
@@ -78,6 +79,10 @@ scope:
         - tests/test_panels_in_context_window_mutants.py -k "stays_until or older_run or earlier_runs_too"
     - mutate:
         - taskloom/history.py History.ended_last
+        - taskloom/history.py History.now
+        - taskloom/editor/log_lines.py Cleared.ended
+        - taskloom/editor/window.py _said_since
+        - taskloom/editor/window.py MainWindow._newest_run
         - taskloom/editor/window.py MainWindow._keep_latest
         - taskloom/editor/window.py MainWindow._take_latest
         - taskloom/editor/window.py MainWindow._open_log
@@ -86,14 +91,16 @@ scope:
         - taskloom/editor/window.py MainWindow._load_last_run
         - taskloom/editor/panels.py _LogView.contextMenuEvent
       tests:
-        - tests/test_panels_in_context_mutants_log.py -k right_clicking
+        - tests/test_panels_in_context_mutants_log.py -k "right_clicking or clear_log"
         - tests/test_log_in_context.py
         - tests/test_log_in_context_rest.py
         - tests/test_lines.py
         - tests/test_load_state.py
         - tests/test_panels_in_context_mutants_history.py -k first_run_goes_elsewhere
-        - tests/test_log_runs_from_elsewhere.py -k "after_clear_log_stays or went_between_two_looks"
-        - tests/test_panels_in_context_window_mutants.py -k "clear or older or your_run_and or selected or error_output or status_bar or between or without_start or flow_behind or after_your_run_has_ended or as_soon_as_the_log or stays_selected_when or other_line_empties"
+        - tests/test_log_runs_from_elsewhere.py -k "after_clear_log_stays or went_between_two_looks or validate"
+        - tests/test_panels_in_context_window_mutants.py -k "clear or older or your_run_and or selected or error_output or status_bar or between or without_start or flow_behind or after_your_run_has_ended or as_soon_as_the_log or stays_selected_when or other_line_empties or validate"
+        - tests/test_log_cleared_as_the_clocks_go_back.py
+        - tests/test_log_latest_run_as_the_clocks_go_back.py -k "ended_last or validate or warning"
     - mutate:
         - taskloom/flow.py new_id
         - taskloom/flow.py _own_id
@@ -469,8 +476,11 @@ kinds:
       - taskloom.history.xǁHistoryǁblocks__mutmut_10
       - taskloom.history.xǁHistoryǁblocks__mutmut_11
       - taskloom.history.xǁHistoryǁended_last__mutmut_7
+      - taskloom.history.xǁHistoryǁended_last__mutmut_8
       - taskloom.history.xǁHistoryǁended_last__mutmut_10
-      - taskloom.history.xǁHistoryǁended_last__mutmut_11
+      - taskloom.history.xǁHistoryǁended_last__mutmut_13
+      - taskloom.history.xǁHistoryǁended_last__mutmut_14
+      - taskloom.history.xǁHistoryǁended_last__mutmut_16
       - taskloom.history.xǁHistoryǁlast_run__mutmut_9
       - taskloom.history.xǁHistoryǁlast_run__mutmut_10
       - taskloom.history.xǁHistoryǁlast_success__mutmut_7
@@ -478,30 +488,35 @@ kinds:
       - taskloom.history.xǁHistoryǁlatest_block_results__mutmut_10
       - taskloom.history.xǁHistoryǁlook__mutmut_4
       - taskloom.history.xǁHistoryǁlook__mutmut_15
+      - taskloom.history.xǁHistoryǁnow__mutmut_3
+      - taskloom.history.xǁHistoryǁnow__mutmut_7
+      - taskloom.history.xǁHistoryǁnow__mutmut_8
+      - taskloom.history.xǁHistoryǁnow__mutmut_12
+      - taskloom.history.xǁHistoryǁnow__mutmut_19
+      - taskloom.history.xǁHistoryǁnow__mutmut_20
+      - taskloom.history.xǁHistoryǁnow__mutmut_27
   - kind: A default that every caller gives
     why: >-
       Every call gives this argument (History.look: RunSoFar.look gives the line read last; latest_block_results:
-      the window gives the run the flow was opened after; RunSoFar.look: run_lines and the window give since; a
-      run_started event always has params, engine.run emits them); a RunSoFar made by run_lines never has its began
-      read. LIMIT -2 is no limit to SQLite, as -1 is.
+      the window gives the run the flow was opened after; a run_started event always has params, engine.run emits
+      them). LIMIT -2 is no limit to SQLite, as -1 is.
     mutants:
       - taskloom.history.xǁHistoryǁlook__mutmut_1
       - taskloom.history.xǁHistoryǁlatest_block_results__mutmut_1
-      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_1
-      - taskloom.editor.log_lines.xǁRunSoFarǁ__init____mutmut_1
       - taskloom.editor.log_lines.x_event_line__mutmut_21
       - taskloom.editor.log_lines.x_event_line__mutmut_23
       - taskloom.editor.log_lines.x_earlier_lines__mutmut_11
   - kind: None for False, or a first value set before it is read
     why: >-
-      running, more and _told_start are only read as true or false, where None is false; more is set by each look
-      before the window reads it.
+      running, more and _told_start are only read as true or false, where None is false, and _last only through `or`,
+      where None is as empty as ""; more is set by each look before the window reads it.
     mutants:
+      - taskloom.editor.log_lines.xǁRunSoFarǁ__init____mutmut_4
       - taskloom.editor.log_lines.xǁRunSoFarǁ__init____mutmut_5
-      - taskloom.editor.log_lines.xǁRunSoFarǁ__init____mutmut_6
-      - taskloom.editor.log_lines.xǁRunSoFarǁ__init____mutmut_10
-      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_10
-      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_97
+      - taskloom.editor.log_lines.xǁRunSoFarǁ__init____mutmut_8
+      - taskloom.editor.log_lines.xǁRunSoFarǁ__init____mutmut_11
+      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_19
+      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_124
   - kind: A line without a level
     why: >-
       The Log shows a line without a level as INFO (LogPanel._entry), the level these lines have; about() reads the
@@ -511,29 +526,23 @@ kinds:
       - taskloom.editor.log_lines.x__started_line__mutmut_6
       - taskloom.editor.log_lines.x__block_line__mutmut_7
       - taskloom.editor.log_lines.x__block_line__mutmut_8
-      - taskloom.editor.log_lines.x_earlier_lines__mutmut_48
-      - taskloom.editor.log_lines.x_earlier_lines__mutmut_49
+      - taskloom.editor.log_lines.x_earlier_lines__mutmut_45
+      - taskloom.editor.log_lines.x_earlier_lines__mutmut_46
   - kind: Ties in the order of a run's lines
     why: >-
       The tables' lines are listed before the messages and Python's sort keeps that order among equal keys: a second
       key of 1 or 2, or none, puts each line where 0 and 1 do.
     mutants:
-      - taskloom.editor.log_lines.x__in_order__mutmut_29
-      - taskloom.editor.log_lines.x__in_order__mutmut_41
-      - taskloom.editor.log_lines.x__in_order__mutmut_46
-  - kind: A table line of the same millisecond as the last line read
-    why: >-
-      Held back to the next look or given now, it goes right after that line, the last of this look and the first
-      place of the next.
-    mutants:
-      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_50
+      - taskloom.editor.log_lines.x__in_order__mutmut_5
+      - taskloom.editor.log_lines.x__in_order__mutmut_14
+      - taskloom.editor.log_lines.x__in_order__mutmut_19
   - kind: How many lines one look reads
     why: >-
       Without the limit, or with pieces of 2,001 lines, the Log gets the same lines in the same order; only how long
       the window waits on one look changes.
     mutants:
-      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_8
-      - taskloom.editor.log_lines.x_earlier_lines__mutmut_26
+      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_13
+      - taskloom.editor.log_lines.x_earlier_lines__mutmut_23
   - kind: An empty dict of ids
     why: >-
       about() and the Log read a line's ids with .get(block, block): an empty dict gives the name, as no ids do.
@@ -587,14 +596,6 @@ kinds:
       - taskloom.editor.panels.xǁHistoryPanelǁshow_runs__mutmut_37
       - taskloom.editor.panels.xǁHistoryPanelǁshow_runs__mutmut_92
       - taskloom.editor.panels.xǁHistoryPanelǁshow_runs__mutmut_94
-  - kind: A moment that no line's time can equal
-    why: >-
-      `since` is "" or the moment you cleared the Log, written to the microsecond (or to the second when its
-      microseconds are 0), while every time in the run history is written to the millisecond: no line's time and no
-      run's end equals it, so > and >= keep the same lines and the same runs.
-    mutants:
-      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_107
-      - taskloom.editor.log_lines.x_earlier_lines__mutmut_22
   - kind: A block that runs again is inside a Loop
     why: >-
       A block's row in the run history says "running" with tables only when it starts again in the same run after it
@@ -602,13 +603,22 @@ kinds:
       is doing ("items", kept even when none is left), which the next condition already leaves out. An attempt that
       will be retried writes no tables.
     mutants:
-      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_35
-      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_36
+      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_54
+      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_55
   - kind: None for False where only truth is read
     why: >-
       FindBar._search and _show read `go` only as true or false, where None is false.
     mutants:
       - taskloom.editor.panels.xǁFindBarǁ_search_again__mutmut_2
+# _place (log_lines.py)
+taskloom.editor.log_lines.x__place__mutmut_24: >-
+  Past the first message, `before` (when the run began, or the last line read before) in place of the message before
+  this one gives the same answer: both were said before this message. If the clocks went back just before it, both are
+  stamped later than it, and the finish is no earlier than both (else the search had stopped at the first message
+  after the finish) or, after the change, earlier than both. If they went back between `before` and the message before,
+  this message is no earlier than that one, and `before` is later than the finish (the search passed the first message
+  after the change, so the finish came after the change). Otherwise neither is later than this message. The clocks go
+  back once in a run, by an hour.
 # MainWindow (window.py)
 taskloom.editor.window.xǁMainWindowǁ_look_elsewhere__mutmut_18: >-
   With no limit a look reads all of a run's unread lines at once instead of LINES_AT_ONCE at a time: the same lines,
@@ -681,23 +691,6 @@ taskloom.editor.window.xǁMainWindowǁ_join_runs__mutmut_29: >-
 taskloom.editor.window.xǁMainWindowǁ_join_runs__mutmut_30: >-
   A run elsewhere started at the very instant (to the microsecond) your run began is joined at the next look instead of
   this one: the history's time and the editor's own are never the same instant.
-taskloom.editor.window.xǁMainWindowǁ_keep_latest__mutmut_43: >-
-  The Log keeps the editor's own lines from the instant the earliest of its latest runs began; this drops one stamped
-  that very instant (to the microsecond) too. Such a line was said as, or just before, the editor made that run (e.g.
-  why the run before could not start, as the run queued after it starts at once): a line of before the run, which the
-  Log leaves anyway whenever the clock has moved on between the two, as it nearly always has.
-taskloom.editor.window.xǁMainWindowǁ_take_latest__mutmut_13: >-
-  As _keep_latest__mutmut_43, for the run that ended last as the history gives it: this drops an editor line stamped
-  the very instant that run began. Its started has milliseconds (the engine's _now) and the editor's lines
-  microseconds, never equal to it; only Validate's have milliseconds, so only a Validate in the very millisecond a run
-  of elsewhere began is dropped too, which no test can place.
-taskloom.editor.window.xǁMainWindowǁ_take_latest__mutmut_15: >-
-  run is None only when the history no longer has the run that ended last, which _load_last_run read from it
-  (ended_last) a moment before, at each call: only a clean-up in between those two reads, which no test can place.
-  There (run) or True reads None["started"] for an editor line.
-taskloom.editor.window.xǁMainWindowǁ_take_latest__mutmut_18: >-
-  As _take_latest__mutmut_15: "XXXX" is read only when the history no longer has the run that ended last (cleaned up
-  between _load_last_run's read and this one); the editor's lines then leave instead of staying.
 taskloom.editor.window.xǁMainWindowǁ_run_begun__mutmut_1: >-
   _run_begun is called once for each run: for a run started here by its run_started line, for a run of elsewhere as it
   is joined; that run is then followed (tab.elsewhere) until it has ended, and an ended run is not among the runs going,
