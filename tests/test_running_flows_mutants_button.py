@@ -6,7 +6,9 @@ meanwhile. Each test is what you see in the real editor window (offscreen), with
 
 import contextlib
 import datetime as dt
+import html
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -337,6 +339,65 @@ def test_a_scheduled_flow_whose_drive_does_not_answer_never_holds_the_editor_up(
         answer_reads(flow)
     longest = max(later - before for before, later in zip(answers, answers[1:]))
     assert longest < 0.9, f"the editor did not answer for {longest:.1f} s"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a file that never answers is made as a named pipe, which Windows has not")
+@pytest.mark.invariant("RF-4")
+def test_a_flow_scheduled_while_another_flows_drive_does_not_answer_shows_within_3_seconds(win, qtbot, tmp_path):
+    """You keep the list open on a scheduled flow. Another flow is scheduled whose file is on a drive that does not
+    answer: reading it waits, and waits. Then a third flow, on a drive that answers, is scheduled: within 3 seconds,
+    without a click, the list has it."""
+    scheduled(win, tmp_path / "always.yaml")
+    says(win, qtbot, "1 scheduled")
+    far = tmp_path / "far.yaml"
+    os.mkfifo(far)
+    popup = open_list(win, qtbot)
+    rescue = threading.Timer(20, lambda: (win.home.set_scheduled(far.resolve(), False), answer_reads(far)))
+    rescue.start()  # (should the editor wait for the read: it goes on 20 s later)
+    try:
+        win.home.set_scheduled(far.resolve(), True)
+        qtbot.wait(2_500)  # (the editor looks every 2 s: it reads the file that does not answer)
+        scheduled(win, tmp_path / "later.yaml")
+        assert eventually(qtbot, lambda: "later" in [row.name for row in rows(popup)], SOON), \
+            f"a flow scheduled 4 s ago is not in the list: {[row.name for row in rows(popup)]}"
+        assert popup.isVisible()
+    finally:
+        rescue.cancel()
+        popup.close()
+        win.home.set_scheduled(far.resolve(), False)
+        answer_reads(far)  # (the read that waits ends)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a file that never answers is made as a named pipe, which Windows has not")
+@pytest.mark.invariant("RF-2")
+@pytest.mark.invariant("RF-4")
+def test_a_scheduled_flow_whose_drive_does_not_answer_is_listed_within_3_seconds_as_a_file_not_read_now(win, qtbot,
+                                                                                                          tmp_path):
+    """You keep the list open on a scheduled flow. Another flow is scheduled whose file is on a drive that does not
+    answer: reading it waits, and waits. Within 3 seconds, without a click, the list has it under Waiting, and its row
+    says what the row of any file that cannot be read now says: that, and what to check; when you point at it, which
+    file and what to do."""
+    scheduled(win, tmp_path / "always.yaml")
+    says(win, qtbot, "1 scheduled")
+    far = tmp_path / "far.yaml"
+    os.mkfifo(far)
+    popup = open_list(win, qtbot)
+    rescue = threading.Timer(20, lambda: (win.home.set_scheduled(far.resolve(), False), answer_reads(far)))
+    rescue.start()  # (should the editor wait for the read: it goes on 20 s later)
+    try:
+        win.home.set_scheduled(far.resolve(), True)
+        assert eventually(qtbot, lambda: "far" in [row.name for row in rows(popup)], SOON), \
+            f"a flow whose file has not answered for 4 s is not in the list: {[row.name for row in rows(popup)]}"
+        row = the_row(rows(popup), "far")
+        assert (row.under, row.says) == ("Waiting", "its file cannot be read now: check its drive and permissions")
+        tip = html.unescape(re.sub(r"<[^>]+>", "", row.labels[-1].toolTip()))
+        assert tip.startswith(f"Taskloom cannot read the file {far} now ("), tip
+        assert all(word in tip for word in ("connect", "permissions", "scheduled.yaml")), tip
+    finally:
+        rescue.cancel()
+        popup.close()
+        win.home.set_scheduled(far.resolve(), False)
+        answer_reads(far)  # (the read that waits ends)
 
 
 # --- an Every N schedule after Taskloom's folder was deleted (SCH-7) -------------------------------------------------
