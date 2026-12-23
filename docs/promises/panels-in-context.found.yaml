@@ -46,6 +46,22 @@ found:
     found_by: the main session
     fixed_in: 42e87aa
     guarded_by: tests/test_new_blocks.py::test_after_an_earlier_block_is_renamed_a_later_one_runs_again_with_its_inputs
+  - what: "A later block run alone with the inputs of an earlier run failed when a block before it had been renamed for that run and renamed back to its first name since: it said that block did not run in that run, as what it gave there was looked for under its first name, where the run had kept it under the other (NB-4). Not a regression: in code new since v0.47.1, never released."
+    found_by: the main session's test writers
+    fixed_in: ed3c302 (its test, failing before it, in bd74eca)
+    guarded_by: tests/test_carry_over_renamed.py::test_a_block_run_alone_after_an_earlier_block_was_renamed_back_to_its_first_name_gets_its_input
+  - what: "A warning Validate gave after a run started elsewhere (by the scheduler or in a terminal) had ended, before the editor looked again, was gone from the Log at the editor's next look, after Clear log too: the Log then held only that run's lines (LG-5; tests/test_log_runs_from_elsewhere.py::test_what_validate_says_after_a_run_of_elsewhere_that_went_between_two_looks_stays_beside_its_lines guards it without Clear log). Not a regression: in code new since v0.47.1, never released."
+    found_by: the main session's test writers
+    fixed_in: 475b224 (its tests, failing before it, in 458aed6)
+    guarded_by: tests/test_log_runs_from_elsewhere.py::test_what_validate_says_after_clear_log_stays_when_a_run_of_elsewhere_ended_before_the_editor_looked
+  - what: "After Clear log, a run's lines came into the Log only if the clock read later than when you had chosen it: once the clocks had gone back, as in the hour that comes twice when summer time ends, what the run's blocks said and how it ended never came (LG-5). Not a regression: in code new since v0.47.1, never released."
+    found_by: the main session's test writers
+    fixed_in: 5f5cf76 (its test, failing before it, in 2d4386e)
+    guarded_by: tests/test_log_cleared_as_the_clocks_go_back.py::test_lines_written_after_clear_log_come_though_the_clocks_have_gone_back_since
+  - what: "As the clocks went back, as in the hour that comes twice when summer time ends, the Log went by the clock: it showed the first of two runs as the latest, though the second ended after it; a warning Validate gave after the clocks went back was lost from beside the run that had begun before; a run after them said a warning Validate had given before twice; and the line of a table a block made before them came after lines the run wrote later (LG-1, LG-4, LG-6, LG-7; each guarded by its own test in tests/test_log_latest_run_as_the_clocks_go_back.py). Not a regression: in code new since v0.47.1, never released."
+    found_by: the main session's test writers
+    fixed_in: 4ba8c8b (its tests, failing before it, in f4dbf3a)
+    guarded_by: tests/test_log_latest_run_as_the_clocks_go_back.py::test_the_log_shows_the_run_that_ended_last_though_by_the_clock_it_ended_first
 lighter:
   - "A block copied by hand in the flow file, deleted, and copied by hand once more under the same name before a save in the editor: it shows the first copy's results."
   - "How long the window takes to answer while earlier lines are read is measured by hand (10,000 to 60,000 lines), not by a test."
