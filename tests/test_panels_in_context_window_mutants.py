@@ -446,6 +446,32 @@ def test_clear_log_while_9000_lines_of_a_run_of_elsewhere_are_unread_its_next_li
     assert took < SOON, f"{took:.1f} s"
 
 
+@pytest.mark.invariant("LG-5")
+def test_your_run_after_clear_log_of_30000_unread_lines_of_a_run_of_elsewhere_that_ended_stays_in_the_log_when_it_ends(
+        win, qtbot, tmp_path):
+    """The scheduler's run prints 30,000 lines and ends before the editor looks again, and you choose Clear log; two
+    looks later you press Run now. When your run has ended the Log shows its line and its end, and still does two looks
+    later, with none of the cleared lines (the editor reads those at once, a piece at a time, so that the run they are
+    of has left before yours ends, and does not keep the Log on it)."""
+    talk = "for i in range(30_000):\n    print(f'talk {i}')"
+    flow = write_blocks(tmp_path / "talked.yaml", {
+        "manual": MANUAL, "mine": printing("mine speaks"), "nightly": NIGHTLY, "two": speaks_twice("two", talk)},
+        ["manual.start -> mine.after", "nightly.start -> two.after"])
+    tab = win.open_flow(flow)
+    with going(win, flow, "--trigger", "nightly") as proc:
+        comes(win, qtbot, "two begins")
+        open_gate(flow)
+        wait_without_the_editor(lambda: proc.poll() is not None)
+        win.log.text.clear_log.trigger()  # (its entry in the Log's menu, without the menu's own wait)
+    qtbot.wait(TWO_LOOKS)
+    mine = run_now(win, qtbot, tab)
+    ended = said(win), run_ends(win)
+    qtbot.wait(TWO_LOOKS)
+
+    assert ended == (["mine speaks"], [(mine, "success")]), messages(win)[:5]
+    assert (said(win), run_ends(win)) == ended
+
+
 # --- CX-1: the output you chose in Data preview, while a run of elsewhere goes on -------------------------------------
 
 @pytest.mark.invariant("CX-1")

@@ -156,6 +156,7 @@ scope:
         - tests/test_triggers.py
         - tests/test_scheduler_mutants_state.py -k turn_off_question
         - tests/test_scheduler_turn_off_and_restart.py -k restarted_that_then_crashes
+        - tests/test_panels_in_context_mutants_log.py -k same_millisecond
     - mutate:
         - taskloom/editor/panels.py _took
         - taskloom/editor/panels.py HistoryPanel._set_columns
@@ -620,6 +621,21 @@ taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_25: >-
   The places History.look gives grow from one line to the next (it reads the lines in the order they were written):
   the greater of the last two is the last.
 # MainWindow (window.py)
+taskloom.editor.window.xǁMainWindowǁ_log__mutmut_1: >-
+  entry.get(None) is always None, so each line of a run also notes what a line of no run notes as it is said: how
+  many runs had been started here and the newest run in Run history. That note is read only from lines of no run
+  (_said_since, which _keep_latest and _take_latest ask only where run_id is None), so every line shows, filters, stays
+  and leaves as before. Only one more read of Run history is made for each line of a run started here (about 0.4 ms on
+  a Mac), and no promise of this feature times those lines (LG-6's 3 seconds are for runs of elsewhere, read apart).
+taskloom.editor.window.xǁMainWindowǁ_log__mutmut_2: >-
+  As _log__mutmut_1: no line has the key "XXrun_idXX".
+taskloom.editor.window.xǁMainWindowǁ_log__mutmut_3: >-
+  As _log__mutmut_1: no line has the key "RUN_ID".
+taskloom.editor.window.xǁMainWindowǁ_look_elsewhere__mutmut_3: >-
+  read starts at 1, as if each look had read one line more. That differs only when a look's lines add up to
+  LINES_AT_ONCE - 1 with run.more false: the next tabs are then read in a look at 0 ms instead of this one (and after
+  the last tab one more look at 0 ms reads what has come since), the same lines in the same moment, as
+  _look_elsewhere__mutmut_34 the other way round.
 taskloom.editor.window.xǁMainWindowǁ_look_elsewhere__mutmut_18: >-
   With no limit a look reads all of a run's unread lines at once instead of LINES_AT_ONCE at a time: the same lines,
   each once and in order, and no later (LG-6); only the window answers later while it reads a very long run.
