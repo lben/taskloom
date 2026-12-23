@@ -6,7 +6,7 @@ a browser ignores, or draws and Taskloom cannot read, after one it reads; a valu
 font-weight from 1 to 1000; font-family's keywords; a font shorthand Taskloom cannot read; a fill around the table, a
 column's over the table's, a col's span and a cell's colspan; a .css naming col or the header as the table's first
 child; a font shorthand's normal line height; the colour of the page's html with no doctype; the space between cells a
-table inherits; a table with two headers.
+table inherits; a table with two headers; a margin-right beside a table's align; align="right" beside a margin-left.
 
 The import is driven through look_import.read, look_import.look and Imported.over, the calls the Stylizer's "Import
 look from file…" makes over the Table look in Settings (editor/stylizer.py): the settings `over` gives are what it
@@ -38,6 +38,8 @@ BEHIND = ("a fill around the table shows only between its cells or around it, wh
           "the cells, as td { background-color: %s }")
 NORMAL = ("a line height here is in px: this table has that of the Table look in Settings (change it in Line height, "
           "in More…)")
+MARGIN = "a table here has no margin: it is on the left, or centred as margin: 0 auto"
+PLACED = "a table here is on the left or in the centre"
 HEAD = "<tr><th>Team</th><th>Runs</th></tr>"
 BODY = "<tr><td>Ingest</td><td>12</td></tr><tr><td>Billing</td><td>7</td></tr><tr><td>Search</td><td>30</td></tr>"
 PADDED = " th, td { padding: 4px }"
@@ -273,6 +275,43 @@ def test_two_headers_each_with_a_top_line_give_the_header_its_top_line(tmp_path)
     assert found.settings["header"].get("border_top") == {"width": 3, "style": "solid", "color": "#ff0000"}, \
         found.settings
     assert "border-top 3px solid #ff0000 on thead" not in found.not_taken, found.not_taken
+
+
+# --- where the table is -----------------------------------------------------------------------------------------------
+
+@pytest.mark.invariant("TS-22")
+@pytest.mark.parametrize("align, position, listed", [
+    ("center", None, {"align center on table": PLACED, "margin-right 10px on a table": MARGIN}),
+    ("left", "left", {"margin-right 10px on a table": MARGIN}),
+], ids=["centre-undone-on-the-right", "left"])
+def test_a_margin_right_beside_the_tables_align_is_listed_where_a_browser_draws_it(tmp_path, align, position, listed):
+    """A reference's table with align="center" or align="left" and its own margin-right: 10px. align="center" only
+    sets both margins to auto, so the margin-right undoes the centring and a browser draws the table on the right: the
+    import takes no position, and Not taken lists the align, as a table here is on the left or in the centre, and the
+    margin-right, as a table here has no margin. align="left" floats the table left whatever its margin says: the
+    position left is taken, as Taken says, and Not taken lists the margin-right. Measured in Chromium, each table in a
+    600 px div: align="center" with margin-right: 10px is at left 514 with a 10 px gap on its right, align="center"
+    with no margin has gaps of 275 px on both sides, and align="left" with margin-right: 10px is at left 0."""
+    found = imported(tmp_path, page(PADDED, attrs=f' align="{align}" style="margin-right: 10px"'))
+
+    assert found.settings["table"].get("position") == position, found.settings
+    assert ("position" in found.taken) == (position is not None), found.taken
+    assert position is None or f"position {position}" in found.taken, found.taken
+    assert {what: why for what, why in found.not_taken.items() if what.startswith(("align", "margin"))} == listed, \
+        found.not_taken
+
+
+@pytest.mark.invariant("TS-22")
+def test_a_right_align_beside_the_tables_margin_left_is_listed(tmp_path):
+    """A reference's table with align="right" and its own margin-left: 10px: a browser draws it on the right (its
+    align floats it there, whatever its margin says), so the import takes no position, and Not taken lists the align,
+    as a table here is on the left or in the centre, and the margin-left, as a table here has no margin. The margin
+    does not hide the align."""
+    found = imported(tmp_path, page(PADDED, attrs=' align="right" style="margin-left: 10px"'))
+
+    assert "position" not in found.settings["table"], found.settings
+    assert found.not_taken.get("align right on table") == PLACED, found.not_taken
+    assert found.not_taken.get("margin-left 10px on a table") == MARGIN, found.not_taken
 
 
 # --- the Padding box --------------------------------------------------------------------------------------------------
