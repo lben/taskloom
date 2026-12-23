@@ -13,7 +13,9 @@ a cell's font size in em, % or larger, its padding, border width, letter spacing
 of a number, the space between cells in em; and a size in rem of the page's font size in px. A font size of initial
 (16 px, whatever is around it) on the cells, the rows or the table, and what is in em under it; inherit, unset, revert
 or revert-layer on the cells (their parent's size); and with no doctype, a table's inherit or unset (the size around
-it, not the 16 px a browser starts a table at there).
+it, not the 16 px a browser starts a table at there). A padding in em or rem of a page that says no font size, or whose
+html says one in em or rem, or of cells of font-size: math; a padding, or a border's width, colour or style, of
+revert-layer (as the page that says what a browser draws for it).
 
 The import is driven through look_import.read, look_import.look and Imported.over, the calls the Stylizer's "Import
 look from file…" makes over the Table look in Settings (editor/stylizer.py): the settings `over` gives are what it
@@ -541,6 +543,49 @@ def test_with_no_doctype_a_tables_font_size_of_inherit_or_unset_is_the_one_aroun
     assert (drawn(found, "size"), drawn(found, "padding_top")) == ({"header": 20, "body": 20},) * 2, \
         (found.settings, found.not_taken)
     assert not [what for what in found.not_taken if what.startswith("font")], found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("css, px", [
+    ("th, td { padding: 1em }", 16),
+    ("th, td { padding: 1rem }", 16),
+    ("html { font-size: 1.25em } th, td { padding: 1rem }", 20),
+    ("html { font-size: 1.25rem } th, td { padding: 1rem }", 20),
+    ("html { font-size: 1.25rem } th, td { padding: 1em }", 20),
+    ("table { font-size: 20px } th, td { font-size: math; padding: 0.5em }", 10),
+], ids=["em-of-no-font-size", "rem-of-no-font-size", "rem-of-the-pages-em", "rem-of-the-pages-rem",
+        "em-of-the-pages-rem", "em-of-math"])
+def test_a_padding_in_em_or_rem_is_of_the_font_size_a_browser_draws_there(tmp_path, css, px):
+    """A reference whose cells' padding is in em or rem: of the 16 px of a page that says no font size, 1em and 1rem
+    are 16 px; of a page whose html says font-size: 1.25em or 1.25rem (20 px: of a browser's 16 px, not of itself),
+    1rem and 1em are 20 px; cells of font-size: math in a table of 20 px have that 20 px, so 0.5em is 10 px. The header
+    and the body are written with the padding a browser draws, and Not taken has no line of it."""
+    found = imported(tmp_path, page(css + COLOURED))
+
+    assert drawn(found, "padding_top") == {"header": px, "body": px}, (found.settings, found.not_taken)
+    assert not [what for what in found.not_taken if what.startswith("padding")], found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("css, alike", [
+    ("th, td { padding: 8px } th, td { padding: revert-layer }", ""),
+    ("th, td { border: 2px solid #000000 } th, td { border-width: revert-layer }",
+     "th, td { border: 3px solid #000000 }"),
+    ("th, td { border: 2px solid #0000ff } th, td { border-color: revert-layer }",
+     "th, td { border: 2px solid currentcolor }"),
+    ("th, td { border: 2px solid #0000ff } th, td { border-style: revert-layer }",
+     "th, td { border: 2px none #0000ff }"),
+], ids=["padding", "border-width", "border-color", "border-style"])
+def test_a_padding_or_border_part_of_revert_layer_is_imported_as_a_browser_draws_it(tmp_path, css, alike):
+    """A reference whose cells say a padding of 8px or a border, then padding: revert-layer, border-width: revert-layer,
+    border-color: revert-layer or border-style: revert-layer: a browser draws the cells as if the page said no
+    padding (1 px), a 3 px border (medium), a border in the text's colour (currentcolor), or no border (none). The
+    import gives the settings and the Not taken of the page that says just that, with no line saying revert-layer is
+    not a look a table here can have."""
+    found = imported(tmp_path, page(css + COLOURED))
+    plain_page = imported(tmp_path, page(alike + COLOURED), name="alike.html")
+
+    assert (found.settings, found.not_taken) == (plain_page.settings, plain_page.not_taken)
 
 
 # --- the Padding box --------------------------------------------------------------------------------------------------
