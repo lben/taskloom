@@ -24,7 +24,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from tests.test_table_import_faults import import_ended  # noqa: E402
 from tests.test_table_import_faults_more import (  # noqa: E402
-    BODY, COLOURED, HEAD, IN_A_DIV, PADDED, drawn, imported, page)
+    BODY, COLOURED, HEAD, IN_A_DIV, PADDED, SIZED_BY_UNREAD, TWELVE, UNREAD_SIZE, drawn, imported, page)
 from tests.test_table_look import this_computer  # noqa: E402
 from tests.test_table_stylizer_import import open_flow, reference  # noqa: E402
 from tests.test_table_stylizer_import_spacing import in_the_html  # noqa: E402
@@ -359,6 +359,57 @@ def test_a_cells_border_in_rem_is_of_the_pages_font_size(tmp_path):
     assert drawn(found, "border") == {"header": line, "body": line}, (found.settings, found.not_taken)
 
 
+@pytest.mark.invariant("TS-12")
+def test_a_space_between_cells_in_rem_is_of_the_pages_font_size(tmp_path):
+    """The html says font-size: 20px and the table border-spacing: 0.25rem: Chromium draws its cells 5 px apart
+    (computed, and where they stand), not the 4 px of a page at 16 px. The table is written with 5 px between its
+    cells, and Not taken has no line of the space."""
+    found = imported(tmp_path, page("html { font-size: 20px } table { border-spacing: 0.25rem }" + PADDED))
+
+    assert found.settings["table"].get("cell_space") == 5, (found.settings, found.not_taken)
+    assert not [what for what in found.not_taken if what.startswith("border-spacing")], found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("css, key, px", [("letter-spacing: 0.1rem", "letter_spacing", 2),
+                                          ("line-height: 1.5rem", "line_height", 30)],
+                         ids=["letter-spacing", "line-height"])
+def test_letters_or_lines_spaced_in_rem_are_of_the_pages_font_size(tmp_path, css, key, px):
+    """The html says font-size: 20px and the cells letter-spacing: 0.1rem or line-height: 1.5rem: Chromium draws
+    their letters 2 px apart, or their lines 30 px high (computed), not the 1.6 px or 24 px of a page at 16 px. The
+    header and the body are written with them, and Not taken has no line of the rem."""
+    found = imported(tmp_path, page(f"html {{ font-size: 20px }} th, td {{ {css} }}" + PADDED))
+
+    assert drawn(found, key) == {"header": px, "body": px}, (found.settings, found.not_taken)
+    assert not [what for what in found.not_taken if "rem " in what], found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("css, key", [("padding: 0em", "padding_top"), ("letter-spacing: 0em", "letter_spacing")],
+                         ids=["padding", "letter-spacing"])
+def test_0_em_under_a_font_size_taskloom_cannot_read_is_0_px(tmp_path, css, key):
+    """The table says font-size: calc(12px), a size Taskloom cannot read, and its cells padding: 0em or
+    letter-spacing: 0em: 0 of any font size, which Chromium draws 0 px (computed). The header and the body are written
+    with 0 px, and Not taken has no line of the 0em: it is not a size a browser works out from that font size."""
+    found = imported(tmp_path, page(f"{TWELVE} th, td {{ {css} }}" + COLOURED))
+
+    assert drawn(found, key) == {"header": 0, "body": 0}, (found.settings, found.not_taken)
+    assert not [what for what in found.not_taken if "0em" in what], found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+def test_a_space_between_cells_in_em_of_the_tables_unread_font_size_lists_that_font_size(tmp_path):
+    """The table says font-size: 2vw and border-spacing: 0.5em, and its cells font-size: 12px: Chromium draws the
+    cells 10 px apart in a window 1000 px wide (computed), half the table's font size, which Taskloom cannot know (the
+    cells' own 12 px is not what the space is of). Not taken lists the space, saying a browser works it out from a
+    font size Taskloom cannot read, and that font size with its own why, so it can be written in px."""
+    found = imported(tmp_path, page("table { font-size: 2vw; border-spacing: 0.5em } th, td { font-size: 12px }"
+                                    + COLOURED))
+
+    assert found.not_taken.get("border-spacing 0.5em on table") == SIZED_BY_UNREAD, found.not_taken
+    assert found.not_taken.get("font-size 2vw on table") == UNREAD_SIZE, found.not_taken
+
+
 # --- text looks the table or its cells say initial or revert for ------------------------------------------------------
 # Chromium: initial gives a text look its first value (font-weight 400, font-style normal, text-transform none,
 # letter-spacing normal, text-align start, color black, vertical-align baseline), and revert a browser's own look,
@@ -535,6 +586,23 @@ def test_a_font_family_of_initial_under_a_font_said_around_is_listed_as_a_font_n
     assert drawn(found, "font") == {"header": header, "body": body}, (found.settings, found.not_taken)
     whys = [why for what, why in found.not_taken.items() if what.startswith("font-family initial")]
     assert len(whys) == 1 and whys[0].endswith("Arial kept"), found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("face", ["Georgia, inherit", "inherit, Arial", "Foo, Initial, Arial", "Georgia, unset",
+                                  "Georgia, REVERT", "Georgia, revert-layer", "Georgia, default", "initial"])
+def test_a_font_face_naming_a_keyword_every_property_takes_is_ignored_as_a_browser_ignores_it(tmp_path, face):
+    """A table says font-family: Courier New and each of its cells holds its text in <font face="…">: a list of fonts
+    naming inherit, initial, unset, revert, revert-layer or default (in capitals or not), or initial alone. Chromium
+    reads a face as a font-family and ignores one no font-family can be, so the text is drawn in Courier New
+    (computed; with face="Georgia, Arial" it is Georgia), as it ignores font-family: Georgia, inherit in a style
+    sheet. The header and the body are written with Courier New, and a line of Not taken names the face and says a
+    browser ignores it."""
+    cells = f'<tr><th><font face="{face}">Name</font></th></tr><tr><td><font face="{face}">1</font></td></tr>'
+    found = imported(tmp_path, page("table { font-family: Courier New }", inner=cells))
+
+    assert drawn(found, "font") == {"header": "Courier New", "body": "Courier New"}, (found.settings, found.not_taken)
+    assert found.not_taken.get(f"face {face} on font", "").startswith("a browser ignores it"), found.not_taken
 
 
 # --- text looks the table or its cells say revert-layer for -----------------------------------------------------------

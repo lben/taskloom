@@ -793,6 +793,7 @@ _TAG_CSS = {"b": ("font-weight", "bold"), "strong": ("font-weight", "bold"), "i"
             "s": ("text-decoration", "line-through"), "strike": ("text-decoration", "line-through"),
             "center": ("text-align", "center")}
 _FONT_ATTRS = {"color": "color", "face": "font-family"}
+IGNORED_FACE = 'a browser ignores it: write font names, as face="Arial, sans-serif"'
 _FONT_PX = (10, 13, 16, 18, 24, 32, 48)  # <font size> 1 to 7
 
 
@@ -840,11 +841,17 @@ def _cascade(elements: list, rules: list, matched: dict, first: int, not_taken: 
     its style attribute, the rules' !important, its style's !important. A rule only a hover or a focus shows is
     listed; so is a value a browser ignores (said alone too: no look of the element), and one it draws but Taskloom
     cannot read after one it can, which is kept (_passed_over). An attribute or a tag is as browsers read it: no CSS
-    value to check. A value of revert-layer, and a padding or a border's width, style or colour of a keyword, is as a
-    browser draws it (_rolled_back; `before`: the look below the layer saying it)."""
+    value to check, but a <font face> no font-family can be (Georgia, inherit), which a browser ignores: listed. A
+    value of revert-layer, and a padding or a border's width, style or colour of a keyword, is as a browser draws it
+    (_rolled_back; `before`: the look below the layer saying it)."""
     declared = []
     for i, e in enumerate(elements):
-        hinted = {p: (v, source) for prop, value, source in _presentational(e) for p, v in _longhands(prop, value)}
+        hinted = {}
+        for prop, value, source in _presentational(e):
+            if source[0] == "face" and not _fits(prop, value.lower()):
+                not_taken[_what(source)] = IGNORED_FACE
+            else:
+                hinted.update((p, (v, source)) for p, v in _longhands(prop, value))
         look, before, layer = dict(hinted), hinted, None
         for at, prop, value, source in _in_order(i, e, rules, matched, first, not_taken):
             before, layer = (before, layer) if at == layer else (dict(look), at)

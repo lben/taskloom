@@ -2686,3 +2686,46 @@ kinds:
     mutants:
       - taskloom.look_import.x__layer__mutmut_33
       - taskloom.look_import.x__layer__mutmut_35
+  - kind: A text look of inherit, initial, unset or revert read on by _setting, not as none
+    why: >-
+      _setting is never given one of them, in capitals or not. Every value it reads has passed _text_said
+      (look_import.py:1798, then 1806, and _th_bold's at 1823), which drops inherit, revert and unset (1132-1134;
+      revert-layer is revert by then, 918) and gives initial, and unset of vertical-align, their first values
+      (_FIRST_TEXT, 1119-1120) or drops them (1135-1136). What it leaves is a font-family's initial, which has no first
+      value there, and _setting reads that as a browser's own font before this line (1156-1157). A note written each
+      time the line was reached with one of them, in a run of the import's tests and of 1,694 made-up pages (each text
+      property and the font shorthand said with each keyword, in capitals or not, on the table, its cells, a th and
+      what holds the table, with a doctype and without), was never written; with each mutant planted the pages gave
+      the same settings and Not taken.
+    mutants:
+      - taskloom.look_import.x__setting__mutmut_13
+      - taskloom.look_import.x__setting__mutmut_14
+      - taskloom.look_import.x__setting__mutmut_15
+      - taskloom.look_import.x__setting__mutmut_16
+      - taskloom.look_import.x__setting__mutmut_17
+      - taskloom.look_import.x__setting__mutmut_18
+      - taskloom.look_import.x__setting__mutmut_19
+      - taskloom.look_import.x__setting__mutmut_20
+  - kind: The fonts named before a font shorthand of a keyword looked for with no check of the keyword
+    why: >-
+      The line is never reached with a keyword. A font shorthand of one gives each of its parts that keyword
+      (look_import.py:928-929; revert-layer is revert, 918), and its font-family part is dropped by _text_said
+      (inherit, unset, revert: 1132-1134) or is initial, dropped there too or read by _setting as a browser's own font,
+      a _No (1156-1157), for which _named_before returns {} before the line (1704-1705). A font-family or a face of a
+      keyword alone is dropped or read so in the same way, so prop != "font" is no different either. A note written
+      each time the line was reached with a keyword, in a run of the import's tests and of 1,694 made-up pages (font
+      shorthands of each keyword, in capitals or not, on the table, its cells and what holds the table), was never
+      written; with each mutant planted the pages gave the same settings and Not taken.
+    mutants:
+      - taskloom.look_import.x__named_before__mutmut_6
+      - taskloom.look_import.x__named_before__mutmut_7
+      - taskloom.look_import.x__named_before__mutmut_8
+      - taskloom.look_import.x__named_before__mutmut_9
+  - kind: A length in rem read at a page font size of 17 px where no page font size is given
+    why: >-
+      _px is given no page font size only where the length is compared with 0, a margin, padding or width of the
+      table or of what holds it (look_import.py:1448, 1988, 1991): a length in rem is 0 at 16 px and at 17 px alike,
+      and one not 0 is not 0 at either. Every other call gives the page's own font size (1052, 1171, 1781, 1842,
+      2013).
+    mutants:
+      - taskloom.look_import.x__px__mutmut_1
