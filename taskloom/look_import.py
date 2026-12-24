@@ -1850,8 +1850,9 @@ def _border(own: dict, side: str, colour, size, root=16.0, framed: bool = False)
         return shade if isinstance(shade, _No) else _No(NOT_A_LOOK), color[1] or source
     if px is None or isinstance(px, tuple):
         return _whole(px), width[1] or source
-    px = max(px, 1) if px > 0 else px  # (a browser draws a line above 0 px 1 px wide at least)
-    return (_half_up(px), style[0].lower(), shade), source
+    # (a browser draws a line above 0 px 1 px wide at least, else as wide as its whole px, the rest dropped: 2.9px is
+    # 2 px; but not a float's error below a whole px, as 0.29em of 100 px is 28.999…)
+    return (math.floor(max(px, 1) + 1e-6), style[0].lower(), shade), source
 
 
 def _checked(key: str, value, source: tuple | None):
