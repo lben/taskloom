@@ -466,6 +466,16 @@ found:
     found_by: the main session's test writers
     fixed_in: f036739 (its tests, failing before it, in 7a2f2c7)
     guarded_by: tests/test_table_import_rounding.py::test_a_cells_border_width_between_whole_pixels_is_imported_as_the_whole_pixels_a_browser_draws
+  - what: >-
+      A <font face> naming a CSS keyword was taken as a font (TS-12): a face naming inherit, initial, unset, revert,
+      revert-layer or default among font names (Georgia, inherit), in capitals or not, gave the header and the body
+      Georgia or Arial over the table's own font, and a face of initial alone made the import refuse the page, where a
+      browser reads a face as a font-family, finds it no font-family can be and ignores it. Not a regression: so since
+      the import was first written (017ac0a, released in v0.47.0). Now such a face is ignored as a browser ignores it
+      and listed with how to write font names.
+    found_by: mutation testing (a test written for a surviving mutant)
+    fixed_in: 517d400 (its test, failing before it, in e456b73)
+    guarded_by: tests/test_table_import_inherited.py::test_a_font_face_naming_a_keyword_every_property_takes_is_ignored_as_a_browser_ignores_it
 lighter:
   - "Nobody opens real Outlook before the release: what the email shows there rests on caniemail's published tables for classic Outlook and Outlook.com, and dashed, dotted and double borders have no entry there."
   - "The sample is read as pixels, offscreen, as Qt draws it on the test's system; what it cannot show (mso-line-height-rule, the tr, th and td tags, cellpadding) is checked in the HTML only."
