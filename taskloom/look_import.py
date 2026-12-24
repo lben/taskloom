@@ -41,6 +41,7 @@ KINDS = (".css", ".html", ".htm", ".eml", ".msg")
 # Why a thing is not taken.
 OUTLOOK = "classic Outlook does not show it"
 NOT_A_LOOK = "not one of the looks a table here can have"
+UNREAD = "Taskloom cannot read it"  # (where a browser draws a value: with how to write it, _cannot_read)
 FETCHED = "never fetched: only files beside the reference are read"
 OUTSIDE = "not in the reference's folder: only files in it are read"
 SEE_THROUGH = "Outlook shows no transparency"
@@ -180,6 +181,25 @@ class _ByColumn(tuple):
 class _ByRow(tuple):
     """Where a value is said, when a .css's rule names its cells' row by place (tr:nth-child(even) td…): a row's look,
     never the body's text; its fill may be the stripes'."""
+
+
+class _Over(tuple):
+    """Where a value a browser draws but Taskloom cannot read is said, after one it reads for the same element
+    (_cascade; one by place stays a _ByColumn or _ByRow: _over)."""
+
+
+def _over(source: tuple, read: tuple | None) -> tuple:
+    """`source`, said after one Taskloom reads (_Over), with `read`: where the value in its place in the look is said
+    for Taskloom to read (_read): itself, as a browser draws it; the one before it, kept (look); None where what
+    Taskloom reads of it decides alone (_border)."""
+    found = (_Over if type(source) is tuple else type(source))(source)
+    found.read = read
+    return found
+
+
+def _read(source: tuple | None) -> tuple | None:
+    """Where the value said at `source` is said for Taskloom to read it: there, or where _over says."""
+    return getattr(source, "read", source)
 
 
 # --- reading the file ---------------------------------------------------------------------------------------------
@@ -835,16 +855,19 @@ _ROLLED_BACK = {*(f"padding-{s}" for s in SIDES),  # (what revert-layer takes ba
 _FIRST_VALUES = {"padding": "0", "border-width": "medium", "border-style": "none", "border-color": "currentcolor"}
 
 
-def _cascade(elements: list, rules: list, matched: dict, first: int, not_taken: dict) -> list[dict]:
+def _cascade(elements: list, rules: list, matched: dict, first: int, not_taken: dict, over: dict | None = None,
+             kept=()) -> list[dict]:
     """Each element's declared look, {property: (value, source)}, each shorthand as its parts; source: (property,
     value, where) as written. From the lowest: its attributes and tag, its rules in the cascade's order (_in_order),
     its style attribute, the rules' !important, its style's !important. A rule only a hover or a focus shows is
-    listed; so is a value a browser ignores (said alone too: no look of the element), and one it draws but Taskloom
-    cannot read after one it can, which is kept (_passed_over). An attribute or a tag is as browsers read it: no CSS
-    value to check, but a <font face> no font-family can be (Georgia, inherit), which a browser ignores: listed. A
-    value of revert-layer, and a padding or a border's width, style or colour of a keyword, is as a browser draws it
-    (_rolled_back; `before`: the look below the layer saying it)."""
-    declared = []
+    listed; so is a value a browser ignores (said alone too: no look of the element, _passed_over). One it draws but
+    Taskloom cannot read after one it can is as a browser draws it, said at an _Over (`over`: {what: what Not taken
+    says where the one before is kept}, _kept); but where it is in `kept` (what: _look), the one before stays in its
+    place. An attribute or a tag is as browsers read it: no CSS value to check, but a <font face> no font-family can
+    be (Georgia, inherit), which a browser ignores: listed. A value of revert-layer, and a padding or a border's width,
+    style or colour of a keyword, is as a browser draws it (_rolled_back; `before`: the look below the layer saying
+    it)."""
+    declared, over = [], {} if over is None else over
     for i, e in enumerate(elements):
         hinted = {}
         for prop, value, source in _presentational(e):
@@ -858,11 +881,14 @@ def _cascade(elements: list, rules: list, matched: dict, first: int, not_taken: 
             parts = _longhands(prop, value)
             sets = _FONT_PARTS if prop == "font" else [p for p, _ in parts]  # (font 12px: no part read, all five set)
             earlier = next((look[p][1] for p in sets if p in look), None)
-            why = _passed_over(prop, value, earlier, e.tag)
+            why, kept_line = _passed_over(prop, value, earlier, e.tag), _kept(prop, value, earlier)
             if why:
                 not_taken[_what(source)] = why
+            elif kept_line and _what(source) in kept:
+                look.update({p: (look[p][0], _over(source, look[p][1])) for p in sets if p in look})
             else:
-                look.update({p: (v, source) for p, v in parts})
+                over.update({_what(source): kept_line} if kept_line else {})
+                look.update({p: (v, _over(source, source) if kept_line else source) for p, v in parts})
                 for p, _ in parts:
                     _rolled_back(look, p, value.strip().lower(), before)
         declared.append(look)
@@ -1054,7 +1080,7 @@ def _font_px(said: tuple, parent, root):
     `root` (rem). Where Taskloom cannot read it, or what it is of is a size Taskloom cannot know, the source of the
     font size it cannot read that a browser works it out from. None for one as if not said (inherit…: the parent's)."""
     value, source = said
-    if _cannot_read(source):
+    if _cannot_read(_read(source)):
         return source
     return _px(_KEYWORD_SIZES.get(value.strip().lower(), value), parent, parent, root)
 
@@ -1335,34 +1361,52 @@ def _cannot_read(source: tuple | None) -> str | None:
     (`source`: (property, value, where), as said)."""
     if source is None or _unread(*source[:2]) != "drawn":
         return None
-    return f"Taskloom cannot read it: {_GRAMMAR[_SIDE.sub('', source[0])][1]}"
+    return f"{UNREAD}: {_GRAMMAR[_SIDE.sub('', source[0])][1]}"
 
 
 def _passed_over(prop: str, value: str, earlier: tuple | None, tag: str = "") -> str | None:
     """Why a declaration of a `tag` is not taken (`earlier`: the source of the one before it for the same element, if
     any): a browser ignores it, so the earlier stands, or none (where it draws nothing however written, said so:
-    _not_there); or a browser draws it but Taskloom cannot read it, so the earlier, which it can, is kept. None: it is
-    taken (over an earlier Taskloom cannot read either, or none, too; a table's only border-spacing: _cell_space lists
-    it, or not when the borders collapse and it shows nothing; a table's padding a browser draws, as none of it is
-    kept: _around lists it)."""
-    found = _unread(prop, value)
-    if found is None or found == "drawn" and (earlier is None or _unread(*earlier[:2]) is not None):
-        return None
-    if earlier is None and (tag, prop) == ("table", "border-spacing") or found == "drawn" and (
-            tag, _SIDE.sub("", prop)) == ("table", "padding"):
+    _not_there). None: it is taken, as a browser draws it, whether Taskloom can read it or not (_cascade; a table's
+    only border-spacing a browser ignores: _cell_space lists it, or not when the borders collapse and it shows
+    nothing)."""
+    if _unread(prop, value) != "ignored" or earlier is None and (tag, prop) == ("table", "border-spacing"):
         return None
     hint = _GRAMMAR[_SIDE.sub("", prop)][1]
-    if found == "ignored":
-        return _ignored_on(tag, prop, prop) or (f"a browser ignores it: {hint}" if hint else
-                                                f"a browser ignores it, and it is {NOT_A_LOOK}")
-    return f"Taskloom cannot read it, so the {earlier[0]} {earlier[1]} before it is kept: {hint}"
+    return _ignored_on(tag, prop, prop) or (f"a browser ignores it: {hint}" if hint else
+                                            f"a browser ignores it, and it is {NOT_A_LOOK}")
+
+
+def _kept(prop: str, value: str, earlier: tuple | None) -> str | None:
+    """What Not taken says of a value a browser draws but Taskloom cannot read, said after one it reads for the same
+    element (`earlier`: where that one is said), where that one is written in its place (_look); None for any other."""
+    if earlier is None or _unread(prop, value) != "drawn" or _unread(*earlier[:2]) is not None:
+        return None
+    return f"{UNREAD}, so the {earlier[0]} {earlier[1]} before it is kept: {_GRAMMAR[_SIDE.sub('', prop)][1]}"
 
 
 # --- the look of the table ----------------------------------------------------------------------------------------
 
 def look(reference: Reference, which: int = 0, scopes=SCOPES, no_columns: bool = False) -> Imported:
     """The look of the reference's table `which` as the settings of `scopes`, and everything not taken, with why.
-    no_columns: what only some columns have is listed as for a page with no columns (the Table look's import)."""
+    no_columns: what only some columns have is listed as for a page with no columns (the Table look's import). A
+    value a browser draws but Taskloom cannot read, after one it reads, is as a browser draws it; where Taskloom would
+    write it, the look is read again with the one before it in its place (_look)."""
+    over = {}
+    try:
+        found = _look(reference, which, scopes, no_columns, over)
+    except Refused:
+        if not over:
+            raise
+    else:
+        if not over:
+            return found
+    return _look(reference, which, scopes, no_columns, {}, over)
+
+
+def _look(reference: Reference, which: int, scopes, no_columns: bool, over: dict, kept=()) -> Imported:
+    """look, with `kept` ({what: what Not taken says of it}: _cascade) each written as the one before it, said so where
+    that one is written. `over`: _cascade's, left with those Taskloom would write but cannot read."""
     table, not_taken, rules = reference.elements[which], dict(reference.not_taken), []
     for rule in _ranked([rule for css in reference.sheets for rule in _sheet(css)]):
         if rule[0] == "@":
@@ -1373,7 +1417,7 @@ def look(reference: Reference, which: int = 0, scopes=SCOPES, no_columns: bool =
             rules.append(rule)
     page, elements = _probe(table)
     first, matched = elements.index(table), _matched(page, rules, reference.made_up)
-    declared = _cascade(elements, rules, matched, first, not_taken)
+    declared = _cascade(elements, rules, matched, first, not_taken, over, kept)
     root = _root_size(elements[0], declared[0])
     why = NO_COLUMNS if no_columns else None
     _held_collapse(declared[first], list(zip(elements[:first], declared[:first])))
@@ -1403,9 +1447,13 @@ def look(reference: Reference, which: int = 0, scopes=SCOPES, no_columns: bool =
         not_taken.update({f"{_said(key, value)} of the {_SCOPE_NAMES[scope]}": f"the {_SCOPE_NAMES[scope]} is not "
                           "set here" for key, value in settings.pop(scope).items()})
     settings = {scope: found for scope, found in settings.items() if found}
+    unread = {what: why for what, why in over.items() if str(not_taken.get(what, "")).startswith(UNREAD)}
+    over.clear()
+    over.update(unread)
     if not settings:
         raise Refused(f"Nothing imported from {reference.name}: nothing in it is a look a table here can have.",
                       not_taken)
+    not_taken.update({**dict(kept), **not_taken})  # (each kept where nothing else is said of it)
     if space:  # (after the refusal: what a browser draws unasked is no look of its own)
         settings = {"table": {}, **settings}
         settings["table"]["cell_space"] = space
@@ -1732,7 +1780,7 @@ def _named_before(font: tuple | None) -> dict:
     none when it is not taken, or a font shorthand of a keyword every property takes (inherit…) names none."""
     if font is None or isinstance(font[0], _No):
         return {}
-    prop, value, _ = font[1]
+    prop, value, _ = _read(font[1])
     if prop == "font" and value.strip().lower() in _GLOBAL:
         return {}
     return _family(_FONT.match(value).group(4) if prop == "font" else value)[1]
@@ -1741,7 +1789,7 @@ def _named_before(font: tuple | None) -> dict:
 def _normal(source: tuple) -> bool:
     """Whether what gives a line height says it is normal: line-height: normal, or a font shorthand with no line
     height or /normal (it sets the line height too; not one Taskloom cannot read)."""
-    prop, value, _ = source
+    prop, value, _ = _read(source)
     found = _FONT.match(value) if prop == "font" and _unread(prop, value) != "drawn" else None
     said = (found.group(3) or "normal") if found else value
     return said.strip().lower() == "normal"
@@ -1801,7 +1849,7 @@ def _cell_look(line: list[int], table: int, cell: int, declared: list, columns: 
         if fill != "none":
             found["fill"] = (_No(NOT_A_LOOK) if fill is None else fill, source)
             break
-        if source and any(_colour(part) == "none" for part in _PARTS_OF.findall(source[1])):  # (not a picture's)
+        if source and any(_colour(part) == "none" for part in _PARTS_OF.findall(_read(source)[1])):  # (not a picture's)
             found.setdefault("fill", ("none", source))
     own = {**top, **declared[cell]}
     for side in SIDES:
@@ -1866,8 +1914,8 @@ def _border(own: dict, side: str, colour, size, root=16.0, framed: bool = False)
     style, width, color = (own.get(f"border-{side}-{p}", (d, None)) for p, d in (
         ("style", "inset" if framed else "none"), ("width", "1px" if framed else "medium"), ("color", "currentcolor")))
     source = style[1] or width[1] or color[1]  # (where a part not read is said, if it is not taken)
-    if style[0].lower() in ("none", "hidden"):
-        return "none", source
+    if style[0].lower() in ("none", "hidden"):  # (after one Taskloom reads: none, whatever its width says, _over)
+        return "none", _over(source, None) if hasattr(source, "read") else source
     px = _px(_WIDTHS.get(width[0].lower(), width[0]), size, root=root)
     if px == 0:
         return "none", source
@@ -1886,7 +1934,7 @@ def _border(own: dict, side: str, colour, size, root=16.0, framed: bool = False)
 
 def _checked(key: str, value, source: tuple | None):
     """The value, or why a table here cannot have it (TS-6), or why Taskloom cannot read what `source` says."""
-    unread = _cannot_read(source)
+    unread = _cannot_read(_read(source))
     if unread:
         return _No(unread)
     if value is None or isinstance(value, _No):
