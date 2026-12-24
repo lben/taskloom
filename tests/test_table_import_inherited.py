@@ -588,6 +588,23 @@ def test_a_font_family_of_initial_under_a_font_said_around_is_listed_as_a_font_n
     assert len(whys) == 1 and whys[0].endswith("Arial kept"), found.not_taken
 
 
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("face", ["Georgia, inherit", "inherit, Arial", "Foo, Initial, Arial", "Georgia, unset",
+                                  "Georgia, REVERT", "Georgia, revert-layer", "Georgia, default", "initial"])
+def test_a_font_face_naming_a_keyword_every_property_takes_is_ignored_as_a_browser_ignores_it(tmp_path, face):
+    """A table says font-family: Courier New and each of its cells holds its text in <font face="…">: a list of fonts
+    naming inherit, initial, unset, revert, revert-layer or default (in capitals or not), or initial alone. Chromium
+    reads a face as a font-family and ignores one no font-family can be, so the text is drawn in Courier New
+    (computed; with face="Georgia, Arial" it is Georgia), as it ignores font-family: Georgia, inherit in a style
+    sheet. The header and the body are written with Courier New, and a line of Not taken names the face and says a
+    browser ignores it."""
+    cells = f'<tr><th><font face="{face}">Name</font></th></tr><tr><td><font face="{face}">1</font></td></tr>'
+    found = imported(tmp_path, page("table { font-family: Courier New }", inner=cells))
+
+    assert drawn(found, "font") == {"header": "Courier New", "body": "Courier New"}, (found.settings, found.not_taken)
+    assert found.not_taken.get(f"face {face} on font", "").startswith("a browser ignores it"), found.not_taken
+
+
 # --- text looks the table or its cells say revert-layer for -----------------------------------------------------------
 # Chromium: revert-layer takes a property back to what an earlier @layer says of it (a style sheet's rules outside any
 # @layer come after all of them), else to what the element's attributes say (align, valign), else as revert does: with
