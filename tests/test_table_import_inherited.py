@@ -2,8 +2,9 @@
 its cells from what holds them: a table or cells that say inherit or unset (border-collapse, font-family, font-weight,
 font-style, text-transform, letter-spacing, line-height, text-align; vertical-align, which cells inherit from their
 row when they say so), with a doctype and with none; a font-weight of normal around the header, which a browser's
-own bold for a header cell is over; and a padding or a border's width, style or colour of the table or its cells said
-with initial, unset or revert, with and without the table's cellpadding and border attributes.
+own bold for a header cell is over; a padding or a border's width, style or colour of the table or its cells said
+with initial, unset or revert, with and without the table's cellpadding and border attributes; text looks the table or
+its cells say initial or revert for; and a table's border attribute of a number written otherwise (00, -0, -1, abc).
 
 Each page was drawn in Chromium 159 (headless Chrome, 800 x 400 px), each value read from the computed style of the
 first header cell and the first body cell, the space between cells from where they stand, a row's line from a
@@ -278,3 +279,148 @@ def test_a_tables_own_padding_or_border_style_of_a_keyword_draws_nothing_around_
                         attrs)
 
     assert said == plain
+
+
+# --- text looks the table or its cells say initial or revert for ------------------------------------------------------
+# Chromium: initial gives a text look its first value (font-weight 400, font-style normal, text-transform none,
+# letter-spacing normal, text-align start, color black, vertical-align baseline), and revert a browser's own look,
+# which says no text look for a table (with no doctype: font-weight, font-style, line-height and text-align of their
+# first values) and none for a cell but a header's bold, a header's centring (where what holds it says start) and
+# vertical-align: inherit; so with revert the cells' text keeps what is said around them. A line under text said around
+# a cell is drawn under its text whatever the cell or the table say: each such page's screenshot is the one of the page
+# that says no keyword.
+
+KEYWORD_SHAPES = {  # {id: (the style sheet, of the property, value and keyword, around the table, doctype)}
+    "cells": ("table {{ {p}: {v} }} th, td {{ {p}: {k} }}", NOWHERE, True),
+    "cells-no-doctype": ("table {{ {p}: {v} }} th, td {{ {p}: {k} }}", NOWHERE, False),
+    "table-in-a-div": ("div {{ {p}: {v} }} table {{ {p}: {k} }}", IN_A_DIV, True),
+    "table-no-doctype": ("body {{ {p}: {v} }} table {{ {p}: {k} }}", NOWHERE, False),
+}
+
+
+def each_shape(prop: str, value: str, key: str, keyword: str, *drawn_in: tuple) -> list:
+    """The cases of `prop`: `value` said around the cells or the table, which say `keyword`, the header's and the
+    body's text drawn as `drawn_in` (header, body), one in each of KEYWORD_SHAPES' order (None: none there)."""
+    return [pytest.param(prop, value, key, keyword, shape, *found, id=f"{prop}-{value}-{keyword}-{shape}")
+            for shape, found in zip(KEYWORD_SHAPES, drawn_in) if found]
+
+
+BOTH = {True: (True, True), False: (False, False)}
+KEYWORD_TEXT = [
+    *each_shape("font-family", "Georgia", "font", "revert", *[("Georgia", "Georgia")] * 4),
+    *each_shape("font-weight", "bold", "bold", "initial", BOTH[False], BOTH[False], (True, False), (True, False)),
+    *each_shape("font-weight", "bold", "bold", "revert", BOTH[True], BOTH[True], BOTH[True], (True, False)),
+    *each_shape("font-weight", "normal", "bold", "revert", (True, False), (True, False)),
+    *each_shape("font-style", "italic", "italic", "initial", *[BOTH[False]] * 4),
+    *each_shape("font-style", "italic", "italic", "revert", BOTH[True], BOTH[True], BOTH[True], BOTH[False]),
+    *each_shape("text-transform", "uppercase", "case", "initial", *[("as_typed", "as_typed")] * 4),
+    *each_shape("text-transform", "uppercase", "case", "revert", *[("upper", "upper")] * 4),
+    *each_shape("letter-spacing", "2px", "letter_spacing", "initial", *[(0, 0)] * 4),
+    *each_shape("letter-spacing", "2px", "letter_spacing", "revert", *[(2, 2)] * 4),
+    *each_shape("line-height", "30px", "line_height", "revert", *[(30, 30)] * 3),
+    *each_shape("text-align", "right", "align", "initial", *[("left", "left")] * 2, *[("center", "left")] * 2),
+    *each_shape("text-align", "right", "align", "revert", *[("right", "right")] * 3, ("center", "left")),
+    *each_shape("color", "#800000", "color", "initial", *[("#000000", "#000000")] * 4),
+    *each_shape("text-decoration-line", "underline", "line", "initial", *[("underline", "underline")] * 4),
+    *each_shape("text-decoration-line", "underline", "line", "revert", *[("underline", "underline")] * 4),
+]
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("prop, value, key, keyword, shape, header, body", KEYWORD_TEXT)
+def test_a_text_look_the_table_or_its_cells_say_initial_or_revert_for_is_imported_as_a_browser_draws_it(
+        tmp_path, prop, value, key, keyword, shape, header, body):
+    """The table says font-family Georgia, font-weight bold or normal, font-style italic, text-transform uppercase,
+    letter-spacing 2px, line-height 30px, text-align right, color #800000 or text-decoration-line underline, and its
+    cells initial or revert for it, with a doctype or with none; or a div around the table says it (with no doctype,
+    the body) and the table initial or revert. Chromium draws the header's and the body's text as each case says
+    (computed): Georgia with revert; 400 with initial on the cells, the header 700 and the body 400 with initial on
+    the table or with revert under normal; normal and italic as said around for initial and revert; none and
+    uppercase; normal (0) and 2px; 30px; start (left) on the cells for initial, the header centred and the body at
+    start for initial on the table, right for revert; black for initial; and the underline said around, drawn under
+    the cells' text whatever they say. With no doctype a table's revert gives a browser's own look's 400, normal and
+    start there. The header and the body are written with that, and no line of Not taken names the keyword."""
+    css, around, doctype = KEYWORD_SHAPES[shape]
+    found = imported(tmp_path, page(css.format(p=prop, v=value, k=keyword) + PADDED, around=around, doctype=doctype))
+
+    assert drawn(found, key) == {"header": header, "body": body}, (found.settings, found.not_taken)
+    assert not [what for what in found.not_taken if what.startswith(f"{prop} {keyword}")], found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("doctype", [True, False], ids=["doctype", "no-doctype"])
+def test_cells_saying_vertical_align_revert_are_at_the_top_their_rows_say(tmp_path, doctype):
+    """The rows say vertical-align: top and their cells revert, with a doctype or with none: Chromium draws the
+    header's and the body's text at the top (computed top: a browser's own look of a cell says inherit). The header
+    and the body are written with top, and no line of Not taken names the cells' vertical-align."""
+    found = imported(tmp_path, page("tr { vertical-align: top } th, td { vertical-align: revert }" + PADDED,
+                                    doctype=doctype))
+
+    assert drawn(found, "valign") == {"header": "top", "body": "top"}, (found.settings, found.not_taken)
+    assert not [what for what in found.not_taken if what.startswith("vertical-align")], found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("doctype", [True, False], ids=["doctype", "no-doctype"])
+def test_cells_saying_vertical_align_initial_are_listed_as_drawn_at_the_baseline(tmp_path, doctype):
+    """The rows say vertical-align: top and their cells initial, with a doctype or with none: Chromium draws the
+    header's and the body's text at the baseline (computed baseline), which no setting here is. As for cells saying
+    vertical-align: baseline, a line of Not taken names the cells' vertical-align as not one of the looks a table here
+    can have, and neither the header nor the body is written with top."""
+    found = imported(tmp_path, page("tr { vertical-align: top } th, td { vertical-align: initial }" + PADDED,
+                                    doctype=doctype))
+
+    whys = [why for what, why in found.not_taken.items() if what.startswith("vertical-align")]
+    assert whys == ["not one of the looks a table here can have"], found.not_taken
+    assert "top" not in drawn(found, "valign").values(), found.settings
+
+
+# --- a table's border attribute of a number written otherwise ---------------------------------------------------------
+# Chromium reads a table's border attribute as the whole number it starts with (after spaces and a + sign; what follows
+# the digits dropped), and as 1 where it starts with none (-1, abc, nothing): border="00", "0.0" and "-0" draw no line
+# around the table or on its cells (0 px, none), as border="0" does; border="-1", "abc", "" and "+1" draw a 1 px outset
+# line around the table and the cells' lines as border="1" does (1 px inset in the text's colour where the cells say
+# none of their own; 2 px inset, 1 px inset #ff0000 or 1 px dashed where they say border-width: 2px, border-color:
+# #ff0000 or border-style: dashed). Each pair is drawn alike, with a doctype and with none: the computed borders of
+# the table, the first th and the first td. (border=" 1 ", "1px", "1.5", "01", "2.9" and "2px" are imported as the
+# number they start with already.)
+
+LINED = {"nothing-more": "", "border-width": " th, td { border-width: 2px }",
+         "border-color": " th, td { border-color: #ff0000 }", "border-style": " th, td { border-style: dashed }"}
+
+
+def numbered(tmp_path, value: str, cells: str, doctype: bool, name: str) -> tuple:
+    """The settings and Not taken of "Import look from file…" of a page whose table says border="<value>" and whose
+    cells say padding: 4px, text of #1f4e79 and `cells`, saved as refs/<name>; a line of Not taken that names the
+    attribute is named "border=… on table", whatever its value is written as."""
+    found = imported(tmp_path, page(PADDED + COLOURED + cells, attrs=f' border="{value}"', doctype=doctype), name)
+    return found.settings, {re.sub(r"^border=.* on table$", "border=… on table", what): why
+                            for what, why in found.not_taken.items()}
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("doctype", [True, False], ids=["doctype", "no-doctype"])
+@pytest.mark.parametrize("value", ["00", "0.0", "-0"])
+def test_a_border_attribute_a_browser_reads_as_0_is_imported_as_border_0(tmp_path, value, doctype):
+    """A table says border="00", "0.0" or "-0", with a doctype or with none: Chromium draws no line around it or on its
+    cells (computed 0 px none for the table, the first th and the first td), as for border="0". The import gives the
+    settings and Not taken of border="0": no line says the attribute is not a look a table here can have, and the
+    table is written with no lines, not with Taskloom's own."""
+    assert numbered(tmp_path, value, "", doctype, "said.html") == numbered(tmp_path, "0", "", doctype, "plain.html")
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("doctype", [True, False], ids=["doctype", "no-doctype"])
+@pytest.mark.parametrize("value, cells", [
+    pytest.param(value, cells, id=f"{value or 'nothing'}-{cells}")
+    for value in ["-1", "abc", "", "+1"] for cells in LINED if LINED[cells] or not value])
+def test_a_border_attribute_a_browser_reads_as_1_is_imported_as_border_1(tmp_path, value, cells, doctype):
+    """A table says border="-1", "abc", "" or "+1", its cells nothing more of their lines, or border-width: 2px,
+    border-color: #ff0000 or border-style: dashed, with a doctype or with none: Chromium draws a 1 px outset line
+    around the table and the cells' lines as for border="1" (computed 1 px inset #1f4e79, 2 px inset, 1 px inset
+    #ff0000 or 1 px dashed on every side of the first th and the first td). The import gives the settings and Not taken
+    of border="1": the attribute is listed with the cells' lines it draws, no cell is written with no lines or with
+    3 px ones, and no line says the reference has none to take where it draws them."""
+    said = numbered(tmp_path, value, LINED[cells], doctype, "said.html")
+
+    assert said == numbered(tmp_path, "1", LINED[cells], doctype, "plain.html")
