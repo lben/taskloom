@@ -1,8 +1,9 @@
 """TS-12 (stage 8c): what importing a look takes from a reference where a property CSS inherits reaches the table or
 its cells from what holds them: a table or cells that say inherit or unset (border-collapse, font-family, font-weight,
 font-style, text-transform, letter-spacing, line-height, text-align; vertical-align, which cells inherit from their
-row when they say so), with a doctype and with none; and a font-weight of normal around the header, which a browser's
-own bold for a header cell is over.
+row when they say so), with a doctype and with none; a font-weight of normal around the header, which a browser's
+own bold for a header cell is over; and a padding or a border's width, style or colour of the table or its cells said
+with initial, unset or revert, with and without the table's cellpadding and border attributes.
 
 Each page was drawn in Chromium 159 (headless Chrome, 800 x 400 px), each value read from the computed style of the
 first header cell and the first body cell, the space between cells from where they stand, a row's line from a
@@ -21,7 +22,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from tests.test_table_import_faults import import_ended  # noqa: E402
-from tests.test_table_import_faults_more import IN_A_DIV, PADDED, drawn, imported, page  # noqa: E402
+from tests.test_table_import_faults_more import COLOURED, IN_A_DIV, PADDED, drawn, imported, page  # noqa: E402
 from tests.test_table_look import this_computer  # noqa: E402
 from tests.test_table_stylizer_import import open_flow, reference  # noqa: E402
 from tests.test_table_stylizer_import_spacing import in_the_html  # noqa: E402
@@ -191,3 +192,89 @@ def test_a_header_that_inherits_a_weight_of_normal_is_not_bold(tmp_path, css, do
 
     assert drawn(found, "bold")["header"] is False, (found.settings, found.not_taken)
     assert "font-weight inherit on th" not in found.not_taken, found.not_taken
+
+
+# --- padding and borders of initial, unset or revert ------------------------------------------------------------------
+# Chromium: padding and a border's width, style and colour are not inherited, so initial and unset give their first
+# values, and revert a browser's own look, which says none of them for a table or its cells and drops what the table's
+# attributes say (cellpadding="6", border="1") too: padding 0, a border of medium width (3 px), of the text's colour
+# (currentcolor), of no style (none). Each page below is drawn as the page that says that value instead: the computed
+# padding and border of the table, the first th and the first td alike, on every pair.
+
+KEYWORDS = ["initial", "unset", "revert"]
+DRAWN_AS = {"padding": "0", "padding-left": "0", "padding-top": "0", "border-width": "medium",
+            "border-left-width": "medium", "border-style": "none", "border-bottom-style": "none",
+            "border-color": "currentcolor", "border-right-color": "currentcolor"}
+CELLS_LINED = "th, td { padding: 4px; border: 1px solid #000000 }"
+TABLE_BOXED = "table { border: 2px solid #ff0000; padding: 5px } th, td { padding: 4px }"
+ATTRIBUTES = ' cellpadding="6" border="1"'
+
+
+def alike(tmp_path, css: str, plain: str, attrs: str = "") -> tuple:
+    """The settings and Not taken of "Import look from file…" of a page under `css`, then of one under `plain`, which
+    a browser draws as it, each with text of #1f4e79 and the table attributes `attrs`."""
+    found = imported(tmp_path, page(css + COLOURED, attrs=attrs))
+    plain_page = imported(tmp_path, page(plain + COLOURED, attrs=attrs), name="alike.html")
+    return (found.settings, found.not_taken), (plain_page.settings, plain_page.not_taken)
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("keyword", KEYWORDS)
+@pytest.mark.parametrize("prop", ["padding", "padding-left", "border-width", "border-left-width", "border-style",
+                                  "border-bottom-style", "border-color", "border-right-color"])
+def test_a_cells_padding_or_border_part_of_a_keyword_is_imported_as_a_browser_draws_it(tmp_path, prop, keyword):
+    """Cells say padding: 4px and border: 1px solid #000000, then padding, padding-left, border-width,
+    border-left-width, border-style, border-bottom-style, border-color or border-right-color of initial, unset or
+    revert: Chromium draws them as the page that says 0, 0, medium (3 px), medium, none, none, currentcolor (#1f4e79,
+    the text's) or currentcolor there. The import gives that page's settings and Not taken: no line says the keyword
+    is not a look a table here can have or not a style, and no padding or line of Taskloom's own look stands where
+    the reference draws its own."""
+    said, plain = alike(tmp_path, f"{CELLS_LINED} th, td {{ {prop}: {keyword} }}",
+                        f"{CELLS_LINED} th, td {{ {prop}: {DRAWN_AS[prop]} }}")
+
+    assert said == plain
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("keyword", KEYWORDS)
+@pytest.mark.parametrize("prop", ["padding", "padding-left", "border-style", "border-bottom-style"])
+def test_a_keyword_over_the_tables_cellpadding_or_border_is_imported_as_a_browser_draws_it(tmp_path, prop, keyword):
+    """A table says cellpadding="6" border="1" (cells of 6 px padding and 1 px inset lines), and its cells padding,
+    padding-left, border-style or border-bottom-style of initial, unset or revert: Chromium draws no padding there, or
+    no line there (revert drops what the attributes say too), as the page that says 0 or none. The import gives that
+    page's settings and Not taken."""
+    said, plain = alike(tmp_path, f"th, td {{ {prop}: {keyword} }}", f"th, td {{ {prop}: {DRAWN_AS[prop]} }}",
+                        ATTRIBUTES)
+
+    assert said == plain
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("keyword", KEYWORDS)
+@pytest.mark.parametrize("prop", ["border-width", "border-left-width", "border-color", "border-right-color"])
+def test_lines_a_tables_border_attribute_gives_its_cells_are_not_written_as_none(tmp_path, prop, keyword):
+    """A table says cellpadding="6" border="1" (cells of 1 px inset lines in the text's colour), and its cells
+    border-width, border-left-width, border-color or border-right-color of initial, unset or revert: Chromium draws
+    every line of every cell, 3 px inset where the width is said, 1 px inset #1f4e79 where the colour is. The import
+    writes no line as none. (The pages that say medium or currentcolor there are drawn alike, and imported alike.)"""
+    found = imported(tmp_path, page(f"th, td {{ {prop}: {keyword} }}" + COLOURED, attrs=ATTRIBUTES))
+
+    unlined = [(scope, key) for scope, look in found.settings.items() for key, value in look.items()
+               if key.startswith("border") and value == "none"]
+    assert not unlined, (found.settings, found.not_taken)
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("keyword", KEYWORDS)
+@pytest.mark.parametrize("prop", ["padding", "padding-top", "border-style"])
+@pytest.mark.parametrize("css, attrs", [(TABLE_BOXED, ""), (PADDED, ATTRIBUTES)], ids=["style-sheet", "attributes"])
+def test_a_tables_own_padding_or_border_style_of_a_keyword_draws_nothing_around_it(tmp_path, css, attrs, prop,
+                                                                                    keyword):
+    """A table says border: 2px solid #ff0000 and padding: 5px, or cellpadding="6" border="1" (a 1 px outset line
+    around it), then padding, padding-top or border-style of initial, unset or revert: Chromium draws no padding there
+    or no line around the table (computed 0 px, none), as the page that says 0 or none. The import gives that page's
+    settings and Not taken: no line says a padding or a border is drawn around the table where none is."""
+    said, plain = alike(tmp_path, f"{css} table {{ {prop}: {keyword} }}", f"{css} table {{ {prop}: {DRAWN_AS[prop]} }}",
+                        attrs)
+
+    assert said == plain
