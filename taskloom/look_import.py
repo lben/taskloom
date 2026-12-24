@@ -1343,11 +1343,13 @@ def _passed_over(prop: str, value: str, earlier: tuple | None, tag: str = "") ->
     any): a browser ignores it, so the earlier stands, or none (where it draws nothing however written, said so:
     _not_there); or a browser draws it but Taskloom cannot read it, so the earlier, which it can, is kept. None: it is
     taken (over an earlier Taskloom cannot read either, or none, too; a table's only border-spacing: _cell_space lists
-    it, or not when the borders collapse and it shows nothing)."""
+    it, or not when the borders collapse and it shows nothing; a table's padding a browser draws, as none of it is
+    kept: _around lists it)."""
     found = _unread(prop, value)
     if found is None or found == "drawn" and (earlier is None or _unread(*earlier[:2]) is not None):
         return None
-    if earlier is None and (tag, prop) == ("table", "border-spacing"):
+    if earlier is None and (tag, prop) == ("table", "border-spacing") or found == "drawn" and (
+            tag, _SIDE.sub("", prop)) == ("table", "padding"):
         return None
     hint = _GRAMMAR[_SIDE.sub("", prop)][1]
     if found == "ignored":
