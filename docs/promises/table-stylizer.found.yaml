@@ -442,6 +442,30 @@ found:
     found_by: the main session's test writers
     fixed_in: 56d9bc8 and 83c5f2c (their tests, failing before them, in 4b97c3b and 1c97a8d)
     guarded_by: tests/test_table_import_inherited.py::test_a_cells_padding_or_border_part_of_a_keyword_is_imported_as_a_browser_draws_it
+  - what: >-
+      An @layer a browser cannot read was read (TS-12): a layer named otherwise than words joined by dots (@layer .a,
+      @layer a b, @layer 1a, @layer.a…) or a block of an @layer naming two layers had its rules imported, and a
+      statement of such names named layers, where a browser drops it with its rules. A regression of 83c5f2c, which
+      began reading @layer, never released. Now it is dropped as a browser drops it and listed with how to name a layer
+      (tests/test_table_import_inherited.py::test_an_at_layer_statement_a_browser_cannot_read_names_no_layer and
+      tests/test_table_import_inherited.py::test_an_at_layer_a_browser_cannot_read_is_listed_with_how_to_name_a_layer
+      guard the statement and the line listing it).
+    found_by: the main session's test writers
+    fixed_in: 09ab941 (its tests, failing before it, in a9c1c3f)
+    guarded_by: tests/test_table_import_inherited.py::test_the_rules_of_an_at_layer_a_browser_cannot_read_are_not_taken
+  - what: >-
+      A cell's border width between whole pixels was imported rounded half up (TS-12): 1.5px was written 2 px and
+      8.5px listed as width 9, not a whole number from 0 to 8, where a browser draws the whole pixels with the fraction
+      dropped, 1 px and 8 px. Not a regression: so since the import was first written (017ac0a, released in v0.47.0).
+      Now it is imported as the whole pixels a browser draws, 1 px for a width above 0 and below 1 px, and a float's
+      error just below a whole pixel (0.29em of 100 px) as that pixel
+      (tests/test_table_import_rounding.py::test_each_sides_border_width_between_whole_pixels_is_imported_as_the_whole_pixels_a_browser_draws,
+      tests/test_table_import_rounding.py::test_a_cells_border_width_past_8_px_a_browser_draws_8_px_wide_is_imported_as_8_px
+      and tests/test_table_import_rounding.py::test_a_border_width_of_a_whole_pixel_worked_out_from_a_font_size_is_that_pixel
+      guard each side, past 8 px and the float).
+    found_by: the main session's test writers
+    fixed_in: f036739 (its tests, failing before it, in 7a2f2c7)
+    guarded_by: tests/test_table_import_rounding.py::test_a_cells_border_width_between_whole_pixels_is_imported_as_the_whole_pixels_a_browser_draws
 lighter:
   - "Nobody opens real Outlook before the release: what the email shows there rests on caniemail's published tables for classic Outlook and Outlook.com, and dashed, dotted and double borders have no entry there."
   - "The sample is read as pixels, offscreen, as Qt draws it on the test's system; what it cannot show (mso-line-height-rule, the tr, th and td tags, cellpadding) is checked in the HTML only."

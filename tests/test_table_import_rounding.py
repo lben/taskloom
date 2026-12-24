@@ -87,3 +87,24 @@ def test_a_cells_border_width_past_8_px_a_browser_draws_8_px_wide_is_imported_as
 
     assert widths(found) == {"header": [8] * 4, "body": [8] * 4}, (found.settings, found.not_taken)
     assert not [what for what in found.not_taken if what.startswith(("border ", "border-"))], found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("css, width, px", [
+    pytest.param("th, td {{ font-size: 100px; border: {} solid #000000 }}", "0.29em", 29, id="apart-0.29em"),
+    pytest.param("th, td {{ font-size: 100px; border: {} solid #000000 }}", "0.57em", 57, id="apart-0.57em"),
+    pytest.param("th, td {{ font-size: 100px; border: {} solid #000000 }}", "0.58em", 58, id="apart-0.58em"),
+    pytest.param("table {{ border-collapse: collapse }} th, td {{ font-size: 100px; border: {} solid #000000 }}",
+                 "0.29em", 29, id="collapsed-0.29em"),
+    pytest.param("html {{ font-size: 100px }} th, td {{ border: {} solid #000000 }}", "0.29rem", 29,
+                 id="apart-0.29rem"),
+])
+def test_a_border_width_of_a_whole_pixel_worked_out_from_a_font_size_is_that_pixel(tmp_path, css, width, px):
+    """The cells say font-size: 100px (or the html does) and border: 0.29em, 0.57em or 0.58em (or 0.29rem) solid
+    #000000, apart or collapsed: whole pixels a float works out a hair below (0.29 × 100 is 28.999…). Chromium draws
+    the lines 29, 57 and 58 px wide (computed). The border is listed as that width, wider than a border here can be,
+    not one pixel less."""
+    found = imported(tmp_path, page(css.format(width) + PADDED))
+
+    why = found.not_taken.get(f"border {width} solid #000000 on th, td", "")
+    assert why.startswith(f"width: {px} "), found.not_taken

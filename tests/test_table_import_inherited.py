@@ -694,13 +694,13 @@ def test_the_rules_of_layers_are_taken_in_the_order_a_browser_gives_the_layers(t
 # --- an @layer whose name a browser cannot read -----------------------------------------------------------------------
 # Chromium reads a layer's name as words joined by dots with nothing between them (a.b.c, -a, _a-b, initial, default);
 # an @layer of another name (.a, a b, a., a..b, a . b, ,a, a,, 1a, 'a', or one written right after @layer with no
-# space: @layer.a, @layer,a, @layer'a'), or a block of an @layer naming two layers (a, b), it cannot read: it drops the
-# block, so its rules draw nothing (the first th and the first td computed black, not the #ff0000 the block says), and
-# a statement naming such a layer names none (a layer b saying #0000ff, then a layer a saying #ff0000: #ff0000 drawn, a
-# coming after b).
+# space: @layer.a, @layer,a, @layer'a', @layer.), or a block of an @layer naming two layers (a, b), it cannot read: it
+# drops the block, so its rules draw nothing (the first th and the first td computed black, not the #ff0000 the block
+# says), and a statement naming such a layer names none (a layer b saying #0000ff, then a layer a saying #ff0000:
+# #ff0000 drawn, a coming after b).
 
 UNREAD_LAYERS = [f"@layer {name}" for name in (".a", "a b", "a.", "a..b", "a . b", ",a", "a,", "1a", "'a'")] + [
-    "@layer.a", "@layer,a", "@layer'a'"]
+    "@layer.a", "@layer,a", "@layer'a'", "@layer."]
 
 
 @pytest.mark.invariant("TS-12")
@@ -725,6 +725,37 @@ def test_an_at_layer_statement_a_browser_cannot_read_names_no_layer(tmp_path, at
     found = imported(tmp_path, page(css + PADDED))
 
     assert drawn(found, "color") == {"header": "#ff0000", "body": "#ff0000"}, (found.settings, found.not_taken)
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("css, listed", [
+    ("@layer .a { th, td { color: #ff0000 } }", "@layer .a"),
+    ("@layer a, b { th, td { color: #ff0000 } }", "@layer a, b"),
+    ("@layer.; @layer a { th, td { color: #ff0000 } }", "@layer."),
+    ("@layer a { @layer .b { th, td { color: #ff0000 } } }", "@layer .b"),
+    ("@layer x { @layer .b; } @layer a { th, td { color: #ff0000 } }", "@layer .b"),
+], ids=["block", "two-layers", "statement", "block-in-a-layer", "statement-in-a-layer"])
+def test_an_at_layer_a_browser_cannot_read_is_listed_with_how_to_name_a_layer(tmp_path, css, listed):
+    """An @layer Chromium cannot read, a block or a statement, alone or in the block of a layer it reads: Chromium
+    drops it (the text drawn as the page without it). A line of Not taken names it, says a browser ignores it, and
+    shows how to name a layer."""
+    found = imported(tmp_path, page(css + PADDED))
+
+    why = found.not_taken.get(listed, "")
+    assert why.startswith("a browser ignores it"), found.not_taken
+    assert why.endswith("as @layer base.cells { td { color: #1f4e79 } }"), found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+def test_an_at_media_in_the_block_of_a_layer_is_listed_as_one_outside_it(tmp_path):
+    """An @layer's block holds an @media print saying the header's and the body's colour #ff0000: Chromium draws the
+    text black on a screen (computed). The @media is listed as a look for some screens only, as one outside a layer is,
+    and no colour is taken from it."""
+    found = imported(tmp_path, page("@layer a { @media print { th, td { color: #ff0000 } } }" + PADDED))
+    plain = imported(tmp_path, page(PADDED), "plain.html")
+
+    assert found.not_taken.get("@media print") == "a look for some screens only is not taken", found.not_taken
+    assert drawn(found, "color") == drawn(plain, "color"), (found.settings, found.not_taken)
 
 
 # --- a table's border attribute of a number written otherwise ---------------------------------------------------------
