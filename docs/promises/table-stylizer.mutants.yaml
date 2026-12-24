@@ -256,7 +256,11 @@
 # 8c's first run (40 parts, about 370 mutants each) took 195 to over 330 minutes a part: four were stopped at the
 # limit with their mutants not judged. 60 parts: about 245 mutants each, so a part as slow as those stays well under
 # it; three waves of 20.
-parts: 60
+# Its run at f29e165 (60 parts, 255 mutants each, 15,333 run): with 8c's test lines the runs with no mutant took 50 (a
+# fast runner) to 85 minutes (a slow one), and the mutants 0.41 to 1.07 minutes each of a part's time; two slow parts
+# were stopped at the limit with about 30 mutants left (about 350 to 365 minutes needed). 80 parts: about 192 mutants
+# each, so a part as slow as the slowest takes about 295 minutes; four waves of 20.
+parts: 80
 scope:
   mutate:
     # Validate: each setting checked against its fixed list, each rule against its kind (TS-7, TS-9, TS-13, TS-14).
