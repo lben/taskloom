@@ -23,7 +23,7 @@ import re
 import time
 from collections import Counter
 from dataclasses import dataclass, field
-from itertools import chain
+from itertools import chain, count
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -610,26 +610,69 @@ _PIECE = re.compile(r"""(?:"[^"]*"|'[^']*'|\([^)]*\)|[^;])+""")
 
 def _sheet(css: str) -> list[tuple]:
     """A stylesheet's rules in order: (selector, [(property, value, !important)]) of each style rule, ("@", prelude)
-    of each at-rule (whose rules, as those of @media, are not used)."""
+    of each at-rule (whose rules, as those of @media, are not used), but @layer's (_layer)."""
     rules, head, body, depth = [], [], [], 0
     for token in (m.group() for m in _CSS_TOKEN.finditer(css)):
         if token.startswith("/*") or token in ("<!--", "-->"):
             continue
         if depth == 0 and token == ";":
             stated = " ".join("".join(head).split())
-            rules += [("@", stated)] if stated.startswith("@") else []
+            rules += _layer(stated) if _LAYER.match(stated) else [("@", stated)] if stated.startswith("@") else []
             head = []
         elif token in ("{", "}"):
             depth += 1 if token == "{" else -1 if depth else 0
             if depth == 0 and token == "}" and head:
                 prelude = " ".join("".join(head).split())
-                rules.append(("@", prelude) if prelude.startswith("@") else (prelude, _declarations("".join(body))))
+                rules += (_layer(prelude, "".join(body)) if _LAYER.match(prelude) else
+                          [("@", prelude) if prelude.startswith("@") else (prelude, _declarations("".join(body)))])
                 head, body = [], []
             elif depth > 1 or (depth == 1 and token == "}"):
                 body.append(token)
         else:
             (body if depth else head).append(token)
     return rules
+
+
+_LAYER = re.compile(r"@layer(?![\w-])", re.I)
+_ANONYMOUS = count()  # (a layer of no name: each one of its own)
+_UNLAYERED = (math.inf,)  # (the rank of a rule of no layer: after every layer's)
+
+
+class _Layered(tuple):
+    """A style rule of an @layer, (selector, declarations), or an @layer naming layers, ("@", "@layer"); `layers`:
+    the layers it is in or names, each (its name, the name of each inside it…); `rank`: where its layer comes in the
+    cascade (_ranked)."""
+
+    def __new__(cls, rule: tuple, layers: list):
+        made = super().__new__(cls, rule)
+        made.layers, made.rank = layers, _UNLAYERED
+        return made
+
+
+def _layer(prelude: str, block: str | None = None) -> list:
+    """An @layer as _Layered rules: a statement naming layers (`prelude`: "@layer" and their names, a.b for b inside
+    a), or the rules of a block (`block`) in the layer `prelude` names (or in one of its own), after one naming the
+    layer, so that it comes in its place in the cascade even with no rules."""
+    names = [name.strip() for name in prelude[6:].split(",")] if prelude[6:].strip() else [f" {next(_ANONYMOUS)}"]
+    paths = [tuple(name.split(".")) for name in names]
+    found = [_Layered(("@", "@layer"), paths)]
+    for rule in _sheet(block) if block is not None else []:
+        layered = isinstance(rule, _Layered) or rule[0] != "@"
+        found.append(_Layered(rule, [paths[0] + path for path in getattr(rule, "layers", [()])]) if layered else rule)
+    return found
+
+
+def _ranked(rules: list):
+    """Gives each _Layered rule its `rank`, as the cascade orders layers: in the order they are first named, each
+    layer's own rules after those of the layers inside it; a rule of no layer (_UNLAYERED) after all of them."""
+    rank, named = {}, Counter()
+    for path in (path for rule in rules for path in getattr(rule, "layers", ())):
+        for i in range(1, len(path) + 1):
+            if path[:i] not in rank:
+                named[path[:i - 1]] += 1
+                rank[path[:i]] = named[path[:i - 1]]
+    for rule in (rule for rule in rules if isinstance(rule, _Layered)):
+        rule.rank = (*(rank[rule.layers[0][:i]] for i in range(1, len(rule.layers[0]) + 1)), math.inf)
 
 
 def _declarations(text: str) -> list[tuple[str, str, bool]]:
@@ -646,7 +689,7 @@ def _declarations(text: str) -> list[tuple[str, str, bool]]:
 
 
 def _at_rule(prelude: str, not_taken: dict):
-    """An at-rule listed: an @import is never followed, the rules of @media and the like never used."""
+    """An at-rule listed: an @import is never followed, the rules of @media and the like never used (but @layer's)."""
     name = re.match(r"@([\w-]*)", prelude).group(1).lower()
     if name == "import":
         found = re.match(r"""@import\s*(?:url\(\s*)?["']?([^"')\s;]*)""", prelude, re.I)
@@ -657,7 +700,7 @@ def _at_rule(prelude: str, not_taken: dict):
         not_taken[prelude] = "a look for some screens only is not taken"
     elif name == "font-face":
         not_taken["@font-face"] = "a font's file is never fetched"
-    elif name not in ("charset", "namespace"):
+    elif name not in ("charset", "namespace", "layer"):  # (an @layer's rules are read: _layer)
         not_taken[f"@{name}"] = NOT_A_LOOK
 
 
@@ -781,28 +824,18 @@ _FIRST_VALUES = {"padding": "0", "border-width": "medium", "border-style": "none
 
 def _cascade(elements: list, rules: list, matched: dict, first: int, not_taken: dict) -> list[dict]:
     """Each element's declared look, {property: (value, source)}, each shorthand as its parts; source: (property,
-    value, where) as written. From the lowest: its attributes and tag, its rules in the cascade's order, its style
-    attribute, the rules' !important, its style's !important. A rule only a hover or a focus shows is listed; so is a
-    value a browser ignores (said alone too: no look of the element), and one it draws but Taskloom cannot read after
-    one it can, which is kept (_passed_over). An attribute or a tag is as browsers read it: no CSS value to check.
-    A padding or a border's width, style or colour of a keyword is as a browser draws it (_rolled_back)."""
+    value, where) as written. From the lowest: its attributes and tag, its rules in the cascade's order (_in_order),
+    its style attribute, the rules' !important, its style's !important. A rule only a hover or a focus shows is
+    listed; so is a value a browser ignores (said alone too: no look of the element), and one it draws but Taskloom
+    cannot read after one it can, which is kept (_passed_over). An attribute or a tag is as browsers read it: no CSS
+    value to check. A value of revert-layer, and a padding or a border's width, style or colour of a keyword, is as a
+    browser draws it (_rolled_back; `before`: the look below the layer saying it)."""
     declared = []
     for i, e in enumerate(elements):
-        label = e.tag + "".join(f".{c}" for c in e.attrs.get("class", "").split())
         hinted = {p: (v, source) for prop, value, source in _presentational(e) for p, v in _longhands(prop, value)}
-        normal, important = [], []
-        for kind, n, _ in matched.get(i, []):
-            selector, found = rules[n]
-            for prop, value, strong in found:
-                if kind == "hover" and i >= first:
-                    not_taken[_what((prop, value, selector))] = HOVER
-                elif kind != "hover":
-                    source = {"rule": tuple, "column": _ByColumn, "row": _ByRow}[kind]((prop, value, selector))
-                    (important if strong else normal).append((prop, value, source))
-        for prop, value, strong in _declarations(e.attrs.get("style", "")):
-            (important if strong else normal).append((prop, value, (prop, value, f"a {label}")))
-        look = dict(hinted)
-        for prop, value, source in normal + important:
+        look, before, layer = dict(hinted), hinted, None
+        for at, prop, value, source in _in_order(i, e, rules, matched, first, not_taken):
+            before, layer = (before, layer) if at == layer else (dict(look), at)
             parts = _longhands(prop, value)
             sets = _FONT_PARTS if prop == "font" else [p for p, _ in parts]  # (font 12px: no part read, all five set)
             earlier = next((look[p][1] for p in sets if p in look), None)
@@ -811,22 +844,45 @@ def _cascade(elements: list, rules: list, matched: dict, first: int, not_taken: 
                 not_taken[_what(source)] = why
             else:
                 look.update({p: (v, source) for p, v in parts})
-                for p in (p for p, _ in parts if p in _ROLLED_BACK):
-                    _rolled_back(look, p, value.strip().lower(), hinted)
+                for p, _ in parts:
+                    _rolled_back(look, p, value.strip().lower(), before)
         declared.append(look)
     return declared
 
 
-def _rolled_back(look: dict, prop: str, keyword: str, hinted: dict):
-    """A padding or a border's width, style or colour said with `keyword` in `look`, as a browser draws it: for
-    revert-layer, what the attributes say (`hinted`: a table's cellpadding), or as if not said (no @layer is read);
-    for initial, unset or revert, its first value (0, medium, none, currentcolor): none of them is inherited, and a
+def _in_order(i: int, e: Element, rules: list, matched: dict, first: int, not_taken: dict) -> list[tuple]:
+    """What reaches the element e (elements[i]: _cascade) from the lowest, (where, property, value, source) each:
+    `where` the layer's place in the cascade, rules of the same one in the cascade's order (by specificity, then as
+    written: _matched). Its rules (those of an earlier @layer lower, _ranked), its style attribute (with the rules of
+    no layer), then the !important ones: of the rules of no layer, of each layer from the last named, of its style
+    attribute. A rule only a hover or a focus shows on the table or in it is listed."""
+    found = []
+    for kind, n, _ in matched.get(i, []):
+        selector, said = rules[n]
+        rank = getattr(rules[n], "rank", _UNLAYERED)
+        for prop, value, strong in said:
+            if kind == "hover" and i >= first:
+                not_taken[_what((prop, value, selector))] = HOVER
+            elif kind != "hover":
+                source = {"rule": tuple, "column": _ByColumn, "row": _ByRow}[kind]((prop, value, selector))
+                found.append(((1, tuple(-r for r in rank)) if strong else (0, rank), prop, value, source))
+    label = e.tag + "".join(f".{c}" for c in e.attrs.get("class", "").split())
+    found += [((2,) if strong else (0, _UNLAYERED), prop, value, (prop, value, f"a {label}"))
+              for prop, value, strong in _declarations(e.attrs.get("style", ""))]
+    return sorted(found, key=lambda one: one[0])
+
+
+def _rolled_back(look: dict, prop: str, keyword: str, before: dict):
+    """A property said with `keyword` in `look`, as a browser draws it: for revert-layer, what the layers below say
+    (`before`: the look below the one saying it, at the lowest what the attributes say, as a table's cellpadding), or
+    else as revert (_longhands), but a padding or a border's width, style or colour, as if not said; for initial,
+    unset or revert of one of those, its first value (0, medium, none, currentcolor): none of them is inherited, and a
     browser's own look says none of them for a table or its cells (revert drops what the attributes say too)."""
-    if keyword == "revert-layer" and prop in hinted:
-        look[prop] = hinted[prop]
-    elif keyword == "revert-layer":
+    if keyword == "revert-layer" and prop in before:
+        look[prop] = before[prop]
+    elif keyword == "revert-layer" and prop in _ROLLED_BACK:
         del look[prop]
-    elif keyword in ("initial", "unset", "revert"):
+    elif keyword in ("initial", "unset", "revert") and prop in _ROLLED_BACK:
         look[prop] = (_FIRST_VALUES[_SIDE.sub("", prop)], look[prop][1])
 
 
@@ -1042,9 +1098,37 @@ _TEXT_KEYS = {"color": "color", "font-family": "font", "font-weight": "bold", "f
               "text-transform": "case", "letter-spacing": "letter_spacing", "line-height": "line_height",
               "text-align": "align", "text-decoration-line": "line", "vertical-align": "valign"}
 
-_INHERITED = ("inherit", "unset", "revert")  # (a colour so said is the one around it)
 _INHERITS = ("inherit", "unset")  # (a text look so said is the one around it, as a browser draws its text)
-_ABOVE = {"color": _INHERITED, "valign": ("inherit",)}  # (but vertical-align, which only inherit takes from the row)
+_FIRST_TEXT = {"font-weight": "normal", "font-style": "normal", "text-transform": "none", "letter-spacing": "normal",
+               "line-height": "normal", "text-align": "start", "color": "black", "vertical-align": "baseline"}
+_QUIRKS_TABLE = ("font-weight", "font-style", "line-height", "text-align")  # (a table's own, with no doctype)
+
+
+def _text_said(prop: str, said: tuple, resets: bool) -> tuple | None:
+    """What a text property said, (value, source), draws with: None where it is the one around it (inherit, unset but
+    for vertical-align, which is not inherited; revert, as a browser's own look of a cell or of what holds it says
+    none of them, but a th's bold and centring: _text_looks; a line under text said around, drawn whatever is said
+    here); its first value for initial, and unset of vertical-align (font-family's: not known, as if not set), where
+    it `resets` what is drawn (a value said around it, a th's own bold or centring, a cell's middle), else None: as
+    with nothing said, the first values a browser draws."""
+    v = said[0].strip().lower()
+    if prop == "text-decoration-line" and v in _GLOBAL or v in ("inherit", "revert") or (
+            v == "unset" and prop != "vertical-align"):
+        return None
+    if v in ("initial", "unset"):
+        return (_FIRST_TEXT.get(prop, said[0]), said[1]) if resets else None
+    return said
+
+
+def _quirks_reverted(declared: list, first: int, quirks: bool):
+    """In a page with no doctype (`quirks`), a table (declared[first]: its declared look) saying initial or revert
+    for font-weight, font-style, line-height or text-align that what holds it says (declared[:first]): its first
+    value, as a browser's own look of a table there says, written as it resets what is said around (_text_said; a
+    browser ignores what holds a table says of them there: _QUIRKS)."""
+    for prop in _QUIRKS_TABLE if quirks else ():
+        value, source = declared[first].get(prop, ("", None))
+        if value.strip().lower() in ("initial", "revert") and any(prop in look for look in declared[:first]):
+            declared[first][prop] = (_FIRST_TEXT[prop], source)
 
 
 def _setting(prop: str, value: str, size, root):
@@ -1231,7 +1315,9 @@ def look(reference: Reference, which: int = 0, scopes=SCOPES, no_columns: bool =
     """The look of the reference's table `which` as the settings of `scopes`, and everything not taken, with why.
     no_columns: what only some columns have is listed as for a page with no columns (the Table look's import)."""
     table, not_taken, rules = reference.elements[which], dict(reference.not_taken), []
-    for rule in (rule for css in reference.sheets for rule in _sheet(css)):
+    sheets = [rule for css in reference.sheets for rule in _sheet(css)]
+    _ranked(sheets)
+    for rule in sheets:
         if rule[0] == "@":
             _at_rule(rule[1], not_taken)
         elif not rule[0]:
@@ -1244,6 +1330,7 @@ def look(reference: Reference, which: int = 0, scopes=SCOPES, no_columns: bool =
     root = _root_size(elements[0], declared[0])
     why = NO_COLUMNS if no_columns else None
     _held_collapse(declared[first], list(zip(elements[:first], declared[:first])))
+    _quirks_reverted(declared, first, reference.quirks)
     collapsed = declared[first].get("border-collapse", ("",))[0].strip().lower() == "collapse"
     drawn = _looks_drawn(elements, declared, first, reference.quirks, collapsed, not_taken, why)
     _past(table, declared, not_taken)
@@ -1506,7 +1593,7 @@ def _cell_looks(table: Element, elements: list, declared: list, not_taken: dict,
         heads = [rows[0][1]]
     cells, count, normal, colours = {"header": [], "body": [], "footer": []}, Counter(), [], set()
     no_lines, columns, tops = _no_lines(table, declared[at[id(table)]]), _columns(table, at), _tops(table, declared, at)
-    placed, framed = _placed(_rows(table)), bool(re.match(r"\s*\d*[1-9]", table.attrs.get("border", "")))
+    placed, framed = _placed(_rows(table)), bool(_framed(table))
     for part, row in _rows(table):
         scope = ("footer" if part.tag == "tfoot" else
                  "header" if any(row is h for h in heads) else "body")
@@ -1613,12 +1700,21 @@ def _normal(source: tuple) -> bool:
     return said.strip().lower() == "normal"
 
 
+def _framed(table: Element) -> int | None:
+    """The px a table's border attribute draws around it, as a browser reads it: the whole number it starts with
+    (after spaces and a +; -0 too), else 1 (-1, abc, nothing); None where it has none."""
+    if "border" not in table.attrs:
+        return None
+    found = re.match(r"\s*\+?(-?)(\d+)", table.attrs["border"])
+    return 1 if found is None or found[1] and int(found[2]) else int(found[2])
+
+
 def _no_lines(table: Element, own: dict) -> dict:
     """The sides, {setting: ("none", where it is said)}, a cell that says nothing of its borders has none on as its
     table says it has none: with border="0", or in its CSS, `own` (not beside border="1", which draws the cells')."""
-    if "border" in table.attrs:
-        none = re.match(r"\s*0+(?!\d)", table.attrs["border"])
-        return {f"border_{side}": ("none", ("border", table.attrs["border"], "table")) for side in SIDES if none}
+    width = _framed(table)
+    if width is not None:
+        return {f"border_{side}": ("none", ("border", table.attrs["border"], "table")) for side in SIDES if not width}
     found = {f"border_{side}": _border(own, side, None, 16.0) for side in SIDES
              if {f"border-{side}-style", f"border-{side}-width"} & set(own)}
     return {side: border for side, border in found.items() if border[0] == "none"}
@@ -1643,27 +1739,15 @@ def _line(cell: Element, at: dict) -> list[int]:
 
 def _cell_look(line: list[int], table: int, cell: int, declared: list, columns: tuple, top: dict, root,
                framed: bool = False, th: bool = False) -> dict:
-    """A cell's look as settings, {setting: (value, source)}: its text's (the deepest element of the line saying
-    it, but inherit or unset, which say the one above (_ABOVE); its vertical alignment, below the table: a browser
-    ignores the table's; a th's bold: _th_bold), its fill (the deepest of what holds the table, the table, its
-    `columns` (colgroup, col), then down to the cell; "none" when all that say one say none), its padding and borders
-    (the cell's own; its top border over `top`, its header's; `framed`: its table's border attribute draws its lines,
-    _border); a value a table here cannot have as a _No, why; a value as if not set as None. root: the page's font
-    size (_root_size)."""
+    """A cell's look as settings, {setting: (value, source)}: its text's (_text_looks), its fill (the deepest of what
+    holds the table, the table, its `columns` (colgroup, col), then down to the cell; "none" when all that say one
+    say none), its padding and borders (the cell's own; its top border over `top`, its header's; `framed`: its
+    table's border attribute draws its lines, _border); a value a table here cannot have as a _No, why; a value as if
+    not set as None. `th`: the cell is a th. root: the page's font size (_root_size)."""
     t, k = line.index(table), line.index(cell)
-    found = {}
     sizes, said = _font_sizes(line, declared, root)
-    if said:
-        found["size"] = said
-    for prop, key in _TEXT_KEYS.items():
-        saying = [j for j in (range(t + 1, k + 1) if key == "valign" else range(len(line))) if prop in declared[line[j]]
-                  and declared[line[j]][prop][0].strip().lower() not in _ABOVE.get(key, _INHERITS)]
-        if th and key == "bold":
-            found.update(_th_bold(declared[line[k]].get(prop), [declared[line[j]][prop] for j in saying if j < k],
-                                  [declared[line[j]][prop] for j in saying if j >= k]))
-        elif saying:
-            value, source = declared[line[saying[-1]]][prop]
-            found[key] = (_setting(prop, value, sizes[saying[-1]], root), source)
+    found = {"size": said} if said else {}
+    found.update(_text_looks(line, t, k, declared, sizes, root, th))
     for i in reversed(line[:t + 1] + list(columns) + line[t + 1:k + 1]):
         value, source = declared[i].get("background-color", ("transparent", None))
         fill = _colour(value)
@@ -1680,6 +1764,29 @@ def _cell_look(line: list[int], table: int, cell: int, declared: list, columns: 
         if any(f"border-{side}-{p}" in own for p in ("style", "width", "color")):
             found[f"border_{side}"] = _border(own, side, found.get("color", (None,))[0], sizes[k], root, framed)
     return {key: (_checked(key, value, source), source) for key, (value, source) in found.items()}
+
+
+def _text_looks(line: list[int], t: int, k: int, declared: list, sizes: list, root, th: bool) -> dict:
+    """A cell's text looks, {setting: (value, source)}: each as the deepest element of its `line` saying it draws it
+    (line[t]: the table, line[k]: the cell; _text_said: inherit and the like say the one above); its vertical
+    alignment, below the table: a browser ignores the table's. A th (`th`) is bold as _th_bold says, and centred
+    where what holds it says start (a browser's own look of a th). `sizes`: the font size of each (_font_sizes)."""
+    found = {}
+    for prop, key in _TEXT_KEYS.items():
+        saying = []
+        along = range(t + 1, k + 1) if key == "valign" else range(len(line))
+        for j in (j for j in along if prop in declared[line[j]]):
+            resets = bool(saying) or key == "valign" or th and j == k and key in ("bold", "align")
+            said = _text_said(prop, declared[line[j]][prop], resets)
+            saying += [(j, said)] if said else []
+        if th and key == "bold":
+            found.update(_th_bold(declared[line[k]].get(prop), [s for j, s in saying if j < k],
+                                  [s for j, s in saying if j >= k]))
+        elif saying:
+            j, (value, source) = saying[-1]
+            centred = th and key == "align" and j < k and value.strip().lower() == "start"
+            found[key] = (_setting(prop, "center" if centred else value, sizes[j], root), source)
+    return found
 
 
 _TH_BOLD = ("font-weight", "bold", "th")  # (a browser's own look of a th)
@@ -1848,7 +1955,7 @@ def _table_settings(table: Element, own: dict, not_taken: dict) -> dict:
             PLACED if align in ("center", "right") else ALIGN)
     for side in SIDES:
         _around(own, side, centred and side in ("left", "right"), not_taken)
-    if table.attrs.get("border", "0").strip() not in ("", "0"):
+    if _framed(table):
         not_taken[f"border={table.attrs['border']} on table"] = NOT_A_LOOK
     return found
 
