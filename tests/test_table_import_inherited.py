@@ -79,6 +79,29 @@ def test_a_divs_collapse_alone_leaves_the_cells_2_px_apart(tmp_path):
     assert why.startswith("a browser ignores it around a table"), found.not_taken
 
 
+IN_A_LAYOUT = ("<div><table><tr><td>", "</td></tr></table></div>")  # (a layout table, in a div)
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("doctype", [True, False], ids=["doctype", "no-doctype"])
+@pytest.mark.parametrize("keyword", ["inherit", "unset"])
+@pytest.mark.parametrize("css, attrs, around", [
+    ("table {{ border-collapse: {k} }}", "", NOWHERE),
+    ("div {{ border-collapse: collapse }} .data {{ border-collapse: {k} }}", ' class="data"', IN_A_LAYOUT),
+], ids=["nothing-around", "in-a-layout-table"])
+def test_a_table_saying_inherit_or_unset_for_its_collapse_with_none_held_keeps_its_cells_2_px_apart(
+        tmp_path, css, attrs, around, keyword, doctype):
+    """A table says border-collapse: inherit or unset and nothing around it says collapse, or it stands in a layout
+    table inside a div that says collapse, with a doctype or with none: Chromium draws its borders apart (computed
+    separate: the layout table's own look sets it), the cells 2 px apart across. The import takes the 2 px; no line of
+    Not taken names the table's border-collapse, and the div's collapse is listed as ignored around a table."""
+    found = imported(tmp_path, page(css.format(k=keyword) + GRID, attrs=attrs, around=around, doctype=doctype))
+
+    assert found.settings["table"].get("cell_space") == 2, (found.settings, found.not_taken)
+    listed = [what for what in found.not_taken if what.startswith("border-collapse")]
+    assert listed == (["border-collapse collapse on div"] if around == IN_A_LAYOUT else []), found.not_taken
+
+
 @pytest.mark.invariant("TS-12")
 def test_a_rows_line_under_borders_collapsed_by_inherit_is_listed_as_drawn(tmp_path):
     """A div says border-collapse: collapse, its table inherit, and its rows border-bottom: 6px solid #ff0000: Chromium
@@ -155,6 +178,18 @@ def test_a_vertical_alignment_the_cells_inherit_from_their_rows_is_taken(tmp_pat
 
     assert drawn(found, "valign") == {"header": "top", "body": "top"}, (found.settings, found.not_taken)
     assert not [what for what in found.not_taken if what.startswith("vertical-align")], found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("doctype", [True, False], ids=["doctype", "no-doctype"])
+def test_a_vertical_alignment_the_header_or_the_body_says_reaches_its_cells(tmp_path, doctype):
+    """The thead says vertical-align: bottom and the tbody top, its rows and cells nothing of it, with a doctype or
+    with none: Chromium draws the header's text at the bottom and the body's at the top (computed; a browser's own look
+    of a row and a cell says inherit). The header is written with bottom and the body with top."""
+    found = imported(tmp_path, page("thead { vertical-align: bottom } tbody { vertical-align: top }" + PADDED,
+                                    doctype=doctype))
+
+    assert drawn(found, "valign") == {"header": "bottom", "body": "top"}, (found.settings, found.not_taken)
 
 
 # --- the header's bold --------------------------------------------------------------------------------------------
@@ -282,6 +317,48 @@ def test_a_tables_own_padding_or_border_style_of_a_keyword_draws_nothing_around_
     assert said == plain
 
 
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("doctype", [True, False], ids=["doctype", "no-doctype"])
+def test_a_tables_border_width_with_no_style_gives_its_cells_no_lines(tmp_path, doctype):
+    """A table says border-width: 2px and no border-style, its cells nothing of their lines, with a doctype or with
+    none: Chromium draws no line around the table or on its cells (computed 0 px, none). The table is written with
+    no lines, not with Taskloom's own."""
+    found = imported(tmp_path, page("table { border-width: 2px }" + PADDED, doctype=doctype))
+
+    assert found.settings["table"].get("borders") == "none", (found.settings, found.not_taken)
+
+
+@pytest.mark.invariant("TS-12")
+def test_cells_saying_only_their_lines_style_beside_border_1_are_written_with_1_px_lines(tmp_path):
+    """A table says border="1" and its cells border-style: dashed: Chromium draws each cell's lines 1 px dashed, in
+    the text's colour (computed). The cells are written with 1 px dashed #000000 lines."""
+    found = imported(tmp_path, page("th, td { border-style: dashed }" + PADDED, attrs=' border="1"'))
+
+    line = {"width": 1, "style": "dashed", "color": "#000000"}
+    assert drawn(found, "border") == {"header": line, "body": line}, (found.settings, found.not_taken)
+
+
+@pytest.mark.invariant("TS-12")
+def test_cells_lines_a_border_attribute_draws_inset_say_how_to_write_their_style(tmp_path):
+    """A table says border="1" and its cells border-width: 2px: Chromium draws each cell's lines 2 px inset (computed).
+    The width is listed as a line the border attribute draws inset, with how to write its style instead."""
+    found = imported(tmp_path, page("th, td { border-width: 2px }" + PADDED, attrs=' border="1"'))
+
+    why = found.not_taken.get("border-width 2px on th, td", "")
+    assert why.startswith("the table's border attribute draws this line inset"), found.not_taken
+    assert why.endswith("write its style, as td { border-style: solid }"), found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+def test_a_cells_border_in_rem_is_of_the_pages_font_size(tmp_path):
+    """The html says font-size: 20px and the cells border: 0.1rem solid #000000: Chromium draws each cell's lines
+    2 px solid (computed). The cells are written with 2 px lines."""
+    found = imported(tmp_path, page("html { font-size: 20px } th, td { border: 0.1rem solid #000000 }" + PADDED))
+
+    line = {"width": 2, "style": "solid", "color": "#000000"}
+    assert drawn(found, "border") == {"header": line, "body": line}, (found.settings, found.not_taken)
+
+
 # --- text looks the table or its cells say initial or revert for ------------------------------------------------------
 # Chromium: initial gives a text look its first value (font-weight 400, font-style normal, text-transform none,
 # letter-spacing normal, text-align start, color black, vertical-align baseline), and revert a browser's own look,
@@ -374,6 +451,61 @@ def test_cells_saying_vertical_align_initial_are_listed_as_drawn_at_the_baseline
     whys = [why for what, why in found.not_taken.items() if what.startswith("vertical-align")]
     assert whys == ["not one of the looks a table here can have"], found.not_taken
     assert "top" not in drawn(found, "valign").values(), found.settings
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("doctype", [True, False], ids=["doctype", "no-doctype"])
+def test_cells_saying_vertical_align_unset_are_listed_as_drawn_at_the_baseline(tmp_path, doctype):
+    """The rows say vertical-align: top and their cells unset, with a doctype or with none: vertical-align is not
+    inherited, so Chromium draws the header's and the body's text at the baseline (computed baseline), as for
+    initial, which no setting here is. A line of Not taken names the cells' vertical-align as not one of the looks a
+    table here can have, and neither the header nor the body is written with top."""
+    found = imported(tmp_path, page("tr { vertical-align: top } th, td { vertical-align: unset }" + PADDED,
+                                    doctype=doctype))
+
+    whys = [why for what, why in found.not_taken.items() if what.startswith("vertical-align")]
+    assert whys == ["not one of the looks a table here can have"], found.not_taken
+    assert "top" not in drawn(found, "valign").values(), found.settings
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("doctype", [True, False], ids=["doctype", "no-doctype"])
+@pytest.mark.parametrize("css, key, header, listed", [
+    ("th { font-weight: initial }", "bold", False, None),
+    ("th { text-align: initial }", "align", "left", None),
+    ("th, td { vertical-align: initial }", "valign", None, "vertical-align initial on th, td"),
+    ("th, td { vertical-align: unset }", "valign", None, "vertical-align unset on th, td"),
+], ids=["header-weight", "header-align", "vertical-align-initial", "vertical-align-unset"])
+def test_a_cells_own_look_reset_by_initial_with_nothing_said_around_is_as_a_browser_draws_it(tmp_path, css, key, header,
+                                                                                           listed, doctype):
+    """The header's cells say font-weight or text-align: initial, or all cells vertical-align: initial or unset, and
+    nothing around them says it, with a doctype or with none: Chromium draws the header 400 (not its own bold) or at
+    the start (not its own centre), or the cells' text at the baseline (not their own middle; computed). The header is
+    written not bold or on the left, and the body as the page says nothing; for vertical-align a line of Not taken
+    names it as not one of the looks a table here can have, and nothing is written."""
+    found = imported(tmp_path, page(css + PADDED, doctype=doctype))
+
+    assert drawn(found, key) == {"header": header, "body": None}, (found.settings, found.not_taken)
+    whys = {what: why for what, why in found.not_taken.items() if what.startswith(("font-weight", "text-align",
+                                                                                     "vertical-align"))}
+    assert whys == ({listed: "not one of the looks a table here can have"} if listed else {}), found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("doctype", [True, False], ids=["doctype", "no-doctype"])
+@pytest.mark.parametrize("where", ["td", "table"])
+@pytest.mark.parametrize("prop", ["font-family", "font-weight", "font-style", "text-transform", "letter-spacing",
+                                  "line-height", "text-align", "color"])
+def test_a_text_look_of_initial_with_nothing_said_around_it_is_imported_as_not_said(tmp_path, prop, where, doctype):
+    """The body's cells or the table say font-family, font-weight, font-style, text-transform, letter-spacing,
+    line-height, text-align or color: initial, and nothing around them says it, with a doctype or with none: its
+    first value is what a browser draws there anyway, so Chromium draws the header and the body as on the page that
+    says none (computed alike: the header bold and centred, the body 400 at start, both in Times and black). The
+    import takes the same settings and the same Not taken as from that page."""
+    said = imported(tmp_path, page(f"{where} {{ {prop}: initial }}" + PADDED, doctype=doctype))
+    plain = imported(tmp_path, page(PADDED, doctype=doctype), name="plain.html")
+
+    assert (said.settings, said.not_taken) == (plain.settings, plain.not_taken)
 
 
 @pytest.mark.invariant("TS-12")
@@ -512,6 +644,87 @@ def test_cells_saying_revert_layer_over_their_align_or_valign_attribute_keep_wha
 
     assert drawn(found, key) == {"header": setting, "body": setting}, (found.settings, found.not_taken)
     assert not [what for what in found.not_taken if what.startswith(f"{prop} revert-layer")], found.not_taken
+
+
+# --- the order of the layers a style sheet names ----------------------------------------------------------------------
+# Chromium orders layers as they are first named (by an @layer naming them, as @layer top, base;, or by their block),
+# a layer named inside another (in its block, or as outer.inner) before that layer's own rules, each @layer of no name
+# a layer of its own, and the !important rules the other way round (an earlier layer's over a later one's, over those
+# of no layer). Each page says the header's and the body's colour in several layers; the colour each one draws is the
+# computed colour of the first th and the first td (alike on each page).
+
+LAYER_ORDERS = {  # {id: (the style sheet, the colour Chromium draws)}
+    "named-first-by-a-statement": ("@layer top, base; @layer base { th, td { color: #800000 } } "
+                                   "@layer top { th, td { color: #008000 } }", "#800000"),
+    "a-statement-after-the-blocks": ("@layer base { th, td { color: #800000 } } "
+                                     "@layer top { th, td { color: #008000 } } @layer top, base;", "#008000"),
+    "named-inside-a-layer-by-a-statement": ("@layer outer.a, outer.b; @layer outer { @layer b { th, td { color: "
+                                            "#800000 } } @layer a { th, td { color: #008000 } } }", "#800000"),
+    "a-dotted-name-inside-its-layer": ("@layer outer { th, td { color: #008000 } } "
+                                       "@layer outer.inner { th, td { color: #800000 } }", "#008000"),
+    "inside-a-layer-under-its-own-rules": ("@layer outer { @layer a { th, td { color: #000080 } } @layer b { th, td { "
+                                           "color: #800000 } } th, td { color: #008000 } }", "#008000"),
+    "layers-of-no-name": ("@layer { th, td { color: #800000 } } @layer mid { th, td { color: #008000 } } "
+                          "@layer { th, td { color: #000080 } }", "#000080"),
+    "a-layer-named-again": ("@layer a { th, td { color: #800000 } } @layer b { th, td { color: #008000 } } "
+                            "@layer a { th, td { color: #000080 } }", "#008000"),
+    "important": ("@layer base { th, td { color: #800000 !important } } @layer top { th, td { color: #008000 "
+                  "!important } } th, td { color: #000080 !important }", "#800000"),
+    "revert-layer-after-a-rule-of-its-layer": ("@layer base { th, td { color: #800000 } } @layer top { th, td { color: "
+                                               "#008000 } th, td { color: revert-layer } }", "#800000"),
+}
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("shape", LAYER_ORDERS)
+def test_the_rules_of_layers_are_taken_in_the_order_a_browser_gives_the_layers(tmp_path, shape):
+    """A style sheet says the header's and the body's colour in several layers: named first by an @layer naming them
+    (top, base), or by a later one; named inside a layer, by a statement or by a dotted name; inside a layer that says
+    the colour too; in layers of no name; in a layer named again after another; with !important; or with a
+    revert-layer after a rule of its own layer. Chromium draws both in the colour of the rule its order of layers puts
+    last (computed). The header and the body are written with that colour, and no line of Not taken names an @layer
+    or the colour."""
+    css, colour = LAYER_ORDERS[shape]
+    found = imported(tmp_path, page(css + PADDED))
+
+    assert drawn(found, "color") == {"header": colour, "body": colour}, (found.settings, found.not_taken)
+    assert not [what for what in found.not_taken if what.startswith(("@layer", "color"))], found.not_taken
+
+
+# --- an @layer whose name a browser cannot read -----------------------------------------------------------------------
+# Chromium reads a layer's name as words joined by dots with nothing between them (a.b.c, -a, _a-b, initial, default);
+# an @layer of another name (.a, a b, a., a..b, a . b, ,a, a,, 1a, 'a', or one written right after @layer with no
+# space: @layer.a, @layer,a, @layer'a'), or a block of an @layer naming two layers (a, b), it cannot read: it drops the
+# block, so its rules draw nothing (the first th and the first td computed black, not the #ff0000 the block says), and
+# a statement naming such a layer names none (a layer b saying #0000ff, then a layer a saying #ff0000: #ff0000 drawn, a
+# coming after b).
+
+UNREAD_LAYERS = [f"@layer {name}" for name in (".a", "a b", "a.", "a..b", "a . b", ",a", "a,", "1a", "'a'")] + [
+    "@layer.a", "@layer,a", "@layer'a'"]
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("at_layer", UNREAD_LAYERS + ["@layer a, b"])
+def test_the_rules_of_an_at_layer_a_browser_cannot_read_are_not_taken(tmp_path, at_layer):
+    """A style sheet says the header's and the body's colour #ff0000 in the block of an @layer whose name Chromium
+    cannot read, or which names two layers: Chromium drops the block and draws the text black (computed). The import
+    takes no colour from it: the header and the body are written with the colour of the page with no such block."""
+    found = imported(tmp_path, page(f"{at_layer} {{ th, td {{ color: #ff0000 }} }}" + PADDED))
+    plain = imported(tmp_path, page(PADDED), "plain.html")
+
+    assert drawn(found, "color") == drawn(plain, "color"), (found.settings, found.not_taken)
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("at_layer", UNREAD_LAYERS)
+def test_an_at_layer_statement_a_browser_cannot_read_names_no_layer(tmp_path, at_layer):
+    """A style sheet says an @layer statement naming a layer Chromium cannot read, then the header's and the body's
+    colour #0000ff in a layer b and #ff0000 in a layer a: Chromium drops the statement, so a comes after b, and draws
+    the text #ff0000 (computed). The header and the body are written with #ff0000."""
+    css = f"{at_layer}; @layer b {{ th, td {{ color: #0000ff }} }} @layer a {{ th, td {{ color: #ff0000 }} }}"
+    found = imported(tmp_path, page(css + PADDED))
+
+    assert drawn(found, "color") == {"header": "#ff0000", "body": "#ff0000"}, (found.settings, found.not_taken)
 
 
 # --- a table's border attribute of a number written otherwise ---------------------------------------------------------
