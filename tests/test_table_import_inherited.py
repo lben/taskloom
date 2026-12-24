@@ -605,6 +605,29 @@ def test_a_font_face_naming_a_keyword_every_property_takes_is_ignored_as_a_brows
     assert found.not_taken.get(f"face {face} on font", "").startswith("a browser ignores it"), found.not_taken
 
 
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("css, face, name", [
+    ("th, td { font-family: 'inherit', Arial }", None, "inherit"),
+    ('th, td { font-family: "initial", Arial }', None, "initial"),
+    ("th, td { font-family: 'UNSET', Arial }", None, "UNSET"),
+    ("th, td { font: 12px 'inherit', Arial }", None, "inherit"),
+    ("", "'unset', Arial", "unset"),
+])
+def test_a_quoted_font_name_spelt_as_a_keyword_is_listed_as_any_font_not_on_every_pc(tmp_path, css, face, name):
+    """A table says font-family: Courier New and its cells name a font in quotes spelt as a keyword, then Arial: in a
+    font-family ('inherit', Arial; "initial", Arial; 'UNSET', Arial), in a font shorthand, or in <font face="'unset',
+    Arial">. A name in quotes is a font's name, never a keyword: Chromium computes font-family "inherit", Arial and
+    draws the text in Arial (as wide as in Arial, narrower than in Courier New), as it does for 'Foo', Arial. So the
+    header and the body are written with Arial, and a line of Not taken names the quoted font as not on every PC,
+    as it names Foo."""
+    cells = ('<tr><th><font face="{0}">Name</font></th></tr><tr><td><font face="{0}">1</font></td></tr>'.format(face)
+             if face else "<tr><th>Name</th></tr><tr><td>1</td></tr>")
+    found = imported(tmp_path, page(f"table {{ font-family: Courier New }} {css}", inner=cells))
+
+    assert drawn(found, "font") == {"header": "Arial", "body": "Arial"}, (found.settings, found.not_taken)
+    assert found.not_taken.get(f"font-family {name}") == "not on every PC; Arial taken", found.not_taken
+
+
 # --- text looks the table or its cells say revert-layer for -----------------------------------------------------------
 # Chromium: revert-layer takes a property back to what an earlier @layer says of it (a style sheet's rules outside any
 # @layer come after all of them), else to what the element's attributes say (align, valign), else as revert does: with
