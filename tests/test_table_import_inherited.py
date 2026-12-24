@@ -6,8 +6,9 @@ own bold for a header cell is over; a padding or a border's width, style or colo
 with initial, unset or revert, with and without the table's cellpadding and border attributes; text looks the table or
 its cells say initial or revert for; a table's border attribute of a number written otherwise (00, -0, -1, abc); a
 font name in quotes spelt as a generic one ('serif'), or empty; a font shorthand a browser ignores with a size
-Taskloom cannot read (font: 1vw inherit, Arial); and a border width a browser ignores with lengths Taskloom cannot
-read (border-width: 1vw auto), on the cells or the table.
+Taskloom cannot read (font: 1vw inherit, Arial); a border width a browser ignores with lengths Taskloom cannot read
+(border-width: 1vw auto), on the cells or the table; and a table's padding Taskloom cannot read after an earlier one
+(padding: 4px; padding: 1vw).
 
 Each page was drawn in Chromium 159 (headless Chrome, 800 x 400 px), each value read from the computed style of the
 first header cell and the first body cell, the space between cells from where they stand, a row's line from a
@@ -775,6 +776,34 @@ def test_a_tables_border_a_browser_ignores_is_listed_as_ignored(tmp_path, prop, 
     said, plain = as_ignored(tmp_path, f"table {{ {prop}: @V }}", value)
 
     assert said == plain
+
+
+# --- a table's padding Taskloom cannot read, after an earlier one -----------------------------------------------------
+# Chromium 159 draws a table's later padding around it, over the one before, as for any length: 1vw is 8 px (800 x
+# 400 px), 1vh and 1vmin 4 px, calc(2px + 3px) 5 px, 10% 78.4 px (of the page's width), 1vw 2px 8 px above and below
+# and 2 px beside; padding-left on the left side alone; the cells' 4 px unchanged (computed). A table here has no
+# padding of its own, whatever the reference says: padding: 4px; padding: 5px is listed as padding around the table
+# alone.
+
+AROUND_PADDING = "padding around the table alone is not taken: write it on the cells, as td { padding: 4px }"
+DRAWN_AROUND = ["1vw", "1vh", "1vmin", "calc(2px + 3px)", "10%"]
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("before, prop, value", [
+    *((before, "padding", value) for before in ("padding: 4px", "padding: 0", "padding-left: 4px")
+      for value in (*DRAWN_AROUND, "1vw 2px")),
+    *(("padding: 4px", "padding-left", value) for value in DRAWN_AROUND)])
+def test_a_tables_padding_a_browser_draws_after_an_earlier_one_is_listed_as_around_the_table(tmp_path, before, prop,
+                                                                                               value):
+    """The table says a padding (4px, 0, or padding-left: 4px), then a padding or padding-left a browser draws but
+    Taskloom cannot read (1vw, 1vh, 1vmin, calc(2px + 3px), 10%, 1vw 2px), its cells padding: 4px: Chromium draws the
+    later one around the table, the cells' padding unchanged (computed). Not taken lists it as padding around the
+    table alone, with how to write it on the cells, as for 5px there; not as one Taskloom cannot read, so the one
+    before it is kept, with lengths to write: nothing of the table's padding is kept."""
+    found = imported(tmp_path, page(f"table {{ {before}; {prop}: {value} }}" + PADDED))
+
+    assert found.not_taken.get(f"{prop} {value} on table") == AROUND_PADDING, found.not_taken
 
 
 # --- text looks the table or its cells say revert-layer for -----------------------------------------------------------
