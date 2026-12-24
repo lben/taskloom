@@ -1099,11 +1099,11 @@ BROWSER_FONT = (f"a browser's own font, not the same on every PC: name one, as f
 
 def _family(value: str) -> tuple[str | None, dict]:
     """The font a font-family list gives: the first of Taskloom's fonts (that come with Windows and Mac) in it; and
-    the names before it, listed with why. A name in quotes spelt as a keyword ('inherit') is a font's name; a list
-    naming a keyword unquoted a browser ignores (_FAMILIES), so it is not read here."""
-    names = [n.strip().strip("'\"").strip() for n in value.split(",")]
-    names = [n for n in names if n and n.lower() not in ("serif", "sans-serif", "monospace", "cursive", "fantasy",
-                                                           "system-ui")]
+    the names before it, listed with why. A name in quotes is a font's name, even spelt as a keyword ('inherit') or
+    a generic font ('serif'), or empty (''); a list naming a keyword unquoted a browser ignores (_FAMILIES), so it is
+    not read here."""
+    names = [n.strip("'\"").strip() or n for n in (n.strip() for n in value.split(",")) if n[:1] in ("'", '"') or n
+             and n.lower() not in ("serif", "sans-serif", "monospace", "cursive", "fantasy", "system-ui")]
     fonts = {f.lower(): f for f in FONTS}
     at = next((i for i, n in enumerate(names) if n.lower() in fonts), len(names))
     font = fonts[names[at].lower()] if at < len(names) else None
@@ -1267,16 +1267,35 @@ def _unread(prop: str, value: str) -> str | None:
     """How a browser and Taskloom take a value of a property _GRAMMAR knows: "ignored", a browser passes over it;
     "drawn", a browser draws it but Taskloom cannot read it (calc(), var(), color-mix(), 1vw, a system colour, a
     cell's padding in %…), of a property Taskloom reads; None: both read it, or it is a keyword every property takes,
-    or the property is one _GRAMMAR does not know (or Taskloom does not read, but for a value a browser ignores)."""
+    or the property is one _GRAMMAR does not know (or Taskloom does not read, but for a value a browser ignores). One
+    with a part Taskloom cannot read a browser ignores as it would with that part read (_stood_in: font: 1vw inherit
+    as font: 1px inherit)."""
     base, v = _SIDE.sub("", prop), value.strip().lower()
     if base not in _GRAMMAR or v in _GLOBAL:
         return None
-    if _DRAWN_UNIT.search(v) or set(_FUNCTION.findall(v)) - _READ_FUNCTIONS or base == "font" and v in _SYSTEM_FONTS:
-        return "drawn" if _GRAMMAR[base][1] else None
-    if not _fits(base, v, base != prop):
+    read = None if base == "font" and v in _SYSTEM_FONTS else _stood_in(v)
+    if read is not None and not _fits(base, read, base != prop):
         return "ignored"
+    if read != v:
+        return "drawn" if _GRAMMAR[base][1] else None
     drawn = base == "padding" and "%" in v or base in _COLOURED and _SYSTEM_COLOURS & set(_TOKENS.findall(v))
     return "drawn" if drawn else None
+
+
+_MATH = re.compile(r"(?<![\w-])(?:calc|min|max|clamp)\(([^()]*)\)")
+_MATH_KINDS = (("px", r"[\d.](?:px|pt|pc|in|cm|mm|q|r?em)\b"), ("%", "%"), ("deg", r"[\d.](?:deg|grad|rad|turn)\b"),
+               ("", ""))  # (what calc() and the like stand for: a length, a %, an angle, else a number)
+
+
+def _stood_in(v: str) -> str | None:
+    """A value (in lower case) with each part Taskloom cannot read as one of the same kind it reads: a length such as
+    1vw as 1px (-1px below 0), calc(), min(), max() and clamp() as 1px, 1%, 1deg or 1 by the units in them; None where
+    a part may be anything, or Taskloom does not know what (var(), env(), color-mix()…)."""
+    v = _DRAWN_UNIT.sub(lambda found: "-1px" if found.group().startswith("-") else "1px", v)
+    while _MATH.search(v):
+        v = _MATH.sub(lambda found: next(f"1{unit}" for unit, units in _MATH_KINDS if re.search(units, found.group(1))),
+                      v)
+    return None if set(_FUNCTION.findall(v)) - _READ_FUNCTIONS else v
 
 
 def _fits(prop: str, value: str, side: bool = False) -> bool:

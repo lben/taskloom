@@ -4,7 +4,9 @@ font-style, text-transform, letter-spacing, line-height, text-align; vertical-al
 row when they say so), with a doctype and with none; a font-weight of normal around the header, which a browser's
 own bold for a header cell is over; a padding or a border's width, style or colour of the table or its cells said
 with initial, unset or revert, with and without the table's cellpadding and border attributes; text looks the table or
-its cells say initial or revert for; and a table's border attribute of a number written otherwise (00, -0, -1, abc).
+its cells say initial or revert for; a table's border attribute of a number written otherwise (00, -0, -1, abc); a
+font name in quotes spelt as a generic one ('serif'), or empty; and a font shorthand a browser ignores with a size
+Taskloom cannot read (font: 1vw inherit, Arial).
 
 Each page was drawn in Chromium 159 (headless Chrome, 800 x 400 px), each value read from the computed style of the
 first header cell and the first body cell, the space between cells from where they stand, a row's line from a
@@ -626,6 +628,91 @@ def test_a_quoted_font_name_spelt_as_a_keyword_is_listed_as_any_font_not_on_ever
 
     assert drawn(found, "font") == {"header": "Arial", "body": "Arial"}, (found.settings, found.not_taken)
     assert found.not_taken.get(f"font-family {name}") == "not on every PC; Arial taken", found.not_taken
+
+
+TAKEN, KEPT = "not on every PC; Arial taken", "not on every PC; Arial kept"
+FACES = '<tr><th><font face="{0}">Name</font></th></tr><tr><td><font face="{0}">1</font></td></tr>'
+ONE_EACH = "<tr><th>Name</th></tr><tr><td>1</td></tr>"
+COURIER = "table { font-family: Courier New } "
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("css, face, font, listed", [
+    pytest.param(COURIER + "th, td { font-family: 'serif', Arial }", None, "Arial", {"serif": TAKEN},
+                 id="cells-serif-then-arial"),
+    pytest.param(COURIER + "th, td { font-family: 'monospace', Arial }", None, "Arial", {"monospace": TAKEN},
+                 id="cells-monospace-then-arial"),
+    pytest.param(COURIER + "th, td { font: 12px 'serif', Arial }", None, "Arial", {"serif": TAKEN},
+                 id="cells-font-shorthand"),
+    pytest.param("table { font-family: 'serif', Arial }", None, "Arial", {"serif": TAKEN}, id="table-serif-then-arial"),
+    pytest.param(COURIER, "'serif', Arial", "Arial", {"serif": TAKEN}, id="face-serif-then-arial"),
+    pytest.param(COURIER + "th, td { font-family: 'sans-serif' }", None, None, {"sans-serif": KEPT},
+                 id="cells-sans-serif"),
+    pytest.param(COURIER + 'th, td { font-family: "sans-serif", x }', None, None, {"sans-serif": KEPT, "x": KEPT},
+                 id="cells-sans-serif-then-x"),
+    pytest.param("table { font-family: 'sans-serif' }", None, None, {"sans-serif": KEPT}, id="table-sans-serif"),
+    pytest.param(COURIER, "'sans-serif'", None, {"sans-serif": KEPT}, id="face-sans-serif"),
+    pytest.param(COURIER, "&quot;sans-serif&quot;, x", None, {"sans-serif": KEPT, "x": KEPT},
+                 id="face-sans-serif-then-x"),
+])
+def test_a_quoted_font_name_spelt_as_a_generic_one_is_listed_as_any_font_not_on_every_pc(tmp_path, css, face, font,
+                                                                                          listed):
+    """The cells or the table name a font in quotes spelt as a generic one (serif, sans-serif, monospace): in a
+    font-family, in a font shorthand, or in a <font face> around each cell's text; then Arial, x, or nothing. A name
+    in quotes is a font's name, never the generic: Chromium computes font-family "serif", Arial and draws the text
+    in Arial (the same screenshot as the page saying Arial there, 12 px Arial for font: 12px); for 'sans-serif' alone
+    or "sans-serif", x it draws its own font (computed "sans-serif"; the same screenshot as the page saying 'Foo' or
+    Times there, not the one of sans-serif unquoted, which draws Helvetica). So Arial is taken where it follows, and
+    kept where nothing follows, as for 'Foo'; and a line of Not taken names each quoted font as not on every PC, as it
+    names Foo and x."""
+    found = imported(tmp_path, page(css + PADDED, inner=FACES.format(face) if face else ONE_EACH))
+
+    assert drawn(found, "font") == {"header": font, "body": font}, (found.settings, found.not_taken)
+    named = {what.removeprefix("font-family "): why for what, why in found.not_taken.items()
+             if what.startswith("font-family ")}
+    assert named == listed, found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+def test_a_font_family_of_an_empty_name_in_quotes_is_listed_as_a_font_not_taken(tmp_path):
+    """A table says font-family: Courier New and its cells font-family: '' (a font's name, empty). Chromium takes it
+    (computed "") and draws the text in its own font (the same screenshot as the page saying 'Foo' there), not in
+    Courier New. As for 'Foo', the header and the body are not written with Courier New, and a line of Not taken names
+    the cells' font-family and says Arial is kept."""
+    found = imported(tmp_path, page(COURIER + "th, td { font-family: '' }" + PADDED, inner=ONE_EACH))
+
+    assert drawn(found, "font") == {"header": None, "body": None}, (found.settings, found.not_taken)
+    whys = [why for what, why in found.not_taken.items() if what.startswith("font-family")]
+    assert len(whys) == 1 and whys[0].endswith("Arial kept"), found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("css, font, what", [
+    pytest.param(COURIER + "th, td { font: 1vw inherit, Arial }" + PADDED, "Courier New",
+                 "font 1vw inherit, Arial on th, td", id="cells-keyword-in-the-list"),
+    pytest.param(COURIER + "th, td { font: 1vw Arial, inherit }" + PADDED, "Courier New",
+                 "font 1vw Arial, inherit on th, td", id="cells-keyword-last"),
+    pytest.param(COURIER + "th, td { font: calc(12px) inherit }" + PADDED, "Courier New",
+                 "font calc(12px) inherit on th, td", id="cells-calc-and-a-keyword"),
+    pytest.param(COURIER + "th, td { font: 1vw inherit, Arial }", "Courier New", "font 1vw inherit, Arial on th, td",
+                 id="cells-nothing-else-said"),
+    pytest.param("table { font: 1vw inherit, Arial }" + PADDED, None, "font 1vw inherit, Arial on table",
+                 id="table"),
+])
+def test_a_font_shorthand_a_browser_ignores_with_a_size_taskloom_cannot_read_is_listed_as_ignored(tmp_path, css,
+                                                                                                  font, what):
+    """The cells (under a table of font-family: Courier New) or the table say a font shorthand with a size Taskloom
+    cannot read (1vw, calc(12px)) and a font list no font can be: a keyword every property takes in it (1vw inherit,
+    Arial; 1vw Arial, inherit; calc(12px) inherit). Chromium ignores the declaration: the cells' text is drawn in 16 px
+    Courier New (computed; the same screenshot as the page saying font: 12px inherit, Arial, which the import lists as
+    ignored and takes Courier New for), the table's in its own font, as if no font were said. Only that declaration
+    is dropped: the import does not refuse the page, even with nothing else said in it; the header and the body are
+    written with Courier New where Chromium draws it; and the line of Not taken says a browser ignores it, not that
+    Taskloom cannot read it."""
+    found = imported(tmp_path, page(css, inner=ONE_EACH))
+
+    assert drawn(found, "font") == {"header": font, "body": font}, (found.settings, found.not_taken)
+    assert found.not_taken.get(what, "").startswith("a browser ignores it"), found.not_taken
 
 
 # --- text looks the table or its cells say revert-layer for -----------------------------------------------------------
