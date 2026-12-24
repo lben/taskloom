@@ -5,8 +5,9 @@ row when they say so), with a doctype and with none; a font-weight of normal aro
 own bold for a header cell is over; a padding or a border's width, style or colour of the table or its cells said
 with initial, unset or revert, with and without the table's cellpadding and border attributes; text looks the table or
 its cells say initial or revert for; a table's border attribute of a number written otherwise (00, -0, -1, abc); a
-font name in quotes spelt as a generic one ('serif'), or empty; and a font shorthand a browser ignores with a size
-Taskloom cannot read (font: 1vw inherit, Arial).
+font name in quotes spelt as a generic one ('serif'), or empty; a font shorthand a browser ignores with a size
+Taskloom cannot read (font: 1vw inherit, Arial); and a border width a browser ignores with lengths Taskloom cannot
+read (border-width: 1vw auto), on the cells or the table.
 
 Each page was drawn in Chromium 159 (headless Chrome, 800 x 400 px), each value read from the computed style of the
 first header cell and the first body cell, the space between cells from where they stand, a row's line from a
@@ -713,6 +714,67 @@ def test_a_font_shorthand_a_browser_ignores_with_a_size_taskloom_cannot_read_is_
 
     assert drawn(found, "font") == {"header": font, "body": font}, (found.settings, found.not_taken)
     assert found.not_taken.get(what, "").startswith("a browser ignores it"), found.not_taken
+
+
+# --- a border width a browser ignores, written with lengths Taskloom cannot read --------------------------------------
+# Chromium 159 ignores a border width no browser can take, whatever its lengths: with a keyword in it (1vw auto, 1vh
+# inherit, 1vmin solid, calc(2px) none), below 0 (-1vw) or of five lengths (1vw 1vw 1vw 1vw 1vw); and a border or
+# border-left with a word that is no style or colour (1vw auto, 1vh inherit, calc(2px) auto), two widths (1vmin 2px),
+# two colours (1vw red blue) or a width below 0 (-1vw). Each page below is drawn as the page that says 2px auto there,
+# which the import lists as ignored by a browser: the computed width and style of every side of the table, the first
+# th and the first td alike, and the same screenshot (800 x 400 px: 1vw is 8 px, 1vh and 1vmin 4 px).
+
+WIDTHS_IGNORED = ["1vw auto", "1vh inherit", "1vmin solid", "calc(2px) none", "-1vw", "1vw 1vw 1vw 1vw 1vw"]
+BORDERS_IGNORED = ["1vw auto", "1vh inherit", "1vmin 2px", "calc(2px) auto", "-1vw", "1vw red blue"]
+READ_IGNORED = "2px auto"
+
+
+def as_ignored(tmp_path, css: str, value: str, extra: str = COLOURED) -> tuple:
+    """The settings and Not taken of "Import look from file…" of a page under `css` with `value` for its @V, then of
+    one with 2px auto there, each with `extra` after it and its value written … in Not taken."""
+    found = [(imported(tmp_path, page(css.replace("@V", said) + extra), name), said)
+             for said, name in ((value, "said.html"), (READ_IGNORED, "plain.html"))]
+    return tuple((one.settings, {what.replace(said, "…"): why for what, why in one.not_taken.items()})
+                 for one, said in found)
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("value", WIDTHS_IGNORED)
+@pytest.mark.parametrize("css, extra", [
+    pytest.param("th, td { border-style: solid; border-width: @V }", COLOURED, id="width"),
+    pytest.param("th, td { border-style: solid; border-width: @V }", "", id="width-nothing-else-said"),
+    pytest.param("th, td { border-style: solid; border-top-width: @V }", COLOURED, id="top-width"),
+    pytest.param("th, td { border-style: solid; border-color: #ff0000; border-left-width: @V }", "", id="left-width"),
+    pytest.param("th, td { border-style: solid; border-width: @V; border-top-width: 2px }", "", id="then-top-width"),
+])
+def test_a_cells_border_width_a_browser_ignores_leaves_their_lines_3_px_wide(tmp_path, css, extra, value):
+    """Cells say border-style: solid (with border-color: #ff0000, or border-top-width: 2px after), and a border-width,
+    border-top-width or border-left-width a browser ignores, with lengths Taskloom cannot read (1vw auto, 1vh inherit,
+    1vmin solid, calc(2px) none, -1vw, 1vw 1vw 1vw 1vw 1vw): Chromium draws every side of every cell solid, of a
+    border's own medium width, 3 px (2 px on top after border-top-width: 2px), as for 2px auto there (computed; the
+    same screenshots). The import gives that page's settings and Not taken: the cells' 3 px lines are written, none of
+    their sides dropped; a page saying nothing else is not refused; and the width is listed as ignored by a browser,
+    not as one Taskloom cannot read."""
+    said, plain = as_ignored(tmp_path, css, value, extra)
+
+    assert said == plain
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("prop, value", [
+    *((prop, value) for prop in ("border-width", "border-top-width") for value in WIDTHS_IGNORED),
+    *((prop, value) for prop in ("border", "border-left") for value in BORDERS_IGNORED)])
+def test_a_tables_border_a_browser_ignores_is_listed_as_ignored(tmp_path, prop, value):
+    """The table says a border-width or border-top-width (1vw auto, 1vh inherit, 1vmin solid, calc(2px) none, -1vw,
+    1vw 1vw 1vw 1vw 1vw), or a border or border-left (1vw auto, 1vh inherit, 1vmin 2px, calc(2px) auto, -1vw, 1vw red
+    blue), a browser ignores, with lengths Taskloom cannot read: Chromium draws no line around the table or on its
+    cells (computed 0 px none on every side of the table, the first th and the first td), as for 2px auto there (the
+    same screenshots). The import gives that page's settings and Not taken: the declaration is listed as ignored by a
+    browser, not dropped with no line in Not taken, and the table is not written with no lines (or no line on one side)
+    as for a table whose border says a width and no style, but with Taskloom's own where the reference has none."""
+    said, plain = as_ignored(tmp_path, f"table {{ {prop}: @V }}", value)
+
+    assert said == plain
 
 
 # --- text looks the table or its cells say revert-layer for -----------------------------------------------------------
