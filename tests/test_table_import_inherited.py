@@ -7,8 +7,10 @@ with initial, unset or revert, with and without the table's cellpadding and bord
 its cells say initial or revert for; a table's border attribute of a number written otherwise (00, -0, -1, abc); a
 font name in quotes spelt as a generic one ('serif'), or empty; a font shorthand a browser ignores with a size
 Taskloom cannot read (font: 1vw inherit, Arial); a border width a browser ignores with lengths Taskloom cannot read
-(border-width: 1vw auto), on the cells or the table; and a table's padding Taskloom cannot read after an earlier one
-(padding: 4px; padding: 1vw).
+(border-width: 1vw auto), on the cells or the table; a table's padding Taskloom cannot read after an earlier one
+(padding: 4px; padding: 1vw); and a value Taskloom cannot read after one it can, where nothing of that one is kept
+(a table's border, margin or width, a cell's margin or width), drawn (a border with no style after one with a line; a
+table's colour its cells say otherwise) or left (a third value after them).
 
 Each page was drawn in Chromium 159 (headless Chrome, 800 x 400 px), each value read from the computed style of the
 first header cell and the first body cell, the space between cells from where they stand, a row's line from a
@@ -733,8 +735,14 @@ READ_IGNORED = "2px auto"
 def as_ignored(tmp_path, css: str, value: str, extra: str = COLOURED) -> tuple:
     """The settings and Not taken of "Import look from file…" of a page under `css` with `value` for its @V, then of
     one with 2px auto there, each with `extra` after it and its value written … in Not taken."""
+    return as_read(tmp_path, css, value, READ_IGNORED, extra)
+
+
+def as_read(tmp_path, css: str, value: str, read: str, extra: str = COLOURED) -> tuple:
+    """The settings and Not taken of "Import look from file…" of a page under `css` with `value` for its @V, then of
+    one with `read` there, each with `extra` after it and its value written … in Not taken."""
     found = [(imported(tmp_path, page(css.replace("@V", said) + extra), name), said)
-             for said, name in ((value, "said.html"), (READ_IGNORED, "plain.html"))]
+             for said, name in ((value, "said.html"), (read, "plain.html"))]
     return tuple((one.settings, {what.replace(said, "…"): why for what, why in one.not_taken.items()})
                  for one, said in found)
 
@@ -804,6 +812,142 @@ def test_a_tables_padding_a_browser_draws_after_an_earlier_one_is_listed_as_arou
     found = imported(tmp_path, page(f"table {{ {before}; {prop}: {value} }}" + PADDED))
 
     assert found.not_taken.get(f"{prop} {value} on table") == AROUND_PADDING, found.not_taken
+
+
+# --- a value Taskloom cannot read after one it can, where nothing of that one is kept ---------------------------------
+# Chromium 159 draws the later value, as for one Taskloom reads (800 x 400 px, :root saying --w: 5px and --c: #00ff00:
+# 1vw is 8 px, 1vmin 4 px, calc(2px + 3px), var(--w) and env(x, 5px) 5 px; var(--c), env(x, #00ff00) and
+# color-mix(in srgb, #00ff00, #00ff00) green, Canvas white; computed, and where the table and its cells stand). A table
+# here has no border around it, no margin and no width in px or % of its own, and its cells no margin (a browser
+# ignores it) and no width (a column's is not guessed): Not taken says of the later value what it says of it alone. A
+# later border with no style draws no line on its sides, whatever its width; a table's colour, fill or font size its
+# cells say otherwise is drawn in none of them, a border-spacing of collapsed borders nowhere, and a value a later one
+# replaces nowhere: the import is then as for a value Taskloom reads there.
+
+VARS = ":root { --w: 5px; --c: #00ff00 } "
+LATER_LENGTHS = ["1vw", "1vmin", "calc(2px + 3px)", "var(--w)", "env(x, 5px)"]
+LATER_COLOURS = ["var(--c)", "env(x, #00ff00)", "Canvas", "color-mix(in srgb, #00ff00, #00ff00)"]
+READ_LENGTH, READ_COLOUR = "7px", "#008000"
+AROUND_BORDER = "a border around the table alone is not taken: its cells' borders are"
+UNREAD_MARGIN = "Taskloom cannot read it: write lengths or auto, as margin: 0 auto"
+UNREAD_WIDTH = "Taskloom cannot read it: write a length of 0 or more, as width: 100%"
+CELL_MARGIN = "a browser ignores it on a cell: the space between cells is the table's, as table { border-spacing: 4px }"
+COLUMN_WIDTH = "a column's width is not guessed: set it on the column"
+LINE_UNDONE = ["@E { border: 2px solid #ff0000; border: @V }", "@E { border: 2px solid #ff0000; border-top: @V }",
+               "@E { border-style: solid; border-top: @V }", "@E { border-width: 2px; border-width: @V }",
+               "@E { border-top-width: 2px; border-top-width: @V }"]
+UNSEEN = {  # {id: (the style sheet, its later values, one Taskloom reads there, what else it says)}
+    "table-colour": ("table { color: #ff0000; color: @V } th, td { color: #1f4e79 }", LATER_COLOURS, READ_COLOUR, ""),
+    "table-fill": ("table { background-color: #ff0000; background-color: @V } th, td { background-color: #eeeeee }",
+                   LATER_COLOURS, READ_COLOUR, ""),
+    "table-size": ("table { font-size: 12px; font-size: @V } th, td { font-size: 13px }", LATER_LENGTHS, READ_LENGTH,
+                   ""),
+    "collapsed-spacing": ("table { border-collapse: collapse; border-spacing: 4px; border-spacing: @V }",
+                          LATER_LENGTHS, READ_LENGTH, COLOURED)}
+REPLACED = {  # (as UNSEEN)
+    "padding": ("th, td { padding: 4px; padding: @V; padding: 6px }", LATER_LENGTHS, READ_LENGTH, ""),
+    "border-width": ("th, td { border: 2px solid #ff0000; border-width: @V; border-width: 3px }", LATER_LENGTHS,
+                     READ_LENGTH, ""),
+    "font-size": ("th, td { font-size: 12px; font-size: @V; font-size: 14px }", LATER_LENGTHS, READ_LENGTH, ""),
+    "colour": ("th, td { color: #ff0000; color: @V; color: #1f4e79 }", LATER_COLOURS, READ_COLOUR, ""),
+    "fill": ("th, td { background-color: #ff0000; background-color: @V; background-color: #eeeeee }", LATER_COLOURS,
+             READ_COLOUR, ""),
+    "border-spacing": ("table { border-spacing: 4px; border-spacing: @V; border-spacing: 6px }", LATER_LENGTHS,
+                       READ_LENGTH, COLOURED)}
+
+
+def each_value(shapes: dict) -> list:
+    """(the style sheet, a later value, one Taskloom reads there, what else it says) of each shape and value."""
+    return [pytest.param(VARS + css, value, read, extra, id=f"{name}-{value}")
+            for name, (css, values, read, extra) in shapes.items() for value in values]
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("prop, value", [
+    *((prop, f"{value} solid #ff0000") for prop in ("border", "border-left") for value in LATER_LENGTHS),
+    *((prop, value) for prop in ("border-width", "border-top-width") for value in LATER_LENGTHS),
+    *((prop, value) for prop in ("border-color", "border-left-color") for value in LATER_COLOURS)])
+def test_a_tables_border_a_browser_draws_after_an_earlier_one_is_listed_as_around_the_table(tmp_path, prop, value):
+    """The table says border: 2px solid #ff0000, then a border, border-left, border-width or border-top-width with a
+    width a browser draws but Taskloom cannot read (1vw, 1vmin, calc(2px + 3px), var(--w), env(x, 5px)), or a
+    border-color or border-left-color of a colour it cannot read (var(--c), env(x, #00ff00), Canvas, color-mix()):
+    Chromium draws the later one around the table, solid (computed: 8, 4 or 5 px; green or white). Not taken lists it
+    as a border around the table alone, as for 7px or #008000 there; not as one Taskloom cannot read, so the border
+    before it is kept: nothing of a border around the table is kept."""
+    found = imported(tmp_path, page(f"{VARS}table {{ border: 2px solid #ff0000; {prop}: {value} }}" + COLOURED))
+
+    assert found.not_taken.get(f"{prop} {value} on table") == AROUND_BORDER, found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("value", LATER_LENGTHS)
+@pytest.mark.parametrize("where, before, prop, why", [
+    pytest.param("table", "margin: 4px", "margin", UNREAD_MARGIN, id="table-margin"),
+    pytest.param("table", "margin: 4px", "margin-left", UNREAD_MARGIN, id="table-margin-left"),
+    pytest.param("table", "margin-left: 4px", "margin", UNREAD_MARGIN, id="table-margin-after-left"),
+    pytest.param("table", "width: 300px", "width", UNREAD_WIDTH, id="table-width-px"),
+    pytest.param("table", "width: 50%", "width", UNREAD_WIDTH, id="table-width-percent"),
+    pytest.param("th, td", "margin: 4px", "margin", CELL_MARGIN, id="cells-margin"),
+    pytest.param("th, td", "margin: 4px", "margin-left", CELL_MARGIN, id="cells-margin-left"),
+    pytest.param("th, td", "width: 100px", "width", COLUMN_WIDTH, id="cells-width")])
+def test_a_margin_or_width_taskloom_cannot_read_after_one_none_of_is_kept_is_listed_as_alone(tmp_path, where, before,
+                                                                                             prop, why, value):
+    """The table says margin: 4px, margin-left: 4px, width: 300px or width: 50%, or its cells margin: 4px or width:
+    100px, then a margin, margin-left or width a browser draws but Taskloom cannot read (1vw, 1vmin, calc(2px + 3px),
+    var(--w), env(x, 5px)): Chromium draws the table's later margin (computed 8, 4 or 5 px, the table that much in), the
+    table and its cells as wide as their text (not 300 px, half the page or 100 px), and the cells where they stand
+    with no margin. Nothing of the one before is kept: Not taken says of the later one what it says of it alone, that
+    Taskloom cannot read the table's margin or width, that a browser ignores a cell's margin, that a column's width is
+    not guessed; not that the one before it is kept."""
+    found = imported(tmp_path, page(f"{VARS}{where} {{ {before}; {prop}: {value} }}" + COLOURED))
+
+    assert found.not_taken.get(f"{prop} {value} on {where}") == why, found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("value", LATER_LENGTHS)
+@pytest.mark.parametrize("where", ["table", "th, td"])
+@pytest.mark.parametrize("css", LINE_UNDONE)
+def test_a_later_border_with_no_style_and_a_width_taskloom_cannot_read_draws_no_line(tmp_path, css, where, value):
+    """The table or its cells say border: 2px solid #ff0000, border-style: solid, border-width: 2px or
+    border-top-width: 2px, then a border, border-top, border-width or border-top-width with no style and a width a
+    browser draws but Taskloom cannot read (1vw, 1vmin, calc(2px + 3px), var(--w), env(x, 5px)): Chromium draws no
+    line on the sides it says (computed 0 px none), the others as before, as for 7px there. The import gives that
+    page's settings and Not taken: no line there, not the one before, nor Taskloom's own; nothing says the one before
+    is kept."""
+    said, plain = as_read(tmp_path, VARS + css.replace("@E", where), value, READ_LENGTH)
+
+    assert said == plain
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("css, value, read, extra", each_value(UNSEEN))
+def test_a_tables_value_taskloom_cannot_read_that_its_cells_do_not_draw_lists_nothing_kept(tmp_path, css, value, read,
+                                                                                           extra):
+    """The table says color: #ff0000, background-color: #ff0000 or font-size: 12px, its cells their own (color:
+    #1f4e79, background-color: #eeeeee, font-size: 13px), or the table border-collapse: collapse and border-spacing:
+    4px; then the table says a colour, fill, size or border-spacing a browser draws but Taskloom cannot read (var(--c),
+    env(x, #00ff00), Canvas, color-mix(); 1vw, 1vmin, calc(2px + 3px), var(--w), env(x, 5px)): Chromium draws the cells
+    in their own colour, fill and size, and the collapsed ones touching (computed; 0 px between them), as for #008000
+    or 7px there. The import gives that page's settings and Not taken: nothing says the one before is kept, as nothing
+    of it is drawn or written."""
+    said, plain = as_read(tmp_path, css, value, read, extra)
+
+    assert said == plain
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("css, value, read, extra", each_value(REPLACED))
+def test_a_value_taskloom_cannot_read_that_a_later_one_replaces_lists_nothing_kept(tmp_path, css, value, read, extra):
+    """The cells say padding: 4px, border: 2px solid #ff0000, font-size: 12px, color: #ff0000 or background-color:
+    #ff0000, or the table border-spacing: 4px; then a padding, border-width, font-size, colour, fill or border-spacing
+    a browser draws but Taskloom cannot read (1vw, 1vmin, calc(2px + 3px), var(--w), env(x, 5px); var(--c), env(x,
+    #00ff00), Canvas, color-mix()), then one it reads (6px, 3px, 14px, #1f4e79, #eeeeee, 6px): Chromium draws the last
+    (computed; 6 px between cells), as for 7px or #008000 in the middle. The import gives that page's settings and Not
+    taken: the last is written, and nothing says the first is kept."""
+    said, plain = as_read(tmp_path, css, value, read, extra)
+
+    assert said == plain
 
 
 # --- text looks the table or its cells say revert-layer for -----------------------------------------------------------
