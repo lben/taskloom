@@ -1099,10 +1099,11 @@ BROWSER_FONT = (f"a browser's own font, not the same on every PC: name one, as f
 
 def _family(value: str) -> tuple[str | None, dict]:
     """The font a font-family list gives: the first of Taskloom's fonts (that come with Windows and Mac) in it; and
-    the names before it, listed with why."""
+    the names before it, listed with why. A name in quotes spelt as a keyword ('inherit') is a font's name; a list
+    naming a keyword unquoted a browser ignores (_FAMILIES), so it is not read here."""
     names = [n.strip().strip("'\"").strip() for n in value.split(",")]
     names = [n for n in names if n and n.lower() not in ("serif", "sans-serif", "monospace", "cursive", "fantasy",
-                                                           "system-ui", "inherit", "initial", "unset")]
+                                                           "system-ui")]
     fonts = {f.lower(): f for f in FONTS}
     at = next((i for i, n in enumerate(names) if n.lower() in fonts), len(names))
     font = fonts[names[at].lower()] if at < len(names) else None
