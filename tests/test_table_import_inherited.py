@@ -8,9 +8,10 @@ its cells say initial or revert for; a table's border attribute of a number writ
 font name in quotes spelt as a generic one ('serif'), or empty; a font shorthand a browser ignores with a size
 Taskloom cannot read (font: 1vw inherit, Arial); a border width a browser ignores with lengths Taskloom cannot read
 (border-width: 1vw auto), on the cells or the table; a table's padding Taskloom cannot read after an earlier one
-(padding: 4px; padding: 1vw); and a value Taskloom cannot read after one it can, where nothing of that one is kept
+(padding: 4px; padding: 1vw); a value Taskloom cannot read after one it can, where nothing of that one is kept
 (a table's border, margin or width, a cell's margin or width), drawn (a border with no style after one with a line; a
-table's colour its cells say otherwise) or left (a third value after them).
+table's colour its cells say otherwise) or left (a third value after them); and a cell's border width Taskloom cannot
+read on a side with no style (th, td { border: 1vw }), which draws no line.
 
 Each page was drawn in Chromium 159 (headless Chrome, 800 x 400 px), each value read from the computed style of the
 first header cell and the first body cell, the space between cells from where they stand, a row's line from a
@@ -948,6 +949,71 @@ def test_a_value_taskloom_cannot_read_that_a_later_one_replaces_lists_nothing_ke
     said, plain = as_read(tmp_path, css, value, read, extra)
 
     assert said == plain
+
+
+# --- a cell's border width Taskloom cannot read on a side with no style -----------------------------------------------
+# Chromium 159 draws no line on a side whose style is none, whatever its width says (computed 0px none on each side
+# of the table and its cells), as for 7px there: a border, a side's border, border-width or a side's width of 1vw,
+# 1vmin, calc(2px + 3px), var(--w) or env(x, 5px), with no style said anywhere, or none or hidden, or a style said
+# only for another side, for the table or for other cells. The import is then as for 7px there: no line on that
+# side, never Taskloom's own, the page never refused for it. Where the cells' other side, or other cells, draw that
+# width (a style said for them), Taskloom cannot read it there alone. The table's own such border is as for 7px
+# already, so no test is added for it.
+
+UNREAD_BORDER_WIDTH = "Taskloom cannot read it: write lengths of 0 or more, as border-width: 1px"
+NO_STYLE = ["border: @V", "border: @V #ff0000", "border-top: @V", "border-right: @V #ff0000", "border-bottom: @V",
+            "border-left: @V #ff0000", "border-width: @V", "border-width: 2px @V", "border-top-width: @V",
+            "border-right-width: @V", "border-bottom-width: @V", "border-left-width: @V", "border: @V none",
+            "border: @V hidden #ff0000"]
+STYLE_ELSEWHERE = ["th, td { border-top-style: solid; border-bottom-width: @V }",
+                   "th, td { border-top: solid; border-bottom: @V #ff0000 }",
+                   "table { border-style: solid } th, td { border-width: @V }",
+                   "table { border: 2px solid #ff0000 } th, td { border: @V }"]
+ALONE_OR_NOT = [pytest.param(COLOURED, id="with-a-colour"), pytest.param("", id="alone")]
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("extra", ALONE_OR_NOT)
+@pytest.mark.parametrize("value", LATER_LENGTHS)
+@pytest.mark.parametrize("css", [*(f"th, td {{ {said} }}" for said in NO_STYLE), *STYLE_ELSEWHERE])
+def test_a_cells_border_width_taskloom_cannot_read_on_a_side_with_no_style_draws_no_line(tmp_path, css, value, extra):
+    """The cells say a border, border-top, -right, -bottom or -left, border-width or a side's border width of 1vw,
+    1vmin, calc(2px + 3px), var(--w) or env(x, 5px), with no style (or none, or hidden), or with a style said only for
+    their other side or for the table; alone, or with a text colour: Chromium draws no line on that side of the cells
+    (computed 0px none), as for 7px there. The import gives that page's settings and Not taken: no line there; not
+    Taskloom's own lines with the width listed as one it cannot read, nor the page refused as having no look."""
+    said, plain = as_read(tmp_path, VARS + css, value, READ_LENGTH, extra)
+
+    assert said == plain
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("value", LATER_LENGTHS)
+def test_a_cells_border_width_taskloom_cannot_read_drawn_on_one_side_alone_leaves_the_others_none(tmp_path, value):
+    """The cells say border-top-style: solid, then border-width of 1vw, 1vmin, calc(2px + 3px), var(--w) or env(x,
+    5px): Chromium draws that width on the cells' top (8, 4 or 5 px solid) and no line on their other sides (0px none).
+    Not taken says Taskloom cannot read it, as on the top alone; the cells' right, bottom and left have no line, as
+    for 7px there."""
+    found = imported(tmp_path, page(f"{VARS}th, td {{ border-top-style: solid; border-width: {value} }}" + COLOURED))
+
+    sides = ("border_right", "border_bottom", "border_left")
+    assert found.not_taken.get(f"border-width {value} on th, td") == UNREAD_BORDER_WIDTH, found.not_taken
+    assert {side: found.settings.get("table", {}).get(side) for side in sides} == dict.fromkeys(sides, "none")
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("value", LATER_LENGTHS)
+def test_a_cells_border_width_taskloom_cannot_read_drawn_in_the_body_alone_leaves_the_header_none(tmp_path, value):
+    """The body cells say border-style: solid, and all the cells border-width of 1vw, 1vmin, calc(2px + 3px),
+    var(--w) or env(x, 5px): Chromium draws that width around the body cells (8, 4 or 5 px solid) and no line around
+    the header cells (0px none). Not taken says Taskloom cannot read it, as in the body alone; the header has no line
+    on any side, as for 7px there."""
+    css = f"{VARS}td {{ border-style: solid }} th, td {{ border-width: {value} }}"
+    found = imported(tmp_path, page(css + COLOURED))
+
+    header = {key: v for key, v in found.settings.get("header", {}).items() if key.startswith("border")}
+    assert found.not_taken.get(f"border-width {value} on th, td") == UNREAD_BORDER_WIDTH, found.not_taken
+    assert header == {f"border_{side}": "none" for side in ("top", "right", "bottom", "left")}
 
 
 # --- text looks the table or its cells say revert-layer for -----------------------------------------------------------
