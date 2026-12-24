@@ -634,6 +634,9 @@ def _sheet(css: str) -> list[tuple]:
 
 
 _LAYER = re.compile(r"@layer(?![\w-])", re.I)
+_LAYER_NAME = re.compile(r"(?:--|-?[^\W\d])[\w-]*(?:\.(?:--|-?[^\W\d])[\w-]*)*")  # (words joined by dots)
+UNREAD_LAYER = ("a browser ignores it and its rules: name a layer in words joined by dots, one to a block, as "
+                "@layer base.cells { td { color: #1f4e79 } }")
 _ANONYMOUS = count()  # (a layer of no name: each one of its own)
 _UNLAYERED = (math.inf,)  # (the rank of a rule of no layer: after every layer's)
 
@@ -652,9 +655,13 @@ class _Layered(tuple):
 def _layer(prelude: str, block: str | None = None) -> list:
     """An @layer as _Layered rules: a statement naming layers (`prelude`: "@layer" and their names, a.b for b inside
     a), or the rules of a block (`block`) in the layer `prelude` names (or in one of its own), after one naming the
-    layer, so that it comes in its place in the cascade even with no rules."""
-    names = [name.strip() for name in prelude[6:].split(",")] if prelude[6:].strip() else [f" {next(_ANONYMOUS)}"]
-    paths = [tuple(name.split(".")) for name in names]
+    layer, so that it comes in its place in the cascade even with no rules. One a browser cannot read (a name not of
+    words joined by dots, as .a, a b or 'a'; a block naming more than one layer, a statement none) it drops with its
+    rules: ("@", prelude), listed (_at_rule)."""
+    names = [name.strip() for name in prelude[6:].split(",")] if prelude[6:].strip() else []
+    if not all(map(_LAYER_NAME.fullmatch, names)) or (len(names) > 1 if block is not None else not names):
+        return [("@", prelude)]
+    paths = [tuple(name.split(".")) for name in names or [f" {next(_ANONYMOUS)}"]]
     found = [_Layered(("@", "@layer"), paths)]
     for rule in _sheet(block) if block is not None else []:
         layered = isinstance(rule, _Layered) or rule[0] != "@"
@@ -662,9 +669,10 @@ def _layer(prelude: str, block: str | None = None) -> list:
     return found
 
 
-def _ranked(rules: list):
+def _ranked(rules: list) -> list:
     """Gives each _Layered rule its `rank`, as the cascade orders layers: in the order they are first named, each
-    layer's own rules after those of the layers inside it; a rule of no layer (_UNLAYERED) after all of them."""
+    layer's own rules after those of the layers inside it; a rule of no layer (_UNLAYERED) after all of them. The
+    rules but the @layers naming layers (which only give their order)."""
     rank, named = {}, Counter()
     for path in (path for rule in rules for path in getattr(rule, "layers", ())):
         for i in range(1, len(path) + 1):
@@ -673,6 +681,7 @@ def _ranked(rules: list):
                 rank[path[:i]] = named[path[:i - 1]]
     for rule in (rule for rule in rules if isinstance(rule, _Layered)):
         rule.rank = (*(rank[rule.layers[0][:i]] for i in range(1, len(rule.layers[0]) + 1)), math.inf)
+    return [rule for rule in rules if not isinstance(rule, _Layered) or rule[0] != "@"]
 
 
 def _declarations(text: str) -> list[tuple[str, str, bool]]:
@@ -689,7 +698,8 @@ def _declarations(text: str) -> list[tuple[str, str, bool]]:
 
 
 def _at_rule(prelude: str, not_taken: dict):
-    """An at-rule listed: an @import is never followed, the rules of @media and the like never used (but @layer's)."""
+    """An at-rule listed: an @import is never followed, the rules of @media and the like never used (but those of an
+    @layer a browser reads: _layer)."""
     name = re.match(r"@([\w-]*)", prelude).group(1).lower()
     if name == "import":
         found = re.match(r"""@import\s*(?:url\(\s*)?["']?([^"')\s;]*)""", prelude, re.I)
@@ -700,7 +710,9 @@ def _at_rule(prelude: str, not_taken: dict):
         not_taken[prelude] = "a look for some screens only is not taken"
     elif name == "font-face":
         not_taken["@font-face"] = "a font's file is never fetched"
-    elif name not in ("charset", "namespace", "layer"):  # (an @layer's rules are read: _layer)
+    elif name == "layer":
+        not_taken[prelude] = UNREAD_LAYER
+    elif name not in ("charset", "namespace"):
         not_taken[f"@{name}"] = NOT_A_LOOK
 
 
@@ -900,7 +912,8 @@ _FONT_PARTS = ("font-style", "font-weight", "font-size", "line-height", "font-fa
 def _longhands(prop: str, value: str) -> list[tuple[str, str]]:
     """A declaration as the properties it sets: a shorthand as each of its parts (those it does not give at their
     first values); one a browser draws but Taskloom cannot read (var()…), or a font of a keyword every property takes
-    (inherit…), as each part, each the whole value. revert-layer is revert (no @layer is read)."""
+    (inherit…), as each part, each the whole value. revert-layer is revert here: _cascade puts back what an earlier
+    @layer or the attributes say (_rolled_back)."""
     value = "revert" if value.strip().lower() == "revert-layer" else value
     if prop in ("padding", "margin", "border-width", "border-style", "border-color"):
         return _sides(prop, value)
@@ -1322,9 +1335,7 @@ def look(reference: Reference, which: int = 0, scopes=SCOPES, no_columns: bool =
     """The look of the reference's table `which` as the settings of `scopes`, and everything not taken, with why.
     no_columns: what only some columns have is listed as for a page with no columns (the Table look's import)."""
     table, not_taken, rules = reference.elements[which], dict(reference.not_taken), []
-    sheets = [rule for css in reference.sheets for rule in _sheet(css)]
-    _ranked(sheets)
-    for rule in sheets:
+    for rule in _ranked([rule for css in reference.sheets for rule in _sheet(css)]):
         if rule[0] == "@":
             _at_rule(rule[1], not_taken)
         elif not rule[0]:
