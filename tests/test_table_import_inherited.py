@@ -23,7 +23,8 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from tests.test_table_import_faults import import_ended  # noqa: E402
-from tests.test_table_import_faults_more import COLOURED, IN_A_DIV, PADDED, drawn, imported, page  # noqa: E402
+from tests.test_table_import_faults_more import (  # noqa: E402
+    BODY, COLOURED, HEAD, IN_A_DIV, PADDED, drawn, imported, page)
 from tests.test_table_look import this_computer  # noqa: E402
 from tests.test_table_stylizer_import import open_flow, reference  # noqa: E402
 from tests.test_table_stylizer_import_spacing import in_the_html  # noqa: E402
@@ -373,6 +374,115 @@ def test_cells_saying_vertical_align_initial_are_listed_as_drawn_at_the_baseline
     whys = [why for what, why in found.not_taken.items() if what.startswith("vertical-align")]
     assert whys == ["not one of the looks a table here can have"], found.not_taken
     assert "top" not in drawn(found, "valign").values(), found.settings
+
+
+# --- text looks the table or its cells say revert-layer for -----------------------------------------------------------
+# Chromium: revert-layer takes a property back to what an earlier @layer says of it (a style sheet's rules outside any
+# @layer come after all of them), else to what the element's attributes say (align, valign), else as revert does: with
+# no @layer and no attributes, each page is drawn as the one saying revert (computed alike on every pair, and with the
+# same screenshot where a line under text is said around the cells).
+
+NO_LAYER = [pytest.param(*case.values[:3], "revert-layer", *case.values[4:],
+                         id=case.id.replace("-revert-", "-revert-layer-")) for case in KEYWORD_TEXT
+            if case.values[3] == "revert"]
+LAYER_SHAPES = {  # {id: (the style sheet, of the property, value and keyword, doctype)}
+    "cells-over-a-layer": ("@layer base {{ th, td {{ {p}: {v} }} }} th, td {{ {p}: {k} }}", True),
+    "cells-over-a-layer-no-doctype": ("@layer base {{ th, td {{ {p}: {v} }} }} th, td {{ {p}: {k} }}", False),
+    "table-over-a-layer": ("@layer base {{ table {{ {p}: {v} }} }} table {{ {p}: {k} }}", True),
+    "table-over-a-layer-no-doctype": ("@layer base {{ table {{ {p}: {v} }} }} table {{ {p}: {k} }}", False),
+    "cells-in-a-later-layer": ("@layer base {{ th, td {{ {p}: {v} }} }} @layer top {{ th, td {{ {p}: {k} }} }}", True),
+}
+
+
+def over_layers(prop: str, value: str, key: str, *drawn_in: tuple) -> list:
+    """The cases of `prop`: `value` said in an earlier @layer, revert-layer after it, the header's and the body's text
+    drawn as `drawn_in` (header, body), one in each of LAYER_SHAPES' order (None: none there)."""
+    return [pytest.param(prop, value, key, shape, *found, id=f"{prop}-{value}-{shape}")
+            for shape, found in zip(LAYER_SHAPES, drawn_in) if found]
+
+
+OVER_A_LAYER = [
+    *over_layers("font-family", "Georgia", "font", *[("Georgia", "Georgia")] * 5),
+    *over_layers("font-weight", "bold", "bold", *[BOTH[True]] * 5),
+    *over_layers("font-weight", "normal", "bold", BOTH[False], BOTH[False], (True, False), (True, False), BOTH[False]),
+    *over_layers("font-style", "italic", "italic", *[BOTH[True]] * 5),
+    *over_layers("text-transform", "uppercase", "case", *[("upper", "upper")] * 5),
+    *over_layers("letter-spacing", "2px", "letter_spacing", *[(2, 2)] * 5),
+    *over_layers("line-height", "30px", "line_height", *[(30, 30)] * 5),
+    *over_layers("text-align", "right", "align", *[("right", "right")] * 5),
+    *over_layers("color", "#800000", "color", *[("#800000", "#800000")] * 5),
+    *over_layers("text-decoration-line", "underline", "line", *[("underline", "underline")] * 5),
+    *over_layers("vertical-align", "top", "valign", ("top", "top"), ("top", "top"), None, None, ("top", "top")),
+]
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("prop, value, key, keyword, shape, header, body", NO_LAYER)
+def test_a_text_look_the_table_or_its_cells_say_revert_layer_for_with_no_layer_is_imported_as_revert(
+        tmp_path, prop, value, key, keyword, shape, header, body):
+    """As for revert above, the table or its cells say revert-layer for font-family, font-weight, font-style,
+    text-transform, letter-spacing, line-height, text-align or text-decoration-line, with no @layer, with a doctype or
+    with none: Chromium draws the header's and the body's text as with revert (computed Georgia, 700 or the header 700
+    and the body 400, italic, uppercase, 2px, 30px, right; with no doctype a table's revert-layer gives 400, normal and
+    start there, the header centred; and the underline said around). The header and the body are written with that,
+    and no line of Not taken names revert-layer."""
+    css, around, doctype = KEYWORD_SHAPES[shape]
+    found = imported(tmp_path, page(css.format(p=prop, v=value, k=keyword) + PADDED, around=around, doctype=doctype))
+
+    assert drawn(found, key) == {"header": header, "body": body}, (found.settings, found.not_taken)
+    assert not [what for what in found.not_taken if what.startswith(f"{prop} {keyword}")], found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("doctype", [True, False], ids=["doctype", "no-doctype"])
+def test_cells_saying_vertical_align_revert_layer_are_at_the_top_their_rows_say(tmp_path, doctype):
+    """The rows say vertical-align: top and their cells revert-layer, with no @layer, with a doctype or with none:
+    Chromium draws the header's and the body's text at the top (computed top), as with revert. The header and the
+    body are written with top, and no line of Not taken names the cells' vertical-align."""
+    found = imported(tmp_path, page("tr { vertical-align: top } th, td { vertical-align: revert-layer }" + PADDED,
+                                    doctype=doctype))
+
+    assert drawn(found, "valign") == {"header": "top", "body": "top"}, (found.settings, found.not_taken)
+    assert not [what for what in found.not_taken if what.startswith("vertical-align")], found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("prop, value, key, shape, header, body", OVER_A_LAYER)
+def test_a_text_look_of_revert_layer_over_an_earlier_layer_is_the_layers(tmp_path, prop, value, key, shape, header,
+                                                                        body):
+    """An @layer says font-family Georgia, font-weight bold or normal, font-style italic, text-transform uppercase,
+    letter-spacing 2px, line-height 30px, text-align right, color #800000, text-decoration-line underline or (on the
+    cells) vertical-align top for the cells or the table, and a rule outside it (or in a later @layer) says
+    revert-layer for it there, with a doctype or with none: Chromium draws the header's and the body's text with the
+    layer's value (computed; a header under a table of normal 700 and its body 400; the table's underline drawn under
+    the cells' text, as its screenshot shows), where revert would give a browser's own look (400, normal, start,
+    black, no line, middle). The header and the body are written with it, and no line of Not taken names the @layer
+    or revert-layer."""
+    css, doctype = LAYER_SHAPES[shape]
+    found = imported(tmp_path, page(css.format(p=prop, v=value, k="revert-layer") + PADDED, doctype=doctype))
+
+    assert drawn(found, key) == {"header": header, "body": body}, (found.settings, found.not_taken)
+    assert not [what for what in found.not_taken if what.startswith(("@layer", f"{prop} revert-layer"))], \
+        found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("doctype", [True, False], ids=["doctype", "no-doctype"])
+@pytest.mark.parametrize("prop, attr, key, setting", [("text-align", ' align="right"', "align", "right"),
+                                                      ("vertical-align", ' valign="top"', "valign", "top")],
+                         ids=["align", "valign"])
+def test_cells_saying_revert_layer_over_their_align_or_valign_attribute_keep_what_it_says(tmp_path, prop, attr, key,
+                                                                                         setting, doctype):
+    """Every header and body cell says align="right" or valign="top", and the style sheet says text-align or
+    vertical-align: revert-layer for them, with a doctype or with none: Chromium draws their text on the right
+    (computed -webkit-right) or at the top (computed top), as the attribute says (revert would give the header centred
+    and the body at start, or middle). The header and the body are written with right or top, and no line of Not
+    taken names revert-layer."""
+    inner = f"<thead>{HEAD.replace('<th>', f'<th{attr}>')}</thead><tbody>{BODY.replace('<td>', f'<td{attr}>')}</tbody>"
+    found = imported(tmp_path, page(f"th, td {{ {prop}: revert-layer }}" + PADDED, doctype=doctype, inner=inner))
+
+    assert drawn(found, key) == {"header": setting, "body": setting}, (found.settings, found.not_taken)
+    assert not [what for what in found.not_taken if what.startswith(f"{prop} revert-layer")], found.not_taken
 
 
 # --- a table's border attribute of a number written otherwise ---------------------------------------------------------
