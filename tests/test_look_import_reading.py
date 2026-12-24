@@ -378,7 +378,10 @@ TAKEN = {  # (the settings, what is not taken and why, the settings in words)
          "width 80px on td": column("width"),
          "background-image url(https://example.com/a.png) on td.amount": FETCHED,
          "background-image url(logo.png) on a td": PICTURE,
-         "background url(HTTP://EXAMPLE.COM/B.PNG) on a td": FETCHED},
+         "background url(HTTP://EXAMPLE.COM/B.PNG) on a td": FETCHED,
+         # (Chromium draws this page's bare border attribute as border="1": the same picture, 1 px black lines
+         # between the body's cells, the edges hidden by border-style: hidden; listed as border=1 is)
+         "border= on table": NOT_A_LOOK},
         "Taken: header row: color #ffffff."),
     "font-sizes.html": (
         {"header": {"size": 20}, "body": {"size": 30, "line_height": 45}},
