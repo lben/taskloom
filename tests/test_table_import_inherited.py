@@ -376,6 +376,35 @@ def test_cells_saying_vertical_align_initial_are_listed_as_drawn_at_the_baseline
     assert "top" not in drawn(found, "valign").values(), found.settings
 
 
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("css, around, doctype, header, body", [
+    pytest.param("table { font-family: Georgia } th, td { font-family: initial }", NOWHERE, True, None, None,
+                 id="cells"),
+    pytest.param("table { font-family: Georgia } th, td { font-family: initial }", NOWHERE, False, None, None,
+                 id="cells-no-doctype"),
+    pytest.param("table { font-family: Georgia } td { font-family: initial }", NOWHERE, True, "Georgia", None,
+                 id="body-cells"),
+    pytest.param("table { font-family: Georgia } th { font-family: initial }", NOWHERE, True, None, "Georgia",
+                 id="header-cells"),
+    pytest.param("div { font-family: Georgia } table { font-family: initial }", IN_A_DIV, True, None, None,
+                 id="table-in-a-div"),
+    pytest.param("body { font-family: Georgia } table { font-family: initial }", NOWHERE, False, None, None,
+                 id="table-no-doctype"),
+])
+def test_a_font_family_of_initial_under_a_font_said_around_is_listed_as_a_font_not_taken(tmp_path, css, around,
+                                                                                         doctype, header, body):
+    """A table says font-family Georgia and its cells (or its header's or its body's cells) initial, with a doctype or
+    with none; or a div around the table says it (with no doctype, the body) and the table initial. Chromium draws
+    those cells' text in its own default font, not Georgia (computed Times: the same screenshot as the page saying
+    font-family: Times there, not the one saying inherit). As for that page, those cells are not written with
+    Georgia (the others are) and a line of Not taken names their font-family initial and says Arial is kept."""
+    found = imported(tmp_path, page(css + PADDED, around=around, doctype=doctype))
+
+    assert drawn(found, "font") == {"header": header, "body": body}, (found.settings, found.not_taken)
+    whys = [why for what, why in found.not_taken.items() if what.startswith("font-family initial")]
+    assert len(whys) == 1 and whys[0].endswith("Arial kept"), found.not_taken
+
+
 # --- text looks the table or its cells say revert-layer for -----------------------------------------------------------
 # Chromium: revert-layer takes a property back to what an earlier @layer says of it (a style sheet's rules outside any
 # @layer come after all of them), else to what the element's attributes say (align, valign), else as revert does: with
