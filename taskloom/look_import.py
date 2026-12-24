@@ -776,6 +776,7 @@ def _font_size(size: str) -> tuple[str, str]:
 
 _ROLLED_BACK = {*(f"padding-{s}" for s in SIDES),  # (what revert-layer takes back to its attributes' look, or to none)
                 *(f"border-{s}-{p}" for s in SIDES for p in ("style", "width", "color"))}
+_FIRST_VALUES = {"padding": "0", "border-width": "medium", "border-style": "none", "border-color": "currentcolor"}
 
 
 def _cascade(elements: list, rules: list, matched: dict, first: int, not_taken: dict) -> list[dict]:
@@ -784,8 +785,7 @@ def _cascade(elements: list, rules: list, matched: dict, first: int, not_taken: 
     attribute, the rules' !important, its style's !important. A rule only a hover or a focus shows is listed; so is a
     value a browser ignores (said alone too: no look of the element), and one it draws but Taskloom cannot read after
     one it can, which is kept (_passed_over). An attribute or a tag is as browsers read it: no CSS value to check.
-    revert-layer on a padding or a border's width, style or colour takes it back, as a browser does, to what the
-    attributes say (a table's cellpadding), or to none (no @layer is read)."""
+    A padding or a border's width, style or colour of a keyword is as a browser draws it (_rolled_back)."""
     declared = []
     for i, e in enumerate(elements):
         label = e.tag + "".join(f".{c}" for c in e.attrs.get("class", "").split())
@@ -811,13 +811,23 @@ def _cascade(elements: list, rules: list, matched: dict, first: int, not_taken: 
                 not_taken[_what(source)] = why
             else:
                 look.update({p: (v, source) for p, v in parts})
-                for p in (p for p, _ in parts if p in _ROLLED_BACK and value.strip().lower() == "revert-layer"):
-                    if p in hinted:
-                        look[p] = hinted[p]
-                    else:
-                        del look[p]
+                for p in (p for p, _ in parts if p in _ROLLED_BACK):
+                    _rolled_back(look, p, value.strip().lower(), hinted)
         declared.append(look)
     return declared
+
+
+def _rolled_back(look: dict, prop: str, keyword: str, hinted: dict):
+    """A padding or a border's width, style or colour said with `keyword` in `look`, as a browser draws it: for
+    revert-layer, what the attributes say (`hinted`: a table's cellpadding), or as if not said (no @layer is read);
+    for initial, unset or revert, its first value (0, medium, none, currentcolor): none of them is inherited, and a
+    browser's own look says none of them for a table or its cells (revert drops what the attributes say too)."""
+    if keyword == "revert-layer" and prop in hinted:
+        look[prop] = hinted[prop]
+    elif keyword == "revert-layer":
+        del look[prop]
+    elif keyword in ("initial", "unset", "revert"):
+        look[prop] = (_FIRST_VALUES[_SIDE.sub("", prop)], look[prop][1])
 
 
 _PARTS_OF = re.compile(r"(?:[^\s(]|\([^)]*\))+")
@@ -1033,6 +1043,8 @@ _TEXT_KEYS = {"color": "color", "font-family": "font", "font-weight": "bold", "f
               "text-align": "align", "text-decoration-line": "line", "vertical-align": "valign"}
 
 _INHERITED = ("inherit", "unset", "revert")  # (a colour so said is the one around it)
+_INHERITS = ("inherit", "unset")  # (a text look so said is the one around it, as a browser draws its text)
+_ABOVE = {"color": _INHERITED, "valign": ("inherit",)}  # (but vertical-align, which only inherit takes from the row)
 
 
 def _setting(prop: str, value: str, size, root):
@@ -1231,6 +1243,7 @@ def look(reference: Reference, which: int = 0, scopes=SCOPES, no_columns: bool =
     declared = _cascade(elements, rules, matched, first, not_taken)
     root = _root_size(elements[0], declared[0])
     why = NO_COLUMNS if no_columns else None
+    _held_collapse(declared[first], list(zip(elements[:first], declared[:first])))
     collapsed = declared[first].get("border-collapse", ("",))[0].strip().lower() == "collapse"
     drawn = _looks_drawn(elements, declared, first, reference.quirks, collapsed, not_taken, why)
     _past(table, declared, not_taken)
@@ -1493,14 +1506,14 @@ def _cell_looks(table: Element, elements: list, declared: list, not_taken: dict,
         heads = [rows[0][1]]
     cells, count, normal, colours = {"header": [], "body": [], "footer": []}, Counter(), [], set()
     no_lines, columns, tops = _no_lines(table, declared[at[id(table)]]), _columns(table, at), _tops(table, declared, at)
-    placed = _placed(_rows(table))
+    placed, framed = _placed(_rows(table)), bool(re.match(r"\s*\d*[1-9]", table.attrs.get("border", "")))
     for part, row in _rows(table):
         scope = ("footer" if part.tag == "tfoot" else
                  "header" if any(row is h for h in heads) else "body")
         for cell in _cells(row):
             column = placed[id(cell)]
             found = _cell_look(_line(cell, at), at[id(table)], at[id(cell)], declared, columns.get(column, ()),
-                               tops.get(id(row), {}), root)
+                               tops.get(id(row), {}), root, framed, cell.tag == "th")
             found = {**found, **{side: none for side, none in no_lines.items() if side not in found}}
             colours.add((scope, found.get("color", (None,))[0]))
             not_taken.update(_named_before(found.get("font")))
@@ -1628,12 +1641,15 @@ def _line(cell: Element, at: dict) -> list[int]:
     return line
 
 
-def _cell_look(line: list[int], table: int, cell: int, declared: list, columns: tuple, top: dict, root) -> dict:
+def _cell_look(line: list[int], table: int, cell: int, declared: list, columns: tuple, top: dict, root,
+               framed: bool = False, th: bool = False) -> dict:
     """A cell's look as settings, {setting: (value, source)}: its text's (the deepest element of the line saying
-    it; its vertical alignment, below the table: a browser ignores the table's), its fill (the deepest of what holds
-    the table, the table, its `columns` (colgroup, col), then down to the cell; "none" when all that say one say none),
-    its padding and borders (the cell's own; its top border over `top`, its header's); a value a table here cannot
-    have as a _No, why; a value as if not set as None. root: the page's font size (_root_size)."""
+    it, but inherit or unset, which say the one above (_ABOVE); its vertical alignment, below the table: a browser
+    ignores the table's; a th's bold: _th_bold), its fill (the deepest of what holds the table, the table, its
+    `columns` (colgroup, col), then down to the cell; "none" when all that say one say none), its padding and borders
+    (the cell's own; its top border over `top`, its header's; `framed`: its table's border attribute draws its lines,
+    _border); a value a table here cannot have as a _No, why; a value as if not set as None. root: the page's font
+    size (_root_size)."""
     t, k = line.index(table), line.index(cell)
     found = {}
     sizes, said = _font_sizes(line, declared, root)
@@ -1641,8 +1657,11 @@ def _cell_look(line: list[int], table: int, cell: int, declared: list, columns: 
         found["size"] = said
     for prop, key in _TEXT_KEYS.items():
         saying = [j for j in (range(t + 1, k + 1) if key == "valign" else range(len(line))) if prop in declared[line[j]]
-                  and (key != "color" or declared[line[j]][prop][0].strip().lower() not in _INHERITED)]
-        if saying:
+                  and declared[line[j]][prop][0].strip().lower() not in _ABOVE.get(key, _INHERITS)]
+        if th and key == "bold":
+            found.update(_th_bold(declared[line[k]].get(prop), [declared[line[j]][prop] for j in saying if j < k],
+                                  [declared[line[j]][prop] for j in saying if j >= k]))
+        elif saying:
             value, source = declared[line[saying[-1]]][prop]
             found[key] = (_setting(prop, value, sizes[saying[-1]], root), source)
     for i in reversed(line[:t + 1] + list(columns) + line[t + 1:k + 1]):
@@ -1659,21 +1678,47 @@ def _cell_look(line: list[int], table: int, cell: int, declared: list, columns: 
             value, source = own[f"padding-{side}"]
             found[f"padding_{side}"] = (_whole(_px(value, sizes[k], root=root)), source)
         if any(f"border-{side}-{p}" in own for p in ("style", "width", "color")):
-            found[f"border_{side}"] = _border(own, side, found.get("color", (None,))[0], sizes[k], root)
+            found[f"border_{side}"] = _border(own, side, found.get("color", (None,))[0], sizes[k], root, framed)
     return {key: (_checked(key, value, source), source) for key, (value, source) in found.items()}
 
 
-def _border(own: dict, side: str, colour, size, root=16.0) -> tuple:
+_TH_BOLD = ("font-weight", "bold", "th")  # (a browser's own look of a th)
+
+
+def _th_bold(own: tuple | None, above: list, inside: list) -> dict:
+    """A th's bold, {"bold": (value, source)}: a browser's own look of a th makes it bold, over the weight it would
+    inherit. As the deepest of the cell and what is in it says (`inside`: (value, source) each, but inherit or
+    unset); where the cell says inherit or unset (`own`: its (value, source), None where it says none), as the deepest
+    of what holds it says (`above`), else not bold (a weight's first value, normal); else bold where what holds it
+    says a weight, and not set where nothing does (a browser's own look is no look of the reference's)."""
+    inherits = own is not None and own[0].strip().lower() in _INHERITS
+    said = inside or (above if inherits else [])
+    if said:
+        value, source = said[-1]
+        return {"bold": (_setting("font-weight", value, None, None), source)}
+    if inherits:
+        return {"bold": (False, own[1])}
+    return {"bold": (True, _TH_BOLD)} if above else {}
+
+
+FRAMED = ("the table's border attribute draws this line inset, not one of the looks a table here can have: write its "
+          "style, as td { border-style: solid }")
+
+
+def _border(own: dict, side: str, colour, size, root=16.0, framed: bool = False) -> tuple:
     """A cell's border on `side`, (width, style, colour) or "none", and where it is said; `size`: the cell's font size,
-    `root` the page's (_font_px)."""
+    `root` the page's (_font_px); `framed`: its table's border attribute draws its lines, 1 px inset in its text's
+    colour, under what the cell says of them (an inset line is listed)."""
     style, width, color = (own.get(f"border-{side}-{p}", (d, None)) for p, d in (
-        ("style", "none"), ("width", "medium"), ("color", "currentcolor")))
+        ("style", "inset" if framed else "none"), ("width", "1px" if framed else "medium"), ("color", "currentcolor")))
     source = style[1] or width[1] or color[1]  # (where a part not read is said, if it is not taken)
     if style[0].lower() in ("none", "hidden"):
         return "none", source
     px = _px(_WIDTHS.get(width[0].lower(), width[0]), size, root=root)
     if px == 0:
         return "none", source
+    if style[1] is None:  # (the border attribute's line)
+        return _No(FRAMED), source
     current = colour if isinstance(colour, str) and not isinstance(colour, _No) else "#000000"
     shade = current if color[0].lower() == "currentcolor" else _colour(color[0])
     if isinstance(shade, _No) or shade in (None, "none"):
@@ -1844,6 +1889,24 @@ def _spaces(value: str, size, root):
         return None
     unknown = [px for px in spaces if isinstance(px, tuple)]
     return _whole(unknown[0]) if unknown else spaces
+
+
+def _held_collapse(own: dict, holders: list):
+    """A table saying border-collapse: inherit or unset in `own`, its declared look, as a browser draws it: it takes
+    (border-collapse is inherited) the collapse of what holds it (`holders`: (element, declared look) each, from the
+    page down), of the nearest saying one, with where that is said; else, where none says one or a layout table holds
+    it (a browser's own look of a table says separate), as if not said: separate."""
+    said = own.get("border-collapse", ("",))
+    if said[0].strip().lower() not in _INHERITS:
+        return
+    for e, look in reversed(holders):
+        said = look.get("border-collapse", ("separate", None) if e.tag == "table" else said)
+        if said[0].strip().lower() not in _INHERITS:
+            break
+    if said[1] is None or said[0].strip().lower() in _INHERITS:
+        del own["border-collapse"]
+    else:
+        own["border-collapse"] = said
 
 
 def _held_space(value: str, holders: list, not_taken: dict) -> str:
