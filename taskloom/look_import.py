@@ -1073,6 +1073,10 @@ def _font_sizes(line, looks: list, root) -> tuple[list, tuple | None]:
     return sizes, said
 
 
+BROWSER_FONT = (f"a browser's own font, not the same on every PC: name one, as font-family: Times New Roman; "
+                f"{TABLE_LOOK['table']['font']} kept")
+
+
 def _family(value: str) -> tuple[str | None, dict]:
     """The font a font-family list gives: the first of Taskloom's fonts (that come with Windows and Mac) in it; and
     the names before it, listed with why."""
@@ -1133,8 +1137,11 @@ def _quirks_reverted(declared: list, first: int, quirks: bool):
 
 def _setting(prop: str, value: str, size, root):
     """A text property's value as its setting's (a _No: why it is not taken; None: as if not set); `size`: the font
-    size it is said with, `root` the page's (_font_px)."""
+    size it is said with, `root` the page's (_font_px). A font-family of initial (where it resets a font said around:
+    _text_said) is a browser's own font."""
     v = value.strip().lower()
+    if prop == "font-family" and v == "initial":
+        return _No(BROWSER_FONT)
     if v in ("inherit", "initial", "unset", "revert") or (prop == "line-height" and v == "normal"):
         return None
     if prop == "font-family":
