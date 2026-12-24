@@ -185,7 +185,8 @@ class _ByRow(tuple):
 
 class _Over(tuple):
     """Where a value a browser draws but Taskloom cannot read is said, after one it reads for the same element
-    (_cascade; one by place stays a _ByColumn or _ByRow: _over)."""
+    (_cascade), or a cell's side with no style, no line whatever its width says (_border); one by place stays a
+    _ByColumn or _ByRow (_over)."""
 
 
 def _over(source: tuple, read: tuple | None) -> tuple:
@@ -1914,8 +1915,8 @@ def _border(own: dict, side: str, colour, size, root=16.0, framed: bool = False)
     style, width, color = (own.get(f"border-{side}-{p}", (d, None)) for p, d in (
         ("style", "inset" if framed else "none"), ("width", "1px" if framed else "medium"), ("color", "currentcolor")))
     source = style[1] or width[1] or color[1]  # (where a part not read is said, if it is not taken)
-    if style[0].lower() in ("none", "hidden"):  # (after one Taskloom reads: none, whatever its width says, _over)
-        return "none", _over(source, None) if hasattr(source, "read") else source
+    if style[0].lower() in ("none", "hidden"):  # (no line, whatever its width or colour says: read, _over)
+        return "none", source and _over(source, None)
     px = _px(_WIDTHS.get(width[0].lower(), width[0]), size, root=root)
     if px == 0:
         return "none", source
