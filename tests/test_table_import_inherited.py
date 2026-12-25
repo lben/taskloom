@@ -11,7 +11,10 @@ Taskloom cannot read (font: 1vw inherit, Arial); a border width a browser ignore
 (padding: 4px; padding: 1vw); a value Taskloom cannot read after one it can, where nothing of that one is kept
 (a table's border, margin or width, a cell's margin or width), drawn (a border with no style after one with a line; a
 table's colour its cells say otherwise) or left (a third value after them); and a cell's border width Taskloom cannot
-read on a side with no style (th, td { border: 1vw }), which draws no line.
+read on a side with no style (th, td { border: 1vw }), which draws no line; a cell's font-family of initial under a
+font said around it; a letter-spacing below 0 in vw; a border-spacing in em under a table's font size in rem; a
+column's colour Taskloom cannot read after one it can, in a .css alone; the Table look's import of a column's
+colour beside a value kept; and a padding kept on the header's cells where the body's say another later.
 
 Each page was drawn in Chromium 159 (headless Chrome, 800 x 400 px), each value read from the computed style of the
 first header cell and the first body cell, the space between cells from where they stand, a row's line from a
@@ -35,6 +38,7 @@ from tests.test_table_import_faults_more import (  # noqa: E402
 from tests.test_table_look import this_computer  # noqa: E402
 from tests.test_table_stylizer_import import open_flow, reference  # noqa: E402
 from tests.test_table_stylizer_import_spacing import in_the_html  # noqa: E402
+from taskloom import look_import  # noqa: E402
 
 assert this_computer  # (a fixture these tests use: it runs by itself, the Taskloom folder a made-up one)
 
@@ -1286,3 +1290,83 @@ def test_a_border_attribute_a_browser_reads_as_1_is_imported_as_border_1(tmp_pat
     said = numbered(tmp_path, value, LINED[cells], doctype, "said.html")
 
     assert said == numbered(tmp_path, "1", LINED[cells], doctype, "plain.html")
+
+
+@pytest.mark.invariant("TS-12")
+def test_a_font_family_of_initial_under_a_font_said_around_is_listed_as_a_browsers_own_font(tmp_path):
+    """A table says font-family Georgia and its cells initial: Chromium draws the cells' text in its own default font
+    (computed Times for the first th and the first td), which is not the same on every PC. Not taken lists the cells'
+    font-family initial, on th, td, as a browser's own font to name, with Arial kept, and nothing else of a font."""
+    found = imported(tmp_path, page("table { font-family: Georgia } th, td { font-family: initial }" + PADDED))
+
+    fonts = {what: why for what, why in found.not_taken.items() if what.startswith("font")}
+    assert fonts == {"font-family initial on th, td": "a browser's own font, not the same on every PC: name one, as "
+                                                      "font-family: Times New Roman; Arial kept"}, found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+def test_a_letter_spacing_below_0_in_vw_is_listed_as_drawn_not_as_ignored(tmp_path):
+    """The cells say letter-spacing: -0.1vw: Chromium draws it (computed -0.8px for the first th and the first td at
+    800 px wide), so Not taken says Taskloom cannot read it, not that a browser ignores it."""
+    found = imported(tmp_path, page("th, td { letter-spacing: -0.1vw }" + PADDED))
+
+    assert found.not_taken.get("letter-spacing -0.1vw on th, td", "").startswith("Taskloom cannot read it"), \
+        found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+def test_a_border_spacing_in_em_is_read_at_a_table_font_size_in_rem(tmp_path):
+    """The page's html says font-size 20px and its body 10px; the table says font-size: 1rem and border-spacing:
+    0.5em. Chromium draws the table's text at 20 px (1rem is the html's size) and its cells 10 px apart, across and
+    down (computed border-spacing 10px). The import takes a space between cells of 10 px, not 5 px."""
+    css = "html { font-size: 20px } body { font-size: 10px } table { font-size: 1rem; border-spacing: 0.5em }"
+    found = imported(tmp_path, page(css + PADDED))
+
+    assert found.settings["table"].get("cell_space") == 10, (found.settings, found.not_taken)
+
+
+@pytest.mark.invariant("TS-12")
+def test_a_columns_colour_taskloom_cannot_read_after_one_it_can_in_a_stylesheet_alone_is_not_the_bodys(tmp_path):
+    """A .css alone says td:nth-child(odd) { color: #ff0000; color: var(--c) }. On a page of a table of two columns
+    (header row and three body rows) Chromium draws no body cell red: var(--c) names no colour, so the first column's
+    cells take black from around them (computed rgb(0, 0, 0)), and the second column's are black too. The body is not
+    written in #ff0000, and Not taken lists the later colour as a column's, not guessed."""
+    found = imported(tmp_path, "td:nth-child(odd) { color: #ff0000; color: var(--c) } th, td { padding: 4px }",
+                     "look.css")
+
+    assert drawn(found, "color")["body"] != "#ff0000", (found.settings, found.not_taken)
+    assert found.not_taken.get("color var(--c) on td:nth-child(odd)") == ("a column's color is not guessed: set it on "
+                                                                          "the column"), found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+def test_the_table_looks_import_lists_one_columns_colour_as_for_a_page_with_no_columns_beside_a_kept_value(
+        tmp_path):
+    """The cells say padding: 4px; padding: 1vw and the second column's color #ff0000: Chromium draws 8 px of padding
+    in every cell and only the second column red (computed rgb(255, 0, 0) for the first body row's second td, black
+    for its first). The Table look's import (no columns on that page) keeps the 4 px, saying it cannot read the 1vw,
+    and lists the column's colour as applying to some columns only, on a page with no columns, as without the
+    kept padding."""
+    folder = tmp_path / "refs"
+    folder.mkdir()
+    css = "th, td { padding: 4px; padding: 1vw } td:nth-child(2) { color: #ff0000 }"
+    (folder / "look.html").write_text(page(css), encoding="utf-8")
+    found = look_import.look(look_import.read(folder / "look.html"), 0, no_columns=True).over({})
+
+    assert found.not_taken.get("padding 1vw on th, td", "").startswith(
+        "Taskloom cannot read it, so the padding 4px before it is kept"), found.not_taken
+    assert found.not_taken.get("color #ff0000 on td:nth-child(2)") == ("it applies to some columns only, and this "
+                                                                       "page has no columns"), found.not_taken
+
+
+@pytest.mark.invariant("TS-12")
+def test_a_padding_kept_on_the_header_cells_is_said_so_where_the_body_cells_say_another_later(tmp_path):
+    """th { padding: 4px } th, td { padding: 1vw } td { padding: 2px }: Chromium draws 8 px of padding in the header's
+    cells (1vw at 800 px wide) and 2 px in the body's (computed for the first th and the first two td). The header
+    keeps the 4 px, the body has 2 px, and Not taken says the 1vw cannot be read, the 4 px before it kept."""
+    found = imported(tmp_path, page("th { padding: 4px } th, td { padding: 1vw } td { padding: 2px }" + COLOURED))
+
+    assert (drawn(found, "padding_top"), drawn(found, "padding_left")) == ({"header": 4, "body": 2},) * 2, \
+        (found.settings, found.not_taken)
+    assert found.not_taken.get("padding 1vw on th, td", "").startswith(
+        "Taskloom cannot read it, so the padding 4px before it is kept"), found.not_taken
