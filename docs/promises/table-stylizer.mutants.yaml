@@ -259,6 +259,15 @@
 # look_import.py line numbers in every why are now c0efcf8's: each mapped by a script from the code the why was written
 # against (git blame) and checked to name a line of the same text, six by hand where that line changed; two that named
 # the line after the one meant (918 and 928-929 of 28ae21b) corrected.
+# After 311376a, da8eabf, 739929b, 3a89cda and 2a7625a (_family, _unread, _passed_over, _cascade, _font_px, _checked,
+# _border, _named_before, _normal and _cell_look changed; look now wraps _look; _stood_in, _kept, _over and _read new),
+# matched by mutmut's own numbering of the code before and after: _cascade's 48, 51 and 52 are 51, 54 and 55, look's 77
+# and 231 to 238 are _look's 79 and 233 to 240, _normal's 24 is 25, _named_before's 6 to 9 are 7 to 10. Of the 29
+# mutants named here in the changed functions, the 21 a test can reach keep their whys, each read again against the
+# new code (those of _cascade's 51, 54 and 55 and _named_before's 7 to 10 rewritten for the kept font); _look's 233 to
+# 240 are on a line no test runs (coverage by test of the import's tests at d3e78e2). The changed functions' other
+# mutants are judged by run 51694047546. The look_import.py line numbers in every why are now d3e78e2's, mapped by a
+# script, eight by hand.
 # parts: the CI jobs its mutants run in at once, each job every Nth mutant (packaging/mutants.py --part K/N), the parts
 # scored as one run in one job. With 8b, 15,589 mutants are planted, 3,057 in the functions under not_tested: 12,532
 # run, 6,630 in 8a's groups and 5,902 in 8b's (3,365 of them the import's). Run 6 (8a alone: 6,293 mutants, 20 parts)
