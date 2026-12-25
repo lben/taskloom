@@ -476,6 +476,73 @@ found:
     found_by: mutation testing (a test written for a surviving mutant)
     fixed_in: 517d400 (its test, failing before it, in e456b73)
     guarded_by: tests/test_table_import_inherited.py::test_a_font_face_naming_a_keyword_every_property_takes_is_ignored_as_a_browser_ignores_it
+  - what: >-
+      A font name in quotes spelt as a keyword was dropped (TS-12): font-family: 'inherit', Arial ("initial", 'UNSET',
+      in a font shorthand or a <font face> too) wrote Arial and listed nothing, where a browser reads a name in quotes
+      as a font's name, as for 'Foo', Arial. Not a regression: so since the import was first written (017ac0a, released
+      in v0.47.0). Now such a name is listed as any font not on every PC.
+    found_by: mutation testing (a test written for a surviving mutant)
+    fixed_in: 311376a (its test, failing before it, in ad59dbf)
+    guarded_by: tests/test_table_import_inherited.py::test_a_quoted_font_name_spelt_as_a_keyword_is_listed_as_any_font_not_on_every_pc
+  - what: >-
+      A font name in quotes spelt as a generic one ('serif', "sans-serif") or empty ('') was never listed (TS-12): the
+      import took it for the generic font or dropped it, where a browser reads it as a font's name. Not a regression:
+      so since the import was first written (017ac0a, released in v0.47.0). And a font shorthand a browser ignores, with
+      a size Taskloom cannot read (font: 1vw inherit, Arial; calc(12px) inherit), dropped the font said before it, or
+      left nothing and the page was refused, where a browser draws that earlier font: a regression of 317bfa3, never
+      released. Now each such name is listed as not on every PC, and such a shorthand as ignored by a browser
+      (tests/test_table_import_inherited.py::test_a_font_family_of_an_empty_name_in_quotes_is_listed_as_a_font_not_taken
+      and
+      tests/test_table_import_inherited.py::test_a_font_shorthand_a_browser_ignores_with_a_size_taskloom_cannot_read_is_listed_as_ignored
+      guard the empty name and the shorthand).
+    found_by: the implementer's own report (while fixing BUG 19)
+    fixed_in: da8eabf (its tests, failing before it, in 9c481fc)
+    guarded_by: tests/test_table_import_inherited.py::test_a_quoted_font_name_spelt_as_a_generic_one_is_listed_as_any_font_not_on_every_pc
+  - what: >-
+      A cell's border width a browser ignores, written with a length Taskloom cannot read (border-width: 1vw auto,
+      calc(2px) none, -1vw), lost the cells' lines or refused the page (TS-12): the import wrote no lines or dropped a
+      side and listed the width as one it cannot read, where a browser ignores it and draws the lines said before. On
+      the table (border: 1vw red blue) such a border was dropped with no line in Not taken. Not a regression: so since
+      the import was first written (017ac0a, released in v0.47.0). Now the value is taken as a browser takes it, and
+      listed as ignored (tests/test_table_import_inherited.py::test_a_tables_border_a_browser_ignores_is_listed_as_ignored
+      guards the table).
+    found_by: the main session's test writers
+    fixed_in: da8eabf (its tests, failing before it, in 575d59b)
+    guarded_by: tests/test_table_import_inherited.py::test_a_cells_border_width_a_browser_ignores_leaves_their_lines_3_px_wide
+  - what: >-
+      A table's padding Taskloom cannot read, after an earlier one (padding: 4px; padding: 1vw, or 10%), was listed as
+      kept (TS-12): Not taken said the one before it is kept, though nothing of a table's padding is kept and a browser
+      draws the later one. A regression of e75748c (10% of 317bfa3), never released. Now it is listed as padding around
+      the table alone, with how to write it on the cells.
+    found_by: the main session's test writers
+    fixed_in: 739929b (its tests, failing before it, in ce5f19b)
+    guarded_by: tests/test_table_import_inherited.py::test_a_tables_padding_a_browser_draws_after_an_earlier_one_is_listed_as_around_the_table
+  - what: >-
+      A value Taskloom cannot read, said after one it reads, was listed as kept (TS-12): a table's border, margin or
+      width, a cell's margin or width, a table value its cells override, collapsed spacing and a value a later readable
+      one replaces were listed with the one before them kept, though a browser draws the later one, and a later border
+      with no style kept the cells' line or dropped the table's none. A regression of e75748c, never released. Now such
+      a value is taken as a browser draws it; only where Taskloom would write it is the one before it kept and said so
+      (tests/test_table_import_inherited.py::test_a_margin_or_width_taskloom_cannot_read_after_one_none_of_is_kept_is_listed_as_alone,
+      tests/test_table_import_inherited.py::test_a_later_border_with_no_style_and_a_width_taskloom_cannot_read_draws_no_line,
+      tests/test_table_import_inherited.py::test_a_tables_value_taskloom_cannot_read_that_its_cells_do_not_draw_lists_nothing_kept
+      and tests/test_table_import_inherited.py::test_a_value_taskloom_cannot_read_that_a_later_one_replaces_lists_nothing_kept
+      guard the others).
+    found_by: the implementer's own report (while fixing BUG 22)
+    fixed_in: 3a89cda (its tests, failing before it, in ae14522)
+    guarded_by: tests/test_table_import_inherited.py::test_a_tables_border_a_browser_draws_after_an_earlier_one_is_listed_as_around_the_table
+  - what: >-
+      A cell's side with no border style and a width Taskloom cannot read (th, td { border: 1vw }, border-width:
+      calc(2px + 3px), var(--w)) kept Taskloom's own lines there, listing the width as one it cannot read, or refused
+      the page as having no look (TS-12), where a browser draws no line, as for 7px. A regression of 317bfa3, never
+      released. Now such a side is read as no line
+      (tests/test_table_import_inherited.py::test_a_cells_border_width_taskloom_cannot_read_drawn_on_one_side_alone_leaves_the_others_none
+      and
+      tests/test_table_import_inherited.py::test_a_cells_border_width_taskloom_cannot_read_drawn_in_the_body_alone_leaves_the_header_none
+      guard the other sides and the header).
+    found_by: the implementer's own report (while fixing BUG 23)
+    fixed_in: 2a7625a (its tests, failing before it, in ee5127d)
+    guarded_by: tests/test_table_import_inherited.py::test_a_cells_border_width_taskloom_cannot_read_on_a_side_with_no_style_draws_no_line
 lighter:
   - "Nobody opens real Outlook before the release: what the email shows there rests on caniemail's published tables for classic Outlook and Outlook.com, and dashed, dotted and double borders have no entry there."
   - "The sample is read as pixels, offscreen, as Qt draws it on the test's system; what it cannot show (mso-line-height-rule, the tr, th and td tags, cellpadding) is checked in the HTML only."
