@@ -268,6 +268,9 @@
 # 240 are on a line no test runs (coverage by test of the import's tests at d3e78e2). The changed functions' other
 # mutants are judged by run 51694047546. The look_import.py line numbers in every why are now d3e78e2's, mapped by a
 # script, eight by hand.
+# Run 51694047546 (64985d6) judged every mutant: 19 missed with no why. Eleven are now caught by tests of
+# tests/test_table_import_inherited.py, each run with that mutant alone planted (_cascade's 92, _cell_space's 6,
+# _over's 4, _setting's 4, 5, 6, 8 and 9, _stood_in's 9 and 10, look's 20); the other eight have whys below.
 # parts: the CI jobs its mutants run in at once, each job every Nth mutant (packaging/mutants.py --part K/N), the parts
 # scored as one run in one job. With 8b, 15,589 mutants are planted, 3,057 in the functions under not_tested: 12,532
 # run, 6,630 in 8a's groups and 5,902 in 8b's (3,365 of them the import's). Run 6 (8a alone: 6,293 mutants, 20 parts)
@@ -2766,3 +2769,36 @@ kinds:
       2091).
     mutants:
       - taskloom.look_import.x__px__mutmut_1
+  - kind: A value's source given itself as where Taskloom reads it, or not
+    why: >-
+      _over(source, source) is a copy of the source of its own class (one by place stays a _ByColumn or _ByRow; any
+      other becomes an _Over, a tuple no check names but _over's own, look_import.py:196) whose read is the source
+      itself. Only _read reads it (203), and it then gives the source, as it gives a source with no read; whatever
+      takes _read's answer reads its items (1084, 1363, 1784, 1793, 1853, 1938), and tuples of the same items are
+      equal and hash alike, whatever their class. So a value with no kept line given itself (96), or a kept one not
+      (95), is read the same; a later value kept in its place reads its look's entry by its items too (889), and a
+      side with no style's is None either way (1919). With each mutant planted, 5,000 made-up pages (771 with a value
+      kept in place of one Taskloom cannot read) gave the same settings and Not taken.
+    mutants:
+      - taskloom.look_import.x__cascade__mutmut_95
+      - taskloom.look_import.x__cascade__mutmut_96
+  - kind: What Not taken says of a value Taskloom would write, read as None, "None" or XXXX where it says nothing
+    why: >-
+      A value Taskloom would write is kept for the second reading only where Not taken says Taskloom cannot read it
+      (look_import.py:1451), its why starting with UNREAD, "Taskloom cannot read it" (44). Where Not taken says
+      nothing of it, "", "None" (str of None: the default None, or none given) and "XXXX" do not start with it, so the
+      value is left out alike.
+    mutants:
+      - taskloom.look_import.x__look__mutmut_246
+      - taskloom.look_import.x__look__mutmut_248
+      - taskloom.look_import.x__look__mutmut_249
+  - kind: A font name in quotes told by its first character otherwise
+    why: >-
+      A name is kept if it starts with a quote, or if it is not empty and not a generic font's
+      (look_import.py:1132-1133). One that starts with a quote keeps it in n, so it is not empty and never spelt as a
+      generic font: the second test holds wherever the first does, and the names kept are those it keeps alone. n[:2]
+      in the quotes (8), or a quote spelt XX'XX or XX"XX (10, 11), changes only the first.
+    mutants:
+      - taskloom.look_import.x__family__mutmut_8
+      - taskloom.look_import.x__family__mutmut_10
+      - taskloom.look_import.x__family__mutmut_11
