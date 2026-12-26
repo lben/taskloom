@@ -289,7 +289,10 @@
 # fast runner) to 85 minutes (a slow one), and the mutants 0.41 to 1.07 minutes each of a part's time; two slow parts
 # were stopped at the limit with about 30 mutants left (about 350 to 365 minutes needed). 80 parts: about 192 mutants
 # each, so a part as slow as the slowest takes about 295 minutes; four waves of 20.
-parts: 80
+# Its run 51815348467 at 221cf6a (80 parts, 15,484 that count): 79 parts took 139 to 308 minutes (half under 208);
+# part 26 (194 mutants) was stopped at the limit twice with 22 left, about 365 minutes needed. 120 parts: about 129
+# mutants each, so a part as slow as that one takes about 275 minutes and the slowest others about 235; six waves of 20.
+parts: 120
 scope:
   mutate:
     # Validate: each setting checked against its fixed list, each rule against its kind (TS-7, TS-9, TS-13, TS-14).
