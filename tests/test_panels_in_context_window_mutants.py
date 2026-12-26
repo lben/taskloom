@@ -27,7 +27,7 @@ from tests.test_log_in_context import (EARLIER, LATEST, button, choose_in_the_lo
                                        run_now, runs_shown, under)
 from taskloom.editor.panels import CodeEdit  # noqa: E402
 from tests.test_log_runs_from_elsewhere import (SAID, SOON, SPARE, TWO_LOOKS, comes, going, nightly_flow,  # noqa: E402
-                                                open_gate, query, run_ends, said, speaks_twice, validated)
+                                                open_gate, query, run_ends, said, speaks_twice, two_lines, validated)
 from tests.test_long_output_log import box, label  # noqa: E402
 from tests.test_panels_in_context import (click_empty_canvas, gives, nothing_in_the_preview, preview_data,  # noqa: E402
                                          runs_listed, select_several)
@@ -225,6 +225,29 @@ def test_text_selected_in_the_log_during_a_run_stays_selected_when_the_run_ends(
 
     assert said(win) == ["job begins", "job ends"]
     assert win.log.text.textCursor().selectedText().startswith(chosen)
+
+
+@pytest.mark.invariant("LG-4")
+def test_text_selected_in_the_log_stays_selected_when_another_run_goes_between_two_looks_beside_the_one_that_goes(
+        win, qtbot, tmp_path):
+    """The night line of the flow goes, on Latest run, and you select the Log's text (Ctrl+A in it). The day line
+    starts and ends in a terminal between two looks of the editor: two looks later the Log still shows the night run
+    alone, and what you selected is still selected (the Log is not drawn again)."""
+    flow = two_lines(tmp_path / "select.yaml")
+    win.open_flow(flow)
+    open_gate(flow, "day")
+    with going(win, flow, "--trigger", "nightly"):
+        assert eventually(qtbot, lambda: said(win) == SAID[:2], timeout=30_000), messages(win)
+        night = running_run(win, flow)
+        win.log.text.setFocus()
+        QTest.keyClick(win.log.text, Qt.Key_A, Qt.ControlModifier)
+        chosen = win.log.text.textCursor().selectedText()
+        assert "two begins" in chosen
+        run_elsewhere(win, flow, "--trigger", "daily")  # (the editor gets no turn meanwhile)
+        qtbot.wait(TWO_LOOKS)
+
+        assert (runs_shown(win), said(win)) == ([night], SAID[:2])
+        assert win.log.text.textCursor().selectedText() == chosen
 
 
 # --- LG-1, LG-8: what a block writes to the run's own error output ---------------------------------------------------
