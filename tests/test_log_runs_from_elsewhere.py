@@ -380,6 +380,82 @@ def test_two_lines_that_run_elsewhere_at_once_each_keep_their_blocks_on_the_canv
     assert (runs_shown(win), said(win)) == ([night], ["one speaks", "two begins", "two ends", "three speaks"])
 
 
+def two_lines(path: Path) -> Path:
+    """Two lines of one flow: nightly -> one -> two, which waits for two.txt between its two lines; daily -> day,
+    which waits for day.txt between its two."""
+    return write_blocks(path, {"nightly": NIGHTLY, "one": printing("one speaks"), "two": speaks_twice("two"),
+                               "daily": NIGHTLY, "day": speaks_twice("day")},
+                        ["nightly.start -> one.after", "one.done -> two.after", "daily.start -> day.after"])
+
+
+DAY = ["day begins", "day ends"]  # what the day line's block says
+
+
+@pytest.mark.invariant("LG-6")
+def test_with_earlier_runs_too_a_run_of_elsewhere_that_goes_between_two_looks_beside_another_comes_above_it(
+        win, qtbot, tmp_path):
+    """The switch is on Earlier runs too. The night line of the flow goes, at its second block; the day line starts
+    and ends in a terminal before the editor looks again. Within 3 seconds the day run's lines and its end are in the
+    Log, once and in order, above the night run's, which goes on below as the run that goes. When the night run has
+    ended too, each line of both runs is there once."""
+    flow = two_lines(tmp_path / "between.yaml")
+    win.open_flow(flow)
+    press(win, EARLIER)
+    open_gate(flow, "day")
+    with going(win, flow, "--trigger", "nightly") as proc:
+        assert eventually(qtbot, lambda: said(win) == SAID[:2], timeout=30_000), messages(win)
+        night = running_run(win, flow)
+        day = run_elsewhere(win, flow, "--trigger", "daily")  # (the editor gets no turn meanwhile)
+        assert comes(win, qtbot, "day ends") < SOON
+        qtbot.wait(TWO_LOOKS)
+        assert (runs_shown(win), said(win), run_ends(win)) == ([day, night], DAY + SAID[:2], [(day, "success")])
+        open_gate(flow)
+        assert proc.wait(60) == 0
+
+    assert eventually(qtbot, lambda: (night, "success") in run_ends(win)), messages(win)
+    qtbot.wait(TWO_LOOKS)
+    assert (runs_shown(win), said(win), run_ends(win)) == (
+        [day, night], DAY + SAID, [(day, "success"), (night, "success")])
+
+
+@pytest.mark.invariant("LG-6")
+@pytest.mark.parametrize("first", ["day", "night"], ids=["the_second_ends_first", "the_first_ends_first"])
+def test_with_earlier_runs_too_of_two_runs_of_elsewhere_at_once_the_one_that_ends_first_stays_above_the_other(
+        win, qtbot, tmp_path, first):
+    """The switch is on Earlier runs too. The night line of the flow goes; the day line starts in a terminal and goes
+    on over several looks of the editor: the first lines of both runs are in the Log. One of the two runs ends while
+    the other goes: within 3 seconds its last line and its end are in the Log, and all its lines stay there, once and
+    in order, above those of the run that goes. When that one has ended too, each line of both runs is there once."""
+    flow = two_lines(tmp_path / "spans.yaml")
+    win.open_flow(flow)
+    press(win, EARLIER)
+    with going(win, flow, "--trigger", "nightly", gates=("two", "day")) as night_proc:
+        assert eventually(qtbot, lambda: said(win) == SAID[:2], timeout=30_000), messages(win)
+        night = running_run(win, flow)
+        with going(win, flow, "--trigger", "daily", gates=("two", "day")) as day_proc:
+            assert comes(win, qtbot, "day begins") < SOON
+            [(day,)] = query(win, "SELECT run_id FROM logs WHERE message = ?", "day begins")
+            qtbot.wait(TWO_LOOKS)  # (it goes on over several looks)
+            assert Counter(said(win)) == Counter(SAID[:2] + DAY[:1]), messages(win)
+            # The run that ends first, then the other: (the run, its process, its gate, what its blocks say)
+            lines = {"day": (day, day_proc, "day", DAY), "night": (night, night_proc, "two", SAID)}
+            (one, one_proc, one_gate, one_says), (other, other_proc, other_gate, other_says) = (
+                lines[first], lines["night" if first == "day" else "day"])
+            open_gate(flow, one_gate)
+            assert one_proc.wait(60) == 0
+            assert comes(win, qtbot, one_says[-1]) < SOON
+            qtbot.wait(TWO_LOOKS)
+            assert (runs_shown(win), said(win), run_ends(win)) == (
+                [one, other], one_says + other_says[:-1], [(one, "success")])
+            open_gate(flow, other_gate)
+            assert other_proc.wait(60) == 0
+
+    assert eventually(qtbot, lambda: (other, "success") in run_ends(win)), messages(win)
+    qtbot.wait(TWO_LOOKS)
+    assert (runs_shown(win), said(win), run_ends(win)) == (
+        [one, other], one_says + other_says, [(one, "success"), (other, "success")])
+
+
 @pytest.mark.invariant("LG-6")
 def test_a_loop_of_a_run_of_elsewhere_counts_its_items_on_the_canvas_as_they_go(win, qtbot, tmp_path):
     """A Loop over a, b and c, two at a time, whose inner block waits for each item's file and makes a table. When a has
