@@ -76,6 +76,7 @@ scope:
         - tests/test_log_in_context_rest.py
         - tests/test_long_output_rest.py -k "50_million or 20050"
         - tests/test_panels_in_context_window_mutants.py -k "stays_until or older_run or earlier_runs_too"
+        - tests/test_log_runs_from_elsewhere.py -k with_earlier_runs_too
     - mutate:
         - taskloom/history.py History.ended_last
         - taskloom/history.py History.now
@@ -97,6 +98,7 @@ scope:
         - tests/test_load_state.py
         - tests/test_panels_in_context_mutants_history.py -k first_run_goes_elsewhere
         - tests/test_log_runs_from_elsewhere.py -k "after_clear_log_stays or went_between_two_looks or validate"
+        - tests/test_log_runs_from_elsewhere.py -k with_earlier_runs_too
         - tests/test_panels_in_context_window_mutants.py -k "clear or older or your_run_and or selected or error_output or status_bar or between or without_start or flow_behind or after_your_run_has_ended or as_soon_as_the_log or stays_selected_when or other_line_empties or validate"
         - tests/test_log_cleared_as_the_clocks_go_back.py
         - tests/test_log_latest_run_as_the_clocks_go_back.py -k "ended_last or validate or warning"
@@ -310,7 +312,10 @@ not_tested:
     The newest run whose results are on the canvas, no longer remembered after the flow is closed: with it remembered,
     test_opening_a_flow_shows_its_latest_run_in_the_log_and_no_marks_on_the_canvas fails.
   taskloom/editor/window.py MainWindow._refresh_statuses: >-
-    What the editor does every 2 seconds, to which this change added one line (_look_elsewhere, tested above).
+    What the editor does every 2 seconds, to which this change added one line (_look_elsewhere, tested above), and
+    from which 67f65ea (BUG 25) took one: the last run is loaded (_load_last_run, tested above) also while a run
+    started here goes, so that with Earlier runs too a run of elsewhere that ends meanwhile comes above it. No test has
+    Earlier runs too on while a run started here goes: those of 60a1a2c start both runs elsewhere.
   taskloom/editor/panels.py LogPanel.append: >-
     Lines at the end of the Log, several at once since this change: every test of a run that goes reads them.
   taskloom/history.py History.__init__: >-
@@ -620,7 +625,11 @@ kinds:
 taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_25: >-
   The places History.look gives grow from one line to the next (it reads the lines in the order they were written):
   the greater of the last two is the last.
-# MainWindow (window.py)
+# MainWindow (window.py). _show_log, _load_last_run and _refresh_statuses are numbered as at 67f65ea (BUG 25), each
+# mutant matched by the lines its change takes out and puts in: of _show_log's, 17-38 are now 16-37 (11-16 gone; 11-15
+# new, on the line of the runs above the Latest run); _load_last_run's 1-50 keep their numbers (so 10, 12, 19 and 20
+# below, whose whys still hold), 56-61 are 52-57, 62 is 61, 63-83 are 65-85 (51-55 gone; 51 and 58-64 new, on the
+# lines of a run that has ended); _refresh_statuses' 3-8 are 2-7 (2 gone).
 taskloom.editor.window.xǁMainWindowǁ_log__mutmut_1: >-
   entry.get(None) is always None, so each line of a run also notes what a line of no run notes as it is said: how
   many runs had been started here and the newest run in Run history. That note is read only from lines of no run

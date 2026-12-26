@@ -66,6 +66,10 @@ found:
     found_by: the main session's test writers
     fixed_in: d495e1c (its test, failing before it, in caaaa0e)
     guarded_by: tests/test_log_latest_run_as_the_clocks_go_back.py::test_a_table_made_after_the_clocks_went_back_comes_after_what_the_run_said_before
+  - what: "With Earlier runs too on and two runs of one flow started elsewhere at once (by the scheduler or in a terminal), a run that began and ended between two looks of the editor while the other went never came into the Log; a run that ended while the other went left the Log as it ended, its last line and its end never shown; and once both had ended, the one that ended first was still missing, until the switch was pressed again (LG-6; tests/test_log_runs_from_elsewhere.py::test_with_earlier_runs_too_a_run_of_elsewhere_that_goes_between_two_looks_beside_another_comes_above_it guards the first). In code new since v0.47.1 (9dc5f71 and d574df4, 2026-12-21), never released."
+    found_by: the reviewer (gate 7)
+    fixed_in: 67f65ea (its tests, failing before it, in 60a1a2c)
+    guarded_by: tests/test_log_runs_from_elsewhere.py::test_with_earlier_runs_too_of_two_runs_of_elsewhere_at_once_the_one_that_ends_first_stays_above_the_other
 lighter:
   - "A block copied by hand in the flow file, deleted, and copied by hand once more under the same name before a save in the editor: it shows the first copy's results."
   - "How long the window takes to answer while earlier lines are read is measured by hand (10,000 to 60,000 lines), not by a test."
