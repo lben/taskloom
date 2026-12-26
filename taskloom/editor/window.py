@@ -1737,8 +1737,8 @@ class MainWindow(QMainWindow):
             return
         older = ()
         if tab.earlier and tab.doc.path is not None and self.home.history_db.exists():
-            above = {e.get("run_id") for e in tab.entries} | {run.run_id for run in tab.runs if run.running} | {
-                *tab.elsewhere}
+            above = {e.get("run_id") for e in tab.entries} | {  # (a run that has ended is among the earlier ones)
+                run.run_id for run in (*tab.runs, *tab.elsewhere.values()) if run.running}
             room = MAX_LOG_CHARACTERS - sum(len(e["message"]) for e in tab.entries)
             older = earlier_lines(self._history, str(tab.doc.path), above, tab.cleared, room)
         self.log.set_entries(list(tab.entries), older, tab.earlier)
@@ -2052,10 +2052,13 @@ class MainWindow(QMainWindow):
             # Just opened: the canvas starts clean, whether you saw its runs or not; every run to come is new.
             tab.seen_up_to = tab.since_run = runs[0]["id"] if runs else 0
             tab.latest_run, tab.elsewhere = ended, {}
-        elif ended != tab.latest_run and not tab.running and not tab.elsewhere:
+        elif ended != tab.latest_run:  # a run has ended, wherever it was started, also between two looks
             tab.latest_run = ended
-            if all(e.get("run_id") != ended for e in tab.entries):  # (not one you ran here: e.g. the scheduler's)
-                self._take_latest(tab)
+            if all(e.get("run_id") != ended for e in tab.entries):  # (not among the Latest run's lines)
+                if not tab.running and not tab.elsewhere:
+                    self._take_latest(tab)
+                elif tab.earlier and tab.opened is None:  # the runs going stay the Latest run: it is an earlier one
+                    self._show_log(tab)
         if tab.following_latest and not tab.running:
             # Each run you have not seen yet (e.g. started by the scheduler): its results on its blocks, and it in Run
             # history. A run older than one seen (another line's) is new once it has finished.
@@ -2088,8 +2091,7 @@ class MainWindow(QMainWindow):
         self._look_elsewhere()
         for tab in self.tabs_list():
             self._refresh_schedule(tab)
-            if not tab.running:
-                self._load_last_run(tab)
+            self._load_last_run(tab)
             if tab.state_run is not None:  # (its bar says when the loaded run's files have been cleaned up)
                 self._show_bar(tab)
         if self.current is not None:  # each run as it comes, whoever started it, whatever the canvas shows
