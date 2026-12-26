@@ -456,6 +456,116 @@ def test_with_earlier_runs_too_of_two_runs_of_elsewhere_at_once_the_one_that_end
         [one, other], one_says + other_says, [(one, "success"), (other, "success")])
 
 
+def yours_and_theirs(path: Path) -> Path:
+    """Two lines of one flow: manual -> yours, which you start with Run now, and nightly -> theirs, which a terminal or
+    the scheduler starts; each block waits for its own file (yours.txt, theirs.txt) between its two lines."""
+    return write_blocks(path, {"manual": MANUAL, "yours": speaks_twice("yours"),
+                               "nightly": NIGHTLY, "theirs": speaks_twice("theirs")},
+                        ["manual.start -> yours.after", "nightly.start -> theirs.after"])
+
+
+YOURS, THEIRS = ["yours begins", "yours ends"], ["theirs begins", "theirs ends"]  # what their blocks say
+
+
+@contextlib.contextmanager
+def your_run(win, qtbot, tab, flow: Path):
+    """Press Run now: your run goes until the file yours.txt is there. At the end the file is made and the run's end
+    waited for, also when the test fails (no run of yours is left going)."""
+    win.run_action.trigger()
+    try:
+        yield
+    finally:
+        open_gate(flow, "yours")
+        wait_runs(qtbot, tab, len(tab.runs))
+
+
+@pytest.mark.invariant("LG-4")
+@pytest.mark.invariant("LG-6")
+def test_with_earlier_runs_too_your_run_comes_below_the_earlier_one_while_it_goes_and_when_it_ends(
+        win, qtbot, tmp_path):
+    """The flow ran in a terminal before. The switch is on Earlier runs too and you press Run now: while your run goes
+    its lines come into the Log within 3 seconds, once and in order, below the earlier run's; when it has ended, and
+    two looks of the editor later, each line of both runs is there once."""
+    flow = yours_and_theirs(tmp_path / "yours.yaml")
+    tab = win.open_flow(flow)
+    open_gate(flow, "theirs")
+    before = run_elsewhere(win, flow, "--trigger", "nightly")
+    assert eventually(qtbot, lambda: run_ends(win) == [(before, "success")]), messages(win)
+    press(win, EARLIER)
+    with your_run(win, qtbot, tab, flow):
+        assert comes(win, qtbot, "yours begins") < SOON
+        mine = tab.runs[-1].run_id
+        qtbot.wait(TWO_LOOKS)
+        assert (runs_shown(win), said(win), run_ends(win)) == (
+            [before, mine], THEIRS + YOURS[:1], [(before, "success")])
+        open_gate(flow, "yours")
+        assert comes(win, qtbot, "yours ends") < SOON
+    qtbot.wait(TWO_LOOKS)
+    assert (runs_shown(win), said(win), run_ends(win)) == (
+        [before, mine], THEIRS + YOURS, [(before, "success"), (mine, "success")])
+
+
+@pytest.mark.invariant("LG-6")
+@pytest.mark.parametrize("first", ["theirs", "yours"], ids=["theirs_ends_first", "yours_ends_first"])
+def test_with_earlier_runs_too_your_run_beside_one_of_elsewhere_each_come_once_and_the_one_that_ends_stays_above(
+        win, qtbot, tmp_path, first):
+    """The switch is on Earlier runs too. The scheduler's run of the flow goes, and you press Run now: the first line
+    of each run comes into the Log within 3 seconds, once. One of the two ends while the other goes: within 3 seconds
+    its last line is there, and two looks later all its lines and its end, once and in order, above the lines of the
+    run that goes. When that one has ended too, each line of both runs is there once."""
+    flow = yours_and_theirs(tmp_path / "beside.yaml")
+    tab = win.open_flow(flow)
+    press(win, EARLIER)
+    with going(win, flow, "--trigger", "nightly", gates=("yours", "theirs")):
+        assert comes(win, qtbot, "theirs begins") < SOON
+        theirs = running_run(win, flow)
+        with your_run(win, qtbot, tab, flow):
+            assert comes(win, qtbot, "yours begins") < SOON
+            mine = tab.runs[-1].run_id
+            qtbot.wait(TWO_LOOKS)
+            assert Counter(said(win)) == Counter(THEIRS[:1] + YOURS[:1]), messages(win)
+            # The run that ends first, then the other: (the run, what its block says; its gate is the block's name)
+            runs = {"theirs": (theirs, THEIRS), "yours": (mine, YOURS)}
+            other_name = "yours" if first == "theirs" else "theirs"
+            (one, one_says), (other, other_says) = runs[first], runs[other_name]
+            open_gate(flow, first)
+            assert comes(win, qtbot, one_says[-1]) < SOON
+            qtbot.wait(TWO_LOOKS)
+            assert (runs_shown(win), said(win), run_ends(win)) == (
+                [one, other], one_says + other_says[:1], [(one, "success")])
+            open_gate(flow, other_name)
+            assert comes(win, qtbot, other_says[-1]) < SOON
+        qtbot.wait(TWO_LOOKS)
+
+    assert (runs_shown(win), said(win), run_ends(win)) == (
+        [one, other], one_says + other_says, [(one, "success"), (other, "success")])
+
+
+@pytest.mark.invariant("LG-6")
+def test_with_earlier_runs_too_a_run_of_elsewhere_between_two_looks_while_your_run_goes_comes_above_it(
+        win, qtbot, tmp_path):
+    """The switch is on Earlier runs too and your run (Run now) goes. A run of the same flow starts and ends in a
+    terminal before the editor looks again: within 3 seconds its lines and its end are in the Log, once and in order,
+    above yours, whose lines go on coming below. When yours has ended, each line of both runs is there once."""
+    flow = yours_and_theirs(tmp_path / "between.yaml")
+    tab = win.open_flow(flow)
+    press(win, EARLIER)
+    with your_run(win, qtbot, tab, flow):
+        assert comes(win, qtbot, "yours begins") < SOON
+        mine = tab.runs[-1].run_id
+        open_gate(flow, "theirs")
+        theirs = run_elsewhere(win, flow, "--trigger", "nightly")  # (the editor gets no turn meanwhile)
+        assert comes(win, qtbot, "theirs ends") < SOON
+        qtbot.wait(TWO_LOOKS)
+        assert (runs_shown(win), said(win), run_ends(win)) == (
+            [theirs, mine], THEIRS + YOURS[:1], [(theirs, "success")])
+        open_gate(flow, "yours")
+        assert comes(win, qtbot, "yours ends") < SOON
+    qtbot.wait(TWO_LOOKS)
+    assert (runs_shown(win), said(win), run_ends(win)) == (
+        [theirs, mine], THEIRS + YOURS, [(theirs, "success"), (mine, "success")])
+
+
 @pytest.mark.invariant("LG-6")
 def test_a_loop_of_a_run_of_elsewhere_counts_its_items_on_the_canvas_as_they_go(win, qtbot, tmp_path):
     """A Loop over a, b and c, two at a time, whose inner block waits for each item's file and makes a table. When a has
