@@ -26,7 +26,7 @@ from PySide6.QtWidgets import QAbstractScrollArea, QApplication, QLabel  # noqa:
 from taskloom.config import Home  # noqa: E402
 from tests.flow_list import open_list, rows  # noqa: E402
 from tests.test_paths_editor_running import MANUAL, YEARLY, eventually, printing, write_blocks  # noqa: E402
-from tests.test_running_flows_bar import SOON, open_on_the_screen, says, scheduled, service_on  # noqa: E402
+from tests.test_running_flows_bar import OFFSCREEN, SOON, open_on_the_screen, says, scheduled, service_on  # noqa: E402
 from tests.test_theme import as_found, choose, in_place, most_common  # noqa: E402
 
 assert as_found  # (a fixture these tests use: each leaves the look as it found it)
@@ -107,13 +107,14 @@ def test_the_arrow_keys_go_from_row_to_row_and_enter_opens_the_flow(win, qtbot, 
 
 @pytest.mark.invariant("RF-2")
 def test_a_long_list_opens_at_its_top_and_scrolls_a_row_at_a_time_to_the_row_reached(win, qtbot, tmp_path):
-    """31 flows wait for their time: the list scrolls. It opens at its top, its heading whole in view. Up reaches the
-    last row: the list scrolls down to it. Down goes round to the first row, the list up to it, then row by row to the
-    last: each row reached is whole in view, and when the list moves, it moves no further than to show it, with less
-    than a row more below it. Closed and opened again, the list is at its top."""
+    """31 flows wait for their time, the editor down to 800 pixels below the screen's top: the list scrolls. It opens at
+    its top, its heading whole in view. Up reaches the last row: the list scrolls down to it. Down goes round to the
+    first row, the list up to it, then row by row to the last: each row reached is whole in view, and when the list
+    moves, it moves no further than to show it, with less than a row more below it. Closed and opened again, the list
+    is at its top."""
     waiting(win, qtbot, tmp_path, [f"flow{n:02}" for n in range(31)])
     with service_on(win):
-        popup = open_on_the_screen(win, qtbot)
+        popup = open_on_the_screen(win, qtbot, OFFSCREEN)
         area = area_of(popup)
         bar, view = area.verticalScrollBar(), area.viewport()
         assert bar.maximum() > 0 and in_view(heading(popup), area), bar.value()
@@ -138,13 +139,13 @@ def test_a_long_list_opens_at_its_top_and_scrolls_a_row_at_a_time_to_the_row_rea
 
 @pytest.mark.invariant("RF-2")
 def test_in_a_list_wider_than_the_screen_a_row_reached_is_shown_from_its_start(win, qtbot, tmp_path):
-    """With text four times its size, a row is wider than the screen: the list is as wide as the screen and scrolls
-    sideways. Scrolled to its right end, it goes back to its left end when an arrow key reaches a row, so that the
-    row's clock and name are in view."""
+    """With text five times its size (on a screen 800 pixels wide; on a wider one, as many times more), a row is wider
+    than the screen: the list is as wide as the screen and scrolls sideways. Scrolled to its right end, it goes back to
+    its left end when an arrow key reaches a row, so that the row's clock and name are in view."""
     app = QApplication.instance()
     font = app.font()
     big = QFont(font)
-    big.setPointSizeF(font.pointSizeF() * 4)
+    big.setPointSizeF(font.pointSizeF() * 5 * win.screen().availableGeometry().width() / OFFSCREEN)
     waiting(win, qtbot, tmp_path, FLOWS)
     app.setFont(big)
     try:
