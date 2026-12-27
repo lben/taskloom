@@ -28,6 +28,7 @@ from tests.test_log_in_context import (EARLIER, Line, all_blocks, button, choose
                                        messages, one_job, press, recorded, run_now, runs_shown, under)
 from tests.test_log_runs_from_elsewhere import (going, nightly_flow, open_gate, run_ends, speaks_twice,  # noqa: E402
                                                 written)
+from tests.test_panels_in_context import runs_listed  # noqa: E402
 from tests.test_paths_editor_running import (MANUAL, NIGHTLY, eventually, gated, in_bold, printing,  # noqa: E402
                                              running_run, wait_without_the_editor, write_blocks)
 
@@ -266,6 +267,8 @@ def test_a_run_opened_from_run_history_while_a_run_goes_here_gets_none_of_its_li
     (tmp_path / "go.txt").unlink()
     win.run_action.trigger()
     qtbot.waitUntil(lambda: len(tab.runs) == 2 and tab.runs[-1].run_id is not None, timeout=30_000)
+    # (listed before the double-click: the editor lists a new run at its next look, every 2 s, and the rows move down)
+    qtbot.waitUntil(lambda: tab.runs[-1].run_id in runs_listed(win), timeout=10_000)
 
     double_click(win, first)
     shown = log_lines(win)
