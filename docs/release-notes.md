@@ -1,5 +1,188 @@
 # Release notes
 
+## 0.48.0
+
+Fixes only: what you reported, and panels that show only where you are.
+
+Connection lists. A block's connection setting is named by the type it needs (**API Connection**,
+**Database Connection**, **Server Connection**, **Email Connection**) and lists only the
+connections of that type. With none of them it says so, e.g.
+`(no Web API connection type configured yet)`, and never that there are no connections when there
+are some. A connection of another type that the block already names shows with its type, not as
+missing; one that is in no list shows as missing. When `connections.yaml` cannot be read, the
+list says so, names the wrong entry and shows how to write it, instead of looking empty; **Send
+them with** in Tools → Settings is the same list and says the same (a name can no longer be typed
+there). This holds for every block with a connection, for **Path on** (which always offers This
+computer) and for blocks of your own. **New…** in Tools → Connections asks for the type first,
+and **New…** beside a block's list opens on the type that block needs, the block staying
+selected.
+
+The Log. With a block selected, the Log shows only that block's lines, of every kind and for
+every type of block; a problem found before a run is under the block it is about. A run's start
+and end lines and the warnings about the whole flow show under **All blocks** only. Every line
+starts with its date and time, and each warning shows once per run. The Log opens on the **Latest
+run**: the runs going now, or else the one that ended last; **Earlier runs too** (top right) adds
+the flow's earlier runs above it, as far back as Run history keeps them. Opening a flow shows its
+latest run in the Log, and its canvas without the marks of an earlier run (ticks, crosses, times,
+outputs) until you run it or open a run. Right-click → **Clear log** empties what the Log shows
+for this flow until you open the flow again: it deletes nothing from Run history, and lines
+written after it still come. A run you did not start here (started by the scheduler service, a
+terminal or another window) comes into the Log of its open flow while it goes, each line within 3
+seconds of being written, once and in order, and the canvas shows its blocks as for a run started
+with Run now; it never changes which tab is in front. Only the text that a library or a database
+driver prints by itself is not there, as Taskloom keeps it nowhere.
+
+Panels show where you are. Data preview shows only an output of the block selected in the flow
+you look at: nothing with no block or several selected, after a click on the empty canvas or
+after you change tab. As a new run starts, the output of the run before leaves it, and with the
+last flow closed every panel is empty. With a block selected, **Run history** lists only the runs
+that block took part in: Run, Started, Started by, and the block's own **Status**, **Duration**,
+**Tries** and **Error**; with none selected (or **Show all**), the flow's runs. No panel shows a
+line, an output or a run of another flow or block.
+
+New blocks are new. A block you put on the canvas, or paste, shows no output, no status, no Log
+lines and no runs, whatever name it gets, also after a save, after closing and opening the flow
+and after a restart. A block you rename keeps its results, its Log lines and its runs (a Schedule
+block also its count and its waiting runs), and the blocks after it run again with the same
+inputs. A deleted block that Undo brings back has its results again. For this, a block you add,
+paste or rename gets an `id` line in the flow file (see below).
+
+The running flows bar. Bottom left, the bar counts the flows of this computer, e.g.
+`2 running · 5 scheduled`; hover it (or click it) for the list. First every flow running now,
+however it was started, with since when and an icon for how: a play sign for the editor, a clock
+for a schedule, `>_` for a terminal (a run started before 0.48.0 has none). Then, in grey, every
+flow that waits for its scheduled time, with the clock and its next time, the scheduled runs that
+wait for their turn, and the flows that cannot run because their file is gone, cannot be read now
+or has a mistake; with the scheduler off or paused, a row says so instead of a time. A flow
+scheduled on a server is not in the list, and the bar's tooltip says so. A run that starts or
+ends, and a flow scheduled or taken off, shows within 3 seconds, without a click.
+
+Table Stylizer. Every colour offered by name is that colour: Red is red. The soft fills say so in
+their names: Light red, Light amber and Light green, and in a colour scale Soft red, Soft yellow
+and Soft green. A flow keeps its colours as codes, so none changes: a colour chosen as "Red"
+before stays that pale pink, now named Light red. **More…** of a column opens its options right
+under the list of columns. A column kept on one line is on one line in the email as Outlook draws
+it, its header too, also when its **Width** is less than its text: the column then grows. Table
+settings has **Space between cells**, 0 to 20 px: 0 (the default) is a grid whose cells share
+their lines, as before; with more, the cells stand that far apart, written so that classic
+Outlook draws it. With the pattern grid each cell has its own border, with lines between rows a
+line under each row that breaks where the cells are apart, with outside only one unbroken line
+around the table, with none no lines. The sample shows it, and stripes, rules, sizes and position
+keep their meaning. When the padding of a table's sides differs, Table settings reads `mixed` and
+shows each side's value. **Import look from file…** takes the space between a reference's cells
+(set by `cellspacing`, by `border-spacing` or by borders that are not collapsed) and names it
+under Taken; an `.html` page or an email that says nothing about it gives the 2 px a browser
+draws. It lists under Not taken every value it does not take, each with the reason that is true
+of it. What a reference says now wins over the Table look in Settings: no borders, no padding or
+no fill stays none, and text it gives no colour under a fill it names is black, as a browser
+draws it. One line and Space between cells were checked in the email's HTML (the `nowrap` and
+`cellspacing` that classic Outlook reads), not in Outlook itself: look at such an email in
+Outlook once you have updated.
+
+A program that cannot be started (its file is gone, may not be run, or is blocked, e.g. by an
+antivirus program) no longer keeps the editor waiting: the run ends at once as failed, however
+you started it, nothing shows it as running, and Run history does not list it. The Log says so in
+one line under All blocks: the program's full path, what the system said and what to do. Once the
+program is there again, the next run works in the same open editor. **Save and test connection**
+and the **Python environment** window say the same line where their result shows.
+
+The proof. A release's proof PDF tells what is new against the last version that was released,
+never against a tag whose run failed. The proofs of 0.29.1, 0.40.1, 0.42.1, 0.46.1 and 0.47.1
+said that nothing was new: each was compared with the version just before it, whose tag's run had
+failed, so that it was never released, and which already had the changes (so since 0.25.0, where
+the proof first told what is new). A catch-up PDF names, for each of those five, what was new in
+it, with the pages that show it copied from that release's PDF, their text still searchable; no
+test ran again for it. It is one more file of this release and of each of those five; nothing
+published is replaced.
+
+Fixed, each since the version named:
+
+- Connections. A block's list said `(no connections yet: click New…)` although connections were
+  registered, as it showed only those of the type the block needs, and a connection the block
+  names whose type was changed in Tools → Connections showed as `(missing)` (since 0.6.0). One
+  wrong entry in `connections.yaml` made every list look empty and **Send them with** in Settings
+  an empty list; a file that could not be opened left Properties half built, and neither Tools →
+  Connections nor Settings opened (since 0.5.0). A long connection name made Properties wider and
+  pushed **New…** out of sight (since 0.5.0), and so did an API Request's note under its list
+  (since 0.35.0). An API Request whose connection is of another type, or whose URL is no web
+  address, now shows how to write it right (since 0.35.0).
+- The Log. With a block selected it still showed the warnings about other blocks and every run's
+  first and last lines (since 0.21.0). A line showed the time without the date, so a run of last
+  week looked like one of today (since 0.5.0). Each warning came twice after Run now (since
+  0.5.0). A renamed block's earlier lines showed under All blocks only (since 0.5.0). A run that
+  the scheduler service or a terminal started came into the Log only when it had ended, all at
+  once (since 0.10.2). The first line of a run opened from Run history lacked its parameters
+  (since 0.13.0). A table made just after the clocks went back, as when summer time ends, showed
+  before lines the run had said earlier (since 0.21.0).
+- Panels and blocks. Data preview went on showing an output of another flow, or of the block
+  selected before, after you changed tab or selected nothing (since 0.5.0). Run history listed
+  the flow's runs whichever block was selected (since 0.5.0). A new block came with the output,
+  the status and the runs of a deleted block that had had its name (since 0.5.0). After a block
+  was renamed, a later block could not be run again with the same inputs (since 0.10.0).
+- The bar. With flows scheduled and none running it said "No flows running", and nothing showed
+  that they were scheduled (since 0.16.0). On Windows, a run whose process this user may not look
+  into, such as one of another account, was marked as crashed while it still went (since 0.16.0).
+- Programs that cannot be started. Such a run never ended: its flow showed as running for up to 2
+  seconds more, then as if you had not run it, and nothing said why (since 0.5.0). Save and test
+  connection said Testing… for ever (since 0.6.0). The Python environment window kept its buttons
+  greyed out and said nothing (since 0.7.0), and did not open at all with an environment whose
+  Python may not be run (since 0.10.0).
+- Table Stylizer (since 0.46.1). Red in every list of colours was a pale pink, and Green and
+  Amber as pale. More… of a column opened under the style bar, out of sight. A column kept on one
+  line could still break in Outlook at a hyphen, its header too, when its Width was less than its
+  text. Table settings showed the left padding as every side's.
+- Import look from file (since 0.47.1). A reference whose cells stand apart was imported with its
+  cells touching. One with `border="0"` or `border: none` got the lines of the Table look in
+  Settings or Taskloom's own, and nothing said so where a reference says nothing of its borders
+  or padding. Lines all round a reference's cells were listed under Taken but not all drawn where
+  the Table look in Settings sets other borders, and a fill or stripes said to be none kept the
+  fill of Settings, or Taskloom's own, without a word. A filled header row whose text has no
+  colour kept the white text of Taskloom's own header row, where a browser draws it black. A
+  table's `align` beside a margin of its own lost a line under Not taken, or was taken as
+  centred. Sizes worked out from a font size the import cannot read, sizes in `rem`, and
+  `inherit`, `initial`, `unset`, `revert` or `revert-layer` on a font, text, padding or border
+  were written otherwise than a browser draws them, and so was a header's bold under a weight of
+  normal; a table's `border` attribute such as `00` or `-1`, a border width between whole pixels
+  (1.5px written 2 px, where a browser draws 1), a `<font face>` naming a keyword, a font name in
+  quotes spelt as a keyword or a generic font, and a border width a browser ignores were read
+  otherwise too. Now each is imported as a browser draws it, or listed under Not taken with why.
+- HTML Template. In a Template, `<!-->` and `<!--->` end a note at once and `--!>` ends a note,
+  as in a browser; before, the text and any `{{name}}` up to the next `-->` were left out of the
+  email, without a word (since 0.27.0).
+
+### Flow files saved before this version
+
+They have no `id` lines and need none: a block without one goes by its name, so the flow opens,
+runs and saves as it is, and its earlier runs still match its blocks. From this version on, a
+block you add, paste or rename gets an `id` line in the flow file (a renamed one: the name it
+had, e.g. `id: load_sales`), which Git shows as one more line. Taskloom tells blocks apart by it;
+no message and no `{{name}}` shows it. **Save as…** takes the ids into the copy, and the runs
+stay with the file they ran from.
+
+### Runs kept from before this version
+
+In the Log (with **Earlier runs too**, or a run opened from Run history), a run recorded before
+0.48.0 has the line that names a block's tables right under its first line, before everything its
+blocks said. A run from 0.48.0 on has it where the block made it.
+
+### Tables imported before this version
+
+**Import look from file…** now writes what the reference says also where the Table look in
+Settings sets something else: `borders: grid` (the whole table's) for lines all round the cells,
+`fill: none` for cells or stripes said to have no fill, and `color: "#000000"` for text the
+reference gives no colour under a fill it names. A Table Stylizer imported before 0.48.0 has none
+of these lines, so its table keeps there the lines, the fill or the text colour of the Table look
+in Settings, or of Taskloom's own look. To take the reference's, import the same file again: it
+replaces the look of the whole table, the header row, the body and the stripes, and keeps the
+columns and the rules.
+
+### HTML Templates saved before this version
+
+A Template whose text was left out after a note ended by `<!-->`, `<!--->` or `--!>` now shows
+that text, and Validate reads it: if it holds a `{{name}}` that is no input or flow parameter, or
+a `{{` never closed, Validate, and a run of that block, now stop on it where they passed before.
+Correct the name, or put that text inside a note that ends with `-->`.
+
 ## 0.45.0
 
 How far a failed try got. A block that may change something outside now says how far its failed
