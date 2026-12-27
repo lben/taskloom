@@ -46,6 +46,9 @@ SOON = 3_900  # ms: the promise's 3 seconds, and what a busy Windows runner paus
 STARTED = 60_000  # ms: a program (a run, the scheduler service) loads on a busy machine
 A_DATE = r"\d{4}-\d\d-\d\d"
 GONE = r"(?i)\b(gone|missing|deleted|moved|not there|no longer|not found)\b"  # what a row says of a flow without a file
+OFFSCREEN = 800  # px: the width and height of Qt's offscreen screen. The long lists' tests are sized for it (31 flows'
+# list is higher, a row in text five times its size wider): a pytest run that starts with the proofs keeps their larger
+# screen (tests/proofs/conftest.py) for all its tests.
 
 
 def says(win, qtbot, text: str, timeout=STARTED):
@@ -597,11 +600,12 @@ def test_a_click_on_a_row_opens_its_flow(win, qtbot, tmp_path, name):
         assert QApplication.activePopupWidget() is None
 
 
-def open_on_the_screen(win, qtbot):
-    """Open the list of a window that is on the screen down to its bottom (a test's can be larger than the screen):
-    all of the list is on the screen too."""
+def open_on_the_screen(win, qtbot, down_to: int | None = None):
+    """Open the list of a window that is on the screen down to its bottom (a test's can be larger than the screen), or
+    down to `down_to` pixels below the screen's top: all of the list is on the screen too."""
     screen = win.screen().availableGeometry()
-    win.move(0, screen.bottom() + 1 - win.frameGeometry().height())
+    bottom = screen.bottom() + 1 if down_to is None else screen.top() + down_to
+    win.move(0, bottom - win.frameGeometry().height())
     popup = open_list(win, qtbot)
     assert screen.contains(popup.frameGeometry()), popup.frameGeometry()
     return popup
@@ -609,9 +613,9 @@ def open_on_the_screen(win, qtbot):
 
 @pytest.mark.invariant("RF-2")
 def test_a_long_list_scrolls_and_keeps_its_place_while_a_next_time_passes(win, qtbot, tmp_path):
-    """31 flows are scheduled: the list stays on the screen and scrolls to its last row. You have scrolled halfway when
-    the time of one of them comes: its row says its next time instead; the list stays open, where it was, and every row
-    is there at every moment."""
+    """31 flows are scheduled, the editor down to 800 pixels below the screen's top: the list stays on the screen and
+    scrolls to its last row. You have scrolled halfway when the time of one of them comes: its row says its next time
+    instead; the list stays open, where it was, and every row is there at every moment."""
     for n in range(30):
         scheduled(win, tmp_path / f"flow{n:02}.yaml")
     first = (dt.datetime.now() + dt.timedelta(seconds=12)).replace(microsecond=0)
@@ -620,7 +624,7 @@ def test_a_long_list_scrolls_and_keeps_its_place_while_a_next_time_passes(win, q
     win.home.set_scheduled((tmp_path / "moving.yaml").resolve(), True)
     with service_on(win):
         says(win, qtbot, "31 scheduled")
-        popup = open_on_the_screen(win, qtbot)
+        popup = open_on_the_screen(win, qtbot, OFFSCREEN)
         area = next((a for a in [popup, *popup.findChildren(QAbstractScrollArea)]
                      if isinstance(a, QAbstractScrollArea) and a.verticalScrollBar().maximum() > 0), None)
         assert area is not None, "the list of 31 flows does not scroll"
