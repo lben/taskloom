@@ -863,6 +863,8 @@ def test_a_run_you_open_from_run_history_while_yours_goes_gets_nothing_your_run_
     (tmp_path / "second.txt").write_text("")
     win.run_action.trigger()
     qtbot.waitUntil(lambda: tab.scene.nodes["job"].status == "running", timeout=30_000)
+    # (listed before the double-click: the editor lists a new run at its next look, every 2 s, and the rows move down)
+    qtbot.waitUntil(lambda: tab.runs[-1].run_id in runs_listed(win), timeout=10_000)
     double_click(win, first)
     assert runs_shown(win) == [first]
     (tmp_path / "go.txt").write_text("")
