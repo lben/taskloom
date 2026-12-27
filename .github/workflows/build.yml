@@ -443,15 +443,15 @@ jobs:
         if: ${{ !matrix.run }}
         uses: actions/download-artifact@v4
         with: {pattern: "mutation-${{ matrix.feature }}-part-*", path: parts}
-      - name: Its parts, from the earlier run
+      # (by gh, which reads every page of that run's artifacts: download-artifact@v4 with a run-id never reads the
+      # last page of 100, so run 52114468593 got 99 of 120 parts from a run of 241 artifacts)
+      - name: Its parts, from the earlier run, each in parts/<its artifact's name>
         if: ${{ matrix.run }}
-        uses: actions/download-artifact@v4
-        with:
-          pattern: reuse-feature-${{ matrix.feature }}-${{ matrix.key }}-part-*
-          path: parts
-          run-id: ${{ matrix.run }}
-          github-token: ${{ github.token }}  # (without it, run-id is not used)
-      - name: All its parts came, each with the commit it tested (a pattern that finds nothing does not fail)
+        env: {GH_TOKEN: "${{ github.token }}"}
+        run: >-
+          gh run download "${{ matrix.run }}" -R "$GITHUB_REPOSITORY"
+          -p "reuse-feature-${{ matrix.feature }}-${{ matrix.key }}-part-*" -D parts
+      - name: All its parts came, each with the commit it tested (the earlier run may lack one)
         id: reused
         if: ${{ matrix.run }}
         run: |
