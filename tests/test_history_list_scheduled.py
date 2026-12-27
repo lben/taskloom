@@ -71,9 +71,15 @@ def double_click(win, run_id: int):
     """Double-click the run's row in Run history: that run is shown."""
     win.bottom_tabs.setCurrentWidget(win.history_panel)
     table = win.history_panel.table
-    (row,) = [r for r in range(table.rowCount()) if table.item(r, 0).text() == str(run_id)]
-    table.scrollToItem(table.item(row, 0))
-    QApplication.processEvents()
+    scrolled_to = None
+    while True:
+        (row,) = [r for r in range(table.rowCount()) if table.item(r, 0).text() == str(run_id)]
+        if row == scrolled_to:  # (still there: clicked before the editor has another turn)
+            break
+        # While the editor has its turn, its look every 2 s may list a newer run above: the row is found again.
+        table.scrollToItem(table.item(row, 0))
+        QApplication.processEvents()
+        scrolled_to = row
     click_row(table, row, double=True)
 
 
