@@ -39,6 +39,7 @@ from tests.test_rerun_refusal_seen import right_click_and_choose, select  # noqa
 from tests.test_wait_countdown import counting, line  # noqa: E402
 
 MANY = 9_000  # lines: more than four looks' worth (the editor reads 2000 of a run's lines at a time)
+WRITTEN_WITHIN = 300  # s: a run makes one synced commit per printed line (history.py:52), about 5 ms on Windows CI
 
 
 def one_job(path, code: str):
@@ -69,7 +70,7 @@ def test_a_run_of_elsewhere_that_printed_9000_lines_is_whole_in_its_log_within_3
     win.tabs.setCurrentWidget(tab)
     with going(win, flow, gates=("done",)):
         run_id = wait_without_the_editor(lambda: running_run(win, flow))
-        wait_without_the_editor(lambda: lines_written(win, run_id) >= MANY)
+        wait_without_the_editor(lambda: lines_written(win, run_id) >= MANY, timeout=WRITTEN_WITHIN)
         began = time.monotonic()
         qtbot.waitUntil(lambda: len(said(win)) >= MANY, timeout=30_000)
         took = time.monotonic() - began
@@ -463,7 +464,7 @@ def test_clear_log_while_9000_lines_of_a_run_of_elsewhere_are_unread_its_next_li
     win.open_flow(flow)
     with going(win, flow, gates=("done", "end")):  # (it goes on after its line: the editor reads it as it goes)
         run_id = wait_without_the_editor(lambda: running_run(win, flow))
-        wait_without_the_editor(lambda: lines_written(win, run_id) >= MANY)
+        wait_without_the_editor(lambda: lines_written(win, run_id) >= MANY, timeout=WRITTEN_WITHIN)
         win.log.text.clear_log.trigger()  # (its entry in the Log's menu, without the menu's own wait)
         open_gate(flow, "done")
         took = comes(win, qtbot, "after")

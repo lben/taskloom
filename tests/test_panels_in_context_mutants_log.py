@@ -34,6 +34,7 @@ from tests.test_paths_editor_running import (MANUAL, NIGHTLY, eventually, gated,
 # The job fails when its region is "none"; it says which region it does.
 JOB = "print('region', params['region'])\nif params['region'] == 'none':\n    raise ValueError('no region')"
 TALKS = 4_500  # the lines `talk` prints: more than the editor reads at one look (2,000)
+WRITTEN_WITHIN = 300  # s: a run makes one synced commit per printed line (history.py:52), about 5 ms on Windows CI
 
 
 def run_line(win, run_id: int, first: bool) -> Line:
@@ -205,7 +206,7 @@ def test_a_run_of_elsewhere_that_wrote_thousands_of_lines_between_two_looks_show
         assert eventually(qtbot, lambda: "two begins" in messages(win), timeout=20_000), messages(win)
         run_id = running_run(win, flow)
         open_gate(flow)
-        wait_without_the_editor(lambda: proc.poll() is not None)
+        wait_without_the_editor(lambda: proc.poll() is not None, timeout=WRITTEN_WITHIN)
 
     assert eventually(qtbot, lambda: (run_id, "success") in run_ends(win), timeout=20_000), messages(win)
     lines = [line for line in log_lines(win) if line.block or line.run == run_id]
@@ -234,7 +235,7 @@ def test_a_table_made_after_more_lines_than_one_look_reads_comes_after_the_last_
         assert eventually(qtbot, lambda: "two begins" in messages(win), timeout=20_000), messages(win)
         run_id = running_run(win, flow)
         open_gate(flow)
-        wait_without_the_editor(lambda: proc.poll() is not None)
+        wait_without_the_editor(lambda: proc.poll() is not None, timeout=WRITTEN_WITHIN)
 
     assert eventually(qtbot, lambda: (run_id, "success") in run_ends(win), timeout=20_000), messages(win)
     lines = [line for line in log_lines(win) if line.block or line.run == run_id]
