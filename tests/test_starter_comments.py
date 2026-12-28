@@ -743,3 +743,37 @@ def test_an_existing_templates_outlook_conditional_comments_still_reach_the_emai
     assert result.returncode == 0, result.stderr
     html = smtp.messages[0].get_body(preferencelist=("html",)).get_content()
     assert f"{opening}Hello Bob{closing}" in html, html
+
+
+def emailed(env, smtp, template: str):
+    """The email a flow sends with an HTML Template of `template`, whose input who is Bob."""
+    blocks = {"who": python("output = 'Bob'"),
+              "body": {"type": "reports.html_template", "config": {"template": template}}, "send": mail("report")}
+    result = env.taskloom("run", flow_file(env, blocks, ["who.output -> body.data", "body.html -> send.body"]))
+    assert result.returncode == 0, result.stderr
+    return smtp.messages[0]
+
+
+@pytest.mark.parametrize("note", [pytest.param("<!-->", id="empty-note"),
+                                  pytest.param("<!--->", id="empty-note-with-a-third-dash"),
+                                  pytest.param("<!-- old figures --!>", id="note-closed-with-an-exclamation-mark")])
+def test_a_templates_note_ends_where_a_browser_ends_it(env, smtp, note):
+    """The HTML standard's comment rules: a note ends at its first --> or --!>, and <!--> and <!---> are empty notes.
+    What follows one shows in the email, up to the next note; nothing of either note is in the email."""
+    sent = emailed(env, smtp, f"<p>Totals</p>{note}<p>Hello {{{{who}}}}</p><!-- second note --><p>Thank you</p>")
+
+    assert shown(sent)[0] == "Totals Hello Bob Thank you"
+    html = sent.get_body(preferencelist=("html",)).get_content()
+    assert not [part for part in ("<!--", "old figures", "second note") if part in html], html
+
+
+def test_a_templates_conditional_comments_are_filled_and_its_style_inside_a_comment_still_applies(env, smtp):
+    """What looks like a note but is not one stays: both forms of Outlook's conditional comments reach the email as
+    written, with a {{name}} in them filled, and a <style> whose CSS is inside <!-- --> styles the email."""
+    conditional = "<!--[if mso]>Outlook: {0}<![endif]--><!--[if !mso]><!-->Others: {0}<!--<![endif]-->"
+    sent = emailed(env, smtp, "<style><!-- b { color: #2c5d8f } --></style><b>Totals</b>"
+                   + conditional.format("{{who}}"))
+
+    html = sent.get_body(preferencelist=("html",)).get_content()
+    assert conditional.format("Bob") in html, html
+    assert re.search(r'<b style="color: ?#2c5d8f;?">Totals</b>', html), html

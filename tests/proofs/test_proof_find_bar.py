@@ -456,7 +456,9 @@ def test_ctrl_f_finds_text_in_the_log_data_preview_run_history_and_code_boxes(pr
         p.check("The second run fails, the third succeeds",
                 tab.runs[1].status == "failed" and third.status == "success")
 
-        p.step("Click the Run history tab, then its first row, press Ctrl+F and type failed.")
+        p.step("Click an empty spot of the canvas, so that Run history lists every run of the flow. Click the Run "
+               "history tab, then its first row, press Ctrl+F and type failed.")
+        click(tab)
         click_tab(win, win.history_panel)
         qtbot.waitUntil(lambda: runs.rowCount() == 3, timeout=15_000)
         click_in(runs.viewport(), runs.visualItemRect(runs.item(0, 0)).center())
@@ -537,9 +539,12 @@ def test_ctrl_f_finds_text_in_the_log_data_preview_run_history_and_code_boxes(pr
         # --- Dark ----------------------------------------------------------------------------------------------
         p.step("Choose Tools > Settings…, set Theme to Dark and press Save.")
         set_theme(p, win, "Dark", shoot=False)
-        p.step("Click check_rows, click in the Log, press Ctrl+F and type late.")
+        p.step("Click check_rows, press Earlier runs too, at the top of the Log, click in the Log, press Ctrl+F and "
+               "type late.")
         click(tab, "check_rows")
         click_tab(win, win.log)
+        QTest.mouseClick(win.log.earlier, Qt.LeftButton)
+        qtbot.waitUntil(lambda: len(text_matches(view, "late")) == 14, timeout=10_000)
         click_in(view.viewport(), QPoint(60, view.viewport().height() - 8))
         bar = press_ctrl_f()
         p.check("The editor is dark, and Ctrl+F opens the Log's find bar",

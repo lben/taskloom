@@ -24,9 +24,9 @@ from PySide6.QtWidgets import (QAbstractButton, QCheckBox, QComboBox, QLabel, QL
 from pytestqt.exceptions import format_captured_exceptions  # noqa: E402
 
 from tests.test_paths_editor_editing import clean, settle  # noqa: E402
-from tests.test_table_stylizer_editor import (GREEN, SQL_KIND, button, choose, click, config_of, enter, flow,  # noqa: E402
-                                              line_under, lines_shown, one, open_rule, opened, pick_colour, plain,
-                                              row, rule_box, table_code, visible)
+from tests.test_table_stylizer_editor import (GREEN, NO_COLOUR, SQL_KIND, button, choose, click,  # noqa: E402
+                                              config_of, enter, flow, line_under, lines_shown, one, open_rule, opened,
+                                              pick_colour, plain, row, rule_box, table_code, visible)
 
 DARK_RED = "#9c0006"
 DATA = table_code({"team": ["Ingest", "Billing"], "runs": [97, 12], "errors": [3, 0], "cost": [1.5, 2.25]})
@@ -153,10 +153,10 @@ def test_each_rule_opens_showing_its_columns_values_line_changes_and_style_as_th
 def test_each_change_in_the_open_rule_writes_the_flows_rule_and_taking_it_back_removes_the_setting(win, qtbot,
                                                                                                 tmp_path):
     """In the open rule: B, I, a Text colour, Line Strikethrough and the whole row each write their setting into the
-    flow's rule; B and I again, Text's Taskloom's own, Line None and the cells of its column take each one out again
-    (Line None again changes nothing). A number typed in Above's box is its value; a text there is refused on
-    Properties' error line, naming the rule and the value as Validate does, and the rule is kept; an empty box takes
-    the value out (and again changes nothing). A text in Equal to's box is its value; Is one of's box takes its values
+    flow's rule; B and I again, Text's Back to Taskloom's own look, Line None and the cells of its column take each one
+    out again (Line None again changes nothing). A number typed in Above's box is its value; a text there is refused on
+    Properties' error line, naming the rule and the value as Validate does, and the rule is kept; an empty box takes the
+    value out (and again changes nothing). A text in Equal to's box is its value; Is one of's box takes its values
     separated by commas, numbers as numbers, and shows them so when the rule opens again. Picking Write the condition
     yourself is Edit SQL: the Condition box holds the rule's line."""
     rules = [{"columns": ["runs"], "kind": "above", "a": 5},
@@ -169,7 +169,7 @@ def test_each_change_in_the_open_rule_writes_the_flows_rule_and_taking_it_back_r
         assert config_of(tab)["rules"] == expected, f"after {what}: {config_of(tab)['rules'][i]}"
 
     def own_colour(colour_button):
-        found = [a for a in colour_button.menu().actions() if a.text() == "Taskloom's own"]
+        found = [a for a in colour_button.menu().actions() if a.text() == NO_COLOUR]
         assert found, [a.text() for a in colour_button.menu().actions()]
         found[0].trigger()
         settle()

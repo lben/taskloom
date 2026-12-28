@@ -1,10 +1,10 @@
-# Mutation testing of Data preview's long error, the current tab's mark and errors in the terminal (read by
-# packaging/mutants.py --explained). scope: what the bugs are planted in, the functions the change touched, in
-# groups: each group's bugs run the tests that can see them (each line of tests: is one pytest run, a file with -k
-# words or without). The change's other lines are not functions of their own, so nothing is planted in them: the
-# FlowTabBar class line and the two setTabBar lines in MainWindow.__init__, which the TAB-1 tests check on the three
-# bars. The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants it
-# explains) or one by one (mutant name: why it changes nothing a user could notice). Only those no user could
+# Mutation testing of Data preview's long error, the current tab's mark, errors in the terminal and a program that
+# cannot be started (read by packaging/mutants.py --explained). scope: what the bugs are planted in, the functions the
+# change touched, in groups: each group's bugs run the tests that can see them (each line of tests: is one pytest run,
+# a file with -k words or without). The change's other lines are not functions of their own, so nothing is planted in
+# them: the FlowTabBar class line and the two setTabBar lines in MainWindow.__init__, which the TAB-1 tests check on
+# the three bars. The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants
+# it explains) or one by one (mutant name: why it changes nothing a user could notice). Only those no user could
 # notice are explained: the others stay without a reason until a test catches them.
 scope:
   mutate:
@@ -26,6 +26,39 @@ scope:
         - taskloom/editor/safety.py Safety.log
       tests:
         - tests/test_errors_in_terminal.py
+    - mutate:
+        - taskloom/launch.py not_started
+        - taskloom/editor/runs.py on_not_started
+        - taskloom/editor/runs.py RunProcess._on_not_started
+        - taskloom/editor/window.py MainWindow._say_not_started
+        - taskloom/editor/dialogs.py PythonEnvDialog._not_started
+      tests:
+        - tests/test_program_cannot_start.py
+        - tests/test_program_cannot_start_mutants.py
+    - mutate:
+        - taskloom/editor/dialogs.py _delete_when_done
+        - taskloom/editor/dialogs.py PythonEnvDialog._run
+      tests:
+        - tests/test_dialog_programs_mutants.py
+        - tests/test_program_cannot_start.py -k "let_go or python_environment"
+        - tests/test_editor_exit.py -k "lets_the_test_run or package_list"
+not_tested:
+  taskloom/editor/dialogs.py ConnectionsDialog._test: >-
+    Save and test connection, about thirty-five lines, of which this change made the four that show the result a
+    function of their own and added the one that shows why the program could not be started. Without that one,
+    test_a_connection_test_that_cannot_be_started_says_why_and_can_be_pressed_again fails.
+  taskloom/pyenv.py python_version: >-
+    What a Python says of its version, nine lines, to which this change added two: a Python that may not be run.
+    Without them, test_the_python_environment_window_opens_when_its_python_may_not_be_run fails.
+  taskloom/editor/runs.py RunProcess.__init__: >-
+    What a run's process is given before it starts, twenty lines, to which this change added two: why its program
+    could not be started (none yet) and the call made when it cannot be. Without either,
+    test_the_first_run_of_a_flow_ends_at_once_and_the_next_one_works fails: without the call the run never ends,
+    without the first line the next run that does start ends in an error.
+  taskloom/editor/window.py MainWindow._on_finished: >-
+    What the window does when a run ends, about twenty lines, to which this change added the two that say why a run's
+    program could not be started. Without them, test_the_first_run_of_a_flow_ends_at_once_and_the_next_one_works
+    fails: the Log does not say why.
 kinds:
   - kind: The first output is shown twice
     why: >-
@@ -65,3 +98,70 @@ kinds:
     why: Qt's own drawing of the tabs ignores the event it is given, so they are drawn the same without it.
     mutants:
       - taskloom.editor.window.xǁMarkedTabBarǁpaintEvent__mutmut_1
+  - kind: The process is never deleted before the call that says why
+    why: >-
+      Qt says a program could not be started as an error of its process, and the call that says why is queued then.
+      Tied to the process, it would be dropped if the process were deleted first, which never happens: a run's
+      process belongs to its RunProcess, a child of the window that nothing deletes before the window, which is
+      deleted only after app.exec() has returned; the process of Save and test connection or of the Python
+      environment window is deleted with its window, which _delete_when_done deletes only once no program of its own
+      is running, by a deletion queued after the call, and Qt carries out what is queued in the order it was queued.
+    mutants:
+      - taskloom.editor.runs.x_on_not_started__mutmut_8
+      - taskloom.editor.runs.x_on_not_started__mutmut_11
+  - kind: A millisecond later
+    why: >-
+      Made at once or a millisecond later, the call comes after start() has returned, as on_not_started promises
+      (on Windows Qt says a program could not be started inside start()), and says the same. One millisecond is too
+      short for anyone to see, or to do anything in.
+    mutants:
+      - taskloom.editor.runs.x_on_not_started__mutmut_13
+  - kind: The status the end of a run that never began tells
+    why: >-
+      Only two things read what finished tells (run.finished.connect in window.py): the line that says a question was
+      closed without an answer, which a run that never began never writes (it asked none), and the smoke test, which
+      quits with 1 for anything but success, so the same for nothing as for failed.
+    mutants:
+      - taskloom.editor.runs.xǁRunProcessǁ_on_not_started__mutmut_4
+  - kind: A line about no block, read from its words
+    why: >-
+      Without its about entry, the Log reads which blocks a line is about from its words (log_lines.about, then
+      flow.blocks_about), which name a block only at the start of the message (a name and ': ', blocks.NAME, edge
+      ...). This line starts with the program's full path (sys.executable, or the program beside the frozen one: a /
+      or a drive letter and :\), which none of them matches: it is about no block either way.
+    mutants:
+      - taskloom.editor.window.xǁMainWindowǁ_say_not_started__mutmut_13
+      - taskloom.editor.window.xǁMainWindowǁ_say_not_started__mutmut_14
+  - kind: No reason ends in a capital X
+    why: >-
+      rstrip takes away any of the characters it is given from the end: given 'XX.XX', a capital X as well as the
+      full stop. What the system says of a program it cannot start never ends in a capital X: on Linux and macOS a C
+      library's message (os.strerror, e.g. No such file or directory, Permission denied: none of os.strerror(0) to
+      os.strerror(299) ends in X), on Windows one of its sentences, which ends in a small letter and a full stop (The
+      system cannot find the file specified.). test_what_the_system_said_with_its_full_stop_is_said_with_one sees the
+      full stop taken away once.
+    mutants:
+      - taskloom.launch.x_not_started__mutmut_3
+  - kind: The window is never deleted before the call that looks again
+    why: >-
+      When a program of a closed window ends, the call that looks again whether the window can be deleted is queued,
+      tied to the window: it would be dropped if the window were deleted first, which never happens. Only
+      _delete_when_done deletes it, once no program of its own is running (findChildren looks in the windows inside
+      it too), or the editor's window takes it with it, after app.exec() has returned, when nothing queued is carried
+      out any more. Tied to the window or to nothing, the call is made and does the same.
+    mutants:
+      - taskloom.editor.dialogs.x__delete_when_done__mutmut_11
+      - taskloom.editor.dialogs.x__delete_when_done__mutmut_14
+  - kind: A closed window deleted a millisecond later
+    why: >-
+      Once the last of its programs has ended, a closed window (no longer shown) is deleted at once or a millisecond
+      later: nothing a user can see or do in one millisecond, and the programs ran to their end either way.
+    mutants:
+      - taskloom.editor.dialogs.x__delete_when_done__mutmut_16
+  - kind: Any value asks Python to write its output at once
+    why: >-
+      Python writes what a program prints at once when PYTHONUNBUFFERED is set and not empty (1 or XX1XX alike), so
+      the Python environment window shows what its program says as it comes either way:
+      test_what_creating_the_environment_says_shows_while_it_still_runs fails when the variable is left out.
+    mutants:
+      - taskloom.editor.dialogs.xǁPythonEnvDialogǁ_run__mutmut_22

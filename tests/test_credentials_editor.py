@@ -42,7 +42,7 @@ from tests import test_save_and_commit  # noqa: E402
 from tests.test_copy_executed_query import copy_query  # noqa: E402
 from tests.test_curl_import import fill_in, new_api  # noqa: E402
 from tests.test_long_output_rest import as_seen  # noqa: E402
-from tests.test_paths_editor_editing import clean  # noqa: E402
+from tests.test_paths_editor_editing import clean, press_new  # noqa: E402
 
 from taskloom.config import Home  # noqa: E402
 from taskloom.editor.dialogs import ConnectionsDialog  # noqa: E402
@@ -173,8 +173,7 @@ def test_the_connections_window_picks_a_cards_row_for_a_token_stores_the_referen
     seen = {}
 
     def steps(dialog):
-        next(b for b in dialog.findChildren(QPushButton) if b.text() == "New…").click()
-        dialog.kind.setCurrentIndex(dialog.kind.findData("api"))
+        press_new(dialog, "api")
         dialog.edits["base_url"].setText(f"{web.base}/landing")
         bearer = next(i for i in range(dialog.auth.count()) if "bearer" in dialog.auth.itemText(i).lower())
         dialog.auth.setCurrentIndex(bearer)

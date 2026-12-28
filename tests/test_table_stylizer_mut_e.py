@@ -32,11 +32,12 @@ from tests.test_table_stylizer_clicks import (THREE, bar, click_sample, in_bar, 
                                               right_of_table, runs_code, scope_box, selects, selection_of, set_scope,
                                               text_span)
 from tests.test_table_stylizer_sample import near, runs  # noqa: E402
-from tests.test_table_stylizer_editor import (AMBER, GREEN, NO_RUN, QUICK, SAMPLE, button, cell_texts,  # noqa: E402
-                                              body, choose, click, column_row, columns_view, config_of, data_table,
-                                              drag_rule, enter, flow, group, headers, more_for, one, open_rule, opened,
-                                              pick_colour, plain, row, rule_box, run_now, said, sample, select_column,
-                                              set_header_text, table_code, table_settings, ticked, visible, wait_for)
+from tests.test_table_stylizer_editor import (AMBER, GREEN, NO_COLOUR, NO_RUN, QUICK, SAMPLE, button,  # noqa: E402
+                                              body, cell_texts, choose, click, column_row, columns_view, config_of,
+                                              data_table, drag_rule, enter, flow, group, headers, more_for, one,
+                                              open_rule, opened, pick_colour, plain, row, rule_box, run_now, said,
+                                              sample, select_column, set_header_text, table_code, table_settings,
+                                              ticked, visible, wait_for)
 
 COLUMNS = ["Show", "Column", "Header text", "Align", "Format", "Wrap", "Width"]  # picture 14
 HELP = ("Columns are found by the data's name (Column); the table shows Header text (double-click to type it). Untick "
@@ -525,14 +526,14 @@ def test_the_bars_align_buttons_show_four_lines_kept_left_centred_and_kept_right
 @pytest.mark.invariant("TS-11")
 def test_clear_the_look_of_a_column_with_no_look_changes_nothing(win, qtbot, tmp_path):
     """status has no settings: its menu's "Clear the look of status" leaves the flow as it is, and so does the bar's
-    Fill set to Taskloom's own on it."""
+    Fill set back to Taskloom's own look on it."""
     config = {"columns": {"team": {"header": "Team", "fill": GREEN}}}
     tab = ran(win, qtbot, tmp_path, table_code(THREE), config)
     right_click(win, qtbot, on_text("status", 1), "Clear the look of status")
     assert config_of(tab) == config, config_of(tab)
     click_sample(win, on_text("status", 1))
     selects(win, ["status"], "a click on status")
-    pick_colour(in_bar(win, QAbstractButton, "Fill"), "taskloom's own")
+    pick_colour(in_bar(win, QAbstractButton, "Fill"), NO_COLOUR)
     assert config_of(tab) == config, config_of(tab)
     clean(win)
 

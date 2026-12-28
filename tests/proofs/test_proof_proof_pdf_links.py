@@ -15,6 +15,7 @@ from PySide6.QtPdf import QPdfDocument
 from PySide6.QtWidgets import QLabel
 
 from tests.test_proof_pdf_links import GIT, TOP, Change, Pdf, build, cover_links, describe, go_back_problems, squashed
+from tests.test_proof_released_base import REPOSITORY, github
 
 REPO = Path(__file__).resolve().parents[2]
 ASKED = ("On the proof pdf make each proof item to be a link towards its page and in every page add a small "
@@ -84,7 +85,7 @@ def title_link(pdf: Pdf, number: int, title: str):
 
 
 @pytest.mark.skipif(GIT is None, reason="the New list is found with the git program, not installed")
-def test_the_proof_pdf_links_each_change_and_back(proof, qtbot, tmp_path):
+def test_the_proof_pdf_links_each_change_and_back(proof, qtbot, tmp_path, monkeypatch):
     p = proof("Every change on the proof's cover is a link to its pages, and every change page links back to its "
               "row", ASKED)
     p.idea("The proof PDF is now easy to move around in. On its cover, each change's title in “In this proof” is a "
@@ -150,6 +151,8 @@ def test_the_proof_pdf_links_each_change_and_back(proof, qtbot, tmp_path):
         changes = [*(Change(number, number in NEW) for number in range(1, COUNT + 1)), real]
         made = tmp_path / "pdf"
         made.mkdir()
+        github(tmp_path / "gh", monkeypatch, "v0.1.0")
+        monkeypatch.setenv("GH_REPO", REPOSITORY)  # (the test repository has no remote)
         out = build(made, changes)
         pdf = Pdf(out, changes)
         assert doc.load(str(out)) == QPdfDocument.Error.None_, f"cannot read {out}"
@@ -157,9 +160,9 @@ def test_the_proof_pdf_links_each_change_and_back(proof, qtbot, tmp_path):
                                        "repository with the release v0.1.0>")
         p.note(f"The {COUNT} other changes are written for this proof the way the proof runs write theirs (their own "
                "titles, steps, checks, and plain grey screenshots for one of them), so that the cover runs on to a "
-               "second page; the test repository's release has all of them but the new ones. The PDF is made by "
-               "Taskloom's real script, as CI makes it. Each page below is drawn from the PDF with Qt's PDF "
-               "renderer, as a viewer draws it.")
+               "second page; the test repository's release has all of them but the new ones, and a stand-in for GitHub "
+               "says that it was released. The PDF is made by Taskloom's real script, as CI makes it. Each page below "
+               "is drawn from the PDF with Qt's PDF renderer, as a viewer draws it.")
         cover = list(pdf.cover)
         p.check(f"The cover takes {len(cover)} pages, two or more", len(cover) >= 2)
         found, expected = cover_links(pdf, changes)

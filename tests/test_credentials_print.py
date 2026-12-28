@@ -15,7 +15,7 @@ What the tests take as given (beside tests/test_credentials_review.py's):
 - A printed line that may begin a value of several lines the code read (its first line) waits for the next, at the
   latest until the code has run; then it shows as written.
 - A Log line printed by `taskloom run` reads `HH:MM:SS [block] LEVEL: message`; in the editor's Log pane
-  `HH:MM:SS [block] LEVEL message`.
+  `YYYY-MM-DD HH:MM:SS [block] LEVEL message`.
 - `taskloom run --only BLOCK --input NAME=TEXT` reads TEXT as a Python expression; one that cannot be read refuses the
   run with an error line that repeats TEXT.
 """

@@ -346,6 +346,12 @@ def header_fill(window):
     return sample_seen(look_table(window), 0, 0)["fill"]
 
 
+def header_fill_shown(window):
+    """header_fill, or None while the window shows no sample: content built again (as when an import ends, on a
+    timer) is shown by Qt at its next turn of events, so a wait can look in between."""
+    return header_fill(window) if named_in(window, SAMPLE, QTextEdit) else None
+
+
 # --- the style bar and More… in the window ---------------------------------------------------------------------------
 
 def look_bar(window) -> QWidget:
@@ -951,7 +957,7 @@ def test_cancel_leaves_the_table_look_as_it_was(win, tmp_path, monkeypatch, look
             pick_colour(in_bar(window, QAbstractButton, "Fill"), GREEN)
         else:
             click(one(buttons_reading(window, IMPORT if change == "import" else RESET), QAbstractButton))
-        wait_for(lambda: header_fill(window) == now, QUICK,
+        wait_for(lambda: header_fill_shown(window) == now, QUICK,
                  lambda: f"the sample's header row is filled {header_fill(window)}, not {now}")
         finish(window, "Cancel")
 

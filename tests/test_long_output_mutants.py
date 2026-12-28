@@ -172,7 +172,7 @@ def test_show_all_under_a_line_a_library_wrote_names_no_block_says_1_line_and_sh
     press_the_only_show_all(win)
 
     qtbot.waitUntil(lambda: win.bottom_tabs.currentWidget() is win.preview, timeout=5_000)
-    assert L.label(win) == f"Log message, {shown[:8]}: 1 line"
+    assert L.label(win) == f"Log message, {shown[11:19]}: 1 line"  # (its time, after its date)
     qtbot.waitUntil(lambda: L.box(win).replace("\n", "") == line, timeout=10_000)
     assert [len(part) for part in L.box(win).split("\n")] == [2000] * 12 + [1000]
 
@@ -192,8 +192,9 @@ def test_a_line_a_library_wrote_shows_in_the_log_and_after_show_all_in_data_prev
     under = next(i for i, text in enumerate(log) if text.rstrip().endswith(L.SHOW_ALL))
 
     # The short line is whole in the Log, and the Log's next line is the next thing the run wrote.
-    assert re.fullmatch(r"\d\d:\d\d:\d\d OUTPUT " + re.escape(short), log[at]), f"the Log shows {log[at]!r}"
-    assert re.match(r"\d\d:\d\d:\d\d OUTPUT row 00001 ", log[at + 1]), f"after it the Log shows {log[at + 1][:60]!r}"
+    when = r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d"
+    assert re.fullmatch(when + r" OUTPUT " + re.escape(short), log[at]), f"the Log shows {log[at]!r}"
+    assert re.match(when + r" OUTPUT row 00001 ", log[at + 1]), f"after it the Log shows {log[at + 1][:60]!r}"
     # Under the long line's start the Log counts the line's own characters, and the run's next line follows.
     assert log[under].strip() == "… (25,000 characters in all) · show all"
     assert L.ENTRY.match(log[under + 1]), f"after it the Log shows {log[under + 1][:60]!r}"
@@ -291,7 +292,8 @@ def test_a_click_on_the_selected_block_whose_result_is_old_brings_its_output_bac
     assert alone.status == "success", alone.log
     R.click_on_canvas(tab, "inspect_orders")
     assert R.label(win) == "inspect_orders.value (old):", R.label(win)
-    R.press_show_all(win)  # its long message, from the first run
+    win.log.earlier.click()  # Earlier runs too: its long message is from the first run
+    R.press_show_all(win)
     qtbot.waitUntil(lambda: R.label(win).startswith("Log message of inspect_orders, "), timeout=10_000)
 
     R.click_on_canvas(tab, "inspect_orders")  # the block that is selected already

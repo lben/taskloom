@@ -5,16 +5,18 @@ from __future__ import annotations
 import ctypes
 import datetime as dt
 import hashlib
-import heapq
 import os
 import queue
+import re
 import shutil
 import sqlite3
 import subprocess
 import sys
 import threading
 import uuid
+from contextlib import closing
 from copy import deepcopy
+from heapq import merge
 from pathlib import Path
 
 import yaml
@@ -34,13 +36,13 @@ from ..block import AFTER
 from ..blocks.logic import reusable_name, write_reusable_block
 from ..blocks.servers import api_connection, curl_command, hidden
 from ..config import Home
-from ..engine import (KEPT_OUTPUTS, Failed, _filled, _where, block_inputs, finished_text, input_ports, may_repeat,
-                      not_kept, outcomes, run_part, unfinished_items)
-from ..flow import (API_REQUEST, LOOP, RESULT, SESSION, BlockSpec, FlowError, block_config, flow_file_data,
-                   flow_from_data, keep_source_names, load_flow, per_line_of, read_flow_file, real_path, run_clock,
-                   renamed_credentials, schedules_of, validate, version_id)
+from ..engine import (KEPT_OUTPUTS, Failed, _filled, _where, block_inputs, input_ports, may_repeat, not_kept,
+                      outcomes, run_folder, run_part, unfinished_items)
+from ..flow import (API_REQUEST, LOOP, RESULT, SESSION, BlockSpec, FlowError, block_config, blocks_about,
+                   flow_file_data, flow_from_data, keep_source_names, load_flow, per_line_of, real_path,
+                   renamed_credentials, run_clock, schedules_of, validate, version_id)
 from ..schedule import Trigger
-from ..history import CRASHED, History, run_label
+from ..history import CRASHED, History
 from ..launch import frozen, run_alive, runner_command
 from ..scheduler import (counted_from, forget_schedules, paused, request_turn_off, running_scheduler_version,
                          runs_going, service_running, set_paused, tell_crashed, version_tuple)
@@ -50,9 +52,12 @@ from . import dialogs, docs, git, theme
 from .commits import CommitHistory
 from .credentials_window import CredentialsDialog
 from .dialogs import AskDialog, ConnectionsDialog, OverlapDialog, PythonEnvDialog, RunDialog, SettingsDialog
-from .document import FlowDocument
+from .document import ByBlock, ById, FlowDocument
+from .log_lines import (LINES_AT_ONCE, MAX_LOG_CHARACTERS, Cleared, RunSoFar, earlier_lines, event_line, run_lines,
+                        with_ids)
 from .panels import (FindToggles, FlowSettingsPanel, FlowTabsStatus, HistoryPanel, LogPanel, Palette, ParametersPanel,
                      PreviewPanel, PropertiesPanel, mermaid_picture, scheduler_icon)
+from .running_flows import FlowFiles, FlowsButton, flow_rows
 from .runs import RunProcess
 from .safety import CRASH_LOG, Safety
 from .zoom import Zoom, mark
@@ -60,13 +65,6 @@ from .zoom import Zoom, mark
 CLIPBOARD_KEY = "taskloom_blocks"
 FLOW_FILTER = "Taskloom flows (*.yaml *.yml)"
 
-
-# The Log's two limits apply at different moments. The count only ever takes earlier runs' messages, when a new run's
-# messages come after them: a run just finished, or opened from Run history, is whole in the Log. The characters are
-# memory (each message is whole in it), so that limit holds over all the messages as soon as the run that passed it
-# has ended.
-MAX_LOG_ENTRIES = 20000  # the Log keeps earlier runs' messages, up to this many
-MAX_LOG_CHARACTERS = 50_000_000  # and, of all its messages, up to this many characters
 DIED = "the run process stopped unexpectedly"  # the error of the blocks it was running (as History's CRASHED says it)
 NEEDS_YOU = "needs you"  # a block's status: a try that may already have happened is not run again by itself (RL-15)
 
@@ -83,9 +81,13 @@ def _latest(entries: list[dict]) -> list[dict]:
     return entries[first:]
 
 
-def _finished_line(run_id: int, status: str, ts: str) -> dict:
-    return {"ts": ts, "level": "DONE" if status == "success" else "ERROR", "message": f"run #{run_id} {status}",
-            "header": True}
+def _said_since(tab: FlowTab, line: dict, run_id: int) -> bool:
+    """Whether the editor said a line of no run after the run began: after you started it here, or else once Run history
+    had it. Told by what the line noted as it was said (MainWindow._log): how many runs had been started here, and the
+    newest run in Run history; these only grow, unlike the clock, which can go back (as summer time ends)."""
+    here, newest = line["said"]
+    own = [place for place, run in enumerate(tab.runs) if run.run_id == run_id]
+    return here > own[0] if own else newest >= run_id
 
 
 def schedule_countdown(config: dict, now: dt.datetime, scheduled: bool, scheduler_on: bool,
@@ -128,40 +130,10 @@ def clock(seconds: int) -> str:
     return f"{f'{days}d ' if days else ''}{rest // 3600:02d}:{rest % 3600 // 60:02d}:{rest % 60:02d}"
 
 
-def _block_line(block: str, ts: str, result: dict) -> dict:
-    """A finished block's line: it names its tables' files, to copy."""
-    return {"ts": ts, "block": block, "level": "INFO", "message": finished_text(result)}
-
-
 def _flow_key(what: str, path) -> str:
-    """Where editor.ini remembers `what` of a flow: "seen", the newest run of it you have seen; "run_now", the
-    Manual Start Run now started last ("": all of them)."""
+    """Where editor.ini remembers `what` of a flow: "state", the run whose state it has loaded; "run_now", the Manual
+    Start Run now started last ("": all of them)."""
     return f"{what}/" + hashlib.sha1(str(path).encode()).hexdigest()[:16]
-
-
-def _started_line(run_id: int, ts: str, params: str = "") -> dict:
-    return {"ts": ts, "level": "INFO", "message": f"{run_label(run_id, ts)} started" + (f" {params}" if params else ""),
-            "header": True}
-
-
-class HoverMenuButton(QToolButton):
-    """A button whose menu opens when you hover it (or click it)."""
-
-    def __init__(self, text: str):
-        super().__init__(text=text)
-        self.setPopupMode(QToolButton.InstantPopup)
-        self.setAutoRaise(True)
-        self._hover = QTimer(self, singleShot=True, interval=300)
-        self._hover.timeout.connect(lambda: self.underMouse() and self.menu() and not self.menu().isEmpty()
-                                    and self.showMenu())
-
-    def enterEvent(self, event):
-        super().enterEvent(event)
-        self._hover.start()
-
-    def leaveEvent(self, event):
-        super().leaveEvent(event)
-        self._hover.stop()
 
 
 class NewFlowButton(QToolButton):
@@ -387,20 +359,28 @@ class FlowTab(QWidget):
         # since (None: none): a re-run asks before saving it over the file while that step is in effect (Undo, Redo).
         self.brought_back: tuple[str, dict] | None = None
         self.runs: list[RunProcess] = []
+        self.elsewhere: dict[int, RunSoFar] = {}  # its runs going now that were not started here (see _look_elsewhere)
         self.queued: list[dict] = []
         self.tab_id = uuid.uuid4().hex[:12]  # names this tab's autosaved copy
         self.autosave = QTimer(self, singleShot=True, interval=1500)
-        self.entries: list[dict] = []  # log of the runs shown on the canvas
-        self.block_info: dict[str, dict] = {}  # block -> status, tables, …, run_id: the result it shows
+        # The Log's Latest run: the lines of the runs going now, or else of the one that ended last (latest_run, as last
+        # looked up), and what the editor said since; and what the Log shows of them.
+        self.entries: list[dict] = []
+        self.latest_run: int | None = None
+        self.opened: list[dict] | None = None  # instead, the lines of the run opened from Run history
+        self.earlier = False  # Earlier runs too
+        self.cleared = Cleared()  # what Run history held as you last cleared the Log: it does not come back into it
+        self.block_info = ByBlock(doc)  # block -> status, tables, …, run_id: the result it shows
         self.shown_run: RunProcess | None = None  # the run going whose events the canvas shows
-        self.waits: dict[str, dt.datetime] = {}  # Wait block -> when its wait ends, while it waits in that run
-        self.run_blocks: list[str] = []  # the blocks that run takes part in
-        self.item_runs: dict[str, set[str]] = {}  # a block inside a Loop -> the items running it now, in that run
+        self.waits = ByBlock(doc)  # Wait block -> when its wait ends (a datetime), while it waits in that run
+        self.run_blocks: list[ById] = []  # the blocks that run takes part in
+        self.item_runs = ByBlock(doc)  # a block inside a Loop -> the items (a set) running it now, in that run
         # Show each block's latest result (incl. scheduled runs), unless an older run was opened: among the runs
         # after since_run (the newest you had seen when the flow was opened).
         self.following_latest = True
         self.since_run = 0
         self.seen_up_to: int | None = None  # the newest run of this flow you have seen (or skipped) here
+        self.begun_up_to = 0  # the newest run of this flow whose start emptied Data preview
         # Its runs to show once they have finished, even if a newer one is seen first: those still going (in the
         # history) when it last looked, and those begun just before one of yours.
         self.going: set[int] = set()
@@ -412,6 +392,12 @@ class FlowTab(QWidget):
     @property
     def running(self) -> bool:
         return any(r.running for r in self.runs)
+
+    @property
+    def selected(self) -> str | None:
+        """The block selected on its own."""
+        blocks = self.scene.selected_block_ids()
+        return blocks[0] if len(blocks) == 1 else None
 
     def result_run(self, block: str) -> int | None:
         """The run the result a block shows comes from (None: it shows none)."""
@@ -505,18 +491,21 @@ class MainWindow(QMainWindow):
         self.history_panel.open_run.connect(self.show_history_run)
         self.history_panel.table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.history_panel.table.customContextMenuRequested.connect(self._run_menu)
-        self.log.filter_cleared.connect(lambda: self.current and self.current.scene.clearSelection())
+        for panel in (self.log, self.history_panel):
+            panel.filter_cleared.connect(lambda: self.current and self.current.scene.clearSelection())
+        self.log.runs_chosen.connect(self._choose_runs)
+        self.log.text.clear_log.triggered.connect(self._clear_log)
         self.log.show_all.connect(self._show_message)
         # Each just after a second of the clock (see _show_countdowns), so they move on as the clock does.
         self._countdown = QTimer(self, singleShot=True, timerType=Qt.PreciseTimer)
         self._countdown.timeout.connect(self._show_countdowns)
         self._countdown.start()
-        # Bottom left: the flows running now (from here, on schedule or from a terminal); open one from it.
-        self._schedules_cache: dict = {}  # flow file -> (modified, its schedules)
-        self.running_flows = HoverMenuButton("No flows running")
-        self.running_flows.setMenu(QMenu(self.running_flows))
-        self.running_flows.setToolTip("The flows running now, also on schedule or from a terminal: choose one to "
-                                      "open it")
+        # Bottom left: the flows running now (from here, on schedule or from a terminal) and the scheduled ones.
+        self._scheduler_program: subprocess.Popen | None = None  # the scheduler service this editor started last
+        self._flow_files = FlowFiles(self, self._show_running_flows)
+        self.running_flows = FlowsButton()
+        self.running_flows.opening.connect(lambda: self._show_running_flows(wait=0.3))
+        self.running_flows.chosen.connect(self.open_flow)
         self.statusBar().addWidget(self.running_flows)
         self._told_later: queue.Queue = queue.Queue()  # (title, message) from the emails being sent: shown at the check
         self._poll = QTimer(self, interval=2000)
@@ -674,10 +663,12 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(tab, doc.title)
         self._refresh_schedule(tab)
         self._load_last_run(tab)
+        self._take_latest(tab)
         if doc.path is not None and (loaded := self.settings.value(_flow_key("state", doc.path))) is not None:
             self._restore_state(tab, int(loaded))
         self.flow_status.update_tab(tab)
         self.tabs.setCurrentWidget(tab)
+        self._look_elsewhere()  # (a run of it may be going: its latest run)
         QTimer.singleShot(0, tab.view.center_on_flow)
         self._save_session()
         return tab
@@ -776,7 +767,7 @@ class MainWindow(QMainWindow):
         if tab.brought_back and tab.doc.in_effect(tab.brought_back[1]):
             tab.brought_back = None  # (saved; while undone, Redo still brings it back unsaved)
         if tab.doc.path != before:
-            tab.seen_up_to = None  # another file: which of its runs you saw is read again
+            tab.seen_up_to = None  # another file: its runs until now start nothing here
             self._close_history(tab)  # (its window showed the other file's history)
         self.safety.drop_copy(tab.tab_id)
         self._load_last_run(tab)
@@ -948,16 +939,24 @@ class MainWindow(QMainWindow):
             self.statusBar().clearMessage()
         self._update_history_action()
         tab = self.current
-        if tab is None:
+        if tab is None:  # (the last flow was closed: nothing of it stays)
             self.properties.show_block(None, None)
+            self.parameters.show_doc(None)
+            self.flow_settings.show_doc(None)
+            self.log.set_filter(None)
+            self.log.set_entries([])
+            self.preview.show_outputs(None, None)
+            self.history_panel.show_runs([])
+            self._update_title()
             return
         self.parameters.show_doc(tab.doc)
         self.flow_settings.show_doc(tab.doc)
-        self._on_block_selected(tab, (tab.scene.selected_block_ids() or [None])[0])
+        self.log.kept_by = tab.doc.kept_by
+        self._on_block_selected(tab, tab.selected)
         notes = tab.scene.selected_note_ids()
         if not tab.scene.selected_block_ids() and len(notes) == 1:
             self._on_note_selected(tab, notes[0])
-        self.log.set_entries(list(tab.entries))
+        self._show_log(tab)
         self._refresh_history(tab)
         self._update_title()
 
@@ -985,14 +984,21 @@ class MainWindow(QMainWindow):
         if block_id is not None and chosen:  # (an edit on Parameters or Flow stays on that tab)
             self.right_tabs.setCurrentWidget(self.properties)
         self.log.set_filter(block_id)
-        if block_id is not None:
-            self.preview.show_outputs(block_id, tab.block_info.get(block_id), block_id in tab.scene.old)
+        if chosen or self.preview.block_id is not None:  # (an edit does not bring back what a new run emptied)
+            self._preview_block(tab, block_id)
+        if block_id != self.history_panel.block:
+            self._refresh_history(tab)
+
+    def _preview_block(self, tab: FlowTab, block_id: str | None):
+        """Data preview: the block's outputs as the canvas shows them; None: nothing."""
+        self.preview.show_outputs(block_id, tab.block_info.get(block_id), block_id in tab.scene.old)
 
     def _on_block_clicked(self, tab: FlowTab, block_id: str):
         """A click on the block that is already the selected one (the selection does not change): its outputs in
-        Data preview again when a Log message is there; nothing else, and nothing when its outputs are there."""
+        Data preview again when a Log message is there, or a new run emptied it; nothing else, and nothing when its
+        outputs are there."""
         if tab is self.current and self.preview.block_id is None:
-            self.preview.show_outputs(block_id, tab.block_info.get(block_id), block_id in tab.scene.old)
+            self._preview_block(tab, block_id)
 
     def _show_message(self, entry: dict):
         """"show all" under a long message in the Log: the whole message in Data preview, brought to the front."""
@@ -1085,12 +1091,11 @@ class MainWindow(QMainWindow):
         except (FlowError, ValueError) as e:
             errors, warnings, flow = getattr(e, "errors", [str(e)]), [], None
         now = dt.datetime.now().isoformat(timespec="milliseconds")
-        # About the whole flow, like a run's first and last lines: shown whichever block the Log shows.
-        for message in warnings:
-            self._log(tab, {"ts": now, "level": "WARNING", "message": message, "header": True})
+        # A run says its warnings itself, once: here Validate's, and those beside the errors that stop a run.
+        for level, messages in (("WARNING", warnings if errors or run is None else []), ("ERROR", errors)):
+            for message in messages:
+                self._log(tab, {"ts": now, "level": level, "message": message})
         if errors:
-            for message in errors:
-                self._log(tab, {"ts": now, "level": "ERROR", "message": message, "header": True})
             self.bottom_tabs.setCurrentWidget(self.log)
             self.statusBar().clearMessage()  # (an earlier Validate's "no problems found" would stay under the box)
             QMessageBox.warning(self, "The flow has problems", "\n".join(errors[:12]))
@@ -1199,11 +1204,8 @@ class MainWindow(QMainWindow):
             self._show_results(tab)  # result again
         self._end_waits(tab)  # (the run on screen until now, if it is still going)
         tab.shown_run, tab.run_blocks = run, []
-        if not rerun:
-            tab.entries = _latest(tab.entries[-MAX_LOG_ENTRIES:])  # its messages follow the earlier runs'
-            if tab is self.current:
-                self.log.set_entries(list(tab.entries))
-                self.bottom_tabs.setCurrentWidget(self.log)
+        if not rerun and tab is self.current:
+            self.bottom_tabs.setCurrentWidget(self.log)
         run.start()
         self.flow_status.update_tab(tab)
         return run
@@ -1213,6 +1215,8 @@ class MainWindow(QMainWindow):
             tab.block_info.pop(block, None)
             tab.scene.set_status(block, None)
             tab.scene.set_values(block, {})
+        if tab is self.current and self.preview.block_id in blocks:  # (Data preview shows what the canvas does)
+            self._preview_block(tab, self.preview.block_id)
 
     def _run_label(self, run_id: int) -> str:
         history = self._history()
@@ -1525,7 +1529,7 @@ class MainWindow(QMainWindow):
         """A block's results in the runs it took part in; one of those runs can be put on the canvas."""
         history = self._history()
         try:
-            results = history.block_results(str(tab.doc.path), block_id)
+            results = history.block_results(str(tab.doc.path), tab.doc.kept_by(block_id))
         finally:
             history.close()
         dialog = dialogs.BlockResultsDialog(block_id, results, self)
@@ -1545,28 +1549,26 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "A run is going", "Wait for it to finish, or stop it, first.")
             return
         if tab.state_run is not None and not (self.home.runs_dir / str(tab.state_run)).is_dir():
-            self._log(tab, {"ts": dt.datetime.now().isoformat(), "level": "ERROR", "header": True, "message": (
-                f"{block_id} was not run: the files of the loaded run #{tab.state_run} were cleaned up (Keep runs, "
-                "keep_runs_for). Leave it and run the whole flow instead.")})
-            self.bottom_tabs.setCurrentWidget(self.log)
+            self._refuse(tab, block_id, f"{block_id} was not run: the files of the loaded run #{tab.state_run} were "
+                         "cleaned up (Keep runs, keep_runs_for). Leave it and run the whole flow instead.")
             return
         flow = self._ready_to_run(tab, {"run_from" if on else "only": block_id})  # saves your fix and checks the flow
         if flow is None:
             return
-        items = self._which_items(flow, block_id, run_id) if on else []
+        items = self._which_items(tab, flow, block_id, run_id) if on else []
         again = None if items is None else self._repeat_question(tab, flow, block_id, on, run_id, items)
         if again is None:
             return
         self.start_run(tab, {}, ["--from" if on else "--only", block_id, "--inputs-from", str(run_id), *items,
                                  *again], rerun=True)
 
-    def _which_items(self, flow, block_id: str, run_id: int) -> list[str] | None:
+    def _which_items(self, tab: FlowTab, flow, block_id: str, run_id: int) -> list[str] | None:
         """Running from a Loop on (RL-17): when some of its items did not finish in run `run_id`, it asks whether to
         carry on, running only those, each from the block where it stopped ([]), or to run all again (--all-items);
         None: Cancel. When every item finished, all of them run again, unasked. Any other block: []."""
         if flow.blocks[block_id].type != LOOP:
             return []
-        left = unfinished_items(self.home.runs_dir / str(run_id), block_id)
+        left = unfinished_items(run_folder(self.home, run_id, tab.doc.result_ids()), block_id)
         if left is None:
             return ["--all-items"]
         n = left["needs_you"]
@@ -1590,8 +1592,9 @@ class MainWindow(QMainWindow):
         that would do again what may already have happened there (RL-15): one question naming each, with what and
         when. Yes: --repeat, No: --no-repeat (they are left needing you, the rest runs), Cancel: None (nothing runs).
         Nothing to do again: [], unasked."""
-        found = may_repeat(flow, tab.doc.registry, self.home.runs_dir / str(run_id), only=None if on else block_id,
-                           run_from=block_id if on else None, all_items="--all-items" in items)
+        found = may_repeat(flow, tab.doc.registry, run_folder(self.home, run_id, tab.doc.result_ids()),
+                           only=None if on else block_id, run_from=block_id if on else None,
+                           all_items="--all-items" in items)
         if not found:
             return []
         lines = []
@@ -1660,17 +1663,102 @@ class MainWindow(QMainWindow):
                 run.stop()
         self.statusBar().showMessage("Stopping…", 3000)
 
-    def _log(self, tab: FlowTab, entry: dict):
+    def _log(self, tab: FlowTab, entry: dict, run: RunProcess | None = None):
+        """A line of `run`, or (None, or it did not start) of the editor on the flow as it is now: that line notes when
+        it was said, as _said_since reads it."""
+        if entry.get("run_id") is None:
+            entry = {**entry, "said": (len(tab.runs), self._newest_run())}
+        entry = with_ids(entry, run.ids if run is not None and run.run_id is not None else
+                         {block: kept_by for block, kept_by in tab.doc.result_ids().items() if kept_by != block})
         tab.entries.append(entry)
+        if tab.opened is not None:
+            if entry.get("run_id") is not None:
+                return
+            tab.opened.append(entry)  # (of no run: the answer to what you just did, also under a run you opened)
         if tab is self.current:
             self.log.append(entry)
 
+    def _refuse(self, tab: FlowTab, block_id: str, message: str):
+        """Why a block is not run again: a line of that block (or of the one the message is about), which is then the
+        selected one, so that the line is on screen whichever block's lines the Log showed."""
+        named = sorted(self._blocks_named(message) & tab.doc.blocks.keys())
+        self._log(tab, {"ts": dt.datetime.now().isoformat(), "level": "ERROR", "message": message,
+                        **({"about": set(named)} if named else {"block": block_id})})
+        block = tab.scene.nodes.get((named or [block_id])[0])
+        if block is not None and not (block.isSelected() and len(tab.scene.selectedItems()) == 1):
+            tab.scene.clearSelection()
+            block.setSelected(True)
+        if tab is self.current:
+            self.bottom_tabs.setCurrentWidget(self.log)
+
+    def _say_not_started(self, tab: FlowTab, why: str):
+        """Why no run began: a line of no block, so no block stays selected (the Log would show its lines only)."""
+        tab.scene.clearSelection()
+        self._log(tab, {"ts": dt.datetime.now().isoformat(), "level": "ERROR", "message": why, "about": set()})
+        if tab is self.current:
+            self.bottom_tabs.setCurrentWidget(self.log)
+
+    @staticmethod
+    def _blocks_named(line: str) -> set[str]:
+        """The blocks that a problem names, as `taskloom run` prints it (error: …, warning: …) or as it is."""
+        return blocks_about(re.sub("^(error|warning): ", "", line))
+
     def _on_output(self, tab, run, level, line):
-        if run is tab.shown_run and line.strip():
-            # Refused before a run was recorded: why is the answer to what you just did, so it is shown whichever
-            # block the Log shows, like a run's first and last lines.
-            self._log(tab, {"ts": dt.datetime.now().isoformat(), "level": level, "message": line,
-                            "header": level == "ERROR" and run.run_id is None})
+        if not line.strip():
+            return
+        if level == "ERROR" and run.run_id is None and run.again and not line.startswith("warning: "):
+            self._refuse(tab, run.again, line)
+        else:
+            self._log(tab, {"ts": dt.datetime.now().isoformat(), "run_id": run.run_id, "level": level, "message": line,
+                            **({"about": self._blocks_named(line)} if level == "ERROR" else {})}, run)
+
+    def _keep_latest(self, tab: FlowTab, show: bool = False):
+        """As a run starts or ends, the tab's lines are again those of the runs going now, or else of the one that ended
+        last (it said the last line), with what the editor said since they were started (_said_since). The Log is shown
+        again if any left, or if `show`."""
+        runs = {r.run_id: r for r in (*tab.runs, *tab.elsewhere.values()) if r.run_id is not None}
+        last = max((e for e in tab.entries if e.get("run_id") in runs), key=lambda e: e["ts"], default=None)
+        latest = [r for r in runs.values() if r.running] or ([runs[last["run_id"]]] if last else [])
+        ids = {r.run_id for r in latest}
+        kept = _latest([e for e in tab.entries if e.get("run_id") in ids
+                        or e.get("run_id") is None and (not ids or any(_said_since(tab, e, i) for i in ids))])
+        left, tab.entries = len(kept) < len(tab.entries), kept
+        if tab is self.current and tab.opened is None and (
+                show or left or len(_latest(self.log.entries)) < len(self.log.entries)):  # (with the earlier runs' too)
+            self._show_log(tab)
+
+    def _show_log(self, tab: FlowTab):
+        """The Log, if the tab is the one in front: its latest run, below its earlier ones with Earlier runs too, or
+        the run you opened from Run history."""
+        if tab is not self.current:
+            return
+        if tab.opened is not None:
+            self.log.set_entries(list(tab.opened), earlier=None)
+            return
+        older = ()
+        if tab.earlier and tab.doc.path is not None and self.home.history_db.exists():
+            above = {e.get("run_id") for e in tab.entries} | {  # (a run that has ended is among the earlier ones)
+                run.run_id for run in (*tab.runs, *tab.elsewhere.values()) if run.running}
+            room = MAX_LOG_CHARACTERS - sum(len(e["message"]) for e in tab.entries)
+            older = earlier_lines(self._history, str(tab.doc.path), above, tab.cleared, room)
+        self.log.set_entries(list(tab.entries), older, tab.earlier)
+
+    def _choose_runs(self, earlier: bool):
+        """The Log's switch: Latest run, or Earlier runs too."""
+        tab = self.current
+        if tab is not None:
+            tab.opened, tab.earlier = None, earlier
+            self._show_log(tab)
+
+    def _clear_log(self):
+        """Clear log: empty the Log of this flow, until you open the flow again; its runs stay in Run history."""
+        tab = self.current
+        if tab is not None:
+            tab.entries, tab.opened, tab.cleared = [], None, Cleared()
+            if self.home.history_db.exists():
+                with closing(self._history()) as history:
+                    tab.cleared = Cleared(*history.now())
+            self._show_log(tab)
 
     def _on_event(self, tab: FlowTab, run: RunProcess, e: dict):
         kind = e.get("event")
@@ -1680,9 +1768,15 @@ class MainWindow(QMainWindow):
         if kind == "ask_closed":  # the run no longer waits for the answer (its Log says why)
             self._close_question(run, e["ask_id"])
             return
-        if run is not tab.shown_run:
+        if kind == "run_started":  # the Log is on it, whichever run it showed
+            tab.opened = None
+            self._keep_latest(tab, show=True)
+            self._run_begun(tab, e["run_id"])
+        if (line := event_line(e)) is not None:
+            self._log(tab, line, run)
+        block = tab.doc.block_kept_by(run.ids.get(e["block"], e["block"])) if e.get("block") else None
+        if run is not tab.shown_run or block is not None and self._taken_since(tab, block, run.run_id):
             return
-        block = e.get("block")
         if kind == "run_started":
             if tab.state_run is not None:  # a re-run from a loaded state becomes it (LS-2); the canvas stays on it
                 self._set_state(tab, e["run_id"])
@@ -1697,18 +1791,13 @@ class MainWindow(QMainWindow):
             finally:
                 history.close()
             self._mark_seen(tab, e["run_id"])
-            tab.run_blocks, tab.item_runs = e["blocks"], {}
-            self._clear_blocks(tab, e["blocks"])  # the blocks it takes part in; the others keep what they show
-            params = " ".join(f"{k}={v}" for k, v in e.get("params", {}).items())
-            self._log(tab, _started_line(e["run_id"], e["ts"], params))
+            tab.run_blocks, tab.item_runs = [ById(run.ids.get(b, b)) for b in e["blocks"]], ByBlock(tab.doc)
+            # The blocks it takes part in; the others keep what they show.
+            self._clear_blocks(tab, [tab.doc.block_kept_by(b.kept_by) for b in tab.run_blocks])
         elif kind == "block_started":
             if e.get("item"):  # (a block inside a Loop: it shows as running while any item runs it)
                 tab.item_runs.setdefault(block, set()).add(e["item"])
-            tab.block_info[block] = {"status": "running", "run_id": e["run_id"]}
-            text = "running" if e["attempt"] == 1 else f"running · attempt {e['attempt']}"
-            tab.scene.set_status(block, "running", text)
-        elif kind == "log":
-            self._log(tab, e)
+            self._show_running(tab, block, e)
         elif kind == "waiting":
             if e["until"] is None:  # its wait ended (a retry may follow)
                 self._end_waits(tab, [block])
@@ -1724,35 +1813,140 @@ class MainWindow(QMainWindow):
             self._end_waits(tab, [block])
             self._apply_block_result(tab, block, {**e, "finished": e["ts"]})
             self._mark_old(tab)
-            if e.get("tables") and not e.get("item"):  # (inside a Loop: once, over its items, as the history has it)
-                self._log(tab, _block_line(block, e["ts"], e))
         elif kind == "progress":  # a Loop's items, a Merger's lines (set to each line as it finishes)
             tab.scene.set_progress(block, e["done"], e["of"], e["running"])
-        elif kind == "run_finished":
-            self._log(tab, _finished_line(e["run_id"], e["status"], e["ts"]))
         self.flow_status.update_tab(tab)
+
+    # --- the runs of an open flow that were started elsewhere (the scheduler service, a terminal) -------------------
+
+    def _look_elsewhere(self):
+        """What they did since the last look, from the run history: their lines come into the Log and their blocks'
+        states onto the canvas, as for a run started here. After about LINES_AT_ONCE lines the window answers before the
+        next are read."""
+        if not self.home.history_db.exists():
+            return
+        read, more = 0, False
+        with closing(self._history()) as history:
+            going = history.running()
+            for tab in self.tabs_list():
+                if more:
+                    break
+                self._join_runs(tab, going)
+                for run in tab.elsewhere.values():
+                    lines = run.look(history, tab.cleared, LINES_AT_ONCE)
+                    tab.entries += lines
+                    if lines and tab is self.current and tab.opened is None:
+                        self.log.append(*lines)
+                    if tab.following_latest:
+                        self._show_blocks(tab, run)
+                    read += len(lines)
+                    more = more or run.more or read >= LINES_AT_ONCE
+                self._leave_ended(tab)
+        if more:
+            QTimer.singleShot(0, self, self._look_elsewhere)
+
+    def _join_runs(self, tab: FlowTab, going: list[dict]):
+        """Follow the flow's runs among those `going` that were not started here: Latest run is on them."""
+        starting = min((run.began for run in tab.runs if run.running and run.run_id is None), default=None)
+        joined = [run for run in going if run["flow_path"] == str(tab.doc.path) and run["id"] not in tab.elsewhere
+                  and all(run["id"] != own.run_id for own in tab.runs)
+                  # (not one of yours that has not said its number yet)
+                  and (starting is None or run["scheduled"] or run["started"] < starting)
+                  and run["pid"] is not None]  # (from before runs recorded their process: it may never end)
+        for run in joined:
+            tab.elsewhere[run["id"]] = RunSoFar(run["id"], run["blocks"])
+            if tab.following_latest:
+                self._run_begun(tab, run["id"])
+                self._show_blocks(tab, tab.elsewhere[run["id"]], afresh=True)
+        if joined:
+            show = tab.opened is not None and tab.following_latest
+            tab.opened = None if show else tab.opened
+            self._keep_latest(tab, show)
+
+    def _leave_ended(self, tab: FlowTab):
+        """Of the runs followed, those that have ended: all they said and did is shown."""
+        ended = [run_id for run_id, run in tab.elsewhere.items() if not run.running]
+        if ended:
+            self._keep_latest(tab)
+        for run_id in ended:
+            del tab.elsewhere[run_id]
+            if tab.following_latest:
+                tab.going.discard(run_id)
+                self._mark_seen(tab, run_id)
+
+    def _show_blocks(self, tab: FlowTab, run: RunSoFar, afresh: bool = False):
+        """The states of the blocks of a run started elsewhere, on the canvas; `afresh`: those it has not reached show
+        nothing of the runs before."""
+        if afresh:
+            before = [block for block in map(tab.doc.block_kept_by, run.part)
+                      if not self._taken_since(tab, block, run.run_id)]
+            self._end_waits(tab, before)
+            self._clear_blocks(tab, before)
+        ended = False
+        for then, info in run.blocks.items():
+            block = tab.doc.block_kept_by(info["id"])
+            if self._taken_since(tab, block, run.run_id):
+                continue
+            shown, result = tab.block_info.get(block) or {}, {**info, "run_id": run.run_id, "block": then}
+            running, doing = info["status"] == "running", info.get("doing", {})
+            if running:
+                self._show_running(tab, block, {**result, "attempt": info["attempts"]})
+            elif any(shown.get(k) != v for k, v in result.items() if k in ("run_id", "status", "finished")):
+                self._apply_block_result(tab, block, result)
+                ended = True
+            if "progress" in doing:
+                tab.scene.set_progress(block, *doing["progress"])
+            if running and doing.get("until"):
+                tab.waits[block] = dt.datetime.fromisoformat(doing["until"])
+            else:
+                self._end_waits(tab, [block])
+        self._show_waits(tab)
+        if ended:
+            self._mark_old(tab)
+
+    @staticmethod
+    def _taken_since(tab: FlowTab, block: str | ById, run_id: int) -> bool:
+        """Whether a newer run than `run_id` has taken the block: the canvas shows that run's state of it."""
+        own, kept_by = tab.shown_run, tab.doc.kept_by(block)
+        return ((tab.result_run(block) or 0) > run_id or own is not None and (own.run_id or 0) > run_id
+                and ById(kept_by) in tab.run_blocks or any(other.run_id > run_id and kept_by in other.part
+                                                           for other in tab.elsewhere.values()))
+
+    def _show_running(self, tab: FlowTab, block: str | ById, info: dict):
+        """A block runs now, as an event of its run says or its row in the history; info["block"]: what the run called
+        it."""
+        tab.block_info[block] = {"status": "running", "run_id": info["run_id"], "block": info["block"]}
+        attempt = info["attempt"]
+        tab.scene.set_status(block, "running", "running" if attempt == 1 else f"running · attempt {attempt}")
 
     def _apply_block_result(self, tab: FlowTab, block: str, info: dict):
         """Show a block's result in run info["run_id"] (an event of it, or its row in the history), made at
-        info["finished"]."""
-        info = self._needs_you(block, info)
+        info["finished"]; info["block"]: what the run called it."""
+        info = self._needs_you(info)
         tab.block_info[block] = {"status": info.get("status"), "tables": info.get("tables") or {},
                                  "previews": info.get("previews") or {}, "error": info.get("error"),
                                  "run_id": info.get("run_id"), "finished": info.get("finished")}
         tab.scene.show_result(block, info)
-        if tab is self.current and block in tab.scene.selected_block_ids():
-            self.preview.show_outputs(block, tab.block_info[block], block in tab.scene.old)
+        if tab is self.current and block == tab.selected:
+            self._preview_block(tab, block)
         if tab is self.current:
             self.properties.show_results(tab.block_info)
 
-    def _needs_you(self, block: str, info: dict) -> dict:
+    def _run_begun(self, tab: FlowTab, run_id: int):
+        """Run `run_id` of the flow has started: if it is a new one, what the run before gave leaves Data preview."""
+        if run_id > tab.begun_up_to:
+            tab.begun_up_to = run_id
+            if tab is self.current:
+                self._preview_block(tab, None)
+
+    def _needs_you(self, info: dict) -> dict:
         """A block's result `info` as it shows (RL-15): one that needs you, or one a crash ended while it (or an item
         of it) may already have done its work (kept on disk), "needs you", with what and when (needs_you: "<what> at
         09:02") as the first such outcome of it in its run says."""
         if info.get("status") != NEEDS_YOU and info.get("error") not in (CRASHED, DIED) or not info.get("run_id"):
             return info
         found = next((o for o in outcomes(self.home.runs_dir / str(info["run_id"]))
-                      if o["outcome"] == failkind.MAY_HAVE and (o["group"] or o["block"]) == block), None)
+                      if o["outcome"] == failkind.MAY_HAVE and (o["group"] or o["block"]) == info["block"]), None)
         if found is None:
             return info
         return {**info, "status": NEEDS_YOU,
@@ -1782,9 +1976,9 @@ class MainWindow(QMainWindow):
         was = tab.scene.old
         tab.scene.set_old(old)
         if tab is self.current:
-            for block in tab.scene.selected_block_ids():
-                if (block in old) != (block in was):  # Data preview's label says it too
-                    self.preview.show_outputs(block, tab.block_info.get(block), block in old)
+            block = tab.selected
+            if (block in old) != (block in was):  # Data preview's label says it too
+                self._preview_block(tab, block)
 
     def _ask(self, run: RunProcess, e: dict):
         dialog = AskDialog(e.get("block", ""), e.get("prompt", ""), e.get("kind", "text"),
@@ -1804,25 +1998,24 @@ class MainWindow(QMainWindow):
 
     def _on_finished(self, tab: FlowTab, run: RunProcess, status: str):
         for ask_id, dialog in list(run.asking.items()):  # its process ended while a question waited
-            if run is tab.shown_run:
-                self._log(tab, {"ts": dt.datetime.now().isoformat(), "block": dialog.block, "level": "WARNING",
-                                "message": f"question closed without an answer: the run ended ({status})"})
+            self._log(tab, {"ts": dt.datetime.now().isoformat(), "run_id": run.run_id, "level": "WARNING",
+                            "block": dialog.block,
+                            "message": f"question closed without an answer: the run ended ({status})"}, run)
             self._close_question(run, ask_id)
         if run is tab.shown_run:
             self._end_waits(tab)
             for block, info in tab.block_info.items():
-                if info.get("status") == "running":  # the process died mid-block
-                    self._apply_block_result(tab, block, {"status": "failed", "run_id": info["run_id"],
-                                                          "error": DIED})
+                if info.get("status") == "running" and info["run_id"] == run.run_id:  # the process died mid-block
+                    self._apply_block_result(tab, block, {**info, "status": "failed", "error": DIED})
             self._mark_old(tab)
-        kept = _latest(tab.entries)  # the limit of characters holds again as soon as the run that passed it has ended
-        if len(kept) < len(tab.entries):
-            tab.entries = kept
-            if tab is self.current:
-                self.log.set_entries(list(kept))
+        self._look_elsewhere()  # (which run ended last)
+        if run.run_id is not None:
+            self._keep_latest(tab)
         self._load_last_run(tab)
         if tab is self.current:
             self._refresh_history(tab)
+        if run.not_started:  # (after _load_last_run: it can read the tab's lines anew)
+            self._say_not_started(tab, run.not_started)
         if tab.queued and not tab.running:
             self.start_run(tab, *tab.queued.pop(0))
         self.flow_status.update_tab(tab)
@@ -1832,53 +2025,73 @@ class MainWindow(QMainWindow):
     def _history(self) -> History:
         return History(self.home.history_db)
 
+    def _newest_run(self) -> int:
+        """The newest run in Run history, of any flow (0: none yet)."""
+        if not self.home.history_db.exists():
+            return 0
+        with closing(self._history()) as history:
+            return history.now()[0]
+
     def _load_last_run(self, tab: FlowTab):
         if tab.doc.path is None:
             return
         lines = tab.doc.lines(tab.doc.registry)
-        runs, going, tab.line_results = [], set(), [(start, None) for start in lines]
+        runs, going, ended, tab.line_results = [], set(), None, [(start, None) for start in lines]
         if self.home.history_db.exists():
             history = self._history()
             runs = history.runs(str(tab.doc.path), limit=20)
             going = {r["id"] for r in runs if r["status"] == "running"}
             runs = [r for r in runs if r["status"] != "running"]
+            ended = history.ended_last(str(tab.doc.path))
             # How each start block's line last ended: in a run it started, or in a re-run of a block of its line.
-            tab.line_results = [(start, history.last_run(str(tab.doc.path), [start, *(f"{how} {b}" for b in line
-                                                                                     for how in ("only", "from"))]))
-                                for start, line in lines.items()]
+            tab.line_results = [(start, history.last_run(str(tab.doc.path), tab.doc.kept_by(start))) for start in lines]
             history.close()
         tab.last = runs[0] if runs else None
         self.flow_status.update_tab(tab)
         if tab.seen_up_to is None:
-            # Just opened: runs you saw before start nothing (a flow opens clean); none yet: every run to
-            # come is new.
-            stored = self.settings.value(_flow_key("seen", tab.doc.path))
-            tab.seen_up_to = tab.since_run = int(stored) if stored is not None else runs[0]["id"] if runs else 0
-            self._mark_seen(tab, tab.seen_up_to)
+            # Just opened: the canvas starts clean, whether you saw its runs or not; every run to come is new.
+            tab.seen_up_to = tab.since_run = runs[0]["id"] if runs else 0
+            tab.latest_run, tab.elsewhere = ended, {}
+        elif ended != tab.latest_run:  # a run has ended, wherever it was started, also between two looks
+            tab.latest_run = ended
+            if all(e.get("run_id") != ended for e in tab.entries):  # (not among the Latest run's lines)
+                if not tab.running and not tab.elsewhere:
+                    self._take_latest(tab)
+                elif tab.earlier and tab.opened is None:  # the runs going stay the Latest run: it is an earlier one
+                    self._show_log(tab)
         if tab.following_latest and not tab.running:
-            # Each run you have not seen yet (e.g. started by the scheduler, also while this flow was closed),
-            # oldest first: its messages after the ones already shown, its results on its blocks, and it in Run
+            # Each run you have not seen yet (e.g. started by the scheduler): its results on its blocks, and it in Run
             # history. A run older than one seen (another line's) is new once it has finished.
-            unseen = [r["id"] for r in reversed(runs) if r["id"] > tab.seen_up_to or r["id"] in tab.going]
+            unseen = [r["id"] for r in runs if r["id"] > tab.seen_up_to or r["id"] in tab.going]
             tab.going = going
-            for run_id in unseen:
-                self._show_log(tab, run_id, keep_log=True)
             if unseen:
+                self._mark_seen(tab, unseen[0])
                 self._show_results(tab)
                 if tab is self.current:
                     self._refresh_history(tab)
 
     def _mark_seen(self, tab: FlowTab, run_id: int):
         tab.seen_up_to = max(tab.seen_up_to or 0, run_id)
-        if tab.doc.path is not None:
-            key = _flow_key("seen", tab.doc.path)
-            self.settings.setValue(key, max(int(self.settings.value(key) or 0), run_id))
+
+    def _take_latest(self, tab: FlowTab):
+        """The run of the flow that ended last, from the run history, is the Log's latest run, with what the editor said
+        since it was started (as _keep_latest keeps it), each line in its time among the run's."""
+        if tab.latest_run is None:
+            return
+        said = [e for e in tab.entries if e.get("run_id") is None and _said_since(tab, e, tab.latest_run)]
+        with closing(self._history()) as history:
+            tab.entries = _latest(list(merge(run_lines(history, tab.latest_run, tab.cleared), said,
+                                             key=lambda e: e["ts"])))
+        if tab.following_latest:
+            tab.opened = None
+        if tab.opened is None:
+            self._show_log(tab)
 
     def _refresh_statuses(self):
+        self._look_elsewhere()
         for tab in self.tabs_list():
             self._refresh_schedule(tab)
-            if not tab.running:
-                self._load_last_run(tab)
+            self._load_last_run(tab)
             if tab.state_run is not None:  # (its bar says when the loaded run's files have been cleaned up)
                 self._show_bar(tab)
         if self.current is not None:  # each run as it comes, whoever started it, whatever the canvas shows
@@ -1886,49 +2099,34 @@ class MainWindow(QMainWindow):
         self._show_scheduler_state(self.scheduler_on())
         self._show_running_flows()
 
-    def _show_running_flows(self):
-        """The flows running now, wherever they were started. A run whose process is gone is recorded as crashed by
+    def _show_running_flows(self, wait: float = 0):
+        """The flows running now, wherever they were started, and the scheduled ones (`wait`: how long to wait for what
+        their files say, in seconds; it shows once they are read). A run whose process is gone is recorded as crashed by
         whoever finds it first, the editor or the scheduler service; if the service started it (its run history says
         so), whoever recorded it tells you (tell_crashed), once."""
         while not self._told_later.empty():
             self._message(*self._told_later.get())
-        if not self.home.history_db.exists():
-            return
-        history = self._history()
-        try:
-            running, crashed = [], []
-            for run in history.running():
-                if run["pid"] is None:
-                    continue  # from before runs recorded their process: cannot tell
-                if run_alive(run["pid"], run["began"]):
-                    running.append(run)
-                elif history.mark_crashed(run["id"], dt.datetime.now().isoformat(timespec="milliseconds")):
-                    crashed.append(run)
-        finally:
-            history.close()
+        running, crashed, waiting, handled = [], [], [], {}
+        if self.home.history_db.exists():
+            with closing(self._history()) as history:
+                found, waiting, handled = history.running_and_waiting()
+                for run in found:
+                    if run["pid"] is None:
+                        continue  # from before runs recorded their process: cannot tell
+                    if run_alive(run["pid"], run["began"]):
+                        running.append(run)
+                    elif history.mark_crashed(run["id"], dt.datetime.now().isoformat(timespec="milliseconds")):
+                        crashed.append(run)
         for run in crashed:
             if run["scheduled"]:
                 tell_crashed(self.home, run["flow_path"], self._message, lambda *told: self._told_later.put(told))
-        count = len(running)
-        self.running_flows.setText("No flows running" if not count else
-                                   f"{count} flow{'s' if count > 1 else ''} running")
-        menu = self.running_flows.menu()
-        menu.clear()
-        today = dt.date.today().isoformat()
         try:
-            scheduled = {real_path(p) for p in self.home.scheduled_flows()}
+            scheduled = self.home.scheduled_flows()
         except ValueError:
-            scheduled = set()
-        for run in running:
-            started = run["started"].replace("T", " ")[:19]
-            since = started[11:] if started.startswith(today) else started
-            path = Path(run["flow_path"]).resolve()
-            text = f"{path.stem}  ·  running since {since} ({run_label(run['id'], None)})"  # by its file's name
-            upcoming = self._next_scheduled(path) if path in scheduled else None  # (the service runs only those)
-            if upcoming is not None:  # its soonest schedule, which comes only while the service is on
-                text += (f"  ·  next run {upcoming:%Y-%m-%d %H:%M:%S}" if self.flow_status.scheduler_on else
-                         "  ·  scheduler service off")
-            menu.addAction(text, lambda path=run["flow_path"]: self.open_flow(Path(path)))
+            scheduled = []
+        self._flow_files.read([*scheduled, *(Path(run["flow_path"]) for run in running)], wait)
+        self.running_flows.show_rows(flow_rows(running, waiting, handled, scheduled, self._flow_files.known,
+                                               self._scheduler_says()))
 
     def _message(self, title: str, message: str):
         """A message window that holds nothing up (the editor's checks go on while it is open)."""
@@ -1936,20 +2134,6 @@ class MainWindow(QMainWindow):
         box.setInformativeText(message)  # (a Mac shows no title on a message window)
         box.setAttribute(Qt.WA_DeleteOnClose)
         box.show()
-
-    def _next_scheduled(self, path: Path) -> dt.datetime | None:
-        """When the soonest of a flow's schedules comes next (from its saved file), or None."""
-        try:
-            mtime = path.stat().st_mtime
-            cached = self._schedules_cache.get(path)
-            if cached is None or cached[0] != mtime:
-                data = read_flow_file(path) or {}
-                cached = self._schedules_cache[path] = (mtime, schedules_of(data)[0] if isinstance(data, dict) else [])
-        except (OSError, ValueError):  # e.g. not UTF-8, or not YAML
-            return None
-        now = dt.datetime.now()
-        return min((t for t in (trigger.next_after(now, start) for trigger, start in
-                                zip(cached[1], counted_from(self.home, path, cached[1]))) if t), default=None)
 
     # --- scheduling -----------------------------------------------------------------
 
@@ -2018,6 +2202,13 @@ class MainWindow(QMainWindow):
         """The scheduler service runs, and you have not turned it off (turned off, it runs on until the runs you let
         finish are done)."""
         return self.scheduler_running() and not paused(self.home)
+
+    def _scheduler_says(self) -> str:
+        """The scheduler service is "on", "starting" (its program, started from here, loads) or "off"."""
+        if self.scheduler_on():
+            return "on"
+        loads = self._scheduler_program is not None and self._scheduler_program.poll() is None
+        return "starting" if loads and not paused(self.home) else "off"
 
     def _show_countdowns(self):
         """Under each Schedule block of the flow on screen: when it starts the flow next."""
@@ -2100,7 +2291,7 @@ class MainWindow(QMainWindow):
             return
         # (turned on by you, it is on by now; started by itself, it stays off if you turn it off before it is up; an
         # older Taskloom's running, this version's waits beside it and takes it over at a quiet moment)
-        subprocess.Popen(
+        self._scheduler_program = subprocess.Popen(
             runner_command() + ["scheduler", "--unless-paused"],
             env={**os.environ, "TASKLOOM_HOME": str(self.home.root)},
             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -2112,11 +2303,12 @@ class MainWindow(QMainWindow):
 
     def _refresh_history(self, tab: FlowTab):
         if tab.doc.path is None or not self.home.history_db.exists():
-            self.history_panel.show_runs([])
+            self.history_panel.show_runs([], tab.selected)
             return
-        history = self._history()
-        self.history_panel.show_runs(history.runs(str(tab.doc.path)))
-        history.close()
+        with closing(self._history()) as history:
+            self.history_panel.show_runs(
+                history.runs(str(tab.doc.path)) if tab.selected is None else
+                history.block_runs(str(tab.doc.path), tab.doc.kept_by(tab.selected)), tab.selected)
 
     def show_history_run(self, run_id: int, tab: FlowTab | None = None):
         """Show a past run on purpose: only its results on the canvas (the newest run: each block's latest
@@ -2131,7 +2323,7 @@ class MainWindow(QMainWindow):
         if newest:  # it counts even if you had seen it before opening the flow
             tab.since_run = min(tab.since_run, run_id - 1)
         self._show_results(tab, None if newest else run_id)
-        self._show_log(tab, run_id)
+        self._open_log(tab, run_id)
 
     def _run_menu(self, pos):
         """Run history's menu for the run you right-clicked: Load run state, Copy executed query."""
@@ -2228,7 +2420,7 @@ class MainWindow(QMainWindow):
                 return
         self._set_state(tab, run_id, note, undo)
         self._show_state(tab, run_id)
-        self._show_log(tab, run_id)
+        self._open_log(tab, run_id)
 
     @staticmethod
     def _flow_as_it_was(path: Path, version: str) -> dict | None:
@@ -2242,7 +2434,7 @@ class MainWindow(QMainWindow):
         """A loaded run on the canvas: each block's result in it; a block it carried over from an earlier run (a
         re-run's), its result there, and so on back. Each names the outputs whose values the run's folder does not
         hold, and why. A carried block whose run has been cleaned up says its result is gone. Blocks no longer in
-        the flow are left out. Other runs ending meanwhile do not change it (not following the latest)."""
+        the flow are not shown. Other runs ending meanwhile do not change it (not following the latest)."""
         results, gone, run = {}, None, run_id
         history = self._history()
         try:
@@ -2250,22 +2442,21 @@ class MainWindow(QMainWindow):
                 if history.run(run) is None:
                     gone = run
                 else:
-                    for block, info in history.blocks(run).items():
-                        results.setdefault(block, {**info, "run_id": run})
+                    for then, info in history.blocks(run).items():
+                        results.setdefault(info["id"], {**info, "run_id": run, "block": then})
                     run = history.carried_on_from(run)
         finally:
             history.close()
-        folder = self.home.runs_dir / str(run_id)
+        folder = run_folder(self.home, run_id, tab.doc.result_ids())
         tab.shown_run = None
         self._end_waits(tab)
         tab.following_latest = False
-        tab.block_info = {}
-        tab.scene.clear_statuses()
-        for block, info in results.items():
-            if block in tab.doc.blocks:
-                self._apply_block_result(tab, block, {**info, "not_kept": not_kept(folder, block)})
+        self._clear_results(tab)
+        for block, info in ((tab.doc.block_kept_by(kept_by), info) for kept_by, info in results.items()):
+            self._apply_block_result(tab, block, {
+                **info, "not_kept": not_kept(folder, block) if block in tab.doc.blocks else {}})
         for block in tab.doc.blocks:  # carried over (it, or the Loop it is in, has its results in the folder)
-            if gone is not None and block not in results and any(
+            if gone is not None and tab.doc.kept_by(block) not in results and any(
                     (folder / b / KEPT_OUTPUTS).exists() for b in (block, *tab.doc.containers(block))):
                 tab.scene.set_status(block, "gone", f"gone · run #{gone} was cleaned up",
                                      f"Its result was carried over from run #{gone}, which has been cleaned up since "
@@ -2320,6 +2511,7 @@ class MainWindow(QMainWindow):
         """The state the tab had loaded when Taskloom closed, loaded again (LS-9); on today's flow if the flow has
         changed since (nothing is asked as Taskloom starts). Its run cleaned up since: the bar says so, and the tab
         shows the newest results."""
+        tab.since_run = 0  # (the newest results, now or after Leave: of all its runs, not of those to come only)
         history = self._history()
         try:
             run, version = history.run(run_id), history.version(run_id)
@@ -2329,6 +2521,7 @@ class MainWindow(QMainWindow):
             self._set_state(tab, None)
             self._show_bar(tab, f"Run #{run_id}, whose state this flow had loaded when Taskloom closed, has been "
                                 "cleaned up since (Keep runs, keep_runs_for): the newest results are shown")
+            self._show_results(tab)
             return
         self._set_state(tab, run_id, "shown on today's flow" if self._changed_since(tab, version) else "")
         self._show_state(tab, run_id)
@@ -2350,33 +2543,34 @@ class MainWindow(QMainWindow):
             if run_id is None:
                 results = history.latest_block_results(str(tab.doc.path), tab.since_run)
             else:
-                results = {block: {**info, "run_id": run_id} for block, info in history.blocks(run_id).items()}
+                results = {info["id"]: {**info, "run_id": run_id, "block": then}
+                           for then, info in history.blocks(run_id).items()}
         finally:
             history.close()
         tab.following_latest = run_id is None
-        tab.block_info = {}
-        tab.scene.clear_statuses()
-        for block, info in results.items():
-            self._apply_block_result(tab, block, info)
+        self._clear_results(tab)
+        for kept_by, info in results.items():
+            self._apply_block_result(tab, tab.doc.block_kept_by(kept_by), info)
+        for run in tab.elsewhere.values() if run_id is None else ():  # (and what the runs going elsewhere do now)
+            self._show_blocks(tab, run, afresh=True)
         self._mark_old(tab)
 
-    def _show_log(self, tab: FlowTab, run_id: int, keep_log=False):
-        """A past run's messages in the Log (after the earlier runs' messages with keep_log, else on their own)."""
-        history = self._history()
-        run, logs = history.run(run_id), history.logs(run_id)
-        tables = [_block_line(block, result["finished"], result)
-                  for block, result in history.finished_blocks(run_id) if result["tables"]]
-        history.close()
-        self._mark_seen(tab, run_id)
-        logs = list(heapq.merge(logs, tables, key=lambda e: e["ts"]))  # each where the run had it
-        if run:
-            logs = [_started_line(run_id, run["started"]),
-                    *logs, _finished_line(run_id, run["status"], run["finished"] or run["started"])]
-        tab.entries = _latest((tab.entries[-MAX_LOG_ENTRIES:] if keep_log else []) + logs)
+    def _clear_results(self, tab: FlowTab):
+        """The canvas and Data preview show no block's result: others come."""
+        tab.block_info = ByBlock(tab.doc)
+        tab.scene.clear_statuses()
         if tab is self.current:
-            self.log.set_entries(list(tab.entries))
+            self._preview_block(tab, tab.selected)
+
+    def _open_log(self, tab: FlowTab, run_id: int):
+        """The Log shows a past run on its own, and all it said (also what you had cleared)."""
+        with closing(self._history()) as history:
+            tab.opened, label = _latest(run_lines(history, run_id)), history.label(run_id)
+        self._mark_seen(tab, run_id)
+        if tab is self.current:
+            self._show_log(tab)
             self.bottom_tabs.setCurrentWidget(self.log)
-            self.statusBar().showMessage(f"Showing {run_label(run_id, run['started'] if run else None)}", 5000)
+            self.statusBar().showMessage(f"Showing {label}", 5000)
 
     # --- updates (the packaged Windows Taskloom) --------------------------------------------------------------
 

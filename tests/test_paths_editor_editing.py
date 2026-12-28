@@ -787,7 +787,7 @@ def test_a_connection_field_lists_the_connections_of_its_kind_and_names_a_missin
         "cmd": {"type": "servers.ssh_command", "config": {"connection": "gone", "command": "uptime"}}})
     tab = win.open_flow(flow)
     select_only(tab, "cmd")
-    combo = field(win, "Connection").findChild(QComboBox)
+    combo = field(win, "Server Connection").findChild(QComboBox)
 
     assert [combo.itemText(i) for i in range(combo.count())] == ["", "appserver", "gone (missing)"]  # SSH only
     assert combo.currentText() == "gone (missing)"
@@ -1195,7 +1195,7 @@ def test_a_time_zone_that_does_not_exist_is_named_when_checking_the_flow(win, tm
 
 
 def what_the_status_bar_shows(win) -> tuple:
-    """The status bar's message, and its usual line (the flows running now) if it shows: a message hides it."""
+    """The status bar's message, and its usual line (the flows running or scheduled) if it shows: a message hides it."""
     return win.statusBar().currentMessage(), (win.running_flows.text() if win.running_flows.isVisible() else None)
 
 
@@ -1228,13 +1228,13 @@ def the_box_of_problems(win) -> bool:
 @pytest.mark.invariant("VAL-1")
 def test_when_validate_finds_problems_the_status_bar_no_longer_says_no_problems_found(win, tmp_path, monkeypatch):
     """Validate a flow with no problems (the status bar says so for 5 s), give it a problem and Validate again at
-    once: the box listing the problem opens with the status bar back to its usual line ("No flows running"), not
-    still saying "no problems found"."""
+    once: the box listing the problem opens with the status bar back to its usual line ("No flows running or
+    scheduled"), not still saying "no problems found"."""
     status_when_the_box_opens = validated_then_given_a_problem(win, tmp_path, monkeypatch)
     menu(win, "Validate").trigger()
 
     assert the_box_of_problems(win), win.message_boxes
-    assert status_when_the_box_opens == [("", "No flows running")], status_when_the_box_opens
+    assert status_when_the_box_opens == [("", "No flows running or scheduled")], status_when_the_box_opens
     win.message_boxes.clear()
     clean(win)
 
@@ -1242,28 +1242,32 @@ def test_when_validate_finds_problems_the_status_bar_no_longer_says_no_problems_
 @pytest.mark.invariant("VAL-1")
 def test_when_run_finds_problems_the_status_bar_no_longer_says_no_problems_found(win, tmp_path, monkeypatch):
     """The same with ▶ Run now at once after the Validate that found no problems: Run opens the same box, with the
-    status bar back to its usual line ("No flows running"), and runs nothing."""
+    status bar back to its usual line ("No flows running or scheduled"), and runs nothing."""
     status_when_the_box_opens = validated_then_given_a_problem(win, tmp_path, monkeypatch)
     win.run_action.trigger()
 
     assert the_box_of_problems(win), win.message_boxes
-    assert status_when_the_box_opens == [("", "No flows running")], status_when_the_box_opens
+    assert status_when_the_box_opens == [("", "No flows running or scheduled")], status_when_the_box_opens
     assert not win.current.runs
     win.message_boxes.clear()
     clean(win)
 
 
+WHEN = r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d"  # (docs/promises/panels-in-context.yaml, LG-3)
+
+
 def log_lines(win) -> list[str]:
-    """The lines the Log shows (HH:MM:SS [block] LEVEL message)."""
+    """The lines the Log shows (YYYY-MM-DD HH:MM:SS [block] LEVEL message)."""
     return [line for line in win.log.text.toPlainText().splitlines() if line.strip()]
 
 
-def test_when_validate_finds_problems_the_log_lists_them_with_their_time_whichever_block_it_shows(win, tmp_path,
-                                                                                                  monkeypatch):
+def test_when_validate_finds_problems_the_log_lists_each_with_its_time_under_the_block_it_is_about(win, tmp_path,
+                                                                                                   monkeypatch):
     """One block selected (the Log shows only its lines) and Data preview in front, Validate a flow with a problem
     (an If with no condition) and a warning (a block connected to nothing, its input not connected): the box opens
-    over the window, the Log comes to the front and shows the problem and the warning, each with its time, though
-    neither is the selected block's."""
+    over the window and says the problem, and the Log comes to the front. Neither is the selected block's, so the Log
+    shows none (docs/promises/panels-in-context.yaml, LG-1); it shows each, with its date and time, once you select
+    the block it is about, and both with Show all."""
     flow = flow_file(tmp_path / "checked.yaml", {"start": {"type": "trigger.manual"}, "work": PYTHON,
                                                  "branch": {"type": "logic.if"},
                                                  "spare": {"type": "data.polars", "config": {"code": "df"}}},
@@ -1282,16 +1286,27 @@ def test_when_validate_finds_problems_the_log_lists_them_with_their_time_whichev
     win.message_boxes.clear()
     assert over == [win]
     assert win.bottom_tabs.currentWidget() is win.log and win.log.showing.text() == "Showing <b>work</b>"
-    lines = log_lines(win)
-    assert any(re.fullmatch(r"\d\d:\d\d:\d\d ERROR branch: Condition is required", line) for line in lines), lines
-    assert any(re.fullmatch(r"\d\d:\d\d:\d\d WARNING blocks\.spare: required input 'table' is not connected .*", line)
-               for line in lines), lines
+    problem = f"{WHEN} ERROR branch: Condition is required"
+    warning = rf"{WHEN} WARNING blocks\.spare: required input 'table' is not connected .*"
+
+    def shows(*wanted: str) -> bool:
+        lines = log_lines(win)
+        return len(lines) == len(wanted) and all(re.fullmatch(w, line) for w, line in zip(wanted, lines))
+
+    assert shows(), log_lines(win)
+    select_only(tab, "branch")
+    assert shows(problem), log_lines(win)
+    select_only(tab, "spare")
+    assert shows(warning), log_lines(win)
+    win.log.clear_filter.click()  # Show all
+    settle()
+    assert shows(warning, problem), log_lines(win)
 
 
 def test_when_validate_finds_problems_in_how_the_file_is_written_the_box_lists_12_and_the_log_each(win, tmp_path):
     """A flow file written by hand, each of its 13 blocks with a key this version does not know ("retries" for
     "retry"): Validate's box lists the first 12 problems, one per line, and the Log each of the 13 on a line of its
-    own, with its time."""
+    own, with its date and time."""
     flow = flow_file(tmp_path / "by-hand.yaml", {f"step{n:02d}": {**PYTHON, "retries": 2} for n in range(1, 14)})
     win.open_flow(flow)
     problems = [f"blocks.step{n:02d}: unknown key 'retries'" for n in range(1, 14)]
@@ -1301,13 +1316,13 @@ def test_when_validate_finds_problems_in_how_the_file_is_written_the_box_lists_1
     assert win.message_boxes == [("warning", ("The flow has problems", "\n".join(problems[:12])))]
     win.message_boxes.clear()
     lines = log_lines(win)
-    assert len(lines) == 13 and all(re.fullmatch(rf"\d\d:\d\d:\d\d ERROR {re.escape(problem)}", line)
+    assert len(lines) == 13 and all(re.fullmatch(f"{WHEN} ERROR {re.escape(problem)}", line)
                                     for line, problem in zip(lines, problems)), lines
 
 
 def test_when_validate_finds_problems_in_connections_yaml_the_box_says_which(win, tmp_path):
     """A connection written by hand in connections.yaml without its kind: Validate's box says which, and so does the
-    Log, with its time."""
+    Log, with its date and time."""
     (win.home.root / "connections.yaml").write_text("warehouse:\n  url: jdbc:h2:mem:sales\n", encoding="utf-8")
     flow = flow_file(tmp_path / "sales.yaml", {"start": {"type": "trigger.manual"}, "work": PYTHON},
                      ["start.start -> work.after"])
@@ -1318,7 +1333,7 @@ def test_when_validate_finds_problems_in_connections_yaml_the_box_says_which(win
 
     assert win.message_boxes == [("warning", ("The flow has problems", problem))]
     win.message_boxes.clear()
-    assert [line for line in log_lines(win) if re.fullmatch(rf"\d\d:\d\d:\d\d ERROR {re.escape(problem)}", line)]
+    assert [line for line in log_lines(win) if re.fullmatch(f"{WHEN} ERROR {re.escape(problem)}", line)]
 
 
 def test_validate_on_a_new_flow_you_have_not_changed_asks_where_to_save_it_then_checks_it(win, tmp_path, monkeypatch):
@@ -1799,6 +1814,29 @@ def press(dialog, button: str):
     pressed.click()
 
 
+def press_new(dialog, kind: str):
+    """Press New… in the Connections window and click the type (e.g. ssh: Server (SSH)) in the menu it opens. The name
+    it then asks for is answered by the test."""
+    from PySide6.QtCore import QTimer
+
+    timer, chosen = QTimer(interval=20), []
+
+    def choose():  # (the menu waits for you inside the press)
+        menu = QApplication.activePopupWidget()
+        if menu is not None:
+            timer.stop()
+            chosen.extend(a for a in menu.actions() if a.text() == dialog.KINDS[kind])
+            if chosen:
+                QTest.mouseClick(menu, Qt.LeftButton, Qt.NoModifier, menu.actionGeometry(chosen[0]).center())
+            menu.close()
+
+    timer.timeout.connect(choose)
+    timer.start()
+    press(dialog, "New…")
+    timer.stop()
+    assert chosen, f"New… did not offer {dialog.KINDS[kind]}"
+
+
 def press_when_shown(win, button: str, seen: list):
     """When a dialog opens: note it, then press `button`."""
     when_dialog_shows(win, lambda dialog: (seen.append(dialog), press(dialog, button)))
@@ -1939,6 +1977,8 @@ def test_settings_saved_in_the_dialog_are_the_settings_taskloom_uses_and_cancel_
     monkeypatch.setenv("APPDATA", str(tmp_path / "AppData"))
     win.home.root.mkdir(parents=True, exist_ok=True)
     (win.home.root / "settings.yaml").write_text("python_env: envs/mine\n", encoding="utf-8")
+    (win.home.root / "connections.yaml").write_text("mailer: {kind: smtp, host: mail.example.com}\n",
+                                                    encoding="utf-8")
     seen = []
 
     def fill_in_and_save(dialog):
@@ -2053,13 +2093,10 @@ def test_a_new_ssh_connection_is_saved_with_its_password_kept_out_of_the_file_an
     monkeypatch.setattr("PySide6.QtWidgets.QInputDialog.getText", staticmethod(lambda *a, **k: (next(names), True)))
     dialog = ConnectionsDialog(win.home, win)
     dialog.show()
-    new, test = (next(b for b in dialog.findChildren(QPushButton) if b.text() == t)
-                 for t in ("New…", "Save and test connection"))
+    test = next(b for b in dialog.findChildren(QPushButton) if b.text() == "Save and test connection")
 
     def add(password):
-        new.click()
-        kind = labelled(dialog, "Kind")
-        kind.setCurrentIndex(kind.findData("ssh"))
+        press_new(dialog, "ssh")
         labelled(dialog, "Host").setText("127.0.0.1")
         labelled(dialog, "Port").setText(str(server.port))
         labelled(dialog, "User name").setText(USER)
@@ -2092,8 +2129,8 @@ def test_connection_names_that_are_taken_or_not_names_are_refused_and_a_rename_i
     dialog = ConnectionsDialog(win.home, win)
     buttons = {b.text(): b for b in dialog.findChildren(QPushButton)}
 
-    buttons["New…"].click()
-    buttons["New…"].click()
+    press_new(dialog, "ssh")
+    press_new(dialog, "ssh")
     assert [(kind, title) for kind, (title, _) in win.message_boxes] == [("warning", "New connection")] * 2
     assert "letters, digits and _" in win.message_boxes[0][1][1] and "already" in win.message_boxes[1][1][1]
     win.message_boxes.clear()
@@ -2127,7 +2164,8 @@ def test_a_block_whose_type_is_not_installed_keeps_its_settings_when_the_flow_is
     data = saved(flow)
     assert data["blocks"]["export"] == {"type": "team.custom_export", "version": 3,
                                         "config": {"target": "x", "rows": [1, 2]},
-                                        "retry": {"policy": "fixed", "max_attempts": 2}, "ui": {"x": 0, "y": 100}}
+                                        "retry": {"policy": "fixed", "max_attempts": 2}, "ui": {"x": 0, "y": 100},
+                                        "id": "theirs"}  # (its old name: it keeps its earlier results)
     assert data["edges"] == ["export.result -> python.input"]
     clean(win)
 
@@ -2202,9 +2240,7 @@ def test_cancelling_quit_at_a_flow_with_unsaved_changes_keeps_every_flow_open(wi
 
 def new_connection(dialog, kind: str, values: dict, password: str = ""):
     """New… (its name already answered), then fill in the form."""
-    next(b for b in dialog.findChildren(QPushButton) if b.text() == "New…").click()
-    box = labelled(dialog, "Kind")
-    box.setCurrentIndex(box.findData(kind))
+    press_new(dialog, kind)
     for label, value in values.items():
         labelled(dialog, label).setText(value)
     labelled(dialog, "Password").setText(password)

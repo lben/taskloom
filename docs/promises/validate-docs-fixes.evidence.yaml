@@ -5,15 +5,15 @@ VAL-1:
   enforced: >-
     MainWindow._ready_to_run (taskloom/editor/window.py), the check that Validate, Run now, Run from here and Run only
     all go through, sets the status bar back to its usual line just before it opens the box that lists the problems:
-    it clears the bar's message (clearMessage), and the bar then shows the flows running now ("No flows running"), as
-    whenever it has no message. MainWindow.validate shows "no problems found" for 5,000 ms only when that check finds
-    none.
+    it clears the bar's message (clearMessage), and the bar then shows the flows running or scheduled ("No flows
+    running or scheduled"), as whenever it has no message. MainWindow.validate shows "no problems found" for 5,000 ms
+    only when that check finds none.
   not_green: >-
     Tests Validate a flow with no problems, give it one (a time zone that does not exist), then Validate or press Run
-    now at once: as the box opens, the status bar has no message and shows its usual line, "No flows running" (hidden
-    while "no problems found" showed), and Run runs nothing. They read "no problems found" right after the clean
-    Validate, not that it stays 5 seconds and then goes; they make one kind of problem only, with no flow running,
-    and do not use Run from here or Run only, which open the box through the same check.
+    now at once: as the box opens, the status bar has no message and shows its usual line, "No flows running or
+    scheduled" (hidden while "no problems found" showed), and Run runs nothing. They read "no problems found" right
+    after the clean Validate, not that it stays 5 seconds and then goes; they make one kind of problem only, with no
+    flow running, and do not use Run from here or Run only, which open the box through the same check.
 DOC-1:
   enforced: >-
     DocsBrowser (taskloom/editor/window.py), the Documentation column's view, styles its pages with pre { white-space:

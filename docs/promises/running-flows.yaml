@@ -1,0 +1,28 @@
+# What must always be true of the list of flows at the bottom left of the editor, as agreed with the maintainer in chat on
+# 2026-12-20 (stage 8c, 0.48.0). Each row is checked by the tests marked @pytest.mark.invariant("RF-<n>"); the proof's
+# ledger is built from their results. Changing a row's words needs the maintainer's approval first.
+feature: Running and scheduled flows
+agreed: 2026-12-20
+# The maintainer's own words that led to these rows, with the date they were said.
+asked:
+  - date: 2026-12-19
+    words: "I have flows scheduled that don't show up there (probably the same happens with the ones from a terminal?), it keeps saying \"No flows running\". This needs a root fix and probably a most robust UI component so that it can show the the type of flow run icons to the left of each flow name."
+  - date: 2026-12-20
+    words: "approve the promises"
+# The proofs on screen of this feature: the modules in tests/proofs whose names start so.
+proofs: [test_proof_running_flows]
+rows:
+  RF-1: >-
+    The list shows every flow that runs now on this computer, however it was started, with since when, and with an icon
+    left of its name that says how: a play sign for the editor, a clock for a schedule, >_ for a terminal.
+  RF-2: >-
+    It shows, in grey, every flow that waits for its scheduled time, with the clock and its next time, and every
+    scheduled run that waits for its turn, saying so. With the scheduler off or paused, the row says that instead of a
+    time.
+  RF-3: >-
+    The bar's text counts both, as "2 running, 5 scheduled" (with a middle dot between them), and its tooltip says
+    exactly what the list holds: the flows of this computer, not those scheduled on a server.
+  RF-4: >-
+    A run that starts or ends, and a flow scheduled or taken off, show within 3 seconds, without a click.
+  RF-5: >-
+    On Windows, a run whose process this user may not look into is not marked as crashed while it still goes.

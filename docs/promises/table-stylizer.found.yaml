@@ -262,6 +262,287 @@ found:
     found_by: "the integrator (while explaining _past_rows 34)"
     fixed_in: b67fa82 (its tests, failing before it, in c0471db)
     guarded_by: tests/test_look_import_reading.py::test_a_cell_with_no_row_is_read_in_the_row_a_browser_implies
+  - what: >-
+      Red in every list of colours was a pale pink (#ffc7ce), and Green and Amber as pale (TS-18). It has been so
+      since the form was first written (61d9fac), with Excel's soft fills under plain names; that a name must be what
+      the colour looks like was not thought of then. Now the plain names are the full colours, and the soft fills are
+      Light red, Light amber and Light green; the colours in saved flows are the same.
+    found_by: the maintainer
+    fixed_in: a6e3fc5 (its tests, failing before it, in e5ba632)
+    guarded_by: tests/test_table_stylizer_fixes.py::test_every_colour_offered_by_name_is_that_colour_wherever_colours_are_offered
+  - what: >-
+      More… of a column, pressed under the list of columns, opened its options under the style bar, above Table
+      settings, out of sight (TS-19). 8d1e95a moved it there before the block's first release, when the style bar
+      came, so no release had it by the list.
+    found_by: the maintainer
+    fixed_in: a6e3fc5 (its tests, failing before it, in e5ba632)
+    guarded_by: tests/test_table_stylizer_fixes.py::test_a_columns_more_opens_right_under_the_list_of_columns_for_the_first_the_last_and_the_next_one
+  - what: >-
+      A column kept on one line could still be broken in Outlook, at a hyphen, its header too, when its Width was less
+      than its text (TS-20): only the spaces were unbreakable. nowrap, which classic Outlook reads, was never written.
+      Now each of the column's cells has it.
+    found_by: the maintainer
+    fixed_in: a6e3fc5 (its tests, failing before it, in e5ba632)
+    guarded_by: tests/test_table_stylizer_spacing.py::test_a_column_kept_on_one_line_says_so_to_outlook_in_its_header_and_every_cell
+  - what: >-
+      A reference whose cells stand apart was imported with its cells touching, the space listed under Not taken; one
+      that says nothing of it, which a browser draws 2 px apart, with no line about it (TS-21, TS-22). Cells apart
+      were never supported: the block wrote its table with none from the start (e717a93), and so the import took none
+      (017ac0a). Now Space between cells is a setting, the import takes it, and what it cannot take is listed with
+      why.
+    found_by: the maintainer
+    fixed_in: a6e3fc5 (its tests, failing before it, in e5ba632)
+    guarded_by: tests/test_table_stylizer_import_spacing.py::test_the_space_between_a_references_cells_is_taken_and_said
+  - what: >-
+      Table settings showed the padding of the left as every side's, also when an import or the flow file had set the
+      sides apart (TS-23), so a table with 6 px above and 10 px beside its text read 10 px, every side.
+    found_by: tracing the maintainer's report of the space inside the cells
+    fixed_in: a6e3fc5 (its tests, failing before it, in e5ba632)
+    guarded_by: tests/test_table_stylizer_fixes.py::test_table_settings_shows_one_padding_only_when_the_four_sides_have_it
+  - what: >-
+      A reference with border="0" on its table, or border: none there, was imported with the lines of the Table look in
+      Settings or of Taskloom's own look, and nothing said so; nor did it where a reference says nothing of its
+      borders, or of its padding, and the table kept Settings' or Taskloom's (TS-22). It has been so since the import
+      was first written (017ac0a), which read the table's cellpadding but not its border, and listed only what a
+      reference says. Now a reference that says it has no borders gives Borders: None, whatever Settings sets, and what
+      the table has of either where the reference has none is one line under Not taken.
+    found_by: tracing the space between cells that Settings sets over a reference whose cells touch
+    fixed_in: e79898e (its tests, failing before it, in 71a4d09)
+    guarded_by: tests/test_table_stylizer_import_spacing.py::test_a_reference_that_says_it_has_no_borders_gives_none_whatever_settings_sets
+  - what: >-
+      What an import listed under Taken was not always what the table then showed, where the Table look in Settings
+      set something else for it (TS-22). With its Borders none, between rows or outside only, the lines a reference
+      has on every side of its cells were taken and not drawn, or not all of them; a fill the reference says is none
+      (background: none or transparent), and stripes so, left Settings' fill, or Taskloom's own, and nothing said so;
+      nor did it of a line-height: normal, where Settings' line height stayed. The import wrote none of these from the
+      start (017ac0a); that they show dates from the Table look in Settings (d24860d), but for Taskloom's own fill,
+      which showed from the start. Now one test walks every setting the import can take, against another value in
+      Settings.
+    found_by: tracing the borders a reference has none of, against each pattern of the Table look in Settings
+    fixed_in: e92a000 (its tests, failing before it, in 59549cd)
+    guarded_by: tests/test_table_stylizer_import_spacing.py::test_the_table_has_what_the_reference_says_whatever_settings_sets
+  - what: >-
+      A reference that fills its header row and gives the text there no colour, which a browser draws black, was
+      imported with that fill under the white text of Taskloom's own header row, hardly to be read on a light one; its
+      body's text had the colour of Taskloom's own look or of the Table look in Settings in the same way (TS-22). A
+      colour said to be inherited was read as none said, so that of the page was lost. Both since the import was first
+      written (017ac0a), which took what a reference says and never what it leaves to the browser. Now that text is
+      black, under Taken, and a colour the reference gives its table or its page wins.
+    found_by: closing the case of the text whose fill a reference takes away
+    fixed_in: 625d7ea (its tests, failing before it, in 61c70e4)
+    guarded_by: tests/test_table_stylizer_import_spacing.py::test_text_on_a_fill_the_reference_gives_no_colour_is_black
+  - what: >-
+      A reference's table placed by align beside a margin of its own lost a line under Not taken (TS-22): with
+      align="center" or "left" and margin-right: 10px the margin was dropped, and align="center", which that margin
+      undoes (a browser draws the table on the right), was taken as centred; with align="right" or "center" and
+      margin-left: 10px the align was dropped. The import read a table's align as its margin-left, so a margin said
+      beside it hid it or was taken as placed by it. Not a regression: so since the import was first written (017ac0a,
+      released in v0.47.0), which listed no margin of a table either. Now the align is read on its own, and the table
+      is placed where a browser draws it, or the align and each margin are listed with why
+      (tests/test_table_import_faults_more.py::test_a_right_align_beside_the_tables_margin_left_is_listed and
+      tests/test_table_import_faults_more.py::test_a_centre_align_beside_the_tables_margin_left_is_listed_as_undone_by_it
+      guard the margin-left).
+    found_by: the main session's test writers
+    fixed_in: c531fc0 and f6b096e (their tests, failing before them, in c68e699, 2c2e50a, 8ac3a2d and d69b7ad)
+    guarded_by: tests/test_table_import_faults_more.py::test_a_margin_right_beside_the_tables_align_is_listed_where_a_browser_draws_it
+  - what: >-
+      Table settings' Padding read one number beside "every side", 1 px or 0 px, when a side was written true or false
+      by hand in a flow file and the others 1 or 0 (TS-23): Validate refuses true and false as a padding, so the sides
+      differ, but they were counted as 1 and 0. Now the box reads mixed and the sentence beside it names each side, true
+      as written. Not a regression: in code new since v0.47.1, never released.
+    found_by: the main session's test writers
+    fixed_in: cc705ab (its test, failing before it, in aa4cd11)
+    guarded_by: tests/test_table_padding_shown.py::test_a_padding_side_written_true_is_no_number_so_the_sides_differ
+  - what: >-
+      Sizes a browser works out from a font size were written wrong (TS-12). Under a font size the import cannot read
+      (calc(), vw, vh, var() or max()), a cell's font size in em, % or larger, its padding, border width, letter
+      spacing or line height in em, a line height of a number and the space between cells in em were written against
+      16 px (24 px text where a browser draws 18 px). A font size of initial kept the size around it (a cell's padding
+      of 1em under a table of 20 px written 20 px, where a browser draws 16), one of inherit, unset or revert was
+      listed as no look, not read as the parent's size, and with no doctype a table's inherit or unset was written
+      16 px, the 20 px around it said to be ignored. A size in rem ignored the page's html font size. Not a
+      regression: so since the import was first written (017ac0a, released in v0.47.0), never thought of. Now each
+      size worked out from a font size the import cannot read is listed under Not taken with how to write that font
+      size, those keywords give the size a browser draws, and rem is of the html's size
+      (tests/test_table_import_faults_more.py::test_a_cells_font_size_of_initial_inherit_unset_or_revert_is_the_size_a_browser_draws
+      and tests/test_table_import_faults_more.py::test_a_size_in_rem_is_of_the_pages_font_size guard the others).
+    found_by: the main session's test writers
+    fixed_in: 6468c5e and 32914b9 (their tests, failing before them, in 84ae73e and 239e2ec)
+    guarded_by: tests/test_table_import_faults_more.py::test_a_size_worked_out_from_a_font_size_taskloom_cannot_read_is_listed_not_written
+  - what: >-
+      A cell's padding, or a border's width, style or colour, of revert-layer was listed as not a look (TS-12) and
+      Taskloom's own padding or lines kept, where a browser goes back to what the attributes say (a table's
+      cellpadding), else draws the cell as if the page said none of it: no padding, a 3 px border, a border in the
+      text's colour, or no border; a table's own border of revert-layer was listed as drawn around it, where none is
+      (its padding too, listed since 94c2493, never released). Not a regression: so since the import was first written
+      (017ac0a, released in v0.47.0), which read revert-layer as no value it knew. Now each is imported as a browser
+      draws it.
+    found_by: the main session's test writers
+    fixed_in: a67e0e3 (its test, failing before it, in 27a9bc1)
+    guarded_by: tests/test_table_import_faults_more.py::test_a_padding_or_border_part_of_revert_layer_is_imported_as_a_browser_draws_it
+  - what: >-
+      A table saying border-collapse: inherit or unset inside a div, a body or an html that says collapse was imported
+      with its cells 2 px apart (TS-12), where a browser collapses its borders, so its cells touch: the collapse was
+      listed as ignored and inherit as no look, and a row's line drawn there was called one a browser ignores. Not a
+      regression: in code new since v0.47.1, never released (the space between cells, a6e3fc5, and the row's line,
+      94c2493). Now the table takes the collapse of what holds it, and a row's line is listed as a row's
+      (tests/test_table_import_inherited.py::test_a_rows_line_under_borders_collapsed_by_inherit_is_listed_as_drawn
+      and tests/test_table_import_inherited.py::test_a_run_writes_no_space_between_cells_a_table_collapses_by_inherit
+      guard the row's line and the email a run writes).
+    found_by: the main session's test writers
+    fixed_in: 56d9bc8 (its tests, failing before it, in 3376952)
+    guarded_by: tests/test_table_import_inherited.py::test_borders_a_table_collapses_by_inherit_or_unset_leave_no_space_between_its_cells
+  - what: >-
+      Text looks a table or its cells say inherit, unset, initial, revert or revert-layer for were dropped, Taskloom's
+      own kept, or listed as no look (TS-12): font-family, font-weight, font-style, text-transform, letter-spacing,
+      line-height, text-align, color, a line under text and vertical-align, where a browser draws the value around
+      them (inherit, unset, revert, with its own bold and centring of a header), the first value (initial: normal,
+      none, start, black, baseline; with no doctype a table's revert too) or its own font (a font-family of initial
+      under a font said around). The rules of an @layer were listed as not a look and never used, so revert-layer
+      could not take an earlier layer's value. Not a regression: so since the import was first written (017ac0a,
+      released in v0.47.0), which read those keywords as not said. Now each is imported as a browser draws it, a
+      font-family of initial under a font said around listed with how to name one, and an @layer's rules read in the
+      cascade's order of layers
+      (tests/test_table_import_inherited.py::test_a_text_look_the_table_or_its_cells_say_initial_or_revert_for_is_imported_as_a_browser_draws_it,
+      tests/test_table_import_inherited.py::test_a_text_look_of_revert_layer_over_an_earlier_layer_is_the_layers and
+      tests/test_table_import_inherited.py::test_a_font_family_of_initial_under_a_font_said_around_is_listed_as_a_font_not_taken
+      guard initial, revert, the layers and the font).
+    found_by: the main session's test writers
+    fixed_in: 56d9bc8, 83c5f2c and adfbef4 (their tests, failing before them, in 3376952, 1c97a8d, 5d043af and b07d113)
+    guarded_by: tests/test_table_import_inherited.py::test_a_text_look_the_table_or_its_cells_inherit_is_taken
+  - what: >-
+      A header's bold was written wrong (TS-12): under a font-weight of normal said on the table, its rows, a div
+      around it or the body (or a font shorthand saying it), the header was written not bold, where a browser's own
+      look of a header cell draws it bold over that; and a header cell saying font-weight: inherit under normal was
+      kept bold, where a browser draws it not bold. Not a regression: so since the import was first written (017ac0a,
+      released in v0.47.0), which read no bold of a browser's own for a header cell. Now the header is bold as a
+      browser draws it
+      (tests/test_table_import_inherited.py::test_a_header_that_inherits_a_weight_of_normal_is_not_bold guards
+      inherit).
+    found_by: the main session's test writers
+    fixed_in: 56d9bc8 (its tests, failing before it, in 3376952)
+    guarded_by: tests/test_table_import_inherited.py::test_a_weight_of_normal_around_the_header_leaves_it_bold
+  - what: >-
+      Paddings and borders a browser draws were imported wrong (TS-12). A cell's padding or a border's width, style
+      or colour of initial, unset or revert was listed as not a look and Taskloom's own padding or lines kept, where
+      a browser draws 0, 3 px, the text's colour or no line (revert drops the cellpadding and border attributes too).
+      Under a table's border="1", a cell's border-width or border-color of a keyword was written as no line, where a
+      browser draws the attribute's inset line, 3 px wide or in the text's colour. A table's border attribute of 00,
+      0.0 or -0 was not imported as border="0", nor one of -1, abc, +1 or no value as border="1", though a browser
+      reads them so. A table's own border-style of a keyword was listed as drawn around it, where nothing is (its
+      padding too, listed since 94c2493, never released). Not a regression: so since the import was first written
+      (017ac0a, released in v0.47.0). Now each is imported as a browser draws it, the inset line under border="1"
+      listed with how to write its style
+      (tests/test_table_import_inherited.py::test_a_keyword_over_the_tables_cellpadding_or_border_is_imported_as_a_browser_draws_it,
+      tests/test_table_import_inherited.py::test_lines_a_tables_border_attribute_gives_its_cells_are_not_written_as_none,
+      tests/test_table_import_inherited.py::test_a_border_attribute_a_browser_reads_as_0_is_imported_as_border_0,
+      tests/test_table_import_inherited.py::test_a_border_attribute_a_browser_reads_as_1_is_imported_as_border_1 and
+      tests/test_table_import_inherited.py::test_a_tables_own_padding_or_border_style_of_a_keyword_draws_nothing_around_it
+      guard the others).
+    found_by: the main session's test writers
+    fixed_in: 56d9bc8 and 83c5f2c (their tests, failing before them, in 4b97c3b and 1c97a8d)
+    guarded_by: tests/test_table_import_inherited.py::test_a_cells_padding_or_border_part_of_a_keyword_is_imported_as_a_browser_draws_it
+  - what: >-
+      An @layer a browser cannot read was read (TS-12): a layer named otherwise than words joined by dots (@layer .a,
+      @layer a b, @layer 1a, @layer.a…) or a block of an @layer naming two layers had its rules imported, and a
+      statement of such names named layers, where a browser drops it with its rules. A regression of 83c5f2c, which
+      began reading @layer, never released. Now it is dropped as a browser drops it and listed with how to name a layer
+      (tests/test_table_import_inherited.py::test_an_at_layer_statement_a_browser_cannot_read_names_no_layer and
+      tests/test_table_import_inherited.py::test_an_at_layer_a_browser_cannot_read_is_listed_with_how_to_name_a_layer
+      guard the statement and the line listing it).
+    found_by: the main session's test writers
+    fixed_in: 09ab941 (its tests, failing before it, in a9c1c3f)
+    guarded_by: tests/test_table_import_inherited.py::test_the_rules_of_an_at_layer_a_browser_cannot_read_are_not_taken
+  - what: >-
+      A cell's border width between whole pixels was imported rounded half up (TS-12): 1.5px was written 2 px and
+      8.5px listed as width 9, not a whole number from 0 to 8, where a browser draws the whole pixels with the fraction
+      dropped, 1 px and 8 px. Not a regression: so since the import was first written (017ac0a, released in v0.47.0).
+      Now it is imported as the whole pixels a browser draws, 1 px for a width above 0 and below 1 px, and a float's
+      error just below a whole pixel (0.29em of 100 px) as that pixel
+      (tests/test_table_import_rounding.py::test_each_sides_border_width_between_whole_pixels_is_imported_as_the_whole_pixels_a_browser_draws,
+      tests/test_table_import_rounding.py::test_a_cells_border_width_past_8_px_a_browser_draws_8_px_wide_is_imported_as_8_px
+      and tests/test_table_import_rounding.py::test_a_border_width_of_a_whole_pixel_worked_out_from_a_font_size_is_that_pixel
+      guard each side, past 8 px and the float).
+    found_by: the main session's test writers
+    fixed_in: f036739 (its tests, failing before it, in 7a2f2c7)
+    guarded_by: tests/test_table_import_rounding.py::test_a_cells_border_width_between_whole_pixels_is_imported_as_the_whole_pixels_a_browser_draws
+  - what: >-
+      A <font face> naming a CSS keyword was taken as a font (TS-12): a face naming inherit, initial, unset, revert,
+      revert-layer or default among font names (Georgia, inherit), in capitals or not, gave the header and the body
+      Georgia or Arial over the table's own font, and a face of initial alone made the import refuse the page, where a
+      browser reads a face as a font-family, finds it no font-family can be and ignores it. Not a regression: so since
+      the import was first written (017ac0a, released in v0.47.0). Now such a face is ignored as a browser ignores it
+      and listed with how to write font names.
+    found_by: mutation testing (a test written for a surviving mutant)
+    fixed_in: 517d400 (its test, failing before it, in e456b73)
+    guarded_by: tests/test_table_import_inherited.py::test_a_font_face_naming_a_keyword_every_property_takes_is_ignored_as_a_browser_ignores_it
+  - what: >-
+      A font name in quotes spelt as a keyword was dropped (TS-12): font-family: 'inherit', Arial ("initial", 'UNSET',
+      in a font shorthand or a <font face> too) wrote Arial and listed nothing, where a browser reads a name in quotes
+      as a font's name, as for 'Foo', Arial. Not a regression: so since the import was first written (017ac0a, released
+      in v0.47.0). Now such a name is listed as any font not on every PC.
+    found_by: mutation testing (a test written for a surviving mutant)
+    fixed_in: 311376a (its test, failing before it, in ad59dbf)
+    guarded_by: tests/test_table_import_inherited.py::test_a_quoted_font_name_spelt_as_a_keyword_is_listed_as_any_font_not_on_every_pc
+  - what: >-
+      A font name in quotes spelt as a generic one ('serif', "sans-serif") or empty ('') was never listed (TS-12): the
+      import took it for the generic font or dropped it, where a browser reads it as a font's name. Not a regression:
+      so since the import was first written (017ac0a, released in v0.47.0). And a font shorthand a browser ignores, with
+      a size Taskloom cannot read (font: 1vw inherit, Arial; calc(12px) inherit), dropped the font said before it, or
+      left nothing and the page was refused, where a browser draws that earlier font: a regression of 317bfa3, never
+      released. Now each such name is listed as not on every PC, and such a shorthand as ignored by a browser
+      (tests/test_table_import_inherited.py::test_a_font_family_of_an_empty_name_in_quotes_is_listed_as_a_font_not_taken
+      and
+      tests/test_table_import_inherited.py::test_a_font_shorthand_a_browser_ignores_with_a_size_taskloom_cannot_read_is_listed_as_ignored
+      guard the empty name and the shorthand).
+    found_by: the implementer's own report (while fixing BUG 19)
+    fixed_in: da8eabf (its tests, failing before it, in 9c481fc)
+    guarded_by: tests/test_table_import_inherited.py::test_a_quoted_font_name_spelt_as_a_generic_one_is_listed_as_any_font_not_on_every_pc
+  - what: >-
+      A cell's border width a browser ignores, written with a length Taskloom cannot read (border-width: 1vw auto,
+      calc(2px) none, -1vw), lost the cells' lines or refused the page (TS-12): the import wrote no lines or dropped a
+      side and listed the width as one it cannot read, where a browser ignores it and draws the lines said before. On
+      the table (border: 1vw red blue) such a border was dropped with no line in Not taken. Not a regression: so since
+      the import was first written (017ac0a, released in v0.47.0). Now the value is taken as a browser takes it, and
+      listed as ignored (tests/test_table_import_inherited.py::test_a_tables_border_a_browser_ignores_is_listed_as_ignored
+      guards the table).
+    found_by: the main session's test writers
+    fixed_in: da8eabf (its tests, failing before it, in 575d59b)
+    guarded_by: tests/test_table_import_inherited.py::test_a_cells_border_width_a_browser_ignores_leaves_their_lines_3_px_wide
+  - what: >-
+      A table's padding Taskloom cannot read, after an earlier one (padding: 4px; padding: 1vw, or 10%), was listed as
+      kept (TS-12): Not taken said the one before it is kept, though nothing of a table's padding is kept and a browser
+      draws the later one. A regression of e75748c (10% of 317bfa3), never released. Now it is listed as padding around
+      the table alone, with how to write it on the cells.
+    found_by: the main session's test writers
+    fixed_in: 739929b (its tests, failing before it, in ce5f19b)
+    guarded_by: tests/test_table_import_inherited.py::test_a_tables_padding_a_browser_draws_after_an_earlier_one_is_listed_as_around_the_table
+  - what: >-
+      A value Taskloom cannot read, said after one it reads, was listed as kept (TS-12): a table's border, margin or
+      width, a cell's margin or width, a table value its cells override, collapsed spacing and a value a later readable
+      one replaces were listed with the one before them kept, though a browser draws the later one, and a later border
+      with no style kept the cells' line or dropped the table's none. A regression of e75748c, never released. Now such
+      a value is taken as a browser draws it; only where Taskloom would write it is the one before it kept and said so
+      (tests/test_table_import_inherited.py::test_a_margin_or_width_taskloom_cannot_read_after_one_none_of_is_kept_is_listed_as_alone,
+      tests/test_table_import_inherited.py::test_a_later_border_with_no_style_and_a_width_taskloom_cannot_read_draws_no_line,
+      tests/test_table_import_inherited.py::test_a_tables_value_taskloom_cannot_read_that_its_cells_do_not_draw_lists_nothing_kept
+      and tests/test_table_import_inherited.py::test_a_value_taskloom_cannot_read_that_a_later_one_replaces_lists_nothing_kept
+      guard the others).
+    found_by: the implementer's own report (while fixing BUG 22)
+    fixed_in: 3a89cda (its tests, failing before it, in ae14522)
+    guarded_by: tests/test_table_import_inherited.py::test_a_tables_border_a_browser_draws_after_an_earlier_one_is_listed_as_around_the_table
+  - what: >-
+      A cell's side with no border style and a width Taskloom cannot read (th, td { border: 1vw }, border-width:
+      calc(2px + 3px), var(--w)) kept Taskloom's own lines there, listing the width as one it cannot read, or refused
+      the page as having no look (TS-12), where a browser draws no line, as for 7px. A regression of 317bfa3, never
+      released. Now such a side is read as no line
+      (tests/test_table_import_inherited.py::test_a_cells_border_width_taskloom_cannot_read_drawn_on_one_side_alone_leaves_the_others_none
+      and
+      tests/test_table_import_inherited.py::test_a_cells_border_width_taskloom_cannot_read_drawn_in_the_body_alone_leaves_the_header_none
+      guard the other sides and the header).
+    found_by: the implementer's own report (while fixing BUG 23)
+    fixed_in: 2a7625a (its tests, failing before it, in ee5127d)
+    guarded_by: tests/test_table_import_inherited.py::test_a_cells_border_width_taskloom_cannot_read_on_a_side_with_no_style_draws_no_line
 lighter:
   - "Nobody opens real Outlook before the release: what the email shows there rests on caniemail's published tables for classic Outlook and Outlook.com, and dashed, dotted and double borders have no entry there."
   - "The sample is read as pixels, offscreen, as Qt draws it on the test's system; what it cannot show (mso-line-height-rule, the tr, th and td tags, cellpadding) is checked in the HTML only."
@@ -269,3 +550,4 @@ lighter:
   - "Validate is tried with each value on its lists and some values off them; no check tries every value a flow file could hold."
   - "The import (TS-12) is tried on references made up for the tests: pages, stylesheets, .eml files and .msg files whose RTF tests/table_stylizer_msg.py writes; no email saved by real Outlook is read."
   - "Send to server… (TS-17) is tried against the tests' own SSH servers on this computer (tests/sshserver.py) running this Taskloom, never a real server."
+  - "nowrap and cellspacing (TS-20, TS-21) are read in the email's HTML: caniemail has no entry for either, and nobody opens real Outlook before the release."

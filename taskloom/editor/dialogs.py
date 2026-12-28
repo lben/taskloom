@@ -14,11 +14,11 @@ from PySide6.QtCore import QLocale, QProcess, QProcessEnvironment, Qt, QTimer
 
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
                                QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QInputDialog, QLabel,
-                               QLineEdit, QListWidget, QMessageBox, QPlainTextEdit, QPushButton, QRadioButton, QSpinBox,
-                               QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
+                               QLineEdit, QListWidget, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QRadioButton,
+                               QSpinBox, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
 from .. import credentials
-from ..block import IDENTIFIER
+from ..block import CONNECTION_TYPES, IDENTIFIER
 from ..blocks.logic import as_number, as_yes_no
 from ..blocks.servers import AUTH_NEEDS, AUTHS, BASIC, BEARER, DIGEST, NO_AUTH
 from ..blocks.stylizer import LOOK_FILE, table_look
@@ -27,7 +27,8 @@ from ..launch import ARGS_VARIABLE, runner_command
 from ..scheduler import ASK_OVER
 from ..table import Table
 from .canvas import STATUS_COLORS
-from .panels import MONO
+from .panels import MONO, ConnectionList
+from .runs import on_not_started
 from .stylizer import LookWindow
 from .theme import THEMES
 from .zoom import mark
@@ -50,6 +51,7 @@ def _delete_when_done(dialog: QDialog):
         dialog.deleteLater()
     else:
         running.finished.connect(lambda *_: QTimer.singleShot(0, dialog, lambda: _delete_when_done(dialog)))
+        on_not_started(running, lambda _why: _delete_when_done(dialog))
 
 
 def open_dialog(parent, cls, home, **kw) -> QDialog | None:
@@ -57,7 +59,7 @@ def open_dialog(parent, cls, home, **kw) -> QDialog | None:
     in one of the files, e.g. made by hand, is named instead: the dialog would write over what the file holds."""
     try:
         dialog = cls(home, parent, **kw)
-    except ValueError as e:
+    except (ValueError, OSError) as e:
         QMessageBox.warning(parent, "Mistake in a settings file",
                             f"{e}\n\nIt is in {home.root}: put it right, then try again.")
         return None
@@ -183,7 +185,7 @@ class ConnectionsDialog(QDialog):
     """Edit connections.yaml. Passwords go to the credential store, never into the file; or a connection takes a row
     of the cards (Tools > Credentials…) as its password, token or key, naming it secret:CARD.key."""
 
-    KINDS = {"jdbc": "Database (JDBC)", "ssh": "Server (SSH)", "smtp": "Email server (SMTP)", "api": "Web API (HTTP)"}
+    KINDS = {kind: f"{name} ({by})" for kind, (name, by, _) in CONNECTION_TYPES.items()}
     FIELDS = {"jdbc": ("driver", "url", "jars", "username"), "ssh": ("host", "port", "username", "key_file"),
               "smtp": ("host", "port", "security", "username", "sender"),
               "api": ("base_url", "username", "key_name", "ca_file")}
@@ -338,7 +340,7 @@ class ConnectionsDialog(QDialog):
         self.names.currentTextChanged.connect(self._select)
         self.kind.currentIndexChanged.connect(lambda _: self._show_kind())
         self.auth.currentIndexChanged.connect(lambda _: self._show_kind())
-        add.clicked.connect(lambda: self._add(None))
+        add.clicked.connect(lambda: self._new(add))
         rename.clicked.connect(self._rename)
         remove.clicked.connect(self._remove)
         browse.clicked.connect(self._browse)
@@ -582,12 +584,22 @@ class ConnectionsDialog(QDialog):
             return None
         return name
 
-    def _add(self, kind):
+    def _new(self, button: QPushButton):
+        """New… (`button`): asks for the type, in a menu under it, then adds one."""
+        menu = QMenu(self)
+        for kind, label in self.KINDS.items():
+            menu.addAction(label).setData(kind)
+        chosen = menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
+        menu.deleteLater()
+        if chosen is not None:
+            self._add(chosen.data())
+
+    def _add(self, kind: str):
         name = self._ask_name("New connection")
         if name is None:
             return
         self._store_current()
-        self.conns[name] = {"kind": kind or "jdbc"}
+        self.conns[name] = {"kind": kind}
         self.created = name
         self.names.addItem(name)
         self.names.setCurrentRow(self.names.count() - 1)
@@ -703,12 +715,16 @@ class ConnectionsDialog(QDialog):
             # The reason is on the "error: " line; a driver's Java stack trace can follow it.
             err = next((line.removeprefix("error: ")[:400] for line in err.splitlines() if line.startswith("error: ")),
                        err[-400:])
-            ok = code == 0
-            said = "✓ " + html.escape(out).replace("\n", "<br>") if ok else "✕ " + html.escape(err)  # (a warning: its line)
-            self.test_result.setText(f"<span style='color:{'#1f8a4c' if ok else '#c0392b'}'>{said}</span>")
+            show(code == 0, out if code == 0 else err)
+
+        def show(ok, said):
+            sign, color = ("✓", "#1f8a4c") if ok else ("✕", "#c0392b")
+            said = html.escape(said).replace("\n", "<br>") if ok else html.escape(said)  # (a warning: its line)
+            self.test_result.setText(f"<span style='color:{color}'>{sign} {said}</span>")
             self.test_button.setEnabled(True)
 
         proc.finished.connect(done)
+        on_not_started(proc, lambda why: show(False, why))
         program, *args = runner_command()
         proc.start(program, args)
 
@@ -810,12 +826,8 @@ class SettingsDialog(QDialog):
         form.addRow("Windows", entries_row)
         self.notify_email = QLineEdit(", ".join(self.settings["notify_email"]) if isinstance(self.settings["notify_email"], list)
                                       else self.settings["notify_email"] or "", placeholderText="you@example.com")
-        self.smtp = QComboBox(editable=True)
-        try:
-            self.smtp.addItems([""] + [n for n, c in home.connections().items() if c.get("kind") == "smtp"])
-        except ValueError:
-            pass
-        self.smtp.setCurrentText(self.settings["smtp_connection"] or "")
+        self.smtp = ConnectionList(home, "smtp", self.settings["smtp_connection"], "none")
+        self.smtp.setMinimumContentsLength(30)
         events = QWidget()
         events_row = QHBoxLayout(events)
         events_row.setContentsMargins(0, 0, 0, 0)
@@ -880,7 +892,7 @@ class SettingsDialog(QDialog):
                 "max_concurrent_runs": self.max_runs.value() or None,
                 "java_home": self.java_home.text().strip() or None, "keeper": keeper,
                 "notify_email": self.notify_email.text().strip() or None,
-                "smtp_connection": self.smtp.currentText().strip() or None,
+                "smtp_connection": self.smtp.currentData() or None,
                 "notify_on": [e for e, box in self.events.items() if box.isChecked()]}
         data = {k: v for k, v in data.items() if v != SETTINGS_DEFAULTS[k]}
         self.home.root.mkdir(parents=True, exist_ok=True)
@@ -1412,8 +1424,14 @@ class PythonEnvDialog(QDialog):
         self.proc.setProcessChannelMode(QProcess.MergedChannels)
         self.proc.readyReadStandardOutput.connect(lambda: self._add_output(bytes(self.proc.readAllStandardOutput())))
         self.proc.finished.connect(self._finished)
+        on_not_started(self.proc, self._not_started)
         program, *rest = runner_command()
         self.proc.start(program, rest)
+        self._show_status()
+
+    def _not_started(self, why: str):
+        self.output.appendPlainText(why)
+        self.proc = self._then = None
         self._show_status()
 
     def _finished(self, code, _status):

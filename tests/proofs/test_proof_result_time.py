@@ -10,6 +10,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFileDialog, QToolBar, QToolTip
 
 from proofs.conftest import choose, menu_item, right_click
+from proofs.test_proof_inspect_log import double_click_run
 from taskloom.history import History
 from tests.test_editor import write_flow
 from tests.test_inspect_mermaid import contrast
@@ -189,16 +190,16 @@ def test_a_blocks_result_tooltip_ends_with_when_that_result_was_made(proof, env,
            "has it, whatever its kind and however it ended: succeeded, failed, skipped or stopped with Stop.")
     p.idea("The time is when the block finished, in the run its result comes from, to the second, in your "
            "computer's time. A block that keeps its result from an earlier run shows that run's time; a run you "
-           "choose in Run history, or one shown when you open the flow, shows the times its blocks finished in it, "
-           "the same as when those results arrived.")
+           "choose in Run history shows the times its blocks finished in it, the same as when those results "
+           "arrived.")
     p.idea("Above it, the tooltip is as before: the block's outputs, its error, or why it was skipped. A block that "
            "is still running, or that is off (no start block leads to it), has no result yet, and no such line.")
     p.why_simplest("Each run already records, in the run history, the moment each block finished: the run sends it "
                    "to the editor with the block's result, and writes the very same moment into the run history. "
                    "The tooltip shows that moment. Nothing new is recorded or kept.")
     p.why_simplest("So there is one rule, wherever a result comes from: its tooltip ends with the time it was made. "
-                   "Results that arrive as a run goes, results kept from an earlier run, a run chosen in Run history "
-                   "and a flow you open all follow it, with no case of their own.")
+                   "Results that arrive as a run goes, results kept from an earlier run and a run chosen in Run "
+                   "history all follow it, with no case of their own.")
     p.why_simplest("The line is added after the rest of the tooltip, which is made just as before.")
     p.alternative("The time the run started, as Run history and “Results of this block…” show it",
                   "A run can take minutes, its blocks finishing one after another, and a block run again on its own "
@@ -379,9 +380,8 @@ def test_a_blocks_result_tooltip_ends_with_when_that_result_was_made(proof, env,
 
     # --- a run made while the flow is closed, and the flow opened again --------------------------------------------
     p.step(f"Close the flow (File > Close flow), then run it from a terminal, in its folder: taskloom run {NAME}.")
-    p.note("A flow opens showing the runs you have not seen yet: one you have seen opens as you left it, without "
-           "results, as before this change. So the run to see when it opens is one made while it was closed, as the "
-           "scheduler service makes them: here from a terminal, with the command the service runs flows with.")
+    p.note("This is a run the editor did not see go, as the scheduler service makes them: here from a terminal, with "
+           "the command the service runs flows with.")
     menu_action(win, "&File", "Close flow").trigger()
     p.check("The flow is closed", all(t.doc.path != flow.resolve() for t in win.tabs_list()))
     result = env.taskloom("run", NAME, encoding="utf-8", errors="replace")
@@ -397,12 +397,14 @@ def test_a_blocks_result_tooltip_ends_with_when_that_result_was_made(proof, env,
             "has the same times", set(made) == set(RAN)
             and all(f"{made[b][11:]} [{b}] {ENDED[b]}" in printed for b in RAN))
 
-    p.step("Open the flow again (File > Open…).")
+    p.step(f"Open the flow again (File > Open…), and double-click run #{third} in Run history: a flow opens without "
+           "the results of its earlier runs.")
     menu_action(win, "&File", "Open…").trigger()
     tab = win.current
+    double_click_run(win, third)
     qtbot.waitUntil(lambda: tab.scene.nodes["total_sales"].status == "success", timeout=10_000)
-    p.shot(win, f"The flow opens showing run #{third}, which you have not seen yet: the same results as in run "
-                f"#{first}, made by the run in the terminal.", highlight=[SALES_LINE, ARCHIVE_LINE],
+    p.shot(win, f"The canvas shows run #{third}: the same results as in run #{first}, made by the run in the "
+                "terminal.", highlight=[SALES_LINE, ARCHIVE_LINE],
            zoom=[SALES_LINE, ARCHIVE_LINE])
     p.check(f"Each block of run #{third} shows its result from that run",
             {b: (tab.block_info.get(b) or {}).get("run_id") for b in RAN} == dict.fromkeys(RAN, third))

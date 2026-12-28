@@ -1,0 +1,334 @@
+# Mutation testing of the list of flows that run and are scheduled, stage 8c (read by packaging/mutants.py
+# --explained). scope: what the bugs are planted in, the functions the change added or mostly rewrote, in groups: each
+# group's bugs run the tests that can see them. A function in which the change touched a line or two, among much that
+# was there before, is under not_tested: its bugs are planted and counted, not run, and its reason names the tests that
+# check the changed lines. The change's other lines are not functions of their own (running_flows.py's NONE, BETWEEN
+# and ICONS, and the three drawings), so nothing is planted in them. The mutants the tests let through are explained
+# here, by kind (kinds: a kind, its why, the mutants it explains) or one by one, once a run on CI has listed them.
+# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). Its first run, in one job, lost its
+# runner after 3 hours with no log kept: 4 parts keep each job short and show which part, if any, starves a runner.
+parts: 4
+scope:
+  mutate:
+    - mutate:
+        - taskloom/editor/running_flows.py
+        - taskloom/editor/window.py MainWindow._show_running_flows
+        - taskloom/editor/window.py MainWindow._scheduler_says
+        - taskloom/history.py History.running
+        - taskloom/history.py History.running_and_waiting
+      tests:
+        - tests/test_running_flows_bar.py
+        - tests/test_running_flows_mutants_rows.py
+        - tests/test_running_flows_mutants_list.py
+        - tests/test_running_flows_mutants_button.py
+        - tests/test_scheduler_mutants_starts.py -k from_a_service_before_this_one_counts_once
+        - tests/test_running_flows_mutants_waits.py
+    - mutate:
+        - taskloom/scheduler.py counts_from
+        - taskloom/scheduler.py counted_from
+      tests:
+        - tests/test_running_flows_bar.py -k waits
+        - tests/test_scheduler_service_calls.py -k counted_on
+        - tests/test_running_flows_mutants_button.py -k taskloom_folder_was_deleted
+not_tested:
+  taskloom/launch.py _to_look_into: >-
+    Windows only, which no mutation run is on: test_a_run_you_may_not_look_into_is_running_not_crashed checks it there.
+  taskloom/launch.py _began_in_the_list: >-
+    Windows only, which no mutation run is on: test_a_run_you_may_not_look_into_is_running_not_crashed checks it there.
+  taskloom/launch.py _since_1970: >-
+    Windows only, which no mutation run is on: every test of a run in progress there compares it with the moment the
+    run was recorded, and test_a_run_you_may_not_look_into_is_running_not_crashed does for a process closed to you.
+  taskloom/launch.py pid_alive: >-
+    Whether a process is there, in which this change touched the Windows part only:
+    test_a_run_you_may_not_look_into_is_running_not_crashed checks it there.
+  taskloom/launch.py process_began: >-
+    When a process began, in which this change touched the Windows part only:
+    test_a_run_you_may_not_look_into_is_running_not_crashed checks it there.
+  taskloom/history.py History.__init__: >-
+    The run history as it is opened, to which this change added one column in the list of those a file from before
+    gets: test_a_run_of_an_older_taskloom_has_no_icon_and_no_guess opens such a file.
+  taskloom/history.py History.start_run: >-
+    How a run records itself, to which this change added one column:
+    test_every_running_flow_is_listed_with_the_icon_of_how_it_was_started reads it for each way to start a flow.
+  taskloom/engine.py run_flow: >-
+    A run from start to end, to which this change added one value that it hands on to start_run:
+    test_every_running_flow_is_listed_with_the_icon_of_how_it_was_started reads it.
+  taskloom/cli.py cmd_run: >-
+    taskloom run, in which this change says how the run was started:
+    test_every_running_flow_is_listed_with_the_icon_of_how_it_was_started tries the three ways.
+  taskloom/editor/window.py MainWindow.__init__: >-
+    The window as it is built, in which this change made the button and the reader of the flows' files: every test of
+    tests/test_running_flows_bar.py uses them.
+  taskloom/editor/window.py MainWindow.start_scheduler: >-
+    How the editor starts the scheduler service, in which this change keeps the program it started:
+    test_while_the_scheduler_service_starts_the_rows_say_so_and_then_the_next_time reads what the rows say meanwhile.
+kinds:
+  # Rows and icons
+  - kind: A colour's hex digits written in capitals
+    why: >-
+      QColor reads "#9AA0A8" as the same colour as "#9aa0a8": the grey of the headings, of what a row says and of a
+      waiting flow's name, and the grey of a waiting flow's icon, are the same in either case.
+    mutants:
+      - taskloom.editor.running_flows.x__grey__mutmut_5
+      - taskloom.editor.running_flows.x__grey__mutmut_7
+      - taskloom.editor.running_flows.x__icon__mutmut_59
+      - taskloom.editor.running_flows.x__icon__mutmut_61
+  - kind: The icon's label made from None in place of no text
+    why: >-
+      QLabel(None) makes a label with no text, as QLabel("") does: it shows the icon's picture alone, and for a run of
+      an older Taskloom, which has no icon, nothing, the same.
+    mutants:
+      - taskloom.editor.running_flows.x__icon__mutmut_2
+  - kind: Which column of the rows stretches, or by how much
+    why: >-
+      The list is made exactly as wide as its rows ask (show_rows takes their size hint, and adds the scroll bar's
+      width when the list scrolls, which the scroll bar then takes), and on a screen too narrow for that the rows keep
+      that width and scroll sideways, their labels being no narrower than their text. No column ever gets room beyond
+      what it asks for, so the stretch, on the third column or on an empty fourth one, 1 or 2, shares out nothing.
+    mutants:
+      - taskloom.editor.running_flows.xǁ_Rowsǁ__init____mutmut_28
+      - taskloom.editor.running_flows.xǁ_Rowsǁ__init____mutmut_29
+  - kind: A heading or the line between the sections spread over a fourth, empty column
+    why: >-
+      Nothing else is in a fourth column and the grid has no spacing, so that column is 0 px wide: a heading, or the
+      line across, over columns 0 to 3 is as wide and as placed as over columns 0 to 2.
+    mutants:
+      - taskloom.editor.running_flows.xǁ_Rowsǁ__init____mutmut_75
+      - taskloom.editor.running_flows.xǁ_Rowsǁ__init____mutmut_106
+  - kind: An empty grid line after a heading or after each row
+    why: >-
+      A grid line with nothing in it is 0 px high (the grid has no spacing), and each row is found by the grid line it
+      is on, kept as it is placed: the rows, headings and the line across are drawn, shaded and clicked where they
+      were.
+    mutants:
+      - taskloom.editor.running_flows.xǁ_Rowsǁ__init____mutmut_109
+      - taskloom.editor.running_flows.xǁ_Rowsǁ__init____mutmut_158
+  - kind: The line between the sections made with no shadow said
+    why: >-
+      A QFrame's shadow is Plain unless it is set otherwise, so the line across made without frameShadow=QFrame.Plain
+      is the same flat line.
+    mutants:
+      - taskloom.editor.running_flows.xǁ_Rowsǁ__init____mutmut_61
+  - kind: A heading's room right of its text, 1 px more
+    why: >-
+      A heading is drawn from the left and nothing is right of its text: that room could only widen the list if the
+      heading were wider than every row, and a row is always wider (its icon's cell alone is 38 px, then its name and
+      what it says, a few words at least, against "Running now" or "Waiting" in a smaller font).
+    mutants:
+      - taskloom.editor.running_flows.xǁ_Rowsǁ__init____mutmut_85
+  - kind: The room of a long name, 1 px or one character's width more or less
+    why: >-
+      Where a long name is cut when the screen is too narrow for it beside what its row says: 81 px in place of 80 for
+      the icon and the space around, or at least 13 average characters in place of 12, cuts it at most one letter
+      earlier or later. Neither the promise nor the approved picture fixes the letter it is cut at; what they fix, that
+      the name keeps its first letters and shows whole on hover, is what
+      test_on_a_narrow_screen_at_200_percent_the_icon_is_sharp_and_a_long_name_keeps_its_first_letters and
+      test_each_icon_says_on_hover_how_its_run_was_started_and_nothing_else_shows_an_empty_tip check.
+    mutants:
+      - taskloom.editor.running_flows.xǁ_Rowsǁ__init____mutmut_42
+      - taskloom.editor.running_flows.xǁ_Rowsǁ__init____mutmut_44
+  - kind: The row under the mouse shaded one step of 255 stronger
+    why: >-
+      The row is shaded with the Highlight colour at 50 of 255 over the list; at 51 its red, green and blue each move
+      by at most 1 of 255, a difference no eye tells apart.
+    mutants:
+      - taskloom.editor.running_flows.xǁ_RowsǁpaintEvent__mutmut_5
+  - kind: Where a row is, measured on its name's cell in place of its icon's
+    why: >-
+      Every cell of a grid line has the line's top and height, and the shade spans the whole width from the left
+      edge whichever cell gave them: the row under the mouse is found and shaded the same.
+    mutants:
+      - taskloom.editor.running_flows.xǁ_Rowsǁplace__mutmut_6
+  # The list of flows
+  - kind: The list's border grey written in capitals
+    why: >-
+      QColor reads a colour's hex digits in either case: "#6B7078" is the same grey as "#6b7078", and "#9A9A9A" the
+      same as "#9a9a9a", so the list's border is drawn the same in the dark theme and the light.
+    mutants:
+      - taskloom.editor.running_flows.xǁFlowListǁpaintEvent__mutmut_8
+      - taskloom.editor.running_flows.xǁFlowListǁpaintEvent__mutmut_10
+  - kind: A margin of 1 pixel left of a row the arrow keys reach
+    why: >-
+      QScrollArea.ensureVisible(x, y, xmargin, ymargin) scrolls sideways to max(0, x - xmargin) when x - xmargin is
+      left of where the view starts. With x 0 and a margin of 1, that is max(0, -1) = 0, the list's left end: the
+      same place a margin of 0 scrolls it to (or leaves it at, if it is there), so a row reached is shown from its
+      left end either way.
+    mutants:
+      - taskloom.editor.running_flows.xǁFlowListǁkeyPressEvent__mutmut_29
+  - kind: The scroll area not resizing the rows in it
+    why: >-
+      Resizing them, a QScrollArea gives the rows its view's size, but never less than their smallest size; not
+      resizing them, it gives them their size hint when they are set in it. show_rows makes the view no wider and no
+      higher than the rows' size hint, and their smallest size is their size hint (a grid of one-line labels and
+      clocks, none of which can be made smaller), so the rows get their size hint, and are drawn the same, either way:
+      in a list that has room, one that scrolls, and one wider than the screen.
+    mutants:
+      - taskloom.editor.running_flows.xǁFlowListǁ__init____mutmut_12
+      - taskloom.editor.running_flows.xǁFlowListǁ__init____mutmut_14
+  # The button, the window, history
+  - kind: SQL in another letter case
+    why: >-
+      SQLite reads keywords, table and column names in any letter case: the same rows come back, and each value is
+      read by its place in the row, not by its column's name.
+    mutants:
+      - taskloom.history.xǁHistoryǁrunning_and_waiting__mutmut_3
+      - taskloom.history.xǁHistoryǁrunning_and_waiting__mutmut_7
+      - taskloom.history.xǁHistoryǁrunning_and_waiting__mutmut_8
+      - taskloom.history.xǁHistoryǁrunning_and_waiting__mutmut_14
+      - taskloom.history.xǁHistoryǁrunning_and_waiting__mutmut_15
+      - taskloom.history.xǁHistoryǁrunning_and_waiting__mutmut_24
+      - taskloom.history.xǁHistoryǁrunning_and_waiting__mutmut_25
+      - taskloom.history.xǁHistoryǁrunning_and_waiting__mutmut_43
+      - taskloom.scheduler.x_counted_from__mutmut_21
+      - taskloom.scheduler.x_counted_from__mutmut_22
+  - kind: a value of the runs going that no one reads
+    why: >-
+      History.running's started_by under another name: the list, the canvas and the scheduler service read a run's
+      id, flow, path, start, process, schedule, how it was started and blocks from it, never started_by (Run history
+      reads it from History.runs).
+    mutants:
+      - taskloom.history.xǁHistoryǁrunning__mutmut_15
+  - kind: a block named nothing
+    why: >-
+      A run from before runs recorded their blocks has '' there: [''] in place of [] names a block kept by the id '',
+      which no block is (a block is kept by its name or by its id line, and neither is ever empty in a flow without an
+      error), so the canvas clears the same blocks when that run goes on: none.
+    mutants:
+      - taskloom.history.xǁHistoryǁrunning__mutmut_42
+  - kind: the button's rows before the editor's first look
+    why: >-
+      Until the editor first looks at the runs (2 s after it opens), the button's rows are read only when you click it
+      or rest the pointer on it, where None and an empty list alike open no list.
+    mutants:
+      - taskloom.editor.running_flows.xǁFlowsButtonǁ__init____mutmut_14
+  - kind: the moment before the list opens, kept otherwise
+    why: >-
+      The timer that opens the list when the pointer rests on the button. Without the button as its parent, the
+      button still keeps it (self._hover), on the editor's thread: it starts, stops and fires the same. Repeating, it
+      opens the list once all the same: when it fires with the pointer on the button the list opens and that stops
+      it, and the pointer leaving stops it too. 301 ms in place of 300 ms no one tells apart.
+    mutants:
+      - taskloom.editor.running_flows.xǁFlowsButtonǁ__init____mutmut_20
+      - taskloom.editor.running_flows.xǁFlowsButtonǁ__init____mutmut_23
+      - taskloom.editor.running_flows.xǁFlowsButtonǁ__init____mutmut_24
+      - taskloom.editor.running_flows.xǁFlowsButtonǁ__init____mutmut_26
+      - taskloom.editor.running_flows.xǁFlowsButtonǁ__init____mutmut_27
+  - kind: the pointer's event not read
+    why: >-
+      QToolButton's enterEvent and leaveEvent never read the event they are given: they repaint the button (raised
+      under the pointer), and Qt itself records where the pointer is.
+    mutants:
+      - taskloom.editor.running_flows.xǁFlowsButtonǁenterEvent__mutmut_1
+      - taskloom.editor.running_flows.xǁFlowsButtonǁleaveEvent__mutmut_1
+  - kind: the same arrow
+    why: >-
+      option.features set to HasMenu in place of HasMenu added: the button has no other feature to keep (no menu of
+      its own, no arrow type, no popup delay), so the same arrow is drawn, pixel for pixel.
+    mutants:
+      - taskloom.editor.running_flows.xǁFlowsButtonǁinitStyleOption__mutmut_2
+  - kind: one pixel taller
+    why: >-
+      The button one pixel taller than its text needs (23 px in place of 22): the status bar grows by that pixel, its
+      text and arrow stay in the middle of it, and nothing else moves; no one tells it apart.
+    mutants:
+      - taskloom.editor.running_flows.xǁFlowsButtonǁsizeHint__mutmut_7
+  - kind: a schedule on the clock read from where the service counts it
+    why: >-
+      Where the service counts a schedule from, read for a schedule on the clock (cron, at, daily) too: its next time
+      never uses it (Trigger.next_after counts only an Every N schedule from there), so the list shows the same time.
+    mutants:
+      - taskloom.scheduler.x_counts_from__mutmut_3
+  # Waits, upcoming and flow files
+  - kind: A run waiting for your answer that is not one of the missed runs
+    why: >-
+      The scheduler service saves a run that waits for your answer and is not a missed one ("answer") only beside the
+      missed runs of the same schedule ("missed": Scheduler._backlog, from _check while that schedule waits for your
+      answer), and they leave together: your answer makes all of them runs waiting their turn (_answer), and a changed
+      schedule or Stop now deletes a schedule's saved runs together. So a flow with such a run always has a missed one
+      too, which the row's check finds however it spells "answer": the row says the same.
+    mutants:
+      - taskloom.editor.running_flows.x__waits__mutmut_40
+      - taskloom.editor.running_flows.x__waits__mutmut_41
+  - kind: Another number for the rows whose runs wait for their turn
+    why: >-
+      The rows that wait are put in order by a number first: 0 for the flows with a next time, 1 for those with none,
+      and this one for those whose runs wait for their turn. Only its being above 0 and 1 counts, and 3 is that as 2
+      is: every row of that kind gets it, so the list is in the same order.
+    mutants:
+      - taskloom.editor.running_flows.x_flow_rows__mutmut_86
+  - kind: The file's path before it is spelt as on disk
+    why: >-
+      real_path fails with an OSError only on Windows (which may refuse a path on a network that does not answer). On
+      Linux and macOS it gives a path for any file, there or not (resolve gives one, and macOS's spelling keeps the
+      one given when the file cannot be opened), so `real` is set from it before anything else can fail, whatever it
+      was before. (A path with a NUL character in scheduled.yaml fails it with a ValueError, before the file's times
+      are known: that ends the same way whatever `real` was.) No mutation run is on Windows.
+    mutants:
+      - taskloom.editor.running_flows.x__read__mutmut_1
+  - kind: What a path that no file can have is stamped with
+    why: >-
+      stamp keeps its first value only for a path that fails before its times are known: one no file can have (a NUL
+      character in scheduled.yaml), whose ValueError makes a FlowFile that says why (wrong). Each reader looks at wrong
+      before stamp: _upcoming says the mistake and never reaches "its file is gone"; FlowFile.away is read otherwise
+      only for the path of a flow that is running, and no run can start from such a path. So "" for None shows the
+      same row.
+    mutants:
+      - taskloom.editor.running_flows.x__read__mutmut_2
+  - kind: Why a file cannot be read, for an error that does not say
+    why: >-
+      What can fail here is the system's: looking at the file (stat) and reading it (open, read), and each such error
+      comes with its reason in words (strerror: Permission denied, Is a directory...). str(e) is only for an error
+      with none, which these never raise, so what it becomes changes nothing.
+    mutants:
+      - taskloom.editor.running_flows.x__read__mutmut_43
+  - kind: More looks at the runs and the files when nothing has changed
+    why: >-
+      Each makes the editor work out the rows again when nothing new was read (the reader starts as if something had
+      been, or stays so after it was shown, or takes every read for a change), or read again a file whose times and
+      size have not changed instead of keeping what it said. It gets what it had: the same runs, the same files, so
+      the same rows; the list keeps rows equal to those it shows as they are (FlowList.show_rows), and the button's
+      text is the same. Only the editor's work grows (two of them read the files and make the rows again at each look,
+      every 50 ms, as making the rows reads the files again, so a change may show sooner than at the editor's look
+      every 2 seconds: never later).
+    mutants:
+      - taskloom.editor.running_flows.xǁFlowFilesǁ__init____mutmut_3
+      - taskloom.editor.running_flows.xǁFlowFilesǁ_look__mutmut_20
+      - taskloom.editor.running_flows.xǁFlowFilesǁ_read__mutmut_3
+      - taskloom.editor.running_flows.xǁFlowFilesǁ_read__mutmut_6
+      - taskloom.editor.running_flows.xǁFlowFilesǁ_read__mutmut_8
+  - kind: A read exactly half a second old at a look taken as late
+    why: >-
+      A look takes a read older than half a second (LATE) for one whose drive does not answer, and stops once every
+      read is that old; with >= in one place, a read exactly 0.5 s old counts too. On a clock of nanoseconds (Linux,
+      where the mutation run is, and macOS; Windows from Python 3.13) no read is ever exactly 0.5 s old at a look, so
+      the rows and when they come are the same. Only Windows' clock of 15.6 ms steps before Python 3.13 can make it
+      so: then one makes the row of the file not read come a look (50 ms) sooner, and the other stops the looks before
+      that row is made, so it comes once another file's read starts them again, at the editor's next look at the runs,
+      or not while that read waits if no other file is read. No test of what a user does can set the clock to that
+      nanosecond.
+    mutants:
+      - taskloom.editor.running_flows.xǁFlowFilesǁ_look__mutmut_5
+      - taskloom.editor.running_flows.xǁFlowFilesǁ_look__mutmut_18
+  - kind: The timer that looks whether the files are read, with no window as its parent
+    why: >-
+      A timer with no parent works the same in the window's thread; the reader of the files (FlowFiles), which the
+      window keeps, keeps it. The editor has one window, which lasts as long as its program, so the timer goes when the
+      program ends either way.
+    mutants:
+      - taskloom.editor.running_flows.xǁFlowFilesǁ__init____mutmut_7
+      - taskloom.editor.running_flows.xǁFlowFilesǁ__init____mutmut_9
+  - kind: How often the editor looks whether a read is done
+    why: >-
+      Every 50 ms, every 51, or at each turn of the window's event loop (with no interval, 0 ms: such a timer waits for
+      the window's other events, so the window goes on as ever). The rows come at the first look after a read ends, or
+      after half a second for a file whose drive does not answer: less than 51 ms sooner or later, which no one can
+      tell; what they say is the same.
+    mutants:
+      - taskloom.editor.running_flows.xǁFlowFilesǁ__init____mutmut_10
+      - taskloom.editor.running_flows.xǁFlowFilesǁ__init____mutmut_11
+  - kind: The wait for the read when none is given
+    why: >-
+      read()'s one caller, MainWindow._show_running_flows, always gives how long to wait (0, or 0.3 s as the list
+      opens), so its own default is never used.
+    mutants:
+      - taskloom.editor.running_flows.xǁFlowFilesǁread__mutmut_1

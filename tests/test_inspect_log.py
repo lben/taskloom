@@ -35,6 +35,7 @@ from conftest import events  # noqa: E402
 from taskloom.engine import preview  # noqa: E402
 from taskloom.history import History  # noqa: E402
 
+WHEN = r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d"  # how each line of the Log starts
 NO_SHOW = "(History.logs gives no show)"
 GONE = "(the picture is no longer there)"
 MERMAID_NOTE = "(could not draw this diagram: "  # how the note starts (phase 2: only a diagram that cannot be drawn)
@@ -326,8 +327,8 @@ def entry(message: str, show=None, block="look", second=0) -> dict:
 
 
 def header(message: str, block="look", second=0) -> str:
-    """How the Log writes an entry's line: HH:MM:SS [block] LEVEL message."""
-    return f"09:00:{second:02d} [{block}] INFO {message}"
+    """How the Log writes an entry's line: YYYY-MM-DD HH:MM:SS [block] LEVEL message."""
+    return f"2026-10-28 09:00:{second:02d} [{block}] INFO {message}"
 
 
 def show_log(win, entries):
@@ -509,8 +510,9 @@ def table_csv(folder: Path) -> Path:
 
 def test_an_inspected_table_shows_in_the_log_as_its_tooltip_shows_it(win, qtbot, tmp_path):
     """Spec 3, 1b and 12 (protects them through the Log's rework): after a Read file → Inspect run, the Log has
-    "HH:MM:SS [look] INFO 15 rows × 4 columns" and under it the same text table the hover tooltip shows, each row at
-    the left edge, in a fixed-width font, its column separators at one x per column; copying gives ordinary spaces."""
+    "<date> HH:MM:SS [look] INFO 15 rows × 4 columns" and under it the same text table the hover tooltip shows, each
+    row at the left edge, in a fixed-width font, its column separators at one x per column; copying gives ordinary
+    spaces."""
     table_csv(tmp_path)
     flow = write_flow(tmp_path / "articles.yaml", {
         "manual": {"type": "trigger.manual"},
@@ -530,7 +532,7 @@ def test_an_inspected_table_shows_in_the_log_as_its_tooltip_shows_it(win, qtbot,
     assert rows[0] == "15 rows × 4 columns" and "PS-115" in table, table
     edit = win.log.text
     lines = plain(win).split("\n")
-    [at] = [i for i, line in enumerate(lines) if re.fullmatch(r"\d\d:\d\d:\d\d \[look\] INFO 15 rows × 4 columns", line)]
+    [at] = [i for i, line in enumerate(lines) if re.fullmatch(rf"{WHEN} \[look\] INFO 15 rows × 4 columns", line)]
     assert lines[at + 1:at + len(rows)] == rows[1:], "\n".join(lines)
     measured = table_measurements(edit, table)
     assert measured["found"], measured
@@ -609,14 +611,15 @@ def test_a_tables_characters_are_in_the_logs_font_and_its_columns_line_up(tmp_pa
 
 def test_a_charts_picture_shows_under_its_path_line_in_the_log_and_with_its_block(win, qtbot, tmp_path):
     """Spec 13, 17 (the user's case): after Read file → Chart → Inspect in the editor, the Log has the line
-    "HH:MM:SS [look] INFO <absolute path>" and under it, starting under "[look]", the chart (1280×720 px) at
-    640×360, drawn. Selecting another block hides it; selecting Inspect, or Show all, shows it again."""
+    "YYYY-MM-DD HH:MM:SS [look] INFO <absolute path>" and under it, starting under "[look]", the chart (1280×720 px) at
+    640×360, drawn. Selecting another block hides it, and the run's start and end, which show under All blocks only
+    (docs/promises/panels-in-context.yaml, LG-2); selecting Inspect, or Show all, shows it again."""
     tab = run_in_editor(win, qtbot, chart_flow(tmp_path))
     edit = win.log.text
     [path] = [e["message"] for e in win.log.entries if e.get("block") == "look"]
     assert Path(path).is_absolute() and Path(path).is_file(), path
     [line] = [line for line in plain(win).split("\n") if line.endswith(f"[look] INFO {path}")]
-    assert re.fullmatch(rf"\d\d:\d\d:\d\d \[look\] INFO {re.escape(path)}", line), line
+    assert re.fullmatch(rf"{WHEN} \[look\] INFO {re.escape(path)}", line), line
 
     found = images(edit)
     assert [size_of(fmt) for _, fmt in found] == [(640, 360)], plain(win)
@@ -629,13 +632,14 @@ def test_a_charts_picture_shows_under_its_path_line_in_the_log_and_with_its_bloc
 
     select(tab, "chart")
     assert images(edit) == [] and path not in plain(win)
-    assert re.search(r"run #\d+ · .* started", plain(win)), plain(win)  # the run's lines stay
+    assert not re.search(r"run #\d+ ", plain(win)), plain(win)
     select(tab, "look")
     assert [size_of(fmt) for _, fmt in images(edit)] == [(640, 360)]
     select(tab, "chart")
     win.log.clear_filter.click()  # Show all
     QApplication.processEvents()
     assert [size_of(fmt) for _, fmt in images(edit)] == [(640, 360)] and path in plain(win)
+    assert re.search(r"run #\d+ · .* started", plain(win)), plain(win)
 
 
 # (file name, its size, its size in the Log): scaled down, never up, to fit in 640 × 640, keeping proportions.
@@ -863,15 +867,15 @@ def plain_index(edit, text: str) -> int:
 
 
 def test_a_markdown_entry_draws_headings_lists_tables_and_code_under_its_line(win):
-    """Spec 14: a show="markdown" entry is the line "HH:MM:SS [look] INFO" and under it, starting under "[look]", the
-    message drawn as GitHub Markdown: a bold heading, bold and italic, bullet, numbered and task lists, a quote, a
+    """Spec 14: a show="markdown" entry is the line "<date> HH:MM:SS [look] INFO" and under it, starting under "[look]",
+    the message drawn as GitHub Markdown: a bold heading, bold and italic, bullet, numbered and task lists, a quote, a
     table with borders and column alignment, code in a fixed-width font with its spaces kept while body text is
     not fixed-width, and raw HTML as it is written. No Mermaid note without a Mermaid fence."""
     show_log(win, [entry(MARKDOWN, "markdown"), entry("next", second=1)])
     edit = win.log.text
     text = plain(win)
 
-    line = "09:00:00 [look] INFO"
+    line = "2026-10-28 09:00:00 [look] INFO"
     lines = [x.rstrip() for x in text.split("\n")]
     assert line in lines and lines[lines.index(line) + 1] == "Weekly sales", text
     heading = block_of(edit, "Weekly sales")

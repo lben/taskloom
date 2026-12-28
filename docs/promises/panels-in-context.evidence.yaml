@@ -1,0 +1,162 @@
+# How each agreed row of docs/promises/panels-in-context.yaml is kept, and why a row is not green (read by
+# packaging/ledger.py; the reviewer checks these words against the code). A change of the editor has no model to
+# check: its rows are amber, checked by tests only, and not_green says what the tests leave out.
+LG-1:
+  enforced: >-
+    LogPanel._shown (taskloom/editor/panels.py) shows a line under the selected block only if about
+    (taskloom/editor/log_lines.py) names that block: the one the line was said by, else, for a warning or an error,
+    those that blocks_about (taskloom/flow.py) finds in the problem's words. No line has a mark that shows it under
+    every block. A block's lines are found by the id its results are kept by (LogPanel.kept_by; with_ids gives a line
+    the ids of its run). MainWindow._refuse writes why a block is not run again as a line of that block and selects it.
+  not_green: >-
+    One test walks every type of block in the registry, each with a line of a run and with a warning; the errors that
+    stop a run are tried in eight forms, the warnings about several blocks in one. A problem worded in a way
+    blocks_about does not know shows under All blocks only.
+LG-2:
+  enforced: >-
+    A run's start and end lines (_started_line, _finished_line in log_lines.py) name no block, and about gives none
+    for them, nor for a problem that names no block; LogPanel._shown then shows them only when no block is selected.
+  not_green: >-
+    Tests read a run's first and last line and the warning about a calendar; the other problems about the whole flow
+    (its notify, its overlap, its parameters) are not tried one by one.
+LG-3:
+  enforced: >-
+    LogPanel._entry writes every line, whatever wrote it, and starts it with the date and the time of its own moment.
+  not_green: >-
+    Tests read every line of a run with prints, a table, warnings and an error, and a run that passed midnight; the
+    lines that a library prints by itself are not tried with their date in the same test.
+LG-4:
+  enforced: >-
+    MainWindow._keep_latest (taskloom/editor/window.py) leaves, as a run starts and ends, the lines of the runs going
+    now, or of the one that ended. _load_last_run asks History.ended_last which run ended last, when the flow opens
+    and every 2 seconds, and _take_latest reads its lines from Run history. With Earlier runs too, _show_log gives
+    the Log earlier_lines, which reads the other runs from Run history, a piece at a time; LogPanel._go_on writes them
+    above, by itself up to 20,000 lines, then as you scroll up. As a flow opens, _load_last_run counts its runs until
+    then as seen, so _show_results puts none of them on the canvas.
+  not_green: >-
+    Tests go back over 30 runs, and over 12,000 and 20,050 messages, with what you look at kept in its place; runs
+    whose messages do not fit in 50 million characters together stay in Run history only (NC-10), and the Log's first
+    line then says so and which. A run that is short enough to start and end between two looks of the editor is in the
+    Log once it has ended.
+LG-5:
+  enforced: >-
+    MainWindow._clear_log empties the flow's lines and remembers when; earlier_lines and run_lines then leave out
+    what was said until that moment. Nothing writes to the run history. The command's help is its tooltip
+    (_LogView.clear_log).
+  not_green: >-
+    Tests clear during a run, after it and with another flow open, and count the messages in the run history before
+    and after; a line said in the same thousandth of a second as the click is not tried.
+LG-6:
+  enforced: >-
+    Every run writes its lines, and what each of its blocks does, to Run history as it goes (History.__call__).
+    MainWindow._look_elsewhere (taskloom/editor/window.py), every 2 seconds and as a flow opens, takes from there the
+    runs of the open flows that this window did not start and that are going, and of each what is new since its last
+    look: RunSoFar (log_lines.py) remembers the last line it read, so none is read twice, and History.look reads the
+    run, its blocks and its lines in one transaction, so the last lines of a run are there when it says that it has
+    ended. The lines are made by the functions that make those of a run started here. _show_blocks puts the blocks'
+    states on the canvas, each block's from the newest run that takes it. A line and a state find their block by the id
+    that its results are kept by (NB-3), as the run recorded it. After 2,000 lines the window answers before it reads
+    on.
+  not_green: >-
+    Tests run flows with taskloom run, as the service and a terminal do, and once by the service itself, and measure
+    each line's delay: a run going when the flow opens, two at once, one that crashes, one that ends between two looks.
+    How long the window is held up is measured by hand, with 50 flows and 10,000 lines, not by a test. A run whose
+    process dies is known to have ended up to 4 seconds later. While you look at an older run you opened, or at a
+    state you loaded, a run of elsewhere waits behind Latest run.
+LG-7:
+  enforced: >-
+    A run says its warnings itself, so MainWindow._ready_to_run writes the warnings of its check only for Validate,
+    or beside the errors that stop the run; a line that is there is not read again from Run history (_load_last_run
+    asks whether the Log has the run already).
+  not_green: >-
+    Tests count each warning of one run, of two runs after one another and of two side by side, and of a run read
+    from Run history.
+LG-8:
+  enforced: >-
+    Nothing that takes in a run of elsewhere (_look_elsewhere, _load_last_run, _show_log) chooses a tab. The Log comes
+    to the front only by what you do: a run you start, a run you open from Run history, a block that is refused when
+    you run it again.
+  not_green: >-
+    Tests watch every change of tab while a run of elsewhere starts, goes on and ends, with Data preview and with Run
+    history in front, and while a flow opens that ran when it was closed. A run that crashes is not tried.
+CX-1:
+  enforced: >-
+    FlowTab.selected (taskloom/editor/window.py) names the block selected on its own, or none. Every change of the
+    selection and of the tab goes through MainWindow._on_block_selected, whose _preview_block gives Data preview that
+    block's result of that tab, or empties it. Only a result of the selected block of the tab in front is written
+    there later (_apply_block_result, _mark_old).
+  not_green: >-
+    Tests go from block to block, to no block, to two, to the empty canvas and to another tab, by click and by key,
+    with the latest run and with an earlier one open, and back from a long message; every other way to change the
+    selection ends in the same place, and is not tried one by one.
+CX-2:
+  enforced: >-
+    MainWindow._refresh_history asks History.block_runs for the runs in which the selected block has a result, by its
+    id, with its own status, tries, error and times; HistoryPanel.show_runs lists them under BLOCKS_COLUMNS, and the
+    flow's runs under COLUMNS with none selected. _on_block_selected calls it when the block is another one.
+  not_green: >-
+    Tests read each column over runs that worked, failed and were tried again, for a block that took part in some of
+    them only, and open one of them; a block inside a Loop, whose row stands for all its items, is not tried.
+CX-3:
+  enforced: >-
+    The panels are the window's, not a tab's, and each is filled again as the tab or the selection changes
+    (MainWindow._on_tab_changed, _on_block_selected); a result goes to the canvas and the panels of its own flow's tab
+    only. One test marks each output with its flow and block and reads every place it knows (Data preview, the Log,
+    Run history, Properties, the canvas and the rest) at each tab and block; it finds the window's panels itself, and
+    fails when one is neither in its list nor listed with a reason.
+  not_green: >-
+    Two flows of three blocks each, one window; a result shown in a dialog you opened yourself is on the test's list
+    of the places left out.
+CX-4:
+  enforced: >-
+    MainWindow._run_begun empties Data preview as a run of the flow in front starts: here with its first event
+    (_on_event), elsewhere once _join_runs finds it going, within 2 seconds. With no tab left, _on_tab_changed
+    empties Properties, Parameters, Flow, the Log, Data preview and Run history.
+  not_green: >-
+    Tests start a run here and from a terminal, with the block in it and with one that takes no part, come back from
+    an older run while one goes elsewhere, and close the last of two flows; a run that starts while the flow is in a
+    tab behind is not tried.
+NB-1:
+  enforced: >-
+    FlowDocument.add_block writes a new id (new_id in taskloom/flow.py) for every block, whatever its type; what the
+    editor and the run history keep of a block is found by its id only (ByBlock, History.latest_block_results,
+    block_runs), and a run read with today's names gives a new block nothing (run_folder in taskloom/engine.py).
+    The Manual Start that Taskloom adds to a flow gets one too (upgrade.add_manual_start).
+  not_green: >-
+    One test walks every type of block in the registry, deleted in the editor and in an earlier version of the file;
+    a new flow's own first Manual Start has no id line, as the flow then has no runs. A block that you add to the
+    file by hand under a deleted block's name has that name as its id, and so its results.
+NB-2:
+  enforced: >-
+    FlowDocument.paste_blocks writes a new id for each block it pastes; Duplicate pastes.
+  not_green: >-
+    Tests paste within a flow and into another, one that has a block of that name and one whose block was deleted.
+NB-3:
+  enforced: >-
+    A deleted block's `id` line comes back with Undo, and its results are still there under it (ByBlock keeps them).
+    What a run of elsewhere says and does as it goes is read by the same ids (RunSoFar, _show_blocks).
+    FlowDocument.rename_block writes the block's old name as its id when it had none; the engine gives the run its
+    ids (run_started, History.start_run), the scheduler counts by Trigger.kept_by, and a waiting run starts by the
+    block's name of today (Scheduler._start). result_ids (taskloom/flow.py) gives the second of two blocks with one
+    id another. No message is made from an id: kept_by is what things are found by, never what is written.
+  not_green: >-
+    Tests read the messages, errors, panels, names in {{…}} and the command's output of a flow with ids; a place that
+    none of them reads could show one. A Schedule is renamed with one run waiting, not with several. A run from a
+    terminal goes on, or starts, with a block renamed and another of its old name; one of the scheduler service is not
+    tried so.
+NB-4:
+  enforced: >-
+    run_folder (taskloom/engine.py) reads an earlier run's folder by the names the blocks have now; _block_inputs,
+    _from_before, may_repeat, unfinished_items and _carry_over all go through it, and _sources_now gives the kept
+    inputs the names of today.
+  not_green: >-
+    Tests run a later block again alone and with what follows it, right after the rename and after the flow was
+    closed and opened; a renamed Loop, and one block with an input from several, are not tried.
+
+# The checker of this feature: mutation testing of the functions the change touched, which are the scope in
+# panels-in-context.mutants.yaml. CI runs it in the checkers-features job (.github/workflows/build.yml).
+checkers:
+  - name: Mutation testing
+    kind: mutation
+    command: python packaging/mutants.py . --run --explained docs/promises/panels-in-context.mutants.yaml --out {out}/mutants.json
+    key: '^(PASSED|FAILED): mutation score'

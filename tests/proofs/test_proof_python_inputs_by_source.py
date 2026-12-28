@@ -276,7 +276,7 @@ def test_several_blocks_into_one_python_input_arrive_keyed_by_their_names(proof,
     click(tab, "count_rows")
     table = (log, "input is a DataFrame of 4 rows")
     p.shot(win, "count_rows's input is the table itself, a DataFrame of 4 rows: not a dictionary.",
-           highlight=[table], zoom=[win.log.showing, table, (log, f"DONE run #{run.run_id}")])
+           highlight=[table], zoom=[win.log.showing, table])
     p.check("count_rows's input is load_sales's table itself (a DataFrame of 4 rows), not a dictionary",
             "input is a DataFrame of 4 rows" in said(win, "count_rows") and status(tab, "count_rows") == "success")
 

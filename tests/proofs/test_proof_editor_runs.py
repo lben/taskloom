@@ -17,6 +17,7 @@ from taskloom.editor import dialogs
 from taskloom.editor.canvas import HEADER_H, NODE_W
 from taskloom.editor.safety import pid_alive
 from taskloom.flow import load_flow
+from tests.flow_list import rows
 from tests.test_editor import add_from_palette, drag_port_to_port, write_flow
 from tests.test_paths_editor_editing import field, select_only, type_in
 from tests.test_paths_editor_running import REAL_CONFIRM_RUN_NOW
@@ -466,21 +467,21 @@ def test_the_flows_running_list_names_a_new_flow_by_its_file(proof, win, qtbot, 
             "file names it weekly-report",
             "Run weekly-report now?" in question[0] and load_flow(report).name == "weekly-report")
 
-    p.step("While it runs, click “1 flow running”, at the bottom left of the window.")
+    p.step("While it runs, click “1 running”, at the bottom left of the window.")
     try:
-        qtbot.waitUntil(lambda: win.running_flows.text() == "1 flow running", timeout=30_000)
+        qtbot.waitUntil(lambda: win.running_flows.text() == "1 running", timeout=30_000)
         listed = []
 
-        def look_at_the_list(menu):
-            listed.extend((a.text(), tab.running) for a in menu.actions())
-            p.shot(menu, "① The flows running: weekly-report, by its file's name, and since when its run is going. "
+        def look_at_the_list(popup):
+            listed.extend((row, tab.running) for row in rows(popup))
+            p.shot(popup, "① The flows running: weekly-report, by its file's name, and since when its run is going. "
                          "No longer untitled.", over=win,
-                   highlight=[menu.actions()[0]], badges=True, zoom=[menu, win.running_flows])
+                   highlight=[listed[0][0].labels], badges=True, zoom=[popup, win.running_flows])
 
         p.while_open(lambda: QTest.mouseClick(win.running_flows, Qt.LeftButton), look_at_the_list)
         p.check("① The list shows the run going, named weekly-report (its file's name), not untitled",
-                len(listed) == 1 and listed[0][0].startswith("weekly-report  ·  running since ")
-                and "untitled" not in listed[0][0] and listed[0][1])
+                len(listed) == 1 and listed[0][0].name == "weekly-report"
+                and listed[0][0].says.startswith("running since ") and listed[0][1])
     finally:  # (no need to wait for the rest of the 30 seconds)
         win.stop(tab)
         qtbot.waitUntil(lambda: not tab.running, timeout=30_000)

@@ -24,7 +24,7 @@ from pathlib import Path
 import yaml
 
 from .block import all_ports
-from .flow import (_EDGE, ERROR_PORT, FORMAT_VERSION, OFF, SESSION, BlockSpec, FlowError, block_config,
+from .flow import (_EDGE, ERROR_PORT, FORMAT_VERSION, OFF, SESSION, BlockSpec, FlowError, block_config, new_id,
                    flow_from_data, read_flow_file, unconnected_starts, validate)
 from .registry import for_flow
 
@@ -184,7 +184,8 @@ def add_manual_start(data: dict, registry) -> str:
     placed = [spec.get("ui") or {} for spec in blocks.values() if isinstance(spec, dict)]
     x = min((ui.get("x", 0) for ui in placed), default=0) - 260
     ys = [(blocks[b].get("ui") or {}).get("y", 0) for b in firsts]
-    blocks[name] = {"type": "trigger.manual", "ui": {"x": x, "y": round(sum(ys) / len(ys)) if ys else 0}}
+    blocks[name] = {"type": "trigger.manual", "ui": {"x": x, "y": round(sum(ys) / len(ys)) if ys else 0},
+                    "id": new_id()}
     data.setdefault("edges", [])
     if isinstance(data["edges"], list):
         data["edges"] += [f"{name}.start -> {b}.after" for b in firsts]

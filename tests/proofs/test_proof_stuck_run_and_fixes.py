@@ -532,16 +532,15 @@ def test_after_stop_the_tab_shows_cancelled_a_splitter_given_nothing_says_so_and
         p.while_open(lambda: right_click(lines, "split"), run_only)
         third = run_ended(qtbot, win, lines, 2)
 
-        p.step("Click split on the canvas: the Log shows only its lines, with each run's start and end.")
+        p.step("Click split on the canvas: the Log shows only its lines.")
         click_block(lines, "split")
         said = "[split] INFO no line runs: only split runs"
-        shown = [in_log(win, f"run #{third} · "), in_log(win, "[split] INFO running only split"), in_log(win, said),
-                 in_log(win, f"run #{third} success")]
+        shown = [in_log(win, "[split] INFO running only split"), in_log(win, said)]
         p.shot(win, f"The outlined line: in run #{third}, split says “no line runs: only split runs”. load_sales and "
                     f"load_costs did not run: they still show their results from run #{second}.",
                highlight=[in_log(win, said)], zoom=shown)
         _, ended = kept(win, third)
-        mine = log.toPlainText().split(f"run #{third} · ")[-1]
+        mine = log.toPlainText()
         p.check(f"Run #{third} ran split alone, and succeeded", lines.runs[-1].status == "success"
                 and set(ended) == {"split"} and ended["split"]["status"] == "success")
         p.check("The Log says “no line runs: only split runs”", said in mine)

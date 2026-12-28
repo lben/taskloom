@@ -234,7 +234,7 @@ def run_now(p, win, qtbot, tab, n: int, shoot_dialog: bool = False):
     p.while_open(lambda: press_run_now(win), look)
     qtbot.waitUntil(lambda: len(tab.runs) == n and not tab.running and tab.runs[-1].status is not None,
                     timeout=120_000)
-    qtbot.waitUntil(lambda: win.running_flows.text() == "No flows running", timeout=10_000)
+    qtbot.waitUntil(lambda: win.running_flows.text() == "No flows running or scheduled", timeout=10_000)
     return tab.runs[-1]
 
 
@@ -518,12 +518,13 @@ def see_it_working(p, env, win, qtbot, monkeypatch):
     combo = next(c for c in win.properties.findChildren(QComboBox) if c.findData("shop") >= 0)  # (Properties redrawn)
     p.note("shop is a database that runs inside the run itself: H2, in memory, with three small tables (orders, sales "
            "and customers), set up in this proof's own Taskloom folder. No database server is involved.")
-    p.shot(win, "① Every new block is connected. ② run_query's Connection is shop. ③ The red line at the top of "
-                "Properties says what run_query still needs: SQL is required.",
+    p.shot(win, "① Every new block is connected. ② run_query's Database Connection is shop. ③ The red line at the top "
+                "of Properties says what run_query still needs: SQL is required.",
            highlight=[list(tab.doc.blocks), combo, win.properties.error], badges=True,
            zoom=[win.properties.error, combo])
     p.check("① Every new block is connected as said", set(CONNECTIONS) <= set(tab.doc.edges()))
-    p.check("② run_query's Connection is shop", tab.doc.blocks["run_query"]["config"].get("connection") == "shop")
+    p.check("② run_query's Database Connection is shop",
+            tab.doc.blocks["run_query"]["config"].get("connection") == "shop")
     p.check("③ Properties says, in red: SQL is required",
             not win.properties.error.isHidden() and win.properties.error.text() == "SQL is required")
 
@@ -544,7 +545,8 @@ def see_it_working(p, env, win, qtbot, monkeypatch):
     p.check("Validate lists four problems, each “… is required”: " + "; ".join(REQUIRED),
             said == ["\n".join(REQUIRED)])
 
-    p.step("Press ▶ Run now.")
+    p.step("Press ▶ Run now. Then press Show all, at the top of the Log: run_query is selected, and the Log shows only "
+           "its lines.")
     refused = []
 
     def look_at_the_refusal(box):
@@ -556,6 +558,7 @@ def see_it_working(p, env, win, qtbot, monkeypatch):
         p.while_open(lambda: press_run_now(win), look_at_the_refusal)
     QTest.qWait(100)
     p.check("▶ Run now is refused with the same box, the same four problems", refused == said)
+    QTest.mouseClick(win.log.clear_filter, Qt.LeftButton)
     log = win.log.text
     errors = [(log, f"ERROR {problem}") for problem in REQUIRED]
     p.shot(win, "The Log, under the canvas, keeps the problems: four ERROR lines from Validate, then the same four "

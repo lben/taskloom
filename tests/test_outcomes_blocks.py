@@ -40,6 +40,7 @@ import pytest
 from fakeclock import FakeClock
 from sshserver import PASSWORD, USER, free_port
 
+from tests.ports import own_port
 from tests.test_api_request import closed_port, silent_port
 from tests.test_error_kinds import (PROXY_VARIABLES, RETRY3, Gate, alone, connections, database, h2_database, locked,
                                     mail, run, says_not_again, shown, write_flow)
@@ -917,7 +918,7 @@ def test_o9_stop_remote_process_whose_reconnect_failed_after_the_stop_signal_wen
             server.door.sock.close()  # ...which is refused (the connection it has stays)
         return standing(command)
 
-    with remote(env, answer) as server:
+    with remote(env, answer, port=own_port()) as server:
         flow, kept = caught(env, alone(on_appserver(SSH_WORK["Stop Remote Process"][0])))
         since = now()
         r = run(env, write_flow(env, flow))

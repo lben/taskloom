@@ -1,0 +1,76 @@
+# The bugs the panels that show where you are had, each fixed and guarded by a test since (the proof PDF counts and
+# lists them before the details; tests/test_promises_found.py checks each test exists), and where it is checked more
+# lightly.
+found:
+  - what: "With a block selected, the Log still showed the warnings about other blocks, and every run's first and last lines. A regression since v0.21.0 (d6d6a16), which marked them to show whichever block was selected; before, a selected block hid them."
+    found_by: the maintainer
+    fixed_in: d574df4
+    guarded_by: tests/test_log_in_context.py::test_a_selected_blocks_log_shows_only_its_lines_before_during_and_after_a_run
+  - what: "A line of the Log showed the time without the date, so a run of last week looked like one of today. Never thought of, not a regression: no line ever had it."
+    found_by: the maintainer
+    fixed_in: d574df4
+    guarded_by: tests/test_log_in_context.py::test_each_line_of_a_run_that_passed_midnight_shows_its_own_date
+  - what: "Each warning came twice into the Log when you pressed Run now: once from the check before the run, once from the run itself."
+    found_by: the main session
+    fixed_in: d574df4
+    guarded_by: tests/test_log_in_context.py::test_each_run_says_a_warning_once_and_so_do_two_runs_side_by_side
+  - what: "After a block was renamed, its earlier lines showed under All blocks only."
+    found_by: the main session
+    fixed_in: d574df4
+    guarded_by: tests/test_log_in_context.py::test_a_renamed_block_keeps_its_earlier_lines
+  - what: "A run that the scheduler service or a terminal started came into the Log of its open flow only when it had ended, all at once. Never thought of, not a regression: since v0.10.2, where the Log first showed such a run at all, its lines were never live."
+    found_by: the maintainer
+    fixed_in: 9dc5f71
+    guarded_by: tests/test_log_runs_from_elsewhere.py::test_a_run_of_elsewhere_that_starts_while_its_flow_is_open_comes_line_by_line
+  - what: "A problem of the whole flow showed as one of a block, if a block was called as the part of the file it is in: edges, params, local_blocks or taskloom; and a problem of a block called warning showed under no block."
+    found_by: the main session
+    fixed_in: 9dc5f71
+    guarded_by: tests/test_log_in_context_rest.py::test_a_problem_is_under_its_own_block_whatever_the_blocks_are_called
+  - what: "The first line of a run read from Run history lacked the parameters that it has for a run you start with Run now."
+    found_by: the main session
+    fixed_in: 9dc5f71
+    guarded_by: tests/test_log_runs_from_elsewhere.py::test_the_lines_of_a_run_of_elsewhere_are_those_of_a_run_started_here
+  - what: "Data preview went on showing the output of a block of another flow, or of the block selected before, when you went to another tab or selected nothing. Never thought of, not a regression: so since the first editor (a07687f, v0.5.0)."
+    found_by: the maintainer
+    fixed_in: 42e87aa
+    guarded_by: tests/test_panels_in_context.py::test_the_preview_empties_when_its_block_is_no_longer_the_one_selected
+  - what: "Run history listed the flow's runs whichever block was selected, with the run's status and time. Never thought of, not a regression: so since the first editor (a07687f, v0.5.0)."
+    found_by: the maintainer
+    fixed_in: 42e87aa
+    guarded_by: tests/test_panels_in_context.py::test_run_history_lists_the_selected_blocks_runs_with_its_own_status_time_tries_and_error
+  - what: "A new block came with the output, the status and the runs of a deleted block that had had its name, as results were kept by the name. Never thought of, not a regression: so since the first editor (a07687f, v0.5.0)."
+    found_by: the maintainer
+    fixed_in: 42e87aa
+    guarded_by: tests/test_new_blocks.py::test_a_new_block_of_every_type_shows_nothing_of_an_earlier_block_of_its_name
+  - what: "After a block was renamed, a later block could not be run again with the same inputs: what the renamed one had given was looked for under its new name."
+    found_by: the main session
+    fixed_in: 42e87aa
+    guarded_by: tests/test_new_blocks.py::test_after_an_earlier_block_is_renamed_a_later_one_runs_again_with_its_inputs
+  - what: "A later block run alone with the inputs of an earlier run failed when a block before it had been renamed for that run and renamed back to its first name since: it said that block did not run in that run, as what it gave there was looked for under its first name, where the run had kept it under the other (NB-4). Not a regression: in code new since v0.47.1, never released."
+    found_by: the main session's test writers
+    fixed_in: ed3c302 (its test, failing before it, in bd74eca)
+    guarded_by: tests/test_carry_over_renamed.py::test_a_block_run_alone_after_an_earlier_block_was_renamed_back_to_its_first_name_gets_its_input
+  - what: "A warning Validate gave after a run started elsewhere (by the scheduler or in a terminal) had ended, before the editor looked again, was gone from the Log at the editor's next look, after Clear log too: the Log then held only that run's lines (LG-5; tests/test_log_runs_from_elsewhere.py::test_what_validate_says_after_a_run_of_elsewhere_that_went_between_two_looks_stays_beside_its_lines guards it without Clear log). Not a regression: in code new since v0.47.1, never released."
+    found_by: the main session's test writers
+    fixed_in: 475b224 (its tests, failing before it, in 458aed6)
+    guarded_by: tests/test_log_runs_from_elsewhere.py::test_what_validate_says_after_clear_log_stays_when_a_run_of_elsewhere_ended_before_the_editor_looked
+  - what: "After Clear log, a run's lines came into the Log only if the clock read later than when you had chosen it: once the clocks had gone back, as in the hour that comes twice when summer time ends, what the run's blocks said and how it ended never came (LG-5). Not a regression: in code new since v0.47.1, never released."
+    found_by: the main session's test writers
+    fixed_in: 5f5cf76 (its test, failing before it, in 2d4386e)
+    guarded_by: tests/test_log_cleared_as_the_clocks_go_back.py::test_lines_written_after_clear_log_come_though_the_clocks_have_gone_back_since
+  - what: "As the clocks went back, as in the hour that comes twice when summer time ends, the Log went by the clock: it showed the first of two runs as the latest, though the second ended after it; a warning Validate gave after the clocks went back was lost from beside the run that had begun before; a run after them said a warning Validate had given before twice; and the line of a table a block made before them came after lines the run wrote later (LG-1, LG-4, LG-6, LG-7; each guarded by its own test in tests/test_log_latest_run_as_the_clocks_go_back.py). Not a regression: in code new since v0.47.1, never released."
+    found_by: the main session's test writers
+    fixed_in: 4ba8c8b (its tests, failing before it, in f4dbf3a)
+    guarded_by: tests/test_log_latest_run_as_the_clocks_go_back.py::test_the_log_shows_the_run_that_ended_last_though_by_the_clock_it_ended_first
+  - what: "A table made after the clocks went back, as in the hour that comes twice when summer time ends, showed in the Log before lines the run said earlier: its line was put among them by its time, which reads earlier than theirs (LG-6). Never thought of, not a regression: so since v0.21.0 (d6d6a16), which first put a table's line among a run's lines by its time."
+    found_by: the main session's test writers
+    fixed_in: d495e1c (its test, failing before it, in caaaa0e)
+    guarded_by: tests/test_log_latest_run_as_the_clocks_go_back.py::test_a_table_made_after_the_clocks_went_back_comes_after_what_the_run_said_before
+  - what: "With Earlier runs too on and two runs of one flow started elsewhere at once (by the scheduler or in a terminal), a run that began and ended between two looks of the editor while the other went never came into the Log; a run that ended while the other went left the Log as it ended, its last line and its end never shown; and once both had ended, the one that ended first was still missing, until the switch was pressed again (LG-6; tests/test_log_runs_from_elsewhere.py::test_with_earlier_runs_too_a_run_of_elsewhere_that_goes_between_two_looks_beside_another_comes_above_it guards the first). In code new since v0.47.1 (9dc5f71 and d574df4, 2026-12-21), never released."
+    found_by: the reviewer (gate 7)
+    fixed_in: 67f65ea (its tests, failing before it, in 60a1a2c)
+    guarded_by: tests/test_log_runs_from_elsewhere.py::test_with_earlier_runs_too_of_two_runs_of_elsewhere_at_once_the_one_that_ends_first_stays_above_the_other
+lighter:
+  - "A block copied by hand in the flow file, deleted, and copied by hand once more under the same name before a save in the editor: it shows the first copy's results."
+  - "How long the window takes to answer while earlier lines are read is measured by hand (10,000 to 60,000 lines), not by a test."
+  - "How quickly the window answers with 50 flows open and 10,000 lines coming at once is measured by hand (at most 0.14 s at a time), not by a test."

@@ -303,6 +303,8 @@ def test_a_new_python_block_runs_in_your_environment_and_starts_with_an_example(
            highlight=["python", "show"], badges=True, zoom=["python", "show"])
     p.check("① python succeeded", status(tab, "python") == "success")
     p.check("② show ran: python's output, {}, reached it", status(tab, "show") == "success")
+    p.step("Click Show all, above the Log: python was still selected, and the Log showed its lines only.")
+    QTest.mouseClick(win.log.clear_filter, Qt.LeftButton)
     ended = f"DONE run #{second.run_id} success"
     qtbot.waitUntil(lambda: ended in win.log.text.toPlainText(), timeout=30_000)
     ran_ok = (win.log.text, f"run #{second.run_id} ")
@@ -312,7 +314,8 @@ def test_a_new_python_block_runs_in_your_environment_and_starts_with_an_example(
             f"run #{second.run_id} · " in win.log.text.toPlainText() and ended in win.log.text.toPlainText()
             and second.status == "success")
 
-    p.step("Click the Data preview tab, under the canvas. python is still selected.")
+    p.step("Click python, then the Data preview tab, under the canvas.")
+    click_block(tab, "python")
     bar = win.bottom_tabs.tabBar()
     QTest.mouseClick(bar, Qt.LeftButton, Qt.NoModifier, bar.tabRect(win.bottom_tabs.indexOf(win.preview)).center())
     p.shot(win, "① Data preview shows what python produced in the run: its output, {}, an empty dict, as its code "

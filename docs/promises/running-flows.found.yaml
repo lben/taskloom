@@ -1,0 +1,24 @@
+# The bugs the bar at the bottom left had, each fixed and guarded by a test since (the proof PDF counts and lists them
+# before the details; tests/test_promises_found.py checks each test exists), and where it is checked more lightly.
+found:
+  - what: "The bar listed only the flows running at that moment: with flows scheduled and none running it said “No flows running”, and nothing there showed that they are scheduled or when they come next. Never worked, not a regression: it lists the running flows only since it was made (c441745, v0.16.0)."
+    found_by: the maintainer
+    fixed_in: 851f9a2
+    guarded_by: tests/test_running_flows_bar.py::test_a_scheduled_flow_waits_in_grey_with_the_clock_and_its_next_time
+  - what: "On Windows a run whose process this user may not look into, such as one of another account, was taken for one whose process is gone, and marked as crashed while it still went. Found by reading the code, not met by a user."
+    found_by: the main session
+    fixed_in: 851f9a2
+    guarded_by: tests/test_running_flows_bar.py::test_a_run_you_may_not_look_into_is_running_not_crashed
+  - what: "A scheduled flow whose path in scheduled.yaml held a null character stopped the reading of the flows' files: the list showed only the flow listed before it, neither it nor the flows after it, and the button said 1 scheduled of 3 (RF-2). Not a regression: in code new since v0.47.1, never released."
+    found_by: the main session's test writers
+    fixed_in: 13e54fd (its test, failing before it, in d4909b6)
+    guarded_by: tests/test_running_flows_bar.py::test_a_scheduled_flow_whose_path_holds_a_nul_says_why_and_the_flows_after_it_stay_listed
+  - what: "A scheduled flow whose file was on a drive that never answered held up the list: it was never listed itself, and no flow scheduled after it ever showed, as the files were read one after another and that read never ended (RF-2, RF-4; tests/test_running_flows_mutants_button.py::test_a_scheduled_flow_whose_drive_does_not_answer_is_listed_within_3_seconds_as_a_file_not_read_now guards its own row). Not a regression: in code new since v0.47.1, never released."
+    found_by: the main session's test writers
+    fixed_in: 534af88 (its tests, failing before it, in cc4f253 and 8f421f1)
+    guarded_by: tests/test_running_flows_mutants_button.py::test_a_flow_scheduled_while_another_flows_drive_does_not_answer_shows_within_3_seconds
+lighter:
+  - "A run this user may not look into is tried on Windows only, with one process of the system; a run of another account is not started."
+  - "A run that began, or waits for its turn, since an earlier day shows its date: that was checked by hand and has no test of its own."
+  - "A flow's file on a slow network drive was measured by hand (half a second for each file, six files: the window was never held up for more than 0.03 s), and has no test of its own."
+  - "200 runs and 50 scheduled flows were measured by hand (the list opens in 0.12 s); no test has a bound for it."

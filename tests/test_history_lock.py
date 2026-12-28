@@ -53,4 +53,4 @@ def test_the_editor_polls_while_a_run_writes_a_new_history_file(win, tmp_path):
     history.start_run("nightly", str(tmp_path / "nightly.yaml"), {}, "2026-10-23T07:00:00")  # by this process: alive
     history.close()
     win._refresh_statuses()
-    assert win.running_flows.text() == "1 flow running"
+    assert win.running_flows.text() == "1 running"

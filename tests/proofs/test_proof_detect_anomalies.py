@@ -524,7 +524,7 @@ def test_detect_anomalies_finds_the_unusual_values_of_a_table_over_time(proof, e
         drag_up(win, win.output, TALL_LOG - win.output.height())
         qtbot.waitUntil(lambda: win.output.height() >= TALL_LOG - 30, timeout=5_000)
         show_lines_of(win, tab, BLOCK)
-        start = find(win, f"run #{first} · ")
+        start = 0  # (the Log holds the latest run's lines only)
         warned = warnings_of(win, first)
         at = entry_start(win, "WARNING", start)
         scroll_log(win, at, 30)
@@ -673,7 +673,7 @@ def test_detect_anomalies_finds_the_unusual_values_of_a_table_over_time(proof, e
         every = run.run_id
         report = report_of(win, every)
         past = every_unusual(counts)
-        start = find(win, f"run #{every} · ")
+        start = 0  # (the Log holds the latest run's lines only)
         at = entry_start(win, " judged, ", start)
         scroll_log(win, at, 30)
         shown_report = lines(win, at, find(win, "\n", find(win, f"{LATEST.isoformat()}, server-a", at)) - 1)
@@ -788,7 +788,7 @@ def test_detect_anomalies_finds_the_unusual_values_of_a_table_over_time(proof, e
 
         p.step("Click unusual_durations, then the Log.")
         show_lines_of(win, tab, HOURLY)
-        start = find(win, f"run #{hourly} · ")
+        start = 0  # (the Log holds the latest run's lines only)
         at = entry_start(win, " judged, ", start, HOURLY)
         scroll_log(win, at - 1, 60)
         shown_report = lines(win, at, find(win, "\n", find(win, "seconds 912", at)) - 1)
@@ -847,7 +847,7 @@ def test_detect_anomalies_finds_the_unusual_values_of_a_table_over_time(proof, e
         run = run_only(p, win, qtbot, tab, BLOCK)
         dark = run.run_id
         show_lines_of(win, tab, BLOCK)
-        start = find(win, f"run #{dark} · ")
+        start = 0  # (the Log holds the latest run's lines only)
         picture = picture_in_sight(win, 0, start)
         p.shot(win, "In Dark: ① the Log is dark, and server-a's chart is on white, as in an email.",
                highlight=[picture], badges=True, zoom=[picture])

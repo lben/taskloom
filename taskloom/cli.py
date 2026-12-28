@@ -343,7 +343,9 @@ def cmd_run(args, home: Home) -> int:
                           answers=answers, as_of=as_of, trigger=args.trigger, only=args.only, inputs_from=args.inputs_from,
                           given=dict(i.split("=", 1) for i in args.input) if args.only or args.run_from else None,
                           run_from=args.run_from, before_start=wait_for_start if start_at else None,
-                          scheduled=args.scheduled, claim=claim, all_items=args.all_items, repeat=args.repeat)
+                          scheduled=args.scheduled, claim=claim, all_items=args.all_items, repeat=args.repeat,
+                          started_from="schedule" if args.scheduled is not None else
+                          "editor" if args.interactive else "terminal")
     except FlowError:  # refused: e.g. a block file that did not load is why its block type is unknown
         for message in registry.warnings:
             print(f"warning: {message}", file=sys.stderr)

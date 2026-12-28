@@ -372,7 +372,7 @@ def test_validate_names_a_missing_card_in_a_message_a_template_code_header_rows_
         f"error: code_ref: Code: {not_set('NOPE.token')}",
         f"error: rows_ref: Headers: {not_set('NOPE.host')}",
         f"error: rows_ref: Headers: {not_set('NOPE.password')}",
-        f"error: conn_ref: Connection: the connection shop: {not_set('NOPE.key')}"], checked.stderr
+        f"error: conn_ref: API Connection: the connection shop: {not_set('NOPE.key')}"], checked.stderr
 
 
 def not_set(reference: str) -> str:

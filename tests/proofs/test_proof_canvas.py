@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QLineEdit, 
                                QStyleOptionButton, QStyleOptionSpinBox, QToolBar)
 
 from proofs.conftest import choose, menu_item, right_click
+from proofs.test_proof_run_output import click as click_canvas
 from taskloom.editor.canvas import HEADER_H, NODE_W
 from taskloom.editor.panels import CodeEdit
 from tests.test_editor import write_flow
@@ -414,16 +415,15 @@ def test_a_block_added_after_a_run_runs_on_that_runs_results(proof, win, qtbot, 
             shows(tab, "read_sales")[:2] == ("success", first) and shows(tab, "total_sales")[:2] == ("success", first))
     p.check("The new block was saved before it ran", not tab.doc.dirty)
     alone = (win.log.text, f"running only biggest_sale, with the inputs it got in run #{first}")
-    p.shot(win, f"③ The Log, under the canvas: run #{second} started, ran only biggest_sale, with the inputs it got "
-                f"in run #{first}, and ended with success. (The Log shows the lines of the selected block, "
-                "biggest_sale, and each run's first and last lines.)",
-           highlight=[alone], badges=[3],
-           zoom=[win.log.showing, win.log.clear_filter, (win.log.text, f"run #{first} "),
-                 (win.log.text, f"run #{second} ")])
+    p.shot(win, f"③ The Log, under the canvas: run #{second} ran only biggest_sale, with the inputs it got in run "
+                f"#{first}. (The Log shows the lines of the selected block, biggest_sale.)",
+           highlight=[alone], badges=[3], zoom=[win.log.showing, win.log.clear_filter, alone])
     p.check(f"③ The Log says run #{second} ran only biggest_sale, with the inputs it got in run #{first}",
             alone[1] in win.log.text.toPlainText())
 
-    p.step("Click the Run history tab, under the canvas.")
+    p.step("Click an empty spot of the canvas, so that Run history lists every run of the flow, then the Run history "
+           "tab, under the canvas.")
+    click_canvas(tab)
     bar = win.bottom_tabs.tabBar()
     QTest.mouseClick(bar, Qt.LeftButton, Qt.NoModifier, bar.tabRect(win.bottom_tabs.indexOf(win.history_panel)).center())
     table = win.history_panel.table

@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 import pytest
-from sshserver import free_port
+from tests.ports import own_port
 
 HERE = Path(__file__).parent
 UNASSIGNABLE = "192.0.2.1"  # a documentation address (RFC 5737) no machine has: H2 cannot listen on it
@@ -52,7 +52,7 @@ def test_h2_fixture_fails_clearly_when_its_server_does_not_come_up(tmp_path, han
     (session / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
     (session / "test_uses_h2.py").write_text(USES_H2, encoding="utf-8")
     options = f"-Dh2.bindAddress={UNASSIGNABLE}"  # H2 prints why it cannot listen, and exits
-    debug_port = free_port()
+    debug_port = own_port()
     if hangs:  # the JVM waits for a debugger before it runs anything: alive, never listening (a very slow start)
         options += f" -agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=127.0.0.1:{debug_port}"
     # Not a by-hand CI run's list of tests (PYTEST_ADDOPTS): the inner run would look for those instead of its own file.

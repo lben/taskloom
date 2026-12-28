@@ -9,7 +9,7 @@ Each test names the point of the specification (1-9) it protects.
 
 What the tests take as given (the specification leaves it to the change):
 - Settings are found by the labels Properties shows (block.setting_label): Method, URL, Params, Headers, Auth, Body,
-  Response as, Follow redirects and Connection exactly; the statuses that count as success by the word "success" in
+  Response as, Follow redirects and API Connection exactly; the statuses that count as success by the word "success" in
   its label, the CA certificate file by the word "CA", the Don't verify certificates switch (a tick: ticked = do not
   verify) by the word "verify". A choice is found by words of its option (e.g. Auth "basic", "bearer", "key" and
   "header", "key" and "query", "digest"; Body "json", "text", "form" and "url", "multipart", "file"; Response as
@@ -83,6 +83,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
 from taskloom.block import applies, setting_label  # noqa: E402
 from taskloom.flow import BlockSpec, block_config  # noqa: E402
 from taskloom.registry import discover  # noqa: E402
+from tests.ports import closed_port  # noqa: E402
 from tests.test_block_icons import built_in, canvas_icons, drawing, unlike  # noqa: E402
 from tests.test_block_icons import rows as list_rows  # noqa: E402
 from tests.test_paths_editor_editing import clean, flow_file, select_only, settle  # noqa: E402
@@ -240,7 +241,7 @@ def request(url: str, *parts: dict, method=None, params=None, headers=None, conn
     if headers is not None:
         config[key("Headers")] = headers
     if connection is not None:
-        config[key("Connection")] = connection
+        config[key("API Connection")] = connection
     for part in parts:
         config.update(part)
     return {"type": API, "config": config, "ui": {"x": x, "y": y}, **spec}
@@ -437,13 +438,6 @@ def silent_port():
         yield s.getsockname()[1]
     finally:
         s.close()
-
-
-def closed_port() -> int:
-    """A port nothing listens on."""
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
 
 
 def digest_answer(user: str, password: str, realm="api"):
@@ -1101,6 +1095,66 @@ def test_a_connection_gives_its_base_url_auth_and_default_headers_and_the_blocks
     assert len(api.got("/health")) == 1
     assert token not in result.stdout + result.stderr
     assert files_holding(env.home, token) == []
+
+
+def asked_for(env, block: dict, name: str) -> list[tuple[str, str]]:
+    """What a run of a flow of this one block asks the web for: (method, whole address or host), at a proxy that
+    refuses, so that nothing leaves this computer."""
+    with serving() as proxy:
+        run(env, {"call": block}, name=name, proxy=proxy.base)
+        return [(r["method"], r["target"]) for r in proxy.requests]
+
+
+@pytest.mark.invariant("CN-1")
+@pytest.mark.parametrize("kind, named", [("ssh", "Server"), ("jdbc", "Database"), ("smtp", "Email server"),
+                                         ("ftp", "ftp")])  # (ftp: a type that only a block of your own takes)
+def test_a_connection_of_another_type_is_said_to_be_so_with_an_entry_to_write(env, win, kind, named):
+    """The user clicks an API Request whose connection is of another type. The note under API Connection names the
+    connection, its type as the list names it, the type the block needs, and an entry for connections.yaml. That entry,
+    written there and chosen, gives the block its base URL."""
+    from tests.test_rows import note_under_connection  # (that file imports this one)
+
+    write_connections(env, app1={"kind": kind, "host": "server01"})
+    tab = win.open_flow(flow_file(env.root / "wrong.yaml", {"call": request("/orders", connection="app1")}))
+    select_only(tab, "call")
+    said = note_under_connection(win)
+    assert "API Connection" in said and "'app1'" in said, said
+    assert re.search(rf"\b{named}\b", said) and "Web API" in said, said
+
+    examples = re.findall(r"\w+: \{.*?\}", said)
+    assert len(examples) == 1, said
+    example = examples[0]
+    ((name, conn),) = yaml.safe_load(example).items()
+    (env.home / "connections.yaml").write_text(example + "\n", encoding="utf-8")
+    base = urlsplit(conn["base_url"])
+    assert asked_for(env, request("/orders", connection=name), "right") == [("CONNECT", f"{base.hostname}:443")], said
+    with serving() as api:
+        write_connections(env, **{name: {**conn, "base_url": api.base + base.path}})
+        assert run(env, {"call": request("/orders", connection=name)}, name="here")[2] == {"call": "success"}
+        assert len(api.got(f"{base.path}/orders")) == 1
+
+
+@pytest.mark.invariant("CN-1")
+@pytest.mark.parametrize("url", ["shop.example.com/orders", "/orders", "ftp://shop.example.com/orders",
+                                 "https:///orders"])
+def test_a_url_that_is_no_web_address_is_refused_with_two_ways_to_write_it(env, url):
+    """The user's URL is no web address: without https://, relative with no connection chosen, of another kind, or with
+    no host. The block fails: it shows the URL as written, and how to write it: whole, or relative with an API
+    Connection. Both, written so, are asked for."""
+    result, run_id, status = run(env, {"call": request(url)})
+    assert status == {"call": "failed"}, result.stdout[-3000:] + result.stderr[-3000:]
+    said = error_of(env, run_id, "call")
+    assert "URL" in said and repr(url) in said and "API Connection" in said, said
+
+    how = said.split(repr(url))[1]
+    ways = [re.search(form, how) for form in (r"https://[\w./-]*\w", r"(?<![\w/:.])/[\w/]*\w")]
+    assert all(ways), said
+    whole, relative = (way[0] for way in ways)
+    assert asked_for(env, request(whole), "whole") == [("CONNECT", f"{urlsplit(whole).hostname}:443")], said
+    with serving() as api:
+        write_connections(env, shop=api_connection(f"{api.base}/v1"))
+        assert run(env, {"call": request(relative, connection="shop")}, name="relative")[2] == {"call": "success"}
+        assert len(api.got(f"/v1{relative}")) == 1
 
 
 # --- 8: the Log ------------------------------------------------------------------------------------------------------------

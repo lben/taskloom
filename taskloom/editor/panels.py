@@ -29,13 +29,15 @@ from PySide6.QtGui import Qt as GuiQt  # (Qt's functions for text, e.g. mightBeR
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QAbstractSpinBox, QApplication, QCheckBox,
                                QComboBox, QDateEdit, QDateTimeEdit, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame,
                                QGroupBox, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QMenu, QMessageBox,
-                               QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QStyledItemDelegate, QTableView,
-                               QTableWidget, QTableWidgetItem, QTextBrowser, QTextEdit, QTimeEdit, QToolButton,
-                               QToolTip, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+                               QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QStyle, QStyledItemDelegate,
+                               QStyleOptionComboBox, QTableView, QTableWidget, QTableWidgetItem, QTextBrowser,
+                               QTextEdit, QTimeEdit, QToolButton, QToolTip, QTreeWidget, QTreeWidgetItem, QVBoxLayout,
+                               QWidget)
 
 from .. import credentials
 from .. import params as P
-from ..block import IDENTIFIER, RESERVED_OUTPUTS, Block, applies, fields, has_placeholders, setting_label
+from ..block import (IDENTIFIER, RESERVED_OUTPUTS, Block, applies, connection_type, fields, has_placeholders,
+                     setting_label)
 from ..blocks.logic import ReusableBlock
 from ..blocks.servers import REQUEST, connection_note, from_curl, shown_url, url_and_params
 from ..calendars import load_calendar
@@ -51,6 +53,7 @@ from . import docs
 from .canvas import (BLOCK_ICONS, BLOCK_MIME, CATEGORY_COLORS, NOTE_SIZES, NOTE_STYLES, STATUS_COLORS, TEXT_ICON,
                      TEXT_ITEM, USER_COLOR, USER_ICON, block_ports, is_dark, paint_icon, set_typed_value,
                      takes_no_value, typed_text)
+from .log_lines import LINES_AHEAD, LINES_AT_ONCE, about
 from .stylizer import StylizerEditor
 from .zoom import mark
 
@@ -663,12 +666,15 @@ class HelpCard(QLabel):
     def show_for(self, row, widget: QWidget):
         """Show `row`'s card just below `widget` (above it if there is no room), on its screen."""
         if row is not self.row:
-            self.row = row
-            self.setText(row.text)
+            self.row, text = row, row.text()
+            self.setText(text)
             natural = QTextDocument()  # its lines unwrapped
             natural.setDefaultFont(self.font())
-            natural.setHtml(row.text)
-            width = min(360, math.ceil(natural.idealWidth()) + 2 * (self.margin() + self.frameWidth()))
+            natural.setHtml(text)
+            edges = 2 * (self.margin() + self.frameWidth())
+            width = min(360, math.ceil(natural.idealWidth()) + edges)
+            natural.setTextWidth(width - edges)
+            width = max(width, math.ceil(natural.idealWidth()) + edges)  # (wider for a word longer than that, a name)
             self.resize(width, self.heightForWidth(width))
         self._leaving.stop()
         self.setPalette(QToolTip.palette())  # a tooltip's colours, as they are now (light or dark mode)
@@ -733,8 +739,8 @@ class RowHelp(QObject):
     def __init__(self, card: HelpCard, widgets: list, label: str, what: str, values: str, href: str):
         super().__init__(widgets[0])  # it goes with the row
         self.card, self.widgets = card, widgets
-        self.text = (f"<b>{html.escape(label)}</b><br>{html.escape(what)}<br>{f'{values}<br>' if values else ''}"
-                     f'<a href="{html.escape(href)}">Learn more ›</a>')
+        self.said = f"<b>{html.escape(label)}</b><br>{html.escape(what)}<br>{f'{values}<br>' if values else ''}"
+        self.link = f'<a href="{html.escape(href)}">Learn more ›</a>'
         for widget in widgets:
             widget.setToolTip(_as_written(what))
             # The mouse is on a code box's text area, or on a spin box's text.
@@ -742,6 +748,13 @@ class RowHelp(QObject):
                      widget.findChildren(QLineEdit) if isinstance(widget, QAbstractSpinBox) else [])
             for part in (widget, *inner):
                 part.installEventFilter(self)
+
+    def text(self) -> str:
+        """The card's text, with the line that its list of connections shows if that one is cut there."""
+        cut = [widget.whole() for widget in self.widgets if isinstance(widget, ConnectionList)]
+        lines = "".join(f'<span style="white-space: pre-wrap">In the list: {html.escape(line)}</span><br>'
+                        for line in cut if line)
+        return self.said + lines + self.link
 
     def under_mouse(self) -> bool:
         return any(widget.underMouse() for widget in self.widgets)
@@ -765,6 +778,67 @@ def _inputs(widget: QWidget) -> list:
     if isinstance(widget, (QLineEdit, QComboBox, QAbstractSpinBox, QCheckBox, QPlainTextEdit)):
         return [widget]
     return [w for w in widget.children() if isinstance(w, (QLineEdit, QComboBox, QPlainTextEdit))]
+
+
+def connection_kinds(home) -> tuple[dict, str]:
+    """The kind of each connection by its name, and what is wrong with connections.yaml ("": nothing): in short in
+    its first line, and how to write an entry in its second."""
+    try:
+        return {name: conn["kind"] for name, conn in home.connections().items()}, ""
+    except ValueError as e:
+        said, _, why = str(e).replace(f"{home.root}{os.sep}", "").partition("\n")
+        return {}, f"{said}\n{A_CONNECTION}\n{why}".strip()
+    except OSError as e:
+        return {}, f"connections.yaml cannot be opened: {e.strerror or e}"
+
+
+class ConnectionList(QComboBox):
+    """The connections of one type, after a line for none, `none` (for this computer, if `here`: that one is always
+    there). It says so if none is of that type, or if connections.yaml cannot be read. The connection chosen, `value`,
+    is in it whatever it is. No line makes it wider: one that it has no room for is whole when it is open, and in what
+    resting the mouse on it shows."""
+
+    def __init__(self, home, kind: str, value: str | None, none: str, here: bool = False):
+        super().__init__()
+        self.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        kinds, self.wrong = connection_kinds(home)
+        names = [name for name, its in kinds.items() if its == kind]
+        if here or names:
+            self.addItem(none, "")
+        said = [] if names else [f"(no {connection_type(kind)[0]} connection type configured yet)"]
+        for text in self.wrong.split("\n")[:2] if self.wrong else said:
+            self.addItem(text, "")
+            line = self.model().item(self.count() - 1)
+            line.setEnabled(not (self.wrong or here))  # (said, not a choice)
+            line.setToolTip(_as_written(self.wrong))
+        for name in names:
+            self.addItem(name, name)
+        if value and value not in names:  # (of another type; or in no list, if the list could be read)
+            of = connection_type(kinds[value])[0] if value in kinds else "missing"
+            self.addItem(value if self.wrong else f"{value} ({of})", value)
+        self.setCurrentIndex(max(self.findData(value or ""), 0))
+
+    def whole(self) -> str:
+        """All that is wrong with connections.yaml, if the line shown says it; else that line if it is cut, or ""."""
+        if self.currentData(Qt.ToolTipRole):
+            return self.wrong
+        option = QStyleOptionComboBox()
+        self.initStyleOption(option)
+        room = self.style().subControlRect(QStyle.CC_ComboBox, option, QStyle.SC_ComboBoxEditField, self).width()
+        text = self.currentText()
+        return text if self.fontMetrics().horizontalAdvance(text) > room - 2 else ""  # (1 px is left at each end)
+
+    def event(self, event):
+        if event.type() == QEvent.ToolTip:  # (in Properties its row's card shows it: RowHelp)
+            QToolTip.showText(event.globalPos(), _as_written(self.whole()), self)
+            return True
+        return super().event(event)
+
+    def showPopup(self):
+        view = self.view()  # (on Windows it would open no wider than the list is)
+        view.setMinimumWidth(view.sizeHintForColumn(0) + view.verticalScrollBar().sizeHint().width()
+                             + 2 * view.frameWidth())
+        super().showPopup()
 
 
 # Blocks whose settings come in groups, with a line above each group's first setting: an API Request's as Postman's
@@ -821,6 +895,9 @@ def _unknown_type(type_id: str, problems: dict) -> str:
     if type_id.startswith(LOCAL):
         return f"The definition of its Local block {type_id[len(LOCAL):]} is missing from the flow file."
     return "This block type is not installed."
+
+
+A_CONNECTION = "Write it like app1: {kind: ssh, host: server01}\nIts kind is jdbc, ssh, smtp or api."
 
 
 class PropertiesPanel(QScrollArea):
@@ -1026,6 +1103,7 @@ class PropertiesPanel(QScrollArea):
             note = self._api_note(key, config) if api else ""
             if note:
                 note = QLabel(note, wordWrap=True, textFormat=Qt.PlainText)
+                note.setMinimumWidth(1)  # (a long word in it, e.g. a name, is cut: it would widen the panel)
                 note.setStyleSheet("color: palette(placeholder-text);")
                 layout.addWidget(note)
         layout.addWidget(self._worst_case_label(cls, config))
@@ -1711,7 +1789,7 @@ class PropertiesPanel(QScrollArea):
             return None
 
     def _api_note(self, key: str, config: dict) -> str:
-        """Under an API Request's Connection, what its API connection gives it (shown here, changed there); under its
+        """Under an API Request's API Connection, what that connection gives it (shown here, changed there); under its
         Body, with its body input connected, that the body comes from that input."""
         if key == "connection" and config.get("connection"):
             return connection_note(self.home, config["connection"], config.get("headers"))
@@ -1721,19 +1799,10 @@ class PropertiesPanel(QScrollArea):
         return ""
 
     def _connection_widget(self, key, f, value):
-        """A list of the connections of the right kind, with buttons to edit one or create one."""
-        try:
-            names = [n for n, c in self.home.connections().items() if c.get("kind") == f.kind]
-        except ValueError:
-            names = []
-        combo = QComboBox()
-        combo.addItem("This computer" if isinstance(f, fields.Server) else  # (one that is optional: none chosen)
-                      ("" if f.required else "none") if names else "(no connections yet: click New…)", "")
-        for name in names:
-            combo.addItem(name, name)
-        if value and value not in names:
-            combo.addItem(f"{value} (missing)", value)
-        combo.setCurrentIndex(max(combo.findData(value or ""), 0))
+        """The list of the connections of the type the setting takes, with buttons to edit one or create one."""
+        here = isinstance(f, fields.Server)
+        none = "This computer" if here else "" if f.required else "none"
+        combo = ConnectionList(self.home, f.kind, value, none, here)
         combo.activated.connect(lambda _: self._set(key, combo.currentData() or None))
         edit_button, new_button = QToolButton(text="Edit…"), QToolButton(text="New…")
         edit_button.setEnabled(bool(value))
@@ -2022,6 +2091,7 @@ class ParametersPanel(QWidget):
 
     def _preview(self, problems=()):
         if self.doc is None:
+            self.note.setText("")
             return
         day = self.as_of.date().toPython()
         now = dt.datetime.combine(day, dt.datetime.now().time())
@@ -2104,6 +2174,9 @@ class FlowSettingsPanel(QWidget):
         self.refresh()
 
     def _show_schedule(self):
+        if self.doc is None:
+            self.schedule.setText("")
+            return
         triggers, problems = schedules_of(self.doc.data)
         now = dt.datetime.now()
         upcoming = [t for t in (tr.next_after(now, start) for tr, start in
@@ -2122,16 +2195,15 @@ class FlowSettingsPanel(QWidget):
         self.schedule.setText(text)
 
     def refresh(self):
-        if self.doc is None:
-            return
-        self.name.setText(self.doc.data.get("name") or "")
-        self.description.setText(self.doc.data.get("description") or "")
+        data = self.doc.data if self.doc is not None else {}
+        self.name.setText(data.get("name") or "")
+        self.description.setText(data.get("description") or "")
         self.calendar.clear()
         names = [""] + sorted(p.stem for p in self.home.calendars_dir.glob("*.yaml")) + ["US", "GB", "NYSE"]
         self.calendar.addItems(list(dict.fromkeys(names)))
-        self.calendar.setCurrentText(self.doc.data.get("calendar") or "")
-        self.timezone.setText(self.doc.data.get("timezone") or "")
-        self.overlap.setCurrentIndex(max(self.overlap.findData(self.doc.data.get("overlap") or "skip"), 0))
+        self.calendar.setCurrentText(data.get("calendar") or "")
+        self.timezone.setText(data.get("timezone") or "")
+        self.overlap.setCurrentIndex(max(self.overlap.findData(data.get("overlap") or "skip"), 0))
         self._show_schedule()
 
 
@@ -2201,7 +2273,7 @@ class FindBar(QWidget):
         row.addWidget(close)
         self.field.textChanged.connect(lambda: self._search())
         self._again = QTimer(self, singleShot=True, interval=0)  # (the lines a run printed at once: one search)
-        self._again.timeout.connect(lambda: self.isHidden() or self._search(go=False))
+        self._again.timeout.connect(self._search_again)
         self.hide()
         QShortcut(QKeySequence.Find, view, self.open).setContext(Qt.WidgetShortcut)  # only with the focus in the view
         view.installEventFilter(self)
@@ -2245,6 +2317,14 @@ class FindBar(QWidget):
         else:
             row, column = self.matches[self.at] if self.at >= 0 else (-1, -1)
             self._search(go=False, keep=(moved.get(row), column))
+
+    def moved_down(self, by: int):
+        """The Log wrote `by` characters of earlier runs above its text: the current match is still the same one."""
+        self.matches = [(start + by, end + by) for start, end in self.matches]
+
+    def _search_again(self):
+        if not self.isHidden():
+            self._search(go=False, keep=self.matches[self.at] if self.at >= 0 and not self.table else None)
 
     def step(self, by: int):
         """The next (1) or previous (-1) match, round from the last to the first and back."""
@@ -2291,7 +2371,7 @@ class FindBar(QWidget):
 
     def _search(self, go: bool = True, keep: tuple | None = None):
         """Find the field's text in the view. `go`: the current match is the first from where the search started, and
-        is shown; else it is `keep` (a table's cell) if that is a match, or keeps its number."""
+        is shown; else it is `keep` (a table's cell, a text's place) if that is a match, or keeps its number."""
         pattern, self.problem = find_pattern(self.field.text(), self.toggles)
         self.matches = self._find(pattern) if pattern else []
         if not self.matches:
@@ -2556,6 +2636,17 @@ class _LogView(QTextBrowser):
         self.document().setUndoRedoEnabled(False)
         self.setFont(MONO)
         mark(self, "log")
+        self.clear_log = QAction("Clear log", self,
+                                 toolTip="Empties the Log of this flow. Run history keeps every run.")
+
+    def contextMenuEvent(self, event):
+        at = event.pos() + QPoint(self.horizontalScrollBar().value(), self.verticalScrollBar().value())
+        menu = self.createStandardContextMenu(at)
+        menu.setAttribute(Qt.WA_DeleteOnClose)
+        menu.setToolTipsVisible(True)
+        menu.addSeparator()
+        menu.addAction(self.clear_log)
+        menu.exec(event.globalPos())
 
     def createMimeDataFromSelection(self):
         # Plain text only; a picture adds nothing (its path is the line above it). The object must come from Qt: the
@@ -2582,6 +2673,7 @@ def _first_lines(message: str) -> tuple[str, str]:
 
 class LogPanel(QWidget):
     filter_cleared = Signal()
+    runs_chosen = Signal(bool)  # Latest run was pressed (False), or Earlier runs too (True)
     show_all = Signal(object)  # "show all" was pressed under a long message's first lines: its entry
 
     def __init__(self, toggles: FindToggles | None = None):
@@ -2595,18 +2687,37 @@ class LogPanel(QWidget):
         bar.addWidget(self.showing)
         bar.addWidget(self.clear_filter)
         bar.addStretch()
+        self.latest = QToolButton(text="Latest run", checkable=True, checked=True, autoRaise=True,
+                                  toolTip="The runs going now, or else the one that ended last")
+        self.earlier = QToolButton(text="Earlier runs too", checkable=True, autoRaise=True,
+                                   toolTip="Above it, this flow's earlier runs, as far back as Run history keeps them")
+        switch = QHBoxLayout()  # (a switch of two places, side by side: only the pressed one is framed)
+        switch.setSpacing(0)
+        for button, earlier in ((self.latest, False), (self.earlier, True)):
+            button.clicked.connect(lambda _=False, earlier=earlier: self.runs_chosen.emit(earlier))
+            switch.addWidget(button)
+        bar.addLayout(switch)
         layout.addLayout(bar)
         self.text = _LogView()
+        self.text.setMinimumHeight(60)  # (four lines: the row above it does not keep the panel from being made low)
         layout.addWidget(self.text)
         self.find_bar = FindBar(self.text, toggles or FindToggles(self))  # (on its own, as in a proof: its own toggles)
         layout.addWidget(self.find_bar)
         self.entries, self.block = [], None
+        self.kept_by = str  # the id a block's results are kept by (FlowDocument.kept_by), by which its lines are found
+        # The earlier runs' lines: what reads the next older ones, how many of `entries` (the first ones) they are, and
+        # how many of those, again the first, are still to be written.
+        self._older, self._above, self._unwritten = iter(()), 0, 0
+        self._more = QTimer(self, interval=0)
+        self._more.timeout.connect(self._go_on)
+        self._place = None  # where lines are written: above the text this cursor is at the start of; None: at the end
         self._long = {}  # a "show all" in the Log (its link's name) -> the entry whose message it shows whole
         self.text.anchorClicked.connect(self._pressed)
         # New lines keep the view at the bottom when it is there, and leave it where you scrolled up to.
         self._follow = True
         scroll = self.text.verticalScrollBar()
         scroll.valueChanged.connect(lambda value: setattr(self, "_follow", value >= scroll.maximum()))
+        scroll.valueChanged.connect(lambda value: value == scroll.minimum() and self._more.start())
         scroll.rangeChanged.connect(lambda _, maximum: self._follow and scroll.setValue(maximum))
         self.clear_filter.clicked.connect(lambda: (self.set_filter(None), self.filter_cleared.emit()))
         self.clear_filter.hide()
@@ -2619,10 +2730,12 @@ class LogPanel(QWidget):
         # following new lines, at the bottom).
         if event.type() == QEvent.PaletteChange:
             scroll, sideways, follow = self.text.verticalScrollBar(), self.text.horizontalScrollBar(), self._follow
-            value, across = scroll.value(), sideways.value()
+            value, across, unwritten = scroll.value(), sideways.value(), self._unwritten
             self._render()
             sideways.setValue(across)
             if not follow:
+                while self._unwritten > unwritten:  # (the same lines above it as before)
+                    self._write_above(unwritten)
                 scroll.setValue(value)
         elif event.type() == QEvent.FontChange:  # zoomed
             self._reindent()
@@ -2652,18 +2765,21 @@ class LogPanel(QWidget):
         if entry is not None:  # (any other link is a message's own: shown, never opened)
             self.show_all.emit(entry)
 
-    def set_entries(self, entries: list[dict]):
-        self.entries = entries
+    def set_entries(self, entries: list[dict], older=(), earlier: bool | None = False):
+        """`older`: the lines of earlier runs, shown above the entries, a piece at a time (see earlier_lines).
+        `earlier`: whether the switch is on Earlier runs too; None: on neither (a run opened from Run history)."""
+        self.entries, self._older = entries, iter(older)
+        self._above = 0
+        self.latest.setChecked(earlier is False)
+        self.earlier.setChecked(earlier is True)
         self._render()
 
-    def append(self, entry: dict):
-        self.entries.append(entry)
-        if self._shown(entry):
-            self._write([entry])
+    def append(self, *entries: dict):
+        self.entries += entries
+        self._write([entry for entry in entries if self._shown(entry)])
 
     def _shown(self, e: dict) -> bool:
-        # A run's start and end lines stay visible with a block filter: they split the runs apart.
-        return self.block is None or e.get("block") == self.block or e.get("header", False)
+        return self.block is None or self.kept_by(self.block) in about(e)
 
     def set_filter(self, block_id):
         self.block = block_id
@@ -2676,7 +2792,10 @@ class LogPanel(QWidget):
         self.text.document().pictures.clear()
         self._long.clear()
         self._follow = True  # drawn again: it shows the last lines
-        self._write([e for e in self.entries if self._shown(e)])
+        self._write([e for e in self.entries[self._above:] if self._shown(e)])
+        self._unwritten = self._above
+        self._go_on()  # (the first piece at once)
+        self._more.start()
 
     def _write(self, entries: list[dict]):
         cursor = QTextCursor(self.text.document())
@@ -2685,11 +2804,51 @@ class LogPanel(QWidget):
             self._entry(cursor, e)
         cursor.endEditBlock()
 
+    def _go_on(self):
+        """The next lines of the earlier runs, read already or read now; none once LINES_AHEAD are there, until you
+        scroll up to the first."""
+        scroll = self.text.verticalScrollBar()
+        ahead = self._above - self._unwritten >= LINES_AHEAD and scroll.value() > scroll.minimum()
+        if not ahead and not self._unwritten and (lines := next(self._older, None)) is not None:
+            self.entries[:0] = lines
+            self._above, self._unwritten = self._above + len(lines), len(lines)
+        if ahead or not self._unwritten:
+            self._more.stop()
+        else:
+            self._write_above()
+
+    def _write_above(self, until: int = 0):
+        """Write the next LINES_AT_ONCE of the earlier runs' lines (all but the first `until`) above those shown; the
+        text in view stays where it is."""
+        first = max(self._unwritten - LINES_AT_ONCE, until)
+        lines = [e for e in self.entries[first:self._unwritten] if self._shown(e)]
+        self._unwritten = first
+        document, scroll = self.text.document(), self.text.verticalScrollBar()
+        below = scroll.maximum() - scroll.value()
+        if document.isEmpty() or not lines:
+            self._write(lines)
+            return
+        cursor = QTextCursor(document)
+        cursor.beginEditBlock()
+        cursor.insertBlock(cursor.blockFormat())  # an empty paragraph above them, for the first
+        self._place = QTextCursor(cursor)
+        for e in lines:
+            self._entry(cursor, e)
+        cursor.setPosition(self._place.position() - 1)
+        if cursor.block().length() == 1:  # the empty one that Markdown leaves after it
+            cursor.deleteChar()
+        self.find_bar.moved_down(self._place.position())
+        self._place = None
+        cursor.endEditBlock()
+        if not self._follow:
+            scroll.setValue(scroll.maximum() - below)
+
     def _entry(self, cursor: QTextCursor, e: dict):
-        """An entry's line, HH:MM:SS [block] LEVEL message, at the end of the Log; for a picture (show "image") the
-        picture under it, for Markdown (show "markdown") the message drawn under it instead. Of a long message its
-        first lines, then a line that says how much more there is and "show all" (a link: all of it in Data preview);
-        Qt lays a message out whole each time a line follows it, and copying takes the square of its lines."""
+        """An entry's line, date and time [block] LEVEL message, at the end of the Log (or of the earlier runs' lines,
+        see _place); for a picture (show "image") the picture under it, for Markdown (show "markdown") the message
+        drawn under it instead. Of a long message its first lines, then a line that says how much more there is and
+        "show all" (a link: all of it in Data preview); Qt lays a message out whole each time a line follows it, and
+        copying takes the square of its lines."""
         show, message, level = e.get("show"), e.get("message", ""), e.get("level", "INFO")
         first, more = _first_lines(message)
         # One paragraph (its lines split by line separators), its spaces kept: reports such as Python tracebacks are
@@ -2699,7 +2858,8 @@ class LogPanel(QWidget):
         plain = QTextCharFormat()
         if e.get("header"):
             plain.setFontWeight(QFont.Bold)
-        for text, color in ((e.get("ts", "")[11:19], GREY), (f" [{e['block']}] " if e.get("block") else " ", None),
+        when = e.get("ts", "")[:19].replace("T", " ")
+        for text, color in ((when, GREY), (f" [{e['block']}] " if e.get("block") else " ", None),
                             (level, LEVEL_COLORS.get(level)), (said, None)):
             fmt = QTextCharFormat(plain)
             if color:
@@ -2720,13 +2880,17 @@ class LogPanel(QWidget):
             cursor.insertText("show all", link)
 
     def _paragraph(self, cursor: QTextCursor, fmt: QTextBlockFormat):
-        """Start a paragraph at the end of the Log: in the empty one there (the first, or the one after Markdown)."""
-        cursor.movePosition(QTextCursor.End)
+        """Start a paragraph at the end of the Log (or of the earlier runs' lines, see _place): in the empty one there
+        (the first, or the one after Markdown)."""
+        if self._place is None:
+            cursor.movePosition(QTextCursor.End)
+        else:
+            cursor.setPosition(self._place.position() - 1)
         _start(cursor, fmt)
 
     def _indent(self) -> float:
-        """Under the [block] column: the width of "HH:MM:SS " (in the Log's font, which its text takes)."""
-        return QFontMetricsF(self.text.font()).horizontalAdvance("00:00:00 ")
+        """Under the [block] column: the width of a line's date and time (in the Log's font, which its text takes)."""
+        return QFontMetricsF(self.text.font()).horizontalAdvance("0000-00-00 00:00:00 ")
 
     def _under(self) -> QTextBlockFormat:
         fmt = QTextBlockFormat()
@@ -3011,33 +3175,78 @@ class PreviewPanel(QWidget):
 
 # --- Run history --------------------------------------------------------------------
 
+def _took(started: str | None, finished: str | None) -> str:
+    """'1.5 s', '3 min 20 s'; "" when it has not both."""
+    if not (started and finished):
+        return ""
+    seconds = (dt.datetime.fromisoformat(finished) - dt.datetime.fromisoformat(started)).total_seconds()
+    return f"{seconds:.1f} s" if seconds < 120 else f"{math.floor(seconds / 60)} min {seconds % 60:.0f} s"
+
+
 class HistoryPanel(QWidget):
+    """The flow's runs; with one block selected, the runs that block took part in, with its own status, duration, tries
+    and error."""
+
+    COLUMNS = ["Run", "Started", "Started by", "Status", "Duration", "Parameters"]
+    BLOCKS_COLUMNS = [*COLUMNS[:5], "Tries", "Error"]
     open_run = Signal(int)
+    filter_cleared = Signal()  # Show all was pressed
 
     def __init__(self, toggles: FindToggles):
         super().__init__()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        self.table = QTableWidget(0, 6)
-        self.table.setHorizontalHeaderLabels(["Run", "Started", "Started by", "Status", "Duration", "Parameters"])
-        self.table.horizontalHeader().setSectionResizeMode(5, QHeaderView.Stretch)
+        self.table = QTableWidget()
+        self._set_columns(self.COLUMNS)
         self.table.verticalHeader().hide()
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)  # one run, kept selected as runs come in
         mark(self.table, "history")
         self.runs: list[dict] = []  # as listed
+        self.block: str | None = None  # the block whose runs they are; None: the flow's
+        bar = QHBoxLayout()
+        bar.setContentsMargins(6, 2, 6, 0)
+        self.showing = QLabel()
+        self.clear_filter = QToolButton(text="Show all")
+        self.clear_filter.clicked.connect(self.filter_cleared)
         hint = QLabel("Double-click a run to show it on the canvas.")
         hint.setStyleSheet("color: palette(placeholder-text); padding: 2px 6px;")
-        layout.addWidget(hint)
+        for widget in (self.showing, self.clear_filter, hint):
+            bar.addWidget(widget)
+        bar.addStretch()
+        layout.addLayout(bar)
+        self.showing.hide()
+        self.clear_filter.hide()
         layout.addWidget(self.table)
         self.find_bar = FindBar(self.table, toggles)
         layout.addWidget(self.find_bar)
         self.table.cellDoubleClicked.connect(lambda row, _: self.open_run.emit(int(self.table.item(row, 0).text())))
 
-    def show_runs(self, runs: list[dict]):
-        if runs == self.runs:  # nothing new: the row you selected and where you scrolled to stay
+    def _set_columns(self, names: list[str]):
+        self.table.setColumnCount(len(names))
+        self.table.setHorizontalHeaderLabels(names)
+        for column in range(len(names)):
+            self.table.horizontalHeader().setSectionResizeMode(
+                column, QHeaderView.Stretch if column == len(names) - 1 else QHeaderView.Interactive)
+
+    def _row(self, run: dict) -> list[str]:
+        """A run's row (COLUMNS; a block's, BLOCKS_COLUMNS)."""
+        row = [str(run["id"]), (run["started"] or "").replace("T", " ")[:19], run["started_by"] or "", run["status"],
+               _took(run["started"] if self.block is None else run["began"], run["finished"])]
+        if self.block is None:
+            return [*row, " ".join(f"{k}={v}" for k, v in yaml.safe_load(run["params"] or "{}").items())]
+        return [*row, str(run["attempts"] or ""), " ".join((run["error"] or "").split())]
+
+    def show_runs(self, runs: list[dict], block: str | None = None):
+        """`runs`: the flow's (History.runs); with `block`, those it took part in (History.block_runs)."""
+        if (runs, block) == (self.runs, self.block):  # nothing new: the row you selected and where you scrolled to stay
             return
+        if block != self.block:
+            self.block = block
+            self.showing.setText(f"Showing <b>{html.escape(block)}</b>" if block is not None else "")
+            self.showing.setVisible(block is not None)
+            self.clear_filter.setVisible(block is not None)
         # Refilled, the list keeps the run you selected (by its number) and the run at the top of the view, unless
         # it was at the top: then each new run shows at the top.
         table, bar = self.table, self.table.verticalScrollBar()
@@ -3048,22 +3257,17 @@ class HistoryPanel(QWidget):
         offset = table.rowViewportPosition(top)  # (scrolled by pixels: how far the top row is cut off)
         self.runs = runs
         self.table.setRowCount(0)
+        self._set_columns(self.COLUMNS if block is None else self.BLOCKS_COLUMNS)
         for run in runs:
             row = self.table.rowCount()
             self.table.insertRow(row)
-            started = run["started"] or ""
-            duration = ""
-            if run["finished"] and run["started"]:
-                seconds = (dt.datetime.fromisoformat(run["finished"]) - dt.datetime.fromisoformat(run["started"])).total_seconds()
-                duration = f"{seconds:.1f} s" if seconds < 120 else f"{math.floor(seconds / 60)} min {seconds % 60:.0f} s"
-            params = " ".join(f"{k}={v}" for k, v in yaml.safe_load(run["params"] or "{}").items())
-            for col, text in enumerate([str(run["id"]), started.replace("T", " ")[:19], run["started_by"] or "",
-                                        run["status"], duration, params]):
+            for col, text in enumerate(self._row(run)):
                 item = QTableWidgetItem(text)
                 if col == 3:
                     item.setIcon(status_icon(run["status"]))
                 self.table.setItem(row, col, item)
-        self.table.resizeColumnsToContents()
+        for column in range(self.table.columnCount() - 1):  # (the last one takes the rest of the width)
+            self.table.resizeColumnToContents(column)
         place = {run["id"]: row for row, run in enumerate(runs)}  # each run's row now
         if selected in place:  # (a run Keep runs removed leaves nothing selected)
             table.setAutoScroll(False)  # (else the list scrolls to it, now or when it shows next)

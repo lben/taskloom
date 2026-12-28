@@ -65,12 +65,12 @@ class Gate:
     """A door on this computer in front of the server on port `to`: it counts the connections that reach it (`seen`)
     and does to each what `plan` says, in order, then passes the rest on to the server: "drop" closes it at once (the
     server never hears of it), "silent" keeps it open and never answers. `closed`: until open() nothing listens on its
-    port, so a connection is refused, as by a server that is down."""
+    port, so a connection is refused, as by a server that is down. `port`: its own port, if not any free one."""
 
-    def __init__(self, to: int, plan=(), closed=False):
+    def __init__(self, to: int, plan=(), closed=False, port=0):
         self.to, self.plan, self.seen = to, list(plan), 0
         self.sock = socket.socket()
-        self.sock.bind(("127.0.0.1", 0))
+        self.sock.bind(("127.0.0.1", port))
         self.port = self.sock.getsockname()[1]
         self.held, self.lock, self.done = [], threading.Lock(), threading.Event()
         if not closed:

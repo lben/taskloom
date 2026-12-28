@@ -184,7 +184,8 @@ _LOOK = {"font": _font, "size": _whole(6, 72), "letter_spacing": _spacing, "colo
          "align": _one_of("left", "center", "right"), "valign": _one_of("top", "middle", "bottom"),
          **{f"padding_{side}": _whole(0, 50) for side in SIDES}, "border": _border,
          **{f"border_{side}": _side for side in SIDES}}
-_LEVELS = {"table": {**_LOOK, "borders": _one_of("grid", "rows", "outside", "none"), "width": _one_of("fit", "full"),
+_LEVELS = {"table": {**_LOOK, "borders": _one_of("grid", "rows", "outside", "none"),
+                     "cell_space": _whole(0, 20), "width": _one_of("fit", "full"),
                      "position": _one_of("left", "center")},
            "header": _LOOK, "body": _LOOK, "stripes": {"fill": _fill}, "totals": {**_LOOK, "line_above": _bool}}
 # The Table look in Settings: this computer's look of every table Taskloom writes, over Taskloom's own and under a
@@ -645,8 +646,9 @@ class TableStylizer(Block):
     outputs = {"html": ports.Any()}
     config = {
         "table": fields.Field(default={}, help=(
-            "The look of the whole table: text, alignment, padding, borders, width and position (empty: Taskloom's "
-            "own table look)."), examples=["{size: 15, borders: grid}", "{width: full, position: center}"]),
+            "The look of the whole table: text, alignment, padding, borders, the space between cells, width and "
+            "position (empty: Taskloom's own table look)."),
+            examples=["{size: 15, borders: grid}", "{width: full, position: center}", "{cell_space: 4}"]),
         "header": fields.Field(default={}, help="The look of the header row (empty: as the whole table's).",
                                examples=["{fill: '#2c5d8f', color: '#ffffff', bold: true}", "{case: upper}"]),
         "body": fields.Field(default={}, help="The look of the body's rows (empty: as the whole table's).",

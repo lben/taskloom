@@ -2,6 +2,7 @@
 # catch, as agreed with the maintainer in chat on 2026-11-11.
 # Each row is checked by the tests marked @pytest.mark.invariant("DP-<n>"), ("TAB-<n>") or ("ERR-<n>"); the proof's
 # ledger is built from their results. Changing a row's words needs the maintainer's approval first.
+# ERR-4 was added on 2026-12-21, with the fix of the bugs in editor-fixes.found.yaml.
 feature: Data preview, the current tab and errors in the terminal
 agreed: 2026-11-11
 # The maintainer's own words that led to these rows, with the date they were said.
@@ -37,3 +38,9 @@ rows:
     The same for an error in a background thread and for Qt's own critical messages ("Qt: …").
   ERR-3: >-
     Started without a terminal (a shortcut), nothing breaks: crash.log has it.
+  ERR-4: >-
+    A program the editor starts that cannot be started (its file is gone, may not be run, or is blocked) never keeps
+    the editor waiting. A run ends at once as failed, however you started it, nothing shows it as running, and Run
+    history does not list it. The Log says so in one line under All blocks: the program's full path, what the system
+    said and what to do. Once the program is there again, the next run works in the same open editor. Save and test
+    connection and the Python environment window say the same line where their result comes.

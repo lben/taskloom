@@ -155,13 +155,16 @@ NEW = r"\bn\s?e\s?w\b"  # the word "new", also read back as "ne w"
 
 
 class Pdf:
-    """Each page's text (lower case; `flat`: its spaces and line breaks as one space), and the cover's links to
-    pages of the PDF: (the text the link is on, squashed; the index of the page it goes to)."""
+    """Each page's text (lower case; `flat`: its spaces and line breaks as one space; `written`: also in the case it
+    is written in), and the cover's links to pages of the PDF: (the text the link is on, squashed; the index of the
+    page it goes to). build() adds `printed`, what the script said."""
 
     def __init__(self, path: Path):
         doc = QPdfDocument()
         assert doc.load(str(path)) == QPdfDocument.Error.None_, f"cannot read {path}"
-        self.texts = [doc.getAllText(page).text().lower() for page in range(doc.pageCount())]
+        written = [doc.getAllText(page).text() for page in range(doc.pageCount())]
+        self.written = [" ".join(text.split()) for text in written]
+        self.texts = [text.lower() for text in written]
         self.flat = [" ".join(text.split()) for text in self.texts]
         self.cover = range(self.first_page(1))
         links = {}
@@ -215,7 +218,9 @@ def build(tmp_path: Path, proof_dirs: list, *args, script: Path = PROOF_PDF, env
                           capture_output=True, encoding="utf-8", errors="replace", timeout=180, env=env,
                           cwd=cwd or tmp_path)
     assert done.returncode == 0, f"proof_pdf.py failed:\n{done.stdout}\n{done.stderr}"
-    return Pdf(out)
+    pdf = Pdf(out)
+    pdf.printed = done.stdout + done.stderr
+    return pdf
 
 
 def assert_marked(pdf: Pdf, changes: list, mark: str, new: set):

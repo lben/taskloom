@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QComboB
 from taskloom.editor import dialogs  # noqa: E402
 from taskloom.editor.window import MainWindow  # noqa: E402
 from taskloom.flow import load_flow  # noqa: E402
+from tests.flow_list import listed  # noqa: E402
 from tests.test_editor import add_from_palette, wait_done  # noqa: E402
 from tests.test_lines import shown, wait_runs  # noqa: E402
 from tests.test_paths_editor_running import (MANUAL, REAL_CONFIRM_RUN_NOW, eventually, gated,  # noqa: E402
@@ -427,11 +428,10 @@ def test_a_new_flow_saved_as_report_runs_listed_as_report_not_untitled(win, qtbo
 
     win.run_action.trigger()  # where to save it: report.yaml; it runs (and waits for go.txt)
     try:
-        assert eventually(qtbot, lambda: win.running_flows.text() == "1 flow running", 30_000), \
+        assert eventually(qtbot, lambda: win.running_flows.text() == "1 running", 30_000), \
             win.running_flows.text()
-        (item,) = win.running_flows.menu().actions()
-        assert item.text().startswith("report") and not item.text().startswith("report.y"), item.text()
-        assert "untitled" not in item.text(), item.text()
+        (row,) = listed(win, qtbot)
+        assert row.name == "report", row
     finally:
         (tmp_path / "go.txt").write_text("", encoding="utf-8")
         wait_done(qtbot, tab)
@@ -444,10 +444,10 @@ def test_a_run_of_a_flow_whose_file_says_untitled_is_listed_by_its_file_name(win
                         ["manual.start -> work.after"], name="untitled")
     elsewhere = start_elsewhere(win, flow)
     try:
-        assert eventually(qtbot, lambda: win.running_flows.text() == "1 flow running", 30_000), \
+        assert eventually(qtbot, lambda: win.running_flows.text() == "1 running", 30_000), \
             win.running_flows.text()
-        (item,) = win.running_flows.menu().actions()
-        assert item.text().startswith("load") and "untitled" not in item.text(), item.text()
+        (row,) = listed(win, qtbot)
+        assert row.name == "load", row
     finally:
         stop_elsewhere(elsewhere)
 

@@ -525,6 +525,7 @@ def card_problems(row: Row, card: QLabel, target, pages: Pages, drop=()) -> list
         return out + [f"{where}: the card is not its label, what it is for, examples and {LEARN_MORE!r}: {lines}"]
     label, what, third = lines[0], lines[1], "\n".join(lines[2:-1])
     third = third.split("\nOnly when ")[0]  # (a setting shown only for some values of another says so after it)
+    third = third.split("\nIn the list: ")[0]  # (and the line a list of connections shows, if it is cut there)
     if label != row.label:
         out.append(f"{where}: the card's label is {label!r}")
     if not label_is_bold(card):
@@ -1140,7 +1141,7 @@ def test_values_written_by_hand_and_a_fresh_home_leave_the_choices_and_connectio
     """Edge paths: an every value the box does not offer (7 minutes) is appended to the Every box, and its card still
     lists only the box's own choices; a keep value the box cannot show selects no choice, and the card still lists the
     four; a connection that does not exist is appended as "<name> (missing)" and a fresh home with no connections
-    shows "(no connections yet: click New…)": both cards show the rule 3 Connection line."""
+    shows "(no Database connection type configured yet)": both cards show the rule 3 Connection line."""
     try:
         pages = Pages(win.registry)
         tab = win.open_flow(flow_file(tmp_path / "by-hand.yaml", {
@@ -1160,14 +1161,15 @@ def test_values_written_by_hand_and_a_fresh_home_leave_the_choices_and_connectio
         card = hover(qtbot, win, every.inputs[0], "Every", "Schedule › Every")
         assert "7 minutes" not in listed("\n".join(card_lines(card)[2:-1]), "One of:")
         line = "Choose one of your JDBC connections by name, or add one with New…"
-        for block, item in (("load", "nowhere (missing)"), ("fresh", "(no connections yet: click New…)")):
+        for block, item in (("load", "nowhere (missing)"), ("fresh", "(no Database connection type configured yet)")):
             select_only(tab, block)
-            row = row_named(win, "Connection", "", query)
+            row = row_named(win, "Database Connection", "", query)
             combo = row.inputs[0]
             assert item in [combo.itemText(i) for i in range(combo.count())]
             problems += check_rows(qtbot, win, [row], pages)
-            card = hover(qtbot, win, combo, "Connection", f"Run Query ({block}) › Connection")
-            assert card_lines(card)[2:-1] == [line], card_lines(card)
+            card = hover(qtbot, win, combo, "Database Connection", f"Run Query ({block}) › Connection")
+            # (An item the list has no room for is said whole after it: how much room there is depends on the font.)
+            assert [said for said in card_lines(card)[2:-1] if said != f"In the list: {item}"] == [line], card_lines(card)
         dismiss(qtbot, win)
         assert problems == [], "\n".join(problems)
     finally:

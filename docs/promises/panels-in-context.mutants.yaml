@@ -1,0 +1,736 @@
+# Mutation testing of the panels that show where you are, stage 8c (read by packaging/mutants.py --explained). scope:
+# what the bugs are planted in, the functions the change added or mostly rewrote, in groups: each group's bugs run the
+# tests that can see them (each line of tests: is one pytest run, a file with -k words or without). A function in which
+# the change touched a line or two, among much that was there before, is under not_tested: its bugs are planted and
+# counted, not run, and its reason names the tests that check the changed lines. The change's other lines are not
+# functions of their own, so nothing is planted in them: flow.py's _ABOUT, log_lines.py's three limits, and the imports.
+# The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants it explains) or
+# one by one, once a run on CI has listed them.
+# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). Its first run: about 80 functions,
+# many with editor tests, so 6 parts keep each well under the job's limit. To be set again from this run's minutes.
+parts: 6
+scope:
+  mutate:
+    - mutate:
+        - taskloom/history.py History._now_doing
+        - taskloom/history.py History._logs
+        - taskloom/history.py History.look
+        - taskloom/editor/log_lines.py RunSoFar.__init__
+        - taskloom/editor/log_lines.py RunSoFar.look
+        - taskloom/editor/log_lines.py _in_order
+        - taskloom/editor/window.py MainWindow._look_elsewhere
+        - taskloom/editor/window.py MainWindow._join_runs
+        - taskloom/editor/window.py MainWindow._leave_ended
+        - taskloom/editor/window.py MainWindow._show_blocks
+        - taskloom/editor/window.py MainWindow._show_running
+        - taskloom/editor/window.py MainWindow._taken_since
+      tests:
+        - tests/test_panels_in_context_mutants_log.py
+        - tests/test_log_runs_from_elsewhere.py
+        - tests/test_load_state.py
+        - tests/test_lines.py
+        - tests/test_new_blocks.py -k elsewhere
+        - tests/test_panels_in_context.py -k elsewhere
+        - tests/test_panels_in_context_mutants_history.py
+        - tests/test_panels_in_context_window_mutants.py -k "9000 or flow_behind or stays_until or older_run or your_run_and or earlier_runs_too or unseen or unread or stays_there or other_start or tried_again or keeps_your_result or how_its_items_ended or has_not_reached or after_one_your_run_has_taken or run_again_alone"
+        - tests/test_outcomes_editor.py -k after_a_crash_while_post_waits
+    - mutate:
+        - taskloom/flow.py blocks_about
+        - taskloom/editor/log_lines.py about
+        - taskloom/editor/log_lines.py with_ids
+        - taskloom/editor/panels.py LogPanel._shown
+      tests:
+        - tests/test_panels_in_context_mutants_log.py -k "not_stored or library"
+        - tests/test_log_in_context.py
+        - tests/test_log_in_context_rest.py
+        - tests/test_new_blocks.py -k renamed
+    - mutate:
+        - taskloom/editor/log_lines.py _started_line
+        - taskloom/editor/log_lines.py _finished_line
+        - taskloom/editor/log_lines.py _block_line
+        - taskloom/editor/log_lines.py event_line
+        - taskloom/editor/log_lines.py run_lines
+        - taskloom/editor/window.py MainWindow._refuse
+        - taskloom/editor/window.py MainWindow._blocks_named
+        - taskloom/editor/window.py MainWindow._on_output
+        - taskloom/editor/window.py MainWindow._log
+      tests:
+        - tests/test_panels_in_context_mutants_log.py
+        - tests/test_log_in_context.py
+        - tests/test_log_in_context_rest.py
+        - tests/test_rerun_refusal_seen.py
+        - tests/test_lines.py
+        - tests/test_panels_in_context_window_mutants.py -k "refused or error_output or stays_until or older_run or beside_a_refusal or renamed_while_it_runs or validate"
+    - mutate:
+        - taskloom/editor/log_lines.py earlier_lines
+        - taskloom/editor/panels.py LogPanel.set_entries
+        - taskloom/editor/panels.py LogPanel._go_on
+        - taskloom/editor/panels.py LogPanel._write_above
+        - taskloom/editor/panels.py LogPanel._paragraph
+        - taskloom/editor/panels.py FindBar.moved_down
+        - taskloom/editor/panels.py FindBar._search_again
+        - taskloom/editor/window.py MainWindow._show_log
+      tests:
+        - tests/test_panels_in_context_mutants_log.py -k "clear_log or 200 or before_the_editor or fill or twenty_thousand or find_bar or empty_line or switch_is_as"
+        - tests/test_log_in_context.py
+        - tests/test_log_in_context_rest.py
+        - tests/test_long_output_rest.py -k "50_million or 20050"
+        - tests/test_panels_in_context_window_mutants.py -k "stays_until or older_run or earlier_runs_too"
+        - tests/test_log_runs_from_elsewhere.py -k with_earlier_runs_too
+    - mutate:
+        - taskloom/history.py History.ended_last
+        - taskloom/history.py History.now
+        - taskloom/editor/log_lines.py Cleared.ended
+        - taskloom/editor/window.py _said_since
+        - taskloom/editor/window.py MainWindow._newest_run
+        - taskloom/editor/window.py MainWindow._keep_latest
+        - taskloom/editor/window.py MainWindow._take_latest
+        - taskloom/editor/window.py MainWindow._open_log
+        - taskloom/editor/window.py MainWindow._choose_runs
+        - taskloom/editor/window.py MainWindow._clear_log
+        - taskloom/editor/window.py MainWindow._load_last_run
+        - taskloom/editor/panels.py _LogView.contextMenuEvent
+      tests:
+        - tests/test_panels_in_context_mutants_log.py -k "right_clicking or clear_log"
+        - tests/test_log_in_context.py
+        - tests/test_log_in_context_rest.py
+        - tests/test_lines.py
+        - tests/test_load_state.py
+        - tests/test_panels_in_context_mutants_history.py -k first_run_goes_elsewhere
+        - tests/test_log_runs_from_elsewhere.py -k "after_clear_log_stays or went_between_two_looks or validate"
+        - tests/test_log_runs_from_elsewhere.py -k with_earlier_runs_too
+        - tests/test_panels_in_context_window_mutants.py -k "clear or older or your_run_and or selected or error_output or status_bar or between or without_start or flow_behind or after_your_run_has_ended or as_soon_as_the_log or stays_selected_when or other_line_empties or validate"
+        - tests/test_log_cleared_as_the_clocks_go_back.py
+        - tests/test_log_latest_run_as_the_clocks_go_back.py -k "ended_last or validate or warning"
+    - mutate:
+        - taskloom/flow.py new_id
+        - taskloom/flow.py _own_id
+        - taskloom/flow.py result_ids
+        - taskloom/flow.py BlockSpec.__post_init__
+        - taskloom/editor/document.py ByBlock.__init__
+        - taskloom/editor/document.py ByBlock.__getitem__
+        - taskloom/editor/document.py ByBlock.__setitem__
+        - taskloom/editor/document.py ByBlock.__delitem__
+        - taskloom/editor/document.py ByBlock.__iter__
+        - taskloom/editor/document.py FlowDocument.kept_by
+        - taskloom/editor/document.py FlowDocument.result_ids
+        - taskloom/editor/document.py FlowDocument.block_kept_by
+        - taskloom/editor/document.py FlowDocument._fill_in_lists
+      tests:
+        - tests/test_new_blocks.py
+        - tests/test_panels_in_context.py
+        - tests/test_rerun_old_and_kept.py
+        - tests/test_paths_editor_editing.py
+        - tests/test_panels_in_context_mutants_engine.py
+        - tests/test_panels_in_context_mutants_history.py -k undo_brings_back
+    - mutate:
+        - taskloom/engine.py RunFolder.__init__
+        - taskloom/engine.py RunFolder.__truediv__
+        - taskloom/engine.py RunFolder.now
+        - taskloom/engine.py run_folder
+        - taskloom/engine.py _then_and_now
+        - taskloom/engine.py _sources_now
+      tests:
+        - tests/test_new_blocks.py
+        - tests/test_rerun_carries_on.py
+        - tests/test_carry_on.py
+        - tests/test_panels_in_context_mutants_engine.py
+        - tests/test_carry_over_renamed.py
+    - mutate:
+        - taskloom/history.py History.last_run
+        - taskloom/history.py History.block_ids
+        - taskloom/history.py History.blocks
+        - taskloom/history.py History.latest_block_results
+        - taskloom/history.py History.block_results
+        - taskloom/history.py History.block_runs
+        - taskloom/history.py History.last_success
+        - taskloom/history.py History._block_results
+        - taskloom/history.py History.running
+      tests:
+        - tests/test_panels_in_context_mutants_history.py
+        - tests/test_new_blocks.py
+        - tests/test_panels_in_context.py
+        - tests/test_paths_editor_running.py
+        - tests/test_load_state.py
+        - tests/test_check_table.py
+        - tests/test_retention_per_start.py
+        - tests/test_scheduler_manual_runs.py
+        - tests/test_triggers.py
+        - tests/test_scheduler_mutants_state.py -k turn_off_question
+        - tests/test_scheduler_turn_off_and_restart.py -k restarted_that_then_crashes
+        - tests/test_panels_in_context_mutants_log.py -k same_millisecond
+    - mutate:
+        - taskloom/editor/panels.py _took
+        - taskloom/editor/panels.py HistoryPanel._set_columns
+        - taskloom/editor/panels.py HistoryPanel._row
+        - taskloom/editor/panels.py HistoryPanel.show_runs
+        - taskloom/editor/panels.py FlowSettingsPanel.refresh
+        - taskloom/editor/window.py MainWindow._on_tab_changed
+        - taskloom/editor/window.py MainWindow._on_block_selected
+        - taskloom/editor/window.py MainWindow._preview_block
+        - taskloom/editor/window.py MainWindow._run_begun
+        - taskloom/editor/window.py MainWindow._clear_results
+        - taskloom/editor/window.py MainWindow._refresh_history
+      tests:
+        - tests/test_panels_in_context_mutants_panels.py
+        - tests/test_panels_in_context_mutants_history.py
+        - tests/test_panels_in_context.py
+        - tests/test_new_blocks.py
+        - tests/test_history_selection.py
+        - tests/test_history_list_scheduled.py
+        - tests/test_rerun_old_and_kept.py
+        - tests/test_rerun_mutants.py
+        - tests/test_paths_editor_running.py
+        - tests/test_paths_editor_editing.py
+        - tests/test_panels_in_context_window_mutants.py -k "status_bar or properties or never_run or come_back or leaves_data_preview_on_the_block"
+not_tested:
+  taskloom/editor/panels.py LogPanel.__init__: >-
+    The Log as it is built, to which this change added the switch, where the earlier lines stand and the timer that
+    writes them (and what finds a line's block by its id, set as you change tab):
+    test_the_log_shows_the_latest_run_and_earlier_runs_too_adds_the_others presses both sides of it, and
+    test_a_run_of_20050_messages_is_whole_in_the_log_when_it_ends_and_from_run_history_its_oldest_leave_when_the_next_run_starts
+    scrolls up for more.
+  taskloom/editor/panels.py LogPanel.eventFilter: >-
+    The Log drawn again in a new theme's colours, in which this change touched the lines that keep your place: it is
+    now counted from the last line, as earlier lines may still be written above.
+    test_the_log_keeps_its_place_when_the_theme_changes_with_earlier_runs_above reads it.
+  taskloom/editor/panels.py LogPanel._render: >-
+    The Log drawn again, to which this change added the earlier runs' lines, written by _go_on, tested above.
+  taskloom/editor/panels.py LogPanel._entry: >-
+    A line of the Log, in which this change touched one part (its date): test_every_line_of_a_run_shows_its_date_and_time.
+  taskloom/editor/panels.py LogPanel._indent: >-
+    How far a picture or a table stands in, in which this change touched one text (the width of a date and a time):
+    test_the_logs_lines_under_a_message_stay_under_its_block_column_when_zoomed.
+  taskloom/editor/panels.py _LogView.__init__: >-
+    The Log's text as it is built, to which this change added one entry of its menu:
+    test_clear_log_during_a_run_empties_the_log_and_deletes_nothing chooses it and reads its help.
+  taskloom/editor/panels.py FindBar.__init__: >-
+    The find bar as it is built, in which this change touched one line (new text is searched by _search_again, tested
+    above).
+  taskloom/editor/document.py FlowDocument.add_block: >-
+    A block put on the canvas, to which this change added one word (its new id):
+    test_a_new_block_of_every_type_shows_nothing_of_an_earlier_block_of_its_name.
+  taskloom/editor/document.py FlowDocument.paste_blocks: >-
+    Blocks pasted, to which this change added one line (each copy's new id):
+    test_a_copy_pasted_in_the_same_flow_is_new_and_the_original_keeps_its_results and
+    test_a_block_pasted_into_another_flow_shows_nothing_of_either_flow.
+  taskloom/editor/document.py FlowDocument.rename_block: >-
+    A rename, to which this change added one line (the old name stays as the block's id):
+    test_a_renamed_block_keeps_its_results_and_never_gets_those_of_the_name_it_takes and
+    test_only_a_block_that_is_added_or_renamed_gets_a_line_in_the_file.
+  taskloom/editor/canvas.py FlowScene.__init__: >-
+    The canvas as it is built, in which this change touched what each of its lists by block is (ByBlock, tested
+    above): test_a_renamed_block_keeps_its_results_and_never_gets_those_of_the_name_it_takes.
+  taskloom/editor/canvas.py FlowScene.set_old: >-
+    What marks a result old, in which this change touched two lines (found by id): the tests of
+    tests/test_rerun_old_and_kept.py, among them those that name the block that ran again.
+  taskloom/editor/canvas.py FlowScene._shown_status: >-
+    A block's status as it is drawn, in which this change touched the name in an old result's tip (today's):
+    tests/test_rerun_old_and_kept.py reads the tip.
+  taskloom/editor/panels.py ParametersPanel._preview: >-
+    What the parameters' values will be, in which this change added one line (nothing, once no flow is open):
+    test_when_the_last_flow_is_closed_every_panel_is_empty.
+  taskloom/editor/panels.py FlowSettingsPanel._show_schedule: >-
+    The next runs in the Flow panel, in which this change added three lines (none, once no flow is open):
+    test_when_the_last_flow_is_closed_every_panel_is_empty.
+  taskloom/editor/panels.py HistoryPanel.__init__: >-
+    Run history as it is built, to which this change added what says whose runs they are and Show all; the proof
+    tests/proofs/test_proof_panels_in_context.py reads and presses them.
+  taskloom/editor/runs.py RunProcess.__init__: >-
+    A run as it is started, to which this change added two lines (when, and its blocks' ids):
+    test_each_run_says_a_warning_once_and_so_do_two_runs_side_by_side and
+    test_a_renamed_block_keeps_its_results_and_never_gets_those_of_the_name_it_takes.
+  taskloom/editor/runs.py RunProcess._read_stdout: >-
+    What a run tells as it goes, in which this change touched one line (its blocks' ids are taken from its first
+    event): test_a_renamed_block_keeps_its_results_and_never_gets_those_of_the_name_it_takes.
+  taskloom/editor/window.py FlowTab.__init__: >-
+    A flow's tab as it is built, to which this change added what the Log shows of the flow, all read by the
+    functions tested above.
+  taskloom/editor/window.py MainWindow.__init__: >-
+    The window as it is built, to which this change added two lines (the Log's switch and Clear log): without them the
+    tests that press them fail.
+  taskloom/editor/window.py MainWindow.add_tab: >-
+    A flow's tab as it opens, to which this change added two lines (its latest run comes into the Log, and a run of it
+    that goes): test_opening_a_flow_shows_its_latest_run_in_the_log_and_no_marks_on_the_canvas and
+    test_a_flow_opened_while_it_runs_elsewhere_shows_all_the_runs_lines_from_the_first.
+  taskloom/editor/window.py MainWindow._ready_to_run: >-
+    The check before a run, in which this change touched the lines that write what it found:
+    test_a_problem_that_stops_a_run_is_under_the_block_it_is_about_only and
+    test_each_run_says_a_warning_once_and_so_do_two_runs_side_by_side.
+  taskloom/editor/window.py MainWindow.start_run: >-
+    The start of a run, from which this change took the lines that kept the earlier runs' messages:
+    test_the_log_shows_the_latest_run_and_earlier_runs_too_adds_the_others.
+  taskloom/editor/window.py MainWindow.rerun_block: >-
+    A block run again, in which this change touched one refusal (_refuse, tested above):
+    test_l6_the_loaded_runs_files_cleaned_up_by_keep_runs_the_bar_says_so_and_a_rerun_is_refused.
+  taskloom/editor/window.py MainWindow._which_items: >-
+    The question before a Loop is run again, in which this change touched one call (the run's folder is read by the
+    names of today: run_folder, tested above): tests/test_carry_on.py.
+  taskloom/editor/window.py MainWindow._repeat_question: >-
+    The question before what may have happened is done again, in which this change touched one call (run_folder, tested
+    above): tests/test_outcomes_editor.py.
+  taskloom/editor/window.py MainWindow.show_block_results: >-
+    A block's results over its runs, in which this change touched one word (found by its id):
+    test_a_renamed_block_keeps_its_results_and_never_gets_those_of_the_name_it_takes.
+  taskloom/editor/window.py MainWindow._on_block_clicked: >-
+    A click on the block that is selected already, in which this change touched one line (_preview_block, tested
+    above): test_a_log_message_leaves_the_preview_when_you_select_a_block_and_then_none.
+  taskloom/editor/window.py MainWindow._apply_block_result: >-
+    A block's result as it comes, in which this change touched what tells whether it is the selected block's:
+    test_the_preview_empties_when_its_block_is_no_longer_the_one_selected and
+    test_no_place_of_the_window_ever_shows_a_result_of_another_flow_or_block.
+  taskloom/editor/window.py MainWindow._needs_you: >-
+    Whether a result needs you, in which this change touched one word (the block by its name in that run):
+    tests/test_outcomes_editor.py.
+  taskloom/editor/window.py MainWindow._mark_old: >-
+    Which results are old, in which this change touched the lines that tell Data preview:
+    test_data_previews_label_of_the_block_selected_says_old_as_soon_as_the_block_before_it_has_run_again and
+    test_a_new_run_empties_the_preview_of_a_block_that_takes_no_part_in_it_too.
+  taskloom/editor/window.py MainWindow._show_state: >-
+    A loaded run on the canvas, in which this change touched how its blocks are found (by id, run_folder, tested
+    above): tests/test_load_state.py, and mutation-tested whole for docs/promises/load-state.yaml.
+  taskloom/editor/window.py MainWindow._clear_blocks: >-
+    The blocks of a run that begins, on the canvas, to which this change added two lines (Data preview shows what the
+    canvas does): test_back_from_an_older_run_the_preview_shows_what_the_canvas_does_while_a_run_goes_elsewhere.
+  taskloom/editor/window.py MainWindow._show_results: >-
+    The latest results, or a run's, on the canvas, in which this change touched how its blocks are found (by id), and
+    to which it added the states of the runs going elsewhere (_show_blocks, tested above):
+    test_with_an_earlier_run_open_each_block_you_select_shows_its_output_of_that_run,
+    test_a_renamed_block_keeps_its_results_and_never_gets_those_of_the_name_it_takes and
+    test_two_lines_that_run_elsewhere_at_once_each_keep_their_blocks_on_the_canvas.
+  taskloom/editor/window.py MainWindow._on_event: >-
+    What the editor does with a run's events, in which this change touched the lines of the Log (event_line and
+    _keep_latest, tested above), the start of a run (_run_begun, tested above), how its blocks are found (by id) and
+    one line for a block that a newer run took (_taken_since, tested above):
+    test_a_run_you_open_from_run_history_is_the_one_the_log_shows_until_the_next_run and
+    test_a_renamed_block_keeps_its_results_and_never_gets_those_of_the_name_it_takes.
+  taskloom/editor/window.py MainWindow._on_finished: >-
+    The end of a run, in which this change touched the lines that let earlier messages go, and that a block of another
+    run going on is not one that died: test_your_run_and_a_scheduled_one_at_once_both_show_each_line_once_and_in_its_own_run,
+    test_past_50_million_characters_the_oldest_runs_messages_leave_the_log_the_newest_is_whole_and_run_history_has_them_all.
+  taskloom/editor/window.py MainWindow._mark_seen: >-
+    The newest run whose results are on the canvas, no longer remembered after the flow is closed: with it remembered,
+    test_opening_a_flow_shows_its_latest_run_in_the_log_and_no_marks_on_the_canvas fails.
+  taskloom/editor/window.py MainWindow._refresh_statuses: >-
+    What the editor does every 2 seconds, to which this change added one line (_look_elsewhere, tested above), and
+    from which 67f65ea (BUG 25) took one: the last run is loaded (_load_last_run, tested above) also while a run
+    started here goes, so that with Earlier runs too a run of elsewhere that ends meanwhile comes above it. No test has
+    Earlier runs too on while a run started here goes: those of 60a1a2c start both runs elsewhere.
+  taskloom/editor/panels.py LogPanel.append: >-
+    Lines at the end of the Log, several at once since this change: every test of a run that goes reads them.
+  taskloom/history.py History.__init__: >-
+    The run history's file as it is opened, to which this change added three columns (the blocks that take part in a
+    run, what each does now, the last log line the run had written as each finished) and where that line is kept while
+    the run goes: without the columns a run or its blocks are not recorded; without where the line is kept,
+    test_a_blocks_tables_line_follows_its_own_line_of_the_same_millisecond_before_the_next_blocks fails.
+  taskloom/history.py History.__call__: >-
+    What a run writes to the run history as it goes, to which this change added what each block does now (_now_doing,
+    tested above) and, as a block finishes, the last log line the run had written:
+    test_a_blocks_tables_line_follows_its_own_line_of_the_same_millisecond_before_the_next_blocks and
+    test_a_table_made_as_the_run_began_before_the_clocks_went_back_comes_before_what_it_said_after fail without it.
+  taskloom/history.py History.logs: >-
+    A run's messages, whose reading this change moved to _logs, tested above.
+  taskloom/engine.py Context.__init__: >-
+    What a block is run with, to which this change added one value (its id, for Check Table):
+    test_check_table_compares_with_its_own_earlier_run_only.
+  taskloom/engine.py _Runner._context: >-
+    Where a block's Context is made, in which this change touched one line (its id):
+    test_check_table_compares_with_its_own_earlier_run_only.
+  taskloom/engine.py run_flow: >-
+    The whole of a run, in which this change touched what it tells the run history and the editor of its blocks' ids
+    and of its parameters, and how the run it carries on from is read (run_folder, tested above):
+    test_the_lines_of_a_run_of_elsewhere_are_those_of_a_run_started_here,
+    test_a_renamed_block_keeps_its_results_and_never_gets_those_of_the_name_it_takes,
+    test_a_renamed_schedule_block_keeps_its_count_and_its_waiting_run_starts_once and
+    test_after_an_earlier_block_is_renamed_a_later_one_runs_again_with_its_inputs.
+  taskloom/engine.py _by_hand: >-
+    The checks of a run by hand, in which this change touched one call (run_folder, tested above):
+    tests/test_outcomes_engine.py.
+  taskloom/engine.py outcomes: >-
+    What may have happened in a run, in which this change touched how its blocks are named (_then_and_now, tested
+    above): tests/test_outcomes_engine.py, and mutation-tested whole for docs/promises/outcomes.yaml.
+  taskloom/engine.py may_repeat: >-
+    What a run by hand would do again, in which this change touched one argument (a folder's name in place of the
+    block's): tests/test_outcomes_engine.py.
+  taskloom/engine.py _block_inputs: >-
+    The inputs of a block run again, in which this change touched two lines (run_folder and _sources_now, tested
+    above): test_after_an_earlier_block_is_renamed_a_later_one_runs_again_with_its_inputs.
+  taskloom/engine.py _from_before: >-
+    What a run takes from an earlier one, in which this change touched one call (run_folder, tested above):
+    test_after_an_earlier_block_is_renamed_a_later_one_runs_again_with_its_inputs.
+  taskloom/engine.py _carry_over: >-
+    The copy of an earlier run's results into a new run's folder, which this change made name the blocks as today
+    (_then_and_now and _sources_now, tested above):
+    test_after_an_earlier_block_is_renamed_a_later_one_runs_again_with_its_inputs;
+    the copy itself is mutation-tested for docs/promises/reliable-io.yaml.
+  taskloom/flow.py flow_from_data: >-
+    The reading of a flow file, to which this change added the check of an id and the ids of its blocks (result_ids,
+    tested above), and in which it touched the words of five problems, so that none begins as one of a block does:
+    test_of_two_blocks_with_one_id_in_the_file_the_first_keeps_it_and_the_second_is_new and
+    test_a_problem_is_under_its_own_block_whatever_the_blocks_are_called.
+  taskloom/flow.py schedules_of: >-
+    A flow's schedules, in which this change touched one argument (each block's id):
+    test_a_renamed_schedule_block_keeps_its_count_and_its_waiting_run_starts_once.
+  taskloom/schedule.py Trigger.__init__: >-
+    A schedule as it is made, to which this change added one value (its block's id):
+    test_a_renamed_schedule_block_keeps_its_count_and_its_waiting_run_starts_once.
+  taskloom/scheduler.py Scheduler._adopt: >-
+    The service's start, in which this change touched one line (which schedule a run counts for, by id):
+    tests/test_scheduler_manual_runs.py and the other tests of the scheduler.
+  taskloom/scheduler.py Scheduler.tick: >-
+    The service's round, in which this change touched two lines (a schedule by its block's id):
+    test_a_renamed_schedule_block_keeps_its_count_and_its_waiting_run_starts_once.
+  taskloom/scheduler.py Scheduler._check: >-
+    A schedule's check, in which this change touched two lines (by id):
+    test_a_renamed_schedule_block_keeps_its_count_and_its_waiting_run_starts_once.
+  taskloom/scheduler.py Scheduler._misfire: >-
+    A missed time, in which this change touched two lines (by id): tests/test_scheduler_while_off.py.
+  taskloom/scheduler.py Scheduler._hold: >-
+    A time kept to wait its turn, in which this change touched one line (by id):
+    test_a_renamed_schedule_block_keeps_its_count_and_its_waiting_run_starts_once.
+  taskloom/scheduler.py Scheduler._start: >-
+    A schedule's run as it starts, in which this change touched the lines that find the block's name of today:
+    test_a_renamed_schedule_block_keeps_its_count_and_its_waiting_run_starts_once.
+  taskloom/scheduler.py Scheduler._still_waiting: >-
+    Which kept times still wait, in which this change touched one line (by id):
+    test_a_renamed_schedule_block_keeps_its_count_and_its_waiting_run_starts_once.
+  taskloom/scheduler.py schedule_key: >-
+    What a schedule's count is kept by, in which this change touched one word (the block's id):
+    test_a_renamed_schedule_block_keeps_its_count_and_its_waiting_run_starts_once.
+  taskloom/scheduler.py forget_schedules: >-
+    What lets a schedule's count go, in which this change touched one line (by id): tests/test_scheduler_mutants_state.py.
+  taskloom/history.py History.start_run: >-
+    The record of a run's start, to which this change added its blocks and their ids:
+    test_the_canvas_follows_a_run_of_elsewhere_as_one_started_here and, once the flow was opened again,
+    test_a_renamed_block_keeps_its_results_and_never_gets_those_of_the_name_it_takes.
+  taskloom/history.py History.forget: >-
+    What lets a run go, in which this change touched one line (its blocks' ids go with it).
+  taskloom/blocks/check_table.py CheckTable._compared: >-
+    The comparison with the run before, in which this change touched one word (the block by its id):
+    test_check_table_compares_with_its_own_earlier_run_only.
+  taskloom/upgrade.py add_manual_start: >-
+    The Manual Start added to a flow without one, to which this change added one word (its new id):
+    test_the_manual_start_taskloom_adds_for_you_is_new.
+kinds:
+  # History, engine, flow
+  - kind: The plain folder when no block was renamed
+    why: >-
+      When each block of the flow has the name it had in the run, a RunFolder maps every name to itself (its then
+      gives each block its own name, now gives back a name it does not have): its / and now give what the run's
+      folder and str give, and every reader (_saved, outcomes, _carry_over, _sources_now, unfinished_items, the
+      editor's kept results) takes either.
+    mutants:
+      - taskloom.engine.x_run_folder__mutmut_15
+  - kind: A name of a block the flow has now
+    why: >-
+      Every caller of / gives the name of a block of the flow now (the blocks before the one that runs, its edges'
+      sources, the block or Loop it runs from, the blocks and Loops the editor shows), and a RunFolder's then has
+      each of them as a key: the default is never used.
+    mutants:
+      - taskloom.engine.xǁRunFolderǁ__truediv____mutmut_3
+      - taskloom.engine.xǁRunFolderǁ__truediv____mutmut_4
+      - taskloom.engine.xǁRunFolderǁ__truediv____mutmut_5
+  - kind: An id one digit longer
+    why: >-
+      A new block's id of 13 hex digits is as new, and as unlike a name, as one of 12; only its length in the flow
+      file changes.
+    mutants:
+      - taskloom.flow.x_new_id__mutmut_1
+  - kind: A key of the runs going that nobody reads
+    why: >-
+      Of History.running, the scheduler service reads id, flow, flow_path, scheduled, schedule, counts_for, pid and
+      began, the editor id, flow_path, scheduled, started, pid and blocks; started_by is read by nobody.
+    mutants:
+      - taskloom.history.xǁHistoryǁrunning__mutmut_15
+  - kind: A run that names no blocks
+    why: >-
+      Every run the engine records names the blocks that take part in it (run_part: at least the block it starts
+      from); an empty column is only in a flow without blocks, which has no block to show.
+    mutants:
+      - taskloom.history.xǁHistoryǁrunning__mutmut_42
+  - kind: How many lines History.look reads
+    why: >-
+      Without the limit, History.look reads all the run's lines after the last one read at once; the Log gets the
+      same lines in the same order, as without RunSoFar.look's limit (below).
+    mutants:
+      - taskloom.history.xǁHistoryǁlook__mutmut_24
+  - kind: The very first line a run history keeps
+    why: >-
+      after=1 leaves out only the line at place 1, the first line a new run history ever keeps, and only where no
+      after is given: History.logs, which only a run notice reads (its last three errors, mail.run_summary). The Log
+      reads by look, which always gives it. No promise of this feature is about run notices.
+    mutants:
+      - taskloom.history.xǁHistoryǁ_logs__mutmut_1
+  - kind: The same SQL in other letter case
+    why: >-
+      SQLite reads its keywords and the names of tables and columns whatever their letter case, so the query in lower
+      case asks the same thing and gives the same blocks' ids.
+    mutants:
+      - taskloom.history.xǁHistoryǁblock_ids__mutmut_7
+  # Log, panels, history, engine
+  - kind: SQL in another letter case
+    why: >-
+      SQLite reads keywords, function names, table and column names in any letter case: the same rows come back.
+    mutants:
+      - taskloom.history.xǁHistoryǁ_block_results__mutmut_7
+      - taskloom.history.xǁHistoryǁ_block_results__mutmut_8
+      - taskloom.history.xǁHistoryǁ_logs__mutmut_8
+      - taskloom.history.xǁHistoryǁ_logs__mutmut_9
+      - taskloom.history.xǁHistoryǁ_logs__mutmut_11
+      - taskloom.history.xǁHistoryǁ_logs__mutmut_12
+      - taskloom.history.xǁHistoryǁblock_ids__mutmut_8
+      - taskloom.history.xǁHistoryǁblock_runs__mutmut_25
+      - taskloom.history.xǁHistoryǁblock_runs__mutmut_26
+      - taskloom.history.xǁHistoryǁblocks__mutmut_7
+      - taskloom.history.xǁHistoryǁblocks__mutmut_8
+      - taskloom.history.xǁHistoryǁblocks__mutmut_10
+      - taskloom.history.xǁHistoryǁblocks__mutmut_11
+      - taskloom.history.xǁHistoryǁended_last__mutmut_7
+      - taskloom.history.xǁHistoryǁended_last__mutmut_8
+      - taskloom.history.xǁHistoryǁended_last__mutmut_10
+      - taskloom.history.xǁHistoryǁended_last__mutmut_13
+      - taskloom.history.xǁHistoryǁended_last__mutmut_14
+      - taskloom.history.xǁHistoryǁended_last__mutmut_16
+      - taskloom.history.xǁHistoryǁlast_run__mutmut_9
+      - taskloom.history.xǁHistoryǁlast_run__mutmut_10
+      - taskloom.history.xǁHistoryǁlast_success__mutmut_7
+      - taskloom.history.xǁHistoryǁlatest_block_results__mutmut_9
+      - taskloom.history.xǁHistoryǁlatest_block_results__mutmut_10
+      - taskloom.history.xǁHistoryǁlook__mutmut_4
+      - taskloom.history.xǁHistoryǁlook__mutmut_12
+      - taskloom.history.xǁHistoryǁlook__mutmut_13
+      - taskloom.history.xǁHistoryǁlook__mutmut_27
+      - taskloom.history.xǁHistoryǁnow__mutmut_3
+      - taskloom.history.xǁHistoryǁnow__mutmut_7
+      - taskloom.history.xǁHistoryǁnow__mutmut_8
+      - taskloom.history.xǁHistoryǁnow__mutmut_12
+      - taskloom.history.xǁHistoryǁnow__mutmut_19
+      - taskloom.history.xǁHistoryǁnow__mutmut_20
+      - taskloom.history.xǁHistoryǁnow__mutmut_27
+  - kind: A default that every caller gives
+    why: >-
+      Every call gives this argument (History.look: RunSoFar.look gives the line read last; latest_block_results:
+      the window gives the run the flow was opened after; a run_started event always has params, engine.run emits
+      them). LIMIT -2 is no limit to SQLite, as -1 is.
+    mutants:
+      - taskloom.history.xǁHistoryǁlook__mutmut_1
+      - taskloom.history.xǁHistoryǁlatest_block_results__mutmut_1
+      - taskloom.editor.log_lines.x_event_line__mutmut_21
+      - taskloom.editor.log_lines.x_event_line__mutmut_23
+      - taskloom.editor.log_lines.x_earlier_lines__mutmut_11
+  - kind: None for False, or a first value set before it is read
+    why: >-
+      running, more and _told_start are only read as true or false, where None is false; more is set by each look
+      before the window reads it.
+    mutants:
+      - taskloom.editor.log_lines.xǁRunSoFarǁ__init____mutmut_4
+      - taskloom.editor.log_lines.xǁRunSoFarǁ__init____mutmut_5
+      - taskloom.editor.log_lines.xǁRunSoFarǁ__init____mutmut_9
+      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_27
+      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_122
+  - kind: A line without a level
+    why: >-
+      The Log shows a line without a level as INFO (LogPanel._entry), the level these lines have; about() reads the
+      level only of lines about no block, where a missing one and INFO both say no block.
+    mutants:
+      - taskloom.editor.log_lines.x__started_line__mutmut_5
+      - taskloom.editor.log_lines.x__started_line__mutmut_6
+      - taskloom.editor.log_lines.x__block_line__mutmut_7
+      - taskloom.editor.log_lines.x__block_line__mutmut_8
+      - taskloom.editor.log_lines.x_earlier_lines__mutmut_45
+      - taskloom.editor.log_lines.x_earlier_lines__mutmut_46
+  - kind: Ties in the order of a run's lines
+    why: >-
+      The tables' lines are listed before the messages and Python's sort keeps that order among equal keys: a second
+      key of 1 or 2, or none, puts each line where 0 and 1 do.
+    mutants:
+      - taskloom.editor.log_lines.x__in_order__mutmut_5
+      - taskloom.editor.log_lines.x__in_order__mutmut_14
+      - taskloom.editor.log_lines.x__in_order__mutmut_19
+  - kind: How many lines one look reads
+    why: >-
+      Without the limit, or with pieces of 2,001 lines, the Log gets the same lines in the same order; only how long
+      the window waits on one look changes.
+    mutants:
+      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_13
+      - taskloom.editor.log_lines.x_earlier_lines__mutmut_23
+  - kind: An empty dict of ids
+    why: >-
+      about() and the Log read a line's ids with .get(block, block): an empty dict gives the name, as no ids do.
+    mutants:
+      - taskloom.editor.log_lines.x_with_ids__mutmut_2
+  - kind: The default of a message every line has
+    why: >-
+      Every line the Log is given has a message (log events, and the lines log_lines makes): the default is never
+      used.
+    mutants:
+      - taskloom.editor.log_lines.x_about__mutmut_18
+      - taskloom.editor.log_lines.x_about__mutmut_20
+      - taskloom.editor.log_lines.x_about__mutmut_23
+  - kind: JSON with or without ASCII escapes
+    why: >-
+      What a block does is read back with json.loads, which gives the same text either way.
+    mutants:
+      - taskloom.history.xǁHistoryǁ_now_doing__mutmut_63
+      - taskloom.history.xǁHistoryǁ_now_doing__mutmut_65
+      - taskloom.history.xǁHistoryǁ_now_doing__mutmut_66
+  - kind: A column the run history never leaves empty
+    why: >-
+      started and params are NOT NULL in the runs table (params is JSON, at least {}): the fallback is never used.
+    mutants:
+      - taskloom.editor.panels.xǁHistoryPanelǁ_row__mutmut_12
+      - taskloom.editor.panels.xǁHistoryPanelǁ_row__mutmut_43
+  - kind: A flow without overlap
+    why: >-
+      findData of a value the list does not have gives -1, and max(-1, 0) chooses the first entry, skip the new run,
+      as skip does.
+    mutants:
+      - taskloom.editor.panels.xǁFlowSettingsPanelǁrefresh__mutmut_56
+      - taskloom.editor.panels.xǁFlowSettingsPanelǁrefresh__mutmut_57
+  - kind: Whole rows and a hidden label
+    why: >-
+      Run history selects whole rows only, so cell 1 is selected when cell 0 is; the Showing label is hidden when no
+      block is selected, so its text is never seen.
+    mutants:
+      - taskloom.editor.panels.xǁHistoryPanelǁshow_runs__mutmut_31
+      - taskloom.editor.panels.xǁHistoryPanelǁshow_runs__mutmut_9
+  - kind: Scrolling a row at a time
+    why: >-
+      On Windows and Linux (and offscreen) Run history scrolls a row at a time: the top row is never cut off (offset
+      0), it is row 0 exactly when the list is not scrolled, and rowAt(1) is the row at 0. scrollTo a cell of the
+      same row puts that row at the top; sideways, column Started comes into view instead of Run, which differ only
+      in a list narrower than its first two columns. These change what shows only with macOS's own style, which
+      scrolls by pixels, where no test runs.
+    mutants:
+      - taskloom.editor.panels.xǁHistoryPanelǁshow_runs__mutmut_17
+      - taskloom.editor.panels.xǁHistoryPanelǁshow_runs__mutmut_36
+      - taskloom.editor.panels.xǁHistoryPanelǁshow_runs__mutmut_37
+      - taskloom.editor.panels.xǁHistoryPanelǁshow_runs__mutmut_92
+      - taskloom.editor.panels.xǁHistoryPanelǁshow_runs__mutmut_94
+  - kind: A block that runs again is inside a Loop
+    why: >-
+      A block's row in the run history says "running" with tables only when it starts again in the same run after it
+      made them, which happens only for the next item of a Loop or Merger line; its row then also holds the items it
+      is doing ("items", kept even when none is left), which the next condition already leaves out. An attempt that
+      will be retried writes no tables.
+    mutants:
+      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_58
+      - taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_59
+  - kind: None for False where only truth is read
+    why: >-
+      FindBar._search and _show read `go` only as true or false, where None is false.
+    mutants:
+      - taskloom.editor.panels.xǁFindBarǁ_search_again__mutmut_2
+# RunSoFar (log_lines.py)
+taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_25: >-
+  The places History.look gives grow from one line to the next (it reads the lines in the order they were written):
+  the greater of the last two is the last.
+# MainWindow (window.py). _show_log, _load_last_run and _refresh_statuses are numbered as at 67f65ea (BUG 25), each
+# mutant matched by the lines its change takes out and puts in: of _show_log's, 17-38 are now 16-37 (11-16 gone; 11-15
+# new, on the line of the runs above the Latest run); _load_last_run's 1-50 keep their numbers (so 10, 12, 19 and 20
+# below, whose whys still hold), 56-61 are 52-57, 62 is 61, 63-83 are 65-85 (51-55 gone; 51 and 58-64 new, on the
+# lines of a run that has ended); _refresh_statuses' 3-8 are 2-7 (2 gone).
+taskloom.editor.window.xǁMainWindowǁ_log__mutmut_1: >-
+  entry.get(None) is always None, so each line of a run also notes what a line of no run notes as it is said: how
+  many runs had been started here and the newest run in Run history. That note is read only from lines of no run
+  (_said_since, which _keep_latest and _take_latest ask only where run_id is None), so every line shows, filters, stays
+  and leaves as before. Only one more read of Run history is made for each line of a run started here (about 0.4 ms on
+  a Mac), and no promise of this feature times those lines (LG-6's 3 seconds are for runs of elsewhere, read apart).
+taskloom.editor.window.xǁMainWindowǁ_log__mutmut_2: >-
+  As _log__mutmut_1: no line has the key "XXrun_idXX".
+taskloom.editor.window.xǁMainWindowǁ_log__mutmut_3: >-
+  As _log__mutmut_1: no line has the key "RUN_ID".
+taskloom.editor.window.xǁMainWindowǁ_look_elsewhere__mutmut_3: >-
+  read starts at 1, as if each look had read one line more. That differs only when a look's lines add up to
+  LINES_AT_ONCE - 1 with run.more false: the next tabs are then read in a look at 0 ms instead of this one (and after
+  the last tab one more look at 0 ms reads what has come since), the same lines in the same moment, as
+  _look_elsewhere__mutmut_34 the other way round.
+taskloom.editor.window.xǁMainWindowǁ_look_elsewhere__mutmut_18: >-
+  With no limit a look reads all of a run's unread lines at once instead of LINES_AT_ONCE at a time: the same lines,
+  each once and in order, and no later (LG-6); only the window answers later while it reads a very long run.
+taskloom.editor.window.xǁMainWindowǁ_look_elsewhere__mutmut_29: >-
+  read only caps one look over several runs: each run's look stays at LINES_AT_ONCE lines and its run.more still asks
+  for the next look at once, so counting only the last run's lines reads the same lines as soon, the window answering
+  less often in between.
+taskloom.editor.window.xǁMainWindowǁ_look_elsewhere__mutmut_30: >-
+  As _look_elsewhere__mutmut_29: with read counted down, only run.more asks for the next look at once; each run's look
+  stays at LINES_AT_ONCE lines and its lines come as soon.
+taskloom.editor.window.xǁMainWindowǁ_look_elsewhere__mutmut_34: >-
+  read is exactly LINES_AT_ONCE with run.more false only when the lines of several runs add up to it (or a run's last
+  lines with its start and end do): the next tabs are then read in the same look instead of one at 0 ms, the same lines
+  in the same moment.
+taskloom.editor.window.xǁMainWindowǁ_look_elsewhere__mutmut_37: >-
+  The timer's context is the window, which lives as long as Taskloom (closing it quits); a 0 ms timer fires before the
+  window could be gone, so with no context it calls _look_elsewhere the same.
+taskloom.editor.window.xǁMainWindowǁ_look_elsewhere__mutmut_40: >-
+  As _look_elsewhere__mutmut_37: QTimer.singleShot(0, functor) without the window as context fires the same while the
+  window lives, which is as long as Taskloom.
+taskloom.editor.window.xǁMainWindowǁ_look_elsewhere__mutmut_42: >-
+  The next piece of a long run is read 1 ms later instead of at once: within LG-6's 3 seconds by far.
+taskloom.editor.window.xǁMainWindowǁ_open_log__mutmut_20: >-
+  "Showing run #…" stays 5.001 s in the status bar instead of 5 s: a millisecond no one sees.
+taskloom.editor.window.xǁMainWindowǁ_refresh_history__mutmut_1: >-
+  An unsaved flow with a history file: Run history asks for the runs of the path "None", which no run has (each records
+  its flow's absolute path), and lists none. A saved flow with no history file yet: opening the history creates it
+  empty, and it lists no run. Either way Run history is empty, as show_runs([]) leaves it.
+taskloom.editor.window.xǁMainWindowǁ_show_blocks__mutmut_22: >-
+  ended is only read for its truth (if ended: _mark_old): None is false as False is.
+taskloom.editor.window.xǁMainWindowǁ_show_blocks__mutmut_68: >-
+  Without run_id, a block's result of another run is still shown: its finished is that of its own block_finished
+  event (History records the event's instant, to the microsecond), never the one the canvas shows from another run,
+  and a block shown running has none.
+taskloom.editor.window.xǁMainWindowǁ_show_blocks__mutmut_69: >-
+  As _show_blocks__mutmut_68, with "RUN_ID".
+taskloom.editor.window.xǁMainWindowǁ_taken_since__mutmut_7: >-
+  (result_run(block) or 1) > run_id differs from (… or 0) only for a run_id below 1: run ids start at 1 (runs.id is
+  an AUTOINCREMENT key).
+taskloom.editor.window.xǁMainWindowǁ_taken_since__mutmut_13: >-
+  As _taken_since__mutmut_7: (own.run_id or 1) > run_id is false for every run id, which starts at 1.
+taskloom.editor.window.xǁMainWindowǁ_load_last_run__mutmut_19: >-
+  tab.going only decides for a run older than the newest seen that ends while not followed. Every run records its
+  process (History.start_run writes os.getpid()), so _join_runs follows it from the first look while it goes and
+  _leave_ended takes it out of tab.going and marks it seen as it ends; one that ended before any look is put in
+  tab.going by your run's run_started and read here before this assignment. Left: a run that ended while you looked
+  at an older run opened from Run history; coming back to the newest shows each block's latest result already
+  (show_history_run), and the real code only shows the same results again at the next look.
+taskloom.editor.window.xǁMainWindowǁ_load_last_run__mutmut_20: >-
+  As _load_last_run__mutmut_19, with "RUNNING".
+taskloom.editor.window.xǁMainWindowǁ_join_runs__mutmut_1: >-
+  starting only differs while your run's process starts and has not said its number yet. Without it, a look that falls
+  after the process has written its run in the history and before the editor reads its run_started event (the same
+  turn of the event loop, milliseconds) would follow your own run as one of elsewhere; no test can place a look there.
+taskloom.editor.window.xǁMainWindowǁ_join_runs__mutmut_23: >-
+  Differs only in a look that falls while your run's process starts (before it says its number) and finds a run of
+  the flow not followed yet, begun by the scheduler after Run now or from a terminal before it: that run is followed
+  at the next look, 2 s later, instead of this one. Placing a look there needs the editor stopped between a run's start and its first
+  event, which no user can do.
+taskloom.editor.window.xǁMainWindowǁ_join_runs__mutmut_26: >-
+  As _join_runs__mutmut_23: run["XXscheduledXX"] is only read in a look while your run's process starts and a run of
+  the flow not followed yet is going; that look fails and the next one, 2 s later, follows the run.
+taskloom.editor.window.xǁMainWindowǁ_join_runs__mutmut_27: >-
+  As _join_runs__mutmut_26, with run["SCHEDULED"].
+taskloom.editor.window.xǁMainWindowǁ_join_runs__mutmut_28: >-
+  As _join_runs__mutmut_26, with run["XXstartedXX"], read only for a run not started by the scheduler.
+taskloom.editor.window.xǁMainWindowǁ_join_runs__mutmut_29: >-
+  As _join_runs__mutmut_28, with run["STARTED"].
+taskloom.editor.window.xǁMainWindowǁ_join_runs__mutmut_30: >-
+  A run elsewhere started at the very instant (to the microsecond) your run began is joined at the next look instead of
+  this one: the history's time and the editor's own are never the same instant.
+taskloom.editor.window.xǁMainWindowǁ_run_begun__mutmut_1: >-
+  _run_begun is called once for each run: for a run started here by its run_started line, for a run of elsewhere as it
+  is joined; that run is then followed (tab.elsewhere) until it has ended, and an ended run is not among the runs going,
+  so it is not joined again. A run's number never comes twice, so it is never begun_up_to as it comes, and >= empties
+  Data preview just when > does.
+taskloom.editor.window.xǁMainWindowǁ_clear_results__mutmut_5: >-
+  With the flow in front, Data preview shows the selected block again as soon as its result among those that follow is
+  put on the canvas (_apply_block_result: block == tab.selected); a selected block with no result there shows the hint
+  and nothing, as show_outputs(None, None) does. Only Data preview's block_id differs (None), and it only decides
+  whether a later edit, click or clearing of that block shows its result again: it has none, and one that comes is
+  shown as above.
+taskloom.editor.window.xǁMainWindowǁ_load_last_run__mutmut_10: >-
+  It changes only how many of the flow's newest runs each look reads: 200 (no limit given) instead of 20. Of them the
+  newest ended run and the runs going are used (the Log's latest run is read apart, by ended_last); a run beyond the
+  20th counts only when 20 newer runs of the flow have begun since: 20 going at once, or a run of elsewhere still going
+  when 20 newer ones began, whose end is then shown too. No promise of this feature is about a run that far back.
+taskloom.editor.window.xǁMainWindowǁ_load_last_run__mutmut_12: >-
+  As _load_last_run__mutmut_10, with 21 runs read instead of 20.

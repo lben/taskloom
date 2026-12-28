@@ -248,6 +248,48 @@ def test_a_bug_is_caught_through_a_child_process_and_one_no_test_notices_is_repo
     assert f"missed {result['survivors'][0]['name']}: " in done.stdout and "NO REASON GIVEN" in done.stdout
 
 
+TWICE = """\
+import sys
+
+
+def twice(n):
+    return n * 2
+
+
+def note(n):
+    return "twice " + str(n)
+
+
+print(twice(int(sys.argv[1])), note(sys.argv[1]))
+"""
+TWICE_TEST = """\
+import subprocess
+import sys
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parents[1] / "packaging" / "twice.py"
+
+
+def test_twice():
+    said = subprocess.run([sys.executable, str(SCRIPT), "3"], capture_output=True, text=True).stdout
+    assert said.startswith("6 ")
+"""
+
+
+def test_bugs_are_planted_in_a_script_of_the_packaging_folder_and_its_tests_run_them(tmp_path):
+    """A scope may name functions of a script in packaging/, a folder pyproject.toml does not have mutmut copy, whose
+    files Python runs by their path, not as modules of a package. Bugs are planted in them, and each is on when the
+    tests start the script: those in twice, whose result the test reads, are all caught; those in note that only
+    change its words, which the test does not read, are missed, so it is not the script that fails whatever is on."""
+    done, result = standin(tmp_path, DOUBLE, {"packaging/twice.py": TWICE, "tests/test_twice.py": TWICE_TEST}, {
+        "mutate": ["packaging/twice.py twice", "packaging/twice.py note"], "tests": ["tests/test_twice.py"]})
+
+    planted = {n["function"]: n["mutants"] for n in result["scope"]}
+    assert all(planted.values()) and result["unjudged"] == [], done.stdout + done.stderr
+    assert {s["where"] for s in result["survivors"]} == {"packaging/twice.py note"}, done.stdout + done.stderr
+    assert result["killed"] == result["total"] - len(result["survivors"]) >= planted["packaging/twice.py twice"]
+
+
 def test_a_group_of_functions_runs_its_own_tests_and_the_others_run_the_scopes(tmp_path):
     """An entry of mutate: may be a group, mutate: and tests: of its own (each of tests: one pytest run, a file with
     -k words or without), so that a bug runs only the tests that can see it. triple's bugs run test_more.py -k

@@ -653,6 +653,13 @@ def difference(name: str, shown: str, sent: str) -> str:
             f"  email:  ...{sent[max(at - 200, 0):at + 200]!r}...")
 
 
+def but_for_one_line(page: str) -> str:
+    """The page as Qt writes it, but for how a text is kept on one line: the email says so with nowrap, which classic
+    Outlook reads and Qt does not, so the sample is told in its own way (what it then shows, on one line as the email:
+    tests/test_table_stylizer_fixes.py)."""
+    return page.replace("<pre ", "<p ").replace("</pre>", "</p>")
+
+
 def sample_and_email(win, qtbot, smtp, path: Path, stylizers: dict) -> list[str]:
     """Run the flow from the editor; then, Stylizer by Stylizer, whether its sample holds the email it sent."""
     tab = opened(win, mailing_flow(path, stylizers), select=None)
@@ -668,8 +675,9 @@ def sample_and_email(win, qtbot, smtp, path: Path, stylizers: dict) -> list[str]
         email = QTextDocument()
         email.setDefaultFont(shown.font)
         email.setHtml(sent[name])
-        if shown.html != email.toHtml():
-            problems.append(difference(name, shown.html, email.toHtml()))
+        pages = but_for_one_line(shown.html), but_for_one_line(email.toHtml())
+        if pages[0] != pages[1]:
+            problems.append(difference(name, *pages))
     clean(win)
     return problems
 

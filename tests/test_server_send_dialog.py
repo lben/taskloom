@@ -49,11 +49,12 @@ from shiboken6 import isValid  # noqa: E402
 
 import test_credentials_window as W  # noqa: E402
 from conftest import REPO  # noqa: E402
-from sshserver import PASSWORD, USER, SSHTestServer, free_port  # noqa: E402
+from sshserver import PASSWORD, USER, SSHTestServer  # noqa: E402
 from taskloom import cardfile, credentials  # noqa: E402
 from taskloom.config import Home  # noqa: E402
 from taskloom.editor.canvas import STATUS_COLORS  # noqa: E402
 from test_credentials_gaps import GUIDE, headings, section  # noqa: E402
+from tests.ports import closed_port, own_port  # noqa: E402
 
 if sys.platform != "win32":  # (a server is never Windows: these modules skip there)
     from test_keeper_lock import end  # noqa: E402
@@ -1015,7 +1016,7 @@ def test_a_server_that_cannot_be_reached_is_named_with_why_and_nothing_changes(e
     it names no host. Each, when chosen, is named in red with why; so is a credential store that cannot be used, and
     then nothing can be sent. A connections file with a mistake: Send to server… says so, and where, and opens
     nothing. Nothing is sent or kept."""
-    port = free_port()
+    port = closed_port()
     (env.home / "connections.yaml").write_text(
         f"appserver:\n  kind: ssh\n  host: 127.0.0.1\n  port: {port}\n  username: {USER}\n"
         f"  password: 'secret:appserver.password'\n"
@@ -1070,7 +1071,7 @@ def test_what_the_server_refuses_or_fails_to_answer_is_said_in_red_with_why_and_
     the way; a server gone. Each is said in red under the cards, word for word, with what became of its file."""
     stand = Stand()
     (env.root / "server").mkdir()
-    srv = SSHTestServer(env.root / "server", answer=stand.answer).start()
+    srv = SSHTestServer(env.root / "server", port=own_port(), answer=stand.answer).start()
     stopped = []
     (env.home / "connections.yaml").write_text("".join(
         f"{name}:\n  kind: ssh\n  host: 127.0.0.1\n  port: {srv.port}\n  username: {USER}\n  password: {PASSWORD}\n"

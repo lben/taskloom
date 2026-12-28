@@ -187,17 +187,16 @@ def test_a_block_that_finishes_in_the_grace_without_seeing_the_stop_keeps_its_re
             recorded(win, first, "append_sale") == ("success", 1, None))
 
     log = win.log.text.toPlainText()
-    lines = [(win.log.text, "[append_sale] INFO "), (win.log.text, f"DONE run #{first} ")]
+    lines = (win.log.text, "[append_sale] INFO ")
     took = [float(t) for t in re.findall(r"\[append_sale\] INFO done after ([\d.]+) s", log)]
     p.shot(win, "The Log, under the canvas: append_sale's attempt 1 began, and was done after about 2 seconds: past "
-                "its 1-second Timeout, in the 2-second grace. The run ended with success. No attempt failed, and "
-                "there was no attempt 2.",
-           highlight=[lines], zoom=[lines])
+                "its 1-second Timeout, in the 2-second grace. No attempt failed, and there was no attempt 2.",
+           highlight=[lines], zoom=lines)
     p.check("The Log shows one attempt, attempt 1, done past the 1 s Timeout, in the 2-second grace",
             log.count(": appending a row") == 1 and "attempt 1: appending a row" in log
             and len(took) == 1 and 1.0 < took[0] < 3.0)
     p.check("No attempt failed, and the run ended with success", "failed" not in log and "attempt 2" not in log
-            and f"DONE run #{first} success" in log)
+            and tab.runs[0].status == "success")
 
     p.step("Click load_chunks. Properties shows its code and the same Retry and timeout.")
     click_block(tab, "load_chunks")
@@ -219,17 +218,12 @@ def test_a_block_that_finishes_in_the_grace_without_seeing_the_stop_keeps_its_re
     p.check("Run history records load_chunks as failed after 2 attempts, timed out after 1 s",
             recorded(win, second, "load_chunks") == ("failed", 2, TIMED_OUT))
 
-    p.step("Drag the top edge of the Log up, to make it taller, and scroll it to where the second run starts.")
+    p.step("Drag the top edge of the Log up, to make it taller: load_chunks is selected, so it shows its lines.")
     win.resizeDocks([win.output], [LOG_HEIGHT], Qt.Vertical)
     qtbot.waitUntil(lambda: win.output.height() >= LOG_HEIGHT - 10, timeout=5_000)
     box = win.log.text
-    box.moveCursor(QTextCursor.End)
-    start = box.document().find(f"run #{second} · ")
-    start.clearSelection()
-    box.setTextCursor(start)  # scrolled up to it: the run's first line at the top
-    box.ensureCursorVisible()
-    log = box.toPlainText()
-    run_2 = log[log.index(f"run #{second} · "):]
+    box.moveCursor(QTextCursor.Start)
+    run_2 = box.toPlainText()
     stopped = [int(n) for n in re.findall(r"stops with (\d+) of 30 chunks", run_2)]
     first_try = [(box, "attempt 1: loading"), (box, "attempt 1/2 failed")]
     retry = [(box, "waiting 1 s before attempt 2/2"), (box, "(Python Code) failed")]

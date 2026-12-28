@@ -130,13 +130,14 @@ def wait(qtbot, check, why, within: int = 5_000):
 
 # --- the Log -------------------------------------------------------------------------------------------------------
 
-ENTRY = re.compile(r"(\d\d:\d\d:\d\d) (?:\[(\w+)\] )?[A-Z]+(?: |$)")  # how a line of the Log starts: time [block] LEVEL
-RUN_END = re.compile(r"\d\d:\d\d:\d\d DONE run #\d+ ")
+# How a line of the Log starts: date time [block] LEVEL.
+ENTRY = re.compile(r"\d{4}-\d\d-\d\d (\d\d:\d\d:\d\d) (?:\[(\w+)\] )?[A-Z]+(?: |$)")
+RUN_END = re.compile(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d DONE run #\d+ ")
 
 
 @dataclass
 class Message:
-    time: str  # the HH:MM:SS its line starts with
+    time: str  # the HH:MM:SS its line starts with, after the date
     lines: list  # its lines as the Log shows them: the first is what follows the level, then the lines under it
     ends: list  # where each of those lines ends in the Log's document
 

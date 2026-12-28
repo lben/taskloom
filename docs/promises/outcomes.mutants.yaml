@@ -78,6 +78,7 @@ scope:
         - tests/test_outcomes_engine_mutants.py
         - tests/test_paths_servers.py -k ssh_command_gives_what_it_printed
         - tests/test_outcomes_review_engine.py -k f1
+        - tests/test_new_blocks.py -k check_table_compares_with_its_own_earlier_run_only
     # How a block inside a Loop, or after a Merger set to each line, ended over its items: one that needs you is
     # counted with ! (RL-15).
     - mutate:
@@ -356,7 +357,7 @@ kinds:
       blocks taking part are that block (run_part returns at "if only"), and the block whose kept items count is "only
       or run_from", the same block either way. So the same entries are found, and the question is the same.
     mutants:
-      - taskloom.editor.window.xǁMainWindowǁ_repeat_question__mutmut_19
+      - taskloom.editor.window.xǁMainWindowǁ_repeat_question__mutmut_23
   - kind: A needs-you line with neither what nor error, given a placeholder
     why: >-
       The fallback after "needs_you or error" is used only when a result that needs you has neither. Every such result
@@ -410,7 +411,7 @@ kinds:
       "items" or "lines", number, ...) ending at the block): for every one of them more than one part and more than two
       parts say the same, so the same outcomes get the same group and item.
     mutants:
-      - taskloom.engine.x_outcomes__mutmut_7
+      - taskloom.engine.x_outcomes__mutmut_11
   - kind: The records of a group's items read when none is left
     why: >-
       _leave_items reads the group's kept item records only for the items --no-repeat leaves (mine), and uses them only
@@ -425,7 +426,7 @@ kinds:
       (_attempt); None and False both read as false there, so a block that ends within the grace after its Timeout gives
       its result either way.
     mutants:
-      - taskloom.engine.xǁContextǁ__init____mutmut_27
+      - taskloom.engine.xǁContextǁ__init____mutmut_29
   - kind: Nothing for the Log yet, as an empty text in place of None
     why: >-
       In _told_outcome, said is read only by "if said:" (and, when true, as the Log's words); it stays as set at first
@@ -464,15 +465,15 @@ kinds:
   - kind: The verb of a block whose kind is not known
     why: >-
       may_repeat lists only blocks the run takes part in; one of a kind the registry does not know cannot take part:
-      validate refuses it (flow.py:746) before may_repeat is called (run_flow: engine.py:455, then _by_hand at 462; the
-      editor: _ready_to_run, window.py:1553, before _repeat_question), and every kind the registry knows is a Block
-      (registry.py:42), which has again_verb (block.py:329): the default "Run" is never read.
+      validate refuses it (flow.py:805) before may_repeat is called (run_flow: engine.py:465, then _by_hand at 472; the
+      editor: _ready_to_run, window.py:1544, before _repeat_question), and every kind the registry knows is a Block
+      (registry.py:43), which has again_verb (block.py:361): the default "Run" is never read.
     mutants:
-      - taskloom.engine.x_may_repeat__mutmut_89
-      - taskloom.engine.x_may_repeat__mutmut_92
-      - taskloom.engine.x_may_repeat__mutmut_96
-      - taskloom.engine.x_may_repeat__mutmut_97
+      - taskloom.engine.x_may_repeat__mutmut_91
+      - taskloom.engine.x_may_repeat__mutmut_94
       - taskloom.engine.x_may_repeat__mutmut_98
+      - taskloom.engine.x_may_repeat__mutmut_99
+      - taskloom.engine.x_may_repeat__mutmut_100
   - kind: The start's kept items read when they are not used
     why: >-
       may_repeat uses the start's kept items (records) only for an entry with group == start and not all_items. Such an

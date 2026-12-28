@@ -279,8 +279,9 @@ def show_pane(win, folder: Path, kind: str) -> Pane:
         finally:
             history.close()
         if not recorded:
-            record_runs(win, str(tab.doc.path), [{"status": "failed" if i % 5 == 0 else "success"}
-                                                  for i in range(RUNS)])
+            # (python runs in each: with it selected, its code box showing, Run history lists its runs)
+            record_runs(win, str(tab.doc.path), [{"status": "failed" if i % 5 == 0 else "success",
+                                                  "blocks": ["python"]} for i in range(RUNS)])
         table = win.history_panel.table
         wait_until(lambda: table.rowCount() == RUNS, what=f"Run history to list the {RUNS} runs")
         win.bottom_tabs.setCurrentWidget(win.history_panel)
@@ -838,7 +839,7 @@ def test_zooming_one_code_box_leaves_another_at_its_size_also_when_properties_sh
 # --- ZM-5: zoom changes only the size -----------------------------------------------------------------------------
 
 FIND_LINES = 120
-NEEDLES = [i for i in range(42, FIND_LINES, 4)]  # one line in four from line 42: some always just out of view
+NEEDLES = [i for i in range(42, FIND_LINES, 2)]  # one line in two from line 42: some always just out of view
 TOP, SELECTED = 50, 51
 
 
@@ -1044,17 +1045,17 @@ def test_zoom_keeps_the_first_line_at_the_top_of_a_page_that_showed_whole(win, q
 
 
 def a_page_one_pixel_too_long(win) -> str:
-    """The shortest page of the docs that is longer than the docs column, the column then made longer, the Output
-    panel under it lower (as when its edge is dragged down) a pixel at a time, until the page is one pixel longer than
-    the column: its name, the docs showing it."""
+    """The shortest page of the docs that is longer than the docs column, the column then made longer, the window
+    higher (as when its lower edge is dragged down: a panel under the column has a least height), until the page is one
+    pixel longer than the column: its name, the docs showing it."""
     bar = win.docs.browser.verticalScrollBar()
     _, name = min(length for length in page_lengths(win) if length[0] > 0)
     open_page(win, name)
     while bar.maximum() > 1:
         by = bar.maximum()
-        win.resizeDocks([win.output], [win.output.height() - 1], Qt.Vertical)
+        win.resize(win.width(), win.height() + by - 1)
         settle()
-        assert bar.maximum() < by, f"the Output panel cannot be made lower than {win.output.height()} px"
+        assert bar.maximum() < by, f"the docs column does not grow with the window ({win.height()} px high)"
     assert bar.maximum() == 1, f"{name} is {bar.maximum()} px longer than the docs column, not 1"
     return name
 

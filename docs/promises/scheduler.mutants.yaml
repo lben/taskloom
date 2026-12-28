@@ -15,7 +15,7 @@ taskloom.schedule.xǁAtǁ__init____mutmut_2: "A one-off time read as a date and 
 taskloom.schedule.xǁCronǁ__init____mutmut_5: "Nothing reads Cron.expr: the cron line shown, saved and used to tell schedules apart is the flow's own text (Trigger.text)."
 taskloom.schedule.xǁCronǁnext_after__mutmut_14: "The rarest time a cron line can have is 29 February, at most 2,921 days apart (2096 to 2104, as 2100 is no leap year); the search already covers 2,928 days, so a longer one finds nothing more and only takes longer to say a line never comes (31 February)."
 taskloom.schedule.xǁCronǁnext_after__mutmut_15: "The rarest time a cron line can have is 29 February, at most 2,921 days apart (2096 to 2104, as 2100 is no leap year); the search already covers 2,928 days, so a longer one finds nothing more and only takes longer to say a line never comes (31 February)."
-taskloom.schedule.xǁTriggerǁ__init____mutmut_58: "A one-off time is to the second (one with a fraction of a second is refused), and for such a time isoformat writes the seconds and no fraction whether or not it is told to stop at the seconds: the schedule's text is the same."
+taskloom.schedule.xǁTriggerǁ__init____mutmut_59: "A one-off time is to the second (one with a fraction of a second is refused), and for such a time isoformat writes the seconds and no fraction whether or not it is told to stop at the seconds: the schedule's text is the same."
 taskloom.schedule.xǁTriggerǁnext_after__mutmut_14: "The clock time found is always later than the clock time at t, and the moment the clock first shows a later time (or jumps past it) is always after t, never t itself: 'after t' and 't or after' give the same time."
 taskloom.scheduler.x__epoch__mutmut_4: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
 taskloom.scheduler.x__epoch__mutmut_5: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
@@ -45,10 +45,10 @@ taskloom.scheduler.x_claim_time__mutmut_51: "Why a run does not begin is printed
 taskloom.scheduler.x_claim_time__mutmut_66: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
 taskloom.scheduler.x_claim_time__mutmut_74: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
 taskloom.scheduler.x_claim_time__mutmut_75: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
-taskloom.scheduler.x_counted_from__mutmut_11: "The same answer, None for each schedule: without a run history the query finds no table and gives none; at most it makes the empty run history file a little before the first run would."
-taskloom.scheduler.x_counted_from__mutmut_20: "For a schedule that is not Every N the key is None, and SQL's trigger=NULL matches no row: its row is None either way."
-taskloom.scheduler.x_counted_from__mutmut_26: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
-taskloom.scheduler.x_counted_from__mutmut_27: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
+taskloom.scheduler.x_counted_from__mutmut_9: "The same answer, None for each schedule: without a run history the query finds no table and gives none; at most it makes the empty run history file a little before the first run would."
+taskloom.scheduler.x_counted_from__mutmut_21: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
+taskloom.scheduler.x_counted_from__mutmut_22: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
+taskloom.scheduler.x_counts_from__mutmut_3: "counted_from hands it only the Every N schedules' saved times, so there a schedule on the clock still gets none; the list of running and scheduled flows hands it every schedule's (History.running_and_waiting) and passes each result only to Trigger.next_after, which reads it only for an Every N schedule: a cron or one-off time comes when the clock shows it, so the next run shown is the same."
 taskloom.scheduler.x_forget_schedules__mutmut_18: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
 taskloom.scheduler.x_forget_schedules__mutmut_19: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
 taskloom.scheduler.x_forget_schedules__mutmut_25: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
@@ -118,9 +118,9 @@ taskloom.scheduler.xǁSchedulerǁ_save__mutmut_19: "SQLite reads keywords and ta
 taskloom.scheduler.xǁSchedulerǁ_set_last__mutmut_6: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
 taskloom.scheduler.xǁSchedulerǁ_set_last__mutmut_7: "SQLite reads keywords and table and column names (also the upsert's `excluded`) in any case: the statement is the same (its quoted values and parameters are not changed)."
 taskloom.scheduler.xǁSchedulerǁ_settings__mutmut_29: "It is only compared with the bytes of settings.yaml (or b'' when it cannot be read), which equal neither '' nor None: the next mistake is told either way."
-taskloom.scheduler.xǁSchedulerǁ_start__mutmut_35: "Popen reads and writes a process's pipes as text whenever errors= is given (subprocess: text_mode = encoding or errors or text or universal_newlines): with errors='replace' the run's pipes are text whatever text= says."
-taskloom.scheduler.xǁSchedulerǁ_start__mutmut_43: "Popen reads and writes a process's pipes as text whenever errors= is given (subprocess: text_mode = encoding or errors or text or universal_newlines): with errors='replace' the run's pipes are text whatever text= says."
-taskloom.scheduler.xǁSchedulerǁ_start__mutmut_47: "Popen reads and writes a process's pipes as text whenever errors= is given (subprocess: text_mode = encoding or errors or text or universal_newlines): with errors='replace' the run's pipes are text whatever text= says."
+taskloom.scheduler.xǁSchedulerǁ_start__mutmut_46: "Popen reads and writes a process's pipes as text whenever errors= is given (subprocess: text_mode = encoding or errors or text or universal_newlines): with errors='replace' the run's pipes are text whatever text= says."
+taskloom.scheduler.xǁSchedulerǁ_start__mutmut_54: "Popen reads and writes a process's pipes as text whenever errors= is given (subprocess: text_mode = encoding or errors or text or universal_newlines): with errors='replace' the run's pipes are text whatever text= says."
+taskloom.scheduler.xǁSchedulerǁ_start__mutmut_58: "Popen reads and writes a process's pipes as text whenever errors= is given (subprocess: text_mode = encoding or errors or text or universal_newlines): with errors='replace' the run's pipes are text whatever text= says."
 taskloom.scheduler.xǁSchedulerǁ_still_waiting__mutmut_6: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
 taskloom.scheduler.xǁSchedulerǁ_still_waiting__mutmut_7: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
 taskloom.scheduler.xǁSchedulerǁ_stop__mutmut_8: "The service asks a run to stop on its stdin only for Stop now and for a run whose program took too long to load (_loading_too_long). Stop now is sent by request_turn_off, which has already told each scheduled run going of that flow to stop (SIGTERM: it cancels; on Windows it ends at once) and recorded it cancelled, and a run still loading does not begin while the service is off (claim_time) or is forced to end STOP_SECONDS later; and a run that took too long to load cannot begin (claim_time refuses a run for its time that begins more than ON_TIME_GRACE after it started) and is forced to end STOP_SECONDS later too: what this request on its stdin says changes nothing you see."
@@ -189,10 +189,10 @@ not_tested:
   taskloom/scheduler.py Scheduler._unlock_server: "Added by credentials on a server (stage 6): the keeper's unlock of a server's scheduler over SSH; tested in server-credentials.mutants.yaml with tests/test_server_unlock.py's keeper tests."
   taskloom/scheduler.py _keep_door_open: "Added by credentials on a server (stage 6): the service's unlock door, a socket served by a thread of its own; tested in server-credentials.mutants.yaml with tests/test_server_unlock.py."
   # Single mutants of lines whose change shows only on Windows, where no mutation run is made:
-  taskloom.scheduler.xǁSchedulerǁ_start__mutmut_46: "Windows only: CREATE_NO_WINDOW is in subprocess only on Windows (elsewhere getattr gives 0, as Popen's default), so the change shows only there (a console window for each scheduled run), where no mutation run is made; on macOS and Linux it changes nothing."
-  taskloom.scheduler.xǁSchedulerǁ_start__mutmut_53: "Windows only: CREATE_NO_WINDOW is in subprocess only on Windows (elsewhere getattr gives 0, as Popen's default), so the change shows only there (a console window for each scheduled run), where no mutation run is made; on macOS and Linux it changes nothing."
-  taskloom.scheduler.xǁSchedulerǁ_start__mutmut_59: "Windows only: CREATE_NO_WINDOW is in subprocess only on Windows (elsewhere getattr gives 0, as Popen's default), so the change shows only there (a console window for each scheduled run), where no mutation run is made; on macOS and Linux it changes nothing."
-  taskloom.scheduler.xǁSchedulerǁ_start__mutmut_60: "Windows only: CREATE_NO_WINDOW is in subprocess only on Windows (elsewhere getattr gives 0, as Popen's default), so the change shows only there (a console window for each scheduled run), where no mutation run is made; on macOS and Linux it changes nothing."
+  taskloom.scheduler.xǁSchedulerǁ_start__mutmut_57: "Windows only: CREATE_NO_WINDOW is in subprocess only on Windows (elsewhere getattr gives 0, as Popen's default), so the change shows only there (a console window for each scheduled run), where no mutation run is made; on macOS and Linux it changes nothing."
+  taskloom.scheduler.xǁSchedulerǁ_start__mutmut_64: "Windows only: CREATE_NO_WINDOW is in subprocess only on Windows (elsewhere getattr gives 0, as Popen's default), so the change shows only there (a console window for each scheduled run), where no mutation run is made; on macOS and Linux it changes nothing."
+  taskloom.scheduler.xǁSchedulerǁ_start__mutmut_70: "Windows only: CREATE_NO_WINDOW is in subprocess only on Windows (elsewhere getattr gives 0, as Popen's default), so the change shows only there (a console window for each scheduled run), where no mutation run is made; on macOS and Linux it changes nothing."
+  taskloom.scheduler.xǁSchedulerǁ_start__mutmut_71: "Windows only: CREATE_NO_WINDOW is in subprocess only on Windows (elsewhere getattr gives 0, as Popen's default), so the change shows only there (a console window for each scheduled run), where no mutation run is made; on macOS and Linux it changes nothing."
   taskloom.scheduler.xǁ_Adoptedǁkill__mutmut_4: "Windows only: signal has SIGKILL everywhere but Windows, so the SIGTERM default is taken only there (getattr without it fails), where no mutation run is made; on macOS and Linux it changes nothing."
   taskloom.scheduler.xǁ_Adoptedǁkill__mutmut_7: "Windows only: signal has SIGKILL everywhere but Windows, so the SIGTERM default is taken only there (getattr without it fails), where no mutation run is made; on macOS and Linux it changes nothing."
 taskloom.scheduler.xǁSchedulerǁ__init____mutmut_33: >-
@@ -214,15 +214,15 @@ taskloom.scheduler.xǁSchedulerǁ__init____mutmut_36: >-
 taskloom.scheduler.xǁSchedulerǁ_write_heartbeat__mutmut_17: >-
   The error's number is read by no one: the one place that catches a failed check (_check_once, for both
   services) tells its reason and its file (strerror and filename), which the mutant leaves as they were.
-taskloom.scheduler.xǁSchedulerǁ_start__mutmut_116: >-
+taskloom.scheduler.xǁSchedulerǁ_start__mutmut_127: >-
   The thread writes a server run's first line (its cards) and ends as soon as the run has read it, which a run does
   first thing, or when the run has ended; daemon or not differs only if the scheduler process ends in that moment, when
   it ends that much later, with the same last line, runs and files.
-taskloom.scheduler.xǁSchedulerǁ_start__mutmut_119: >-
+taskloom.scheduler.xǁSchedulerǁ_start__mutmut_130: >-
   The thread writes a server run's first line (its cards) and ends as soon as the run has read it, which a run does
   first thing, or when the run has ended; daemon or not differs only if the scheduler process ends in that moment, when
   it ends that much later, with the same last line, runs and files.
-taskloom.scheduler.xǁSchedulerǁ_start__mutmut_120: >-
+taskloom.scheduler.xǁSchedulerǁ_start__mutmut_131: >-
   The thread writes a server run's first line (its cards) and ends as soon as the run has read it, which a run does
   first thing, or when the run has ended; daemon or not differs only if the scheduler process ends in that moment, when
   it ends that much later, with the same last line, runs and files.

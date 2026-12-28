@@ -18,6 +18,7 @@ from PySide6.QtTest import QTest
 from taskloom import __version__
 from tests.test_proof_pdf_new import NEW as SAYS_NEW
 from tests.test_proof_pdf_new import Pdf, git, loose
+from tests.test_proof_released_base import github, on_the_remote
 
 REPO = Path(__file__).resolve().parents[2]
 ASKED = ("On the proof pdf what are the new items for 0.24.0? — then, asked whether the PDF should open with a “New in "
@@ -211,7 +212,7 @@ def test_the_proof_pdf_opens_with_what_is_new(proof, qtbot, tmp_path, monkeypatc
            f"over each of its pages says so too (such as “Change 2 of 2 · New since {BEFORE}”).")
     p.idea("A change is new when its proof was not there at the previous release. That is read from the project's "
            f"Git history: the previous release is the nearest release tag (such as {BEFORE}) before the commit the "
-           "PDF is made from.")
+           "PDF is made from, of a version that GitHub says was released.")
     p.idea("So a change that only improved a proof that was already there (a fix shown by adding to an existing "
            "proof) is not listed as new. And when the PDF is made without Git, without the project's history or "
            "without a release tag, it says nothing is new: no list and no labels, as before.")
@@ -245,6 +246,7 @@ def test_the_proof_pdf_opens_with_what_is_new(proof, qtbot, tmp_path, monkeypatc
            f"“New in {__version__}”; the PDF of any commit after it says “New since {RELEASE}”. CI's proof job now "
            "checks out the whole history and its tags, which it did not before, so that it can tell.")
     own_git(tmp_path, monkeypatch)
+    github(tmp_path / "gh", monkeypatch, BEFORE)
     records, plain, repo = tmp_path / "records", tmp_path / "no-git", tmp_path / "test-repository"
     readers = []
 
@@ -295,6 +297,7 @@ def test_the_proof_pdf_opens_with_what_is_new(proof, qtbot, tmp_path, monkeypatc
                "the PDF again from it.")
         (repo / "tests" / "proofs").mkdir(parents=True)
         git(repo, "init", "-q", "-b", "main")
+        on_the_remote(repo)
         shutil.copy(REPO / OLD, repo / OLD)
         commit(repo, old["title"], tag=BEFORE)
         shutil.copy(REPO / NEW, repo / NEW)
@@ -306,7 +309,8 @@ def test_the_proof_pdf_opens_with_what_is_new(proof, qtbot, tmp_path, monkeypatc
                "\n".join(line.replace("\t", "  ") for line in log.splitlines() if line.strip()))
         p.note(f"Made for this proof, so that what is new is known: at {BEFORE}, the proof of change 1; the later "
                "commit adds the proof of change 2, and adds a line to the proof of change 1, as when a later fix is "
-               "shown by improving a proof that was already there.")
+               f"shown by improving a proof that was already there. A stand-in answers for GitHub: {BEFORE} was "
+               "released.")
         pdf, reader, _ = open_pdf("proof.pdf", repo)
         first_new, first_old = pdf.first_page(2, new["title"]), pdf.first_page(1, old["title"])
         news = listed(pdf, f"new since {BEFORE}")  # checked first: what is not there cannot be outlined

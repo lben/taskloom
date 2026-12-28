@@ -382,7 +382,7 @@ class CheckTable(Block):
     def _compared(self):
         n, ctx, within = self.table.num_rows, self.ctx, self.config.within
         with closing(History(ctx.home.history_db)) as history:
-            earlier = history.last_success(ctx.flow_path, ctx.block_id, ctx.run_id)
+            earlier = history.last_success(ctx.flow_path, ctx.kept_by, ctx.run_id)
         if earlier is None:
             return True, None, (f"{_rows(n)}; no earlier run of this flow in which {ctx.block_id} succeeded: nothing "
                                 "to compare with yet")

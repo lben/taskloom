@@ -34,13 +34,13 @@ import polars as pl
 import pytest
 import yaml
 
-from sshserver import free_port
 from taskloom.config import Home
 from taskloom.scheduler import Scheduler, acquire_lock
 from taskloom.scheduler import _unlock as unlock
 import test_credentials_refs
 from test_credentials_refs import api, lines_with, log_of, write_flow
 from test_credentials_store import names, plant, refused_cleanly, run, taskloom, told, write_cards
+from tests.ports import closed_port
 
 # The fixtures of the references' tests, used here by name.
 in_environment = test_credentials_refs.in_environment
@@ -576,7 +576,7 @@ def test_a_run_whose_connection_names_a_missing_card_or_value_stops_before_its_f
     Email's connection names a listed key with no stored value (secret:UAT.unset): it ends before its first block
     runs, names both and sends nothing. The same flow with connections whose values are there runs (for
     comparison, after it)."""
-    mail = {"kind": "smtp", "host": "127.0.0.1", "port": free_port(), "sender": "taskloom@example.com",
+    mail = {"kind": "smtp", "host": "127.0.0.1", "port": closed_port(), "sender": "taskloom@example.com",
             "username": "me"}
     connections(env,
                 good_api={"kind": "api", "base_url": web.base, "auth": "Bearer token", "secret": "secret:UAT.token"},

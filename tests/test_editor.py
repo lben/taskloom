@@ -11,7 +11,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QComboBox, QDialogButtonBox, QFileDialog, QMessageBox, QToolButton  # noqa: E402
+from PySide6.QtWidgets import (QAbstractButton, QComboBox, QDialogButtonBox, QFileDialog, QMessageBox,  # noqa: E402
+                               QToolButton)
 
 from taskloom.editor.dialogs import AskDialog, OverlapDialog, RunDialog, SettingsDialog  # noqa: E402
 from taskloom.editor.document import FlowDocument  # noqa: E402
@@ -19,6 +20,7 @@ from taskloom.editor.panels import CodeEdit  # noqa: E402
 from taskloom.editor.window import MainWindow  # noqa: E402
 REAL_START_SCHEDULER = MainWindow.start_scheduler
 from taskloom.history import History  # noqa: E402
+from tests.flow_list import click_flow, open_list, rows  # noqa: E402
 
 
 def write_flow(path, text):
@@ -642,12 +644,14 @@ def test_the_log_keeps_earlier_runs_including_scheduled_ones(win, qtbot, tmp_pat
                        check=True, capture_output=True)
 
     win._refresh_statuses()
+    (earlier,) = [b for b in win.log.findChildren(QAbstractButton) if b.text() == "Earlier runs too"]
+    earlier.click()
 
     text = win.log.text.toPlainText()
     assert text.index("got 1") < text.index("run #2 · ") < text.index("got 7") < text.index("got 8")
-    win.log.set_filter("make")  # one block's messages, still split by run
+    win.log.set_filter("make")  # one block's messages: no run's start or end
     text = win.log.text.toPlainText()
-    assert "run #3 · " in text and "got 8" in text
+    assert "run #" not in text and "got 1" in text and "got 8" in text
 
 
 def test_python_environment_screen_shows_an_existing_environment(win, tmp_path, monkeypatch, qtbot):
@@ -792,7 +796,7 @@ def test_hovering_a_blocks_message_shows_all_of_it(win, qtbot, tmp_path):
     assert node.footer.acceptedMouseButtons() == Qt.NoButton  # clicks still select and move the block
 
 
-def test_opening_a_flow_shows_only_runs_you_have_not_seen(win, tmp_path):
+def test_opening_a_flow_shows_no_run_on_the_canvas_also_one_you_have_not_seen(win, tmp_path):
     import subprocess
 
     flow = write_flow(tmp_path / "seen.yaml", """
@@ -813,7 +817,8 @@ def test_opening_a_flow_shows_only_runs_you_have_not_seen(win, tmp_path):
 
     run_elsewhere()  # while it was closed
     tab = win.open_flow(flow)
-    assert tab.scene.nodes["python"].status == "success"
+    assert tab.scene.nodes["python"].status is None  # (its lines are in the Log)
+    assert "run #2 · " in win.log.text.toPlainText()
     win.close_tab(tab)
 
     tab = win.open_flow(flow)  # nothing new since you saw it
@@ -1558,21 +1563,22 @@ def test_flows_running_anywhere_are_listed_and_open_from_there(win, qtbot, tmp_p
     try:
         def shown():
             win._refresh_statuses()
-            return win.running_flows.text() == "1 flow running"
+            return win.running_flows.text() == "1 running"
         qtbot.waitUntil(shown, timeout=30_000)
 
-        (item,) = win.running_flows.menu().actions()
-        assert item.text().startswith("slow")
+        popup = open_list(win, qtbot)
+        (row,) = rows(popup)
+        assert row.name == "slow"
         # its schedule: no next run while the scheduler service is off (as in these tests; see test_service_off.py)
-        assert item.text().endswith("  ·  scheduler service off") and "next run" not in item.text(), item.text()
-        item.trigger()  # opens it
+        assert row.says.endswith("  ·  scheduler service off") and "next run" not in row.says, row.says
+        click_flow(popup, "slow")  # opens it
         assert win.current is not None and win.current.doc.path == flow.resolve()
     finally:
         elsewhere.kill()
         elsewhere.wait()
 
     win._refresh_statuses()  # its process is gone: not running any more (and recorded as failed)
-    assert win.running_flows.text() == "No flows running"
+    assert win.running_flows.text() == "1 scheduled"  # (its schedule goes on)
     history = win._history()
     assert history.runs(str(flow.resolve()))[0]["status"] == "failed"
     history.close()

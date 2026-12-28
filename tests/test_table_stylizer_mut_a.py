@@ -6,9 +6,10 @@ buttons on a column with no number format, a Currency and a Percent column).
 
 Driven through the real editor window as tests/test_table_stylizer_editor.py and _clicks.py drive it, with their
 helpers. The texts are the approved mockup's (notes/stages/stage-08-mockup, picture 1: "Font:", "Text:" with a
-"Colour" button, "Padding:" with "every side", "Borders:" then the border's colour button showing its #rrggbb and its
-style under the pattern, "Header row:", "Rows:" with a "Stripes" tick and a "Fill" button, "Table:" with "Fit the text"
-/ "Full width" and "Left" / "Centre"); the ranges and choices are the guide's and TS-2's."""
+"Colour" button, "Padding:" with "every side" when the four are the same (TS-23), "Borders:" then the border's
+colour button showing its #rrggbb and its style under the pattern, "Header row:", "Rows:" with a "Stripes" tick and a
+"Fill" button, "Table:" with "Fit the text" / "Full width" and "Left" / "Centre"); the ranges and choices are the
+guide's and TS-2's."""
 
 import os
 
@@ -25,6 +26,7 @@ from taskloom.blocks.stylizer import TableStylizer  # noqa: E402
 from tests.test_paths_editor_editing import clean, settle  # noqa: E402
 from tests.test_table_stylizer_clicks import (bar_press, click_sample, column_texts, in_bar, in_more,  # noqa: E402
                                               more, more_title, on_text, panels, ran, selects, set_scope)
+from tests.test_table_stylizer_fixes import shows_padding  # noqa: E402
 from tests.test_table_stylizer_editor import (GREEN, PERCENT, QUICK, choose, click, config_of, data_table,  # noqa: E402
                                               enter, fill_of, first_char, flow, group, in_combo, look_of, more_for,
                                               one, opened, pick_colour, plain, table_code, table_settings, visible,
@@ -88,13 +90,14 @@ def help_of(key: str) -> str:
 @pytest.mark.invariant("TS-2")
 def test_table_settings_show_each_setting_of_the_flow_and_taskloom_look_where_unset(win, qtbot, tmp_path):
     """Unset (after a run): the rows Font, Text, Padding, Borders, Header row, Rows and Table; the font list editable,
-    showing Arial, its size 6 to 72 px; Text's "Colour" button showing the colour the sample's text has; padding 0 to
-    50 px "every side"; the pattern list Grid, Lines between rows, Outside only, None, showing Grid; a border width 0
-    to 8 px; under the pattern, the border's colour button reading and showing the sample's border colour, and its
-    style list solid, dashed, dotted, double showing solid; the Stripes tick ticked and Fill showing the sample's
-    2nd row fill; Fit the text / Full width and Left / Centre showing Fit the text and Left. Resting on Header row
-    tells what the header row setting is for, on Rows what the stripes setting is for, on the others the table's.
-    Set in the flow, each shows its value; stripes set to none show unticked."""
+    showing Arial, its size 6 to 72 px; Text's "Colour" button showing the colour the sample's text has; padding
+    5 px over and under and 10 beside, whose sides differ; the pattern list Grid, Lines between rows, Outside only,
+    None, showing Grid; a border width 0 to 8 px; under the pattern, the border's colour button reading and showing the
+    sample's border colour, and its style list solid, dashed, dotted, double showing solid; the Stripes tick ticked and
+    Fill showing the sample's 2nd row fill; Fit the text / Full width and Left / Centre showing Fit the text and Left.
+    Resting on Header row tells what the header row setting is for, on Rows what the stripes setting is for, on the
+    others the table's. Set in the flow, each shows its value, the padding of 8 px, 0 to 50, as that of every side;
+    stripes set to none show unticked."""
     ran(win, qtbot, tmp_path, table_code(THREE))
     assert labels(win) == ["Font:", "Text:", "Padding:", "Borders:", "Header row:", "Rows:", "Table:"], labels(win)
 
@@ -107,8 +110,7 @@ def test_table_settings_show_each_setting_of_the_flow_and_taskloom_look_where_un
     assert colour is text_colour(win) and colour.text() == "Colour", (colour.text(), colour.accessibleName())
     assert swatch(colour) == first_char(table, 1, 0).foreground().color().name(), swatch(colour)
 
-    assert (spin(win, "Padding:").minimum(), spin(win, "Padding:").maximum()) == (0, 50)
-    assert any(plain(w).startswith("every side") for w in table_settings(win, "Padding:") if isinstance(w, QLabel))
+    shows_padding(win, 5, 10, 5, 10)
 
     pattern = one(table_settings(win, "Borders:"), QComboBox)
     assert items(pattern) == PATTERNS and pattern.currentText() == "Grid", (items(pattern), pattern.currentText())
@@ -133,12 +135,15 @@ def test_table_settings_show_each_setting_of_the_flow_and_taskloom_look_where_un
     assert cards == {"Font:": help_of("table"), "Header row:": help_of("header"), "Rows:": help_of("stripes"),
                      "Table:": help_of("table")}, cards
 
-    set_in_flow = {"table": {"font": "Georgia", "color": DARK_RED, "borders": "rows", "width": "full",
+    padding = {f"padding_{side}": 8 for side in ("top", "right", "bottom", "left")}
+    set_in_flow = {"table": {**padding, "font": "Georgia", "color": DARK_RED, "borders": "rows", "width": "full",
                              "position": "center", "border": {"width": 3, "style": "dashed", "color": DARK_AMBER}},
                    "stripes": {"fill": GREEN}}
     opened(win, flow(tmp_path / "set.yaml", table_code(THREE), set_in_flow))
     assert one(table_settings(win, "Font:"), QComboBox).currentText() == "Georgia"
     assert swatch(text_colour(win)) == DARK_RED, swatch(text_colour(win))
+    shows_padding(win, 8, 8, 8, 8)
+    assert (spin(win, "Padding:").minimum(), spin(win, "Padding:").maximum()) == (0, 50)
     assert one(table_settings(win, "Borders:"), QComboBox).currentText() == "Lines between rows"
     assert spin(win, "Borders:").value() == 3
     colour, style = border_row(win)

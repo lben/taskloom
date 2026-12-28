@@ -54,6 +54,16 @@ ERR-3:
     closed; crash.log is written first.
   not_green: >-
     Tests start the editor without a terminal; a real shortcut on Windows is not run.
+ERR-4:
+  enforced: >-
+    on_not_started (taskloom/editor/runs.py) hears Qt's error for each program the editor starts and waits for: the
+    runs (MainWindow.start_run, the one place that starts them), a connection's test and the Python environment window
+    (taskloom/editor/dialogs.py). RunProcess then ends as failed and MainWindow._say_not_started writes the Log's line.
+    Run history is written by the run's own program, so a run that never began is not in it. python_version
+    (taskloom/pyenv.py) says the same of an environment's Python that may not be run.
+  not_green: >-
+    Tests start each of them with a program that is gone, and a run also with a file that is no program; no antivirus
+    program blocks one in a test, and no check tries every reason a system can give.
 
 # The checker of this feature: mutation testing of the functions the change touched, which are the scope in
 # editor-fixes.mutants.yaml. CI runs it in the checkers-features job (.github/workflows/build.yml).

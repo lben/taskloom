@@ -209,13 +209,17 @@ taskloom editor examples/daily-sales-report.yaml
 - Each open flow's tab shows its last result (a coloured dot; a red ✕ while any line's last
   run failed, else a grey ✕ while one was stopped) and, when it is scheduled, a clock; hover
   the tab for how each start block's line last ended (e.g. `manual: ok 2026-10-20 10:28:20`;
-  re-running a block counts for the lines it is in) and when it runs next. Bottom left, **N flows running**
-  lists the flows running now (also on schedule or from a terminal), with when each one's
-  next scheduled run is: choose one to open it. While the scheduler service is off, the tabs
-  and this list say so instead of a next run.
+  re-running a block counts for the lines it is in) and when it runs next. Bottom left, **2 running · 5 scheduled**
+  counts the flows of this computer; hover it (or click it) for the list, and choose a flow to open it.
+  First the flows running now, each with since when and an icon that says how it was started: a play
+  sign for the editor, a clock for a schedule, `>_` for a terminal (a run started before 0.48.0 has none).
+  Then, in grey, the scheduled flows with their next run, those waiting for their turn, and those that cannot
+  run because their file is gone, cannot be read now (e.g. its drive is not connected) or has a mistake. A flow
+  scheduled on a server is not in the list. While the scheduler service is off, the tabs and this list say so
+  instead of a next run.
 - **Run now** (it first says what it will run; you can turn that off) saves, checks and
   runs the flow in a separate process: blocks show their
-  status live, the **Log** shows the selected block's messages (when a block finishes, its line
+  status live, the **Log** shows the selected block's messages (see below; when a block finishes, its line
   gives the full path of each table it produced, to copy; what a database driver or library
   prints shows as plain `OUTPUT`; a long message, over 200 lines or over 20,000 characters,
   shows its first 200 lines and a **show all**, see Inspect below), **Data preview** shows
@@ -224,9 +228,14 @@ taskloom editor examples/daily-sales-report.yaml
   characters is shown as lines of 2,000, Find still finds a word across such a break and
   Copy gives the line back as one; a table
   inside a dict or list also on its own, by where it is, e.g. `output.combined`; for a block
-  that failed, its whole error, in a box that scrolls, to select and copy), and
+  that failed, its whole error, in a box that scrolls, to select and copy). It is empty with
+  no block or several selected, and from the start of a new run until the selected block has
+  a new output, or you select a block again. And
   **Run history** lists every run of the flow as its own row, newest first, whoever started
-  it (Run now, the scheduler service, a terminal): a run started while the flow is open
+  it (Run now, the scheduler service, a terminal). With a block selected, it lists the runs
+  that block took part in, with the block's own **Status**, **Duration**, **Tries** and
+  **Error** (a skipped block has no duration and no tries); **Show all**, or a click on an
+  empty spot of the canvas, lists the flow's runs again. A run started while the flow is open
   comes in as it goes, also while an older run is shown or one of yours is going. The run you
   select (click its row) stays selected as runs come in and finish (with Ctrl+F open, the
   current match stays on its run and the count follows), and the list stays where
@@ -256,19 +265,48 @@ taskloom editor examples/daily-sales-report.yaml
   long value its first 4,000 characters, then `… (4,830,112 characters)`; all of it is in
   Data preview);
   its bottom right says when that result was made, the time the block finished in its run (e.g.
-  `results from 2026-10-31 14:03:22`; none while the block runs). The canvas follows the runs of the flow, including scheduled ones: each block
-  shows its result from the latest run it took part in, and a run that starts clears only
-  its own blocks. Opening an older run from Run history shows only that run (the blocks not
+  `results from 2026-10-31 14:03:22`; none while the block runs). The canvas follows the runs
+  of the flow, including scheduled ones: each block shows its result from the latest run it
+  took part in, and a run that starts clears only its own blocks. Opening an older run from Run history shows only that run (the blocks not
   in it show nothing) until you start a run or open the newest one. A flow you open starts
-  clean, unless it ran since you last saw it (e.g. on schedule). The Log keeps the messages
-  of the earlier runs above it, each run starting with a bold line with its number, date
-  and time: the latest 20,000 messages and at most 50 million characters. Older runs'
-  messages leave first (they stay in Run history); the newest message is always kept whole.
+  with no run's marks on the canvas; its latest run is in the Log.
+- **The Log** shows the lines of the block you select, and only that block's: what it
+  printed, its warnings and errors, a problem that stopped a run before it began, why it was
+  not run again (the editor then selects the block it is about). With no block selected
+  (**Show all**, or a click on an empty spot of the canvas) it shows **All blocks**, and with
+  them the lines about no block: each run's start and end, in bold, and what is about the
+  whole flow. Every line starts with its date and time. It opens on the **Latest run**: the
+  runs going now, or else the one that ended last. **Earlier runs too** (top right) puts the
+  flow's earlier runs above it, as far back as Run history keeps them: 2,000 lines at a time
+  while you go on working, and after 20,000 lines the next ones as you scroll up to the first
+  (up to 50 million characters in all: runs that do not fit are in Run history, to open there,
+  and the Log's first line then says which). A run you open from Run history is there on its
+  own, until you press one of the two or start a run. Right-click → **Clear log** empties the
+  Log of this flow until you open the flow again; lines written after it still come, and Run
+  history keeps every run.
+- **A run you did not start here** (the scheduler service did, or a terminal, or another window
+  of Taskloom) comes into the Log of its open flow while it goes: each line at most 3 seconds
+  after it was written, and the canvas shows which blocks have ended and which one runs now, as
+  for a run you start with Run now. When you open a flow while such a run goes, its lines are
+  there from the first on. If one of yours goes at the same time, the Log shows the lines of
+  both; when both have ended, it shows the one that ended last (**Earlier runs too** adds the
+  other). The tab you look at, such as Data preview, stays in front. Only the text that a
+  library or a database driver prints by itself (a line marked `OUTPUT`) is not there: Taskloom
+  keeps it nowhere, so you see it only while a run you started here goes on, or in the terminal
+  that runs the flow. What your code prints with `print()` is kept, and is there.
 - **A block's earlier results:** right-click it → **Results of this block…**: one row per
   run it took part in, newest first, with the run, when it started, what started it, how
   the block ended and its result or error. Select a row to see the values the block's
   outputs held in that run; **Show this run** (or double-click the row) puts that run on the
   canvas.
+- **A new block is new, a renamed one is the same block:** a block you add or paste has no
+  results, Log lines or runs, also when an earlier block of the flow had its name. A block you
+  rename keeps its own. For this, a block you add, paste or rename has an `id` line in the flow
+  file (a renamed one: the name it had, e.g. `id: load_sales`); a block without one goes by its
+  name. **Save as…** takes the ids into the copy, and the runs stay with the file they ran
+  from. If you copy a block's part of the file by hand, with its `id`, the first of the two
+  keeps the results; the second is new, and gets an `id` of its own when you save the flow in
+  the editor.
 - **Text on the canvas:** drag **Text** (under **Notes** in the blocks tree) onto the
   canvas, or right-click an empty spot → **Add text here**, for titles and remarks.
   Double-click it to write in it. When it is selected, drag the square past its corner to
@@ -465,12 +503,13 @@ taskloom editor examples/daily-sales-report.yaml
   error the editor does not catch is shown in a box, written to `crash.log` and, when you
   started the editor from a terminal, printed in that terminal too. The
   list of open flows is kept in `editor.ini`, so a new version opens where you left off.
-- Connections: use **New…** or **Edit…** next to a block's connection field, or **Tools →
-  Connections**. Type the password in the Password field (it is stored in the system's
-  secure store as a row of a card named after the connection, e.g. `warehouse.password`, never
-  in a file), or choose
-  a row of your cards in the list beside it (e.g. `DEFAULT.password`, also the keys a card
-  takes from another): the connection then names `secret:DEFAULT.password` and stores nothing.
+- Connections: use **New…** or **Edit…** next to a block's connection field (the field is named
+  by the type it needs, e.g. **API Connection**, and lists the connections of that type), or
+  **Tools → Connections**, where **New…** asks for the type first. Type the password in the
+  Password field (it is stored in the system's secure store as a row of a card named after
+  the connection, e.g. `warehouse.password`, never in a file), or choose a row of your cards
+  in the list beside it (e.g. `DEFAULT.password`, also the keys a card takes from another): the
+  connection then names `secret:DEFAULT.password` and stores nothing.
   Click **Save and test connection**. A database
   connection asks for its driver .jar file(s) first, then the Driver class, URL, User name
   and Password. Choosing the jar(s) with **…**, or typing or pasting their paths (separate
@@ -1470,16 +1509,28 @@ written `#rrggbb`):
   (0 to 20 px) and line height (8 to 100 px).
 - **Alignment**: left, centre or right (numbers go right unless you change it); top, middle
   (the default) or bottom.
+- **Colours**: each colour button lists colours by name, each name the colour you see: Red,
+  Orange, Yellow, Green, Blue, Purple, Black, Grey and White; the soft fills Light red, Light
+  amber and Light green, with the dark text colour that goes with each; Taskloom's own table
+  colours; and **Other colour…** for any other. The flow file keeps the colour as `#rrggbb`.
 - **Padding** (0 to 50 px): top and bottom for the whole table, the header row and the body;
-  left and right also per column.
+  left and right also per column. Table settings has one number for every side; when the sides
+  differ (after an import, say) it reads `mixed`, with each side's value beside it, and a number
+  typed there sets all four.
 - **Borders**: a pattern (grid, lines between rows, outside only, or none), then width (0 to
   8 px), colour and style (solid, dashed, dotted or double) for each side.
+- **Space between cells** (`cell_space`, 0 to 20 px, whole table): 0 (the default) is a grid
+  whose cells share their lines. With more, the cells stand that far apart: with the pattern
+  grid each cell has its own border; with lines between rows, a line under each row that breaks
+  where the cells are apart; with outside only, one unbroken line around the table; with none,
+  no lines. In the flow file: `table: {cell_space: 4}`.
 - **Sizes**: a column's width (1 to 2000 px); the table's width (fit the text, or full
   width) and its position (left or centre).
 - **Stripes**: the fill of the 2nd, 4th, 6th... rows, or none.
 - **Wrap**, per column: Wrap text (the default; a line break in a value starts a new line) or
-  Keep on one line (spaces and line breaks become non-breaking spaces; a hyphen stays as
-  typed, so a reader copies the same text, and the line can still break there).
+  Keep on one line, its header too: a column whose width is less than its text grows to fit it
+  (spaces and line breaks become non-breaking spaces; a hyphen stays as typed, so a reader
+  copies the same text, and the line does not break there).
 
 Where two settings meet, the narrower one wins, in this order (weakest first): the whole
 table, the header row or the body, the stripes, a column, a rule. On a header cell the header
@@ -1498,7 +1549,15 @@ several tables asks **Which table?**, showing each by its header texts; a table 
 out the page around another one is not offered. The import sets the whole table, the header
 row, the body and the stripes, each as most of their cells in the table's first rows have it,
 and replaces what you or an earlier import set there; the columns, their order, the rules, Only
-the first N rows and the empty table's text stay as they are. Properties then says
+the first N rows and the empty table's text stay as they are. The space between the cells is
+taken as a browser draws it, from `border-spacing`, else from `cellspacing`: none when the
+borders are collapsed, also where the Table look in Settings sets a space, and 2 px when an
+`.html` page or an email says nothing about it (a `.css` that says nothing leaves what the
+Table look sets). A reference that says it has no borders (`border="0"`, `border: none`) or no
+padding (`cellpadding="0"`, `padding: 0`) has none here either, whatever the Table look sets.
+Nor has one that says its cells have no fill (`background: none`). Where a reference says what
+fill the header row, the body or its stripes have, or that they have none, and gives the text
+there no colour, the text is black, as a browser draws it. Properties then says
 `Imported the look of report.html` and, under **Not taken:**, lists each thing left out with
 why:
 
@@ -1515,6 +1574,13 @@ why:
   taken (`Calibri, Arial` gives Arial), else Arial stays;
 - a value a setting does not take (a 12 px border, a 100 px font, 80 px padding), and a border
   around the table alone (its cells' borders are taken);
+- the lines and the padding this table has where the reference has none to take: they are those
+  of the Table look in Settings, else of Taskloom's own look (change them in **Borders** and
+  **Padding**, or each side in **More…**);
+- `line-height: normal` where the Table look in Settings sets a line height: that one stays;
+- of the space between cells: what is past 20 px (20 is taken), a space down other than the one
+  across (the one across is taken), and the doubled line of cells that touch and have a border
+  each (cells here share one line);
 - a stylesheet or picture on the web (`https://`, `//`, `http://`, an `@import` of one), which
   is never fetched, and a file outside the picked file's folder, which is never read.
 
@@ -1525,7 +1591,8 @@ notes.eml: it has no HTML body, so no table to take a look from.`
 **Columns.** The **Columns** list has a row per column of the table: **Show** (untick it to
 hide the column; at least one stays shown), **Column** (its name in the data) and **Header
 text** (what its header shows; the name in the data stays the same, and settings and rules
-go on using it). ▲ and ▼ move the selected column; **More…** opens its look and its format.
+go on using it). ▲ and ▼ move the selected column; **More…** opens its look and its format
+right under the list.
 Columns are matched by name: a setting or a rule naming a column the table does not have
 fails the run, naming the setting or rule and the column. Properties keeps that setting and
 marks it "not in this table".
@@ -1598,11 +1665,12 @@ changes; drag a rule by its ⋮⋮ in the list to put them in order.
 **Colour scales.** On a number column, **When it is:** also offers **Colour scale**
 (`kind: colour_scale`): in place of a condition and a style, the rule fills each cell of its
 one column with a colour blended by the cell's number, as Excel's colour scales do.
-**Colours:** 2 or 3, at first Excel's red, yellow and green (`#f8696b`, `#ffeb84`, `#63be7b`);
+**Colours:** 2 or 3, at first Excel's Soft red, Soft yellow and Soft green (`#f8696b`,
+`#ffeb84`, `#63be7b`);
 **Lowest:**, **Middle:** (with 3 colours) and **Highest:** are each the lowest value, the
 median or the highest value of the column, or a number you type (`low`, `mid`, `high`).
-**Reads:** says `Success %: colour scale, red → yellow → green`, and the list shows the points
-it took, e.g. `fill blended: lowest 12, median 512, highest 2,315`. In the flow file:
+**Reads:** says `Success %: colour scale, Soft red → Soft yellow → Soft green`, and the list
+shows the points it took, e.g. `fill blended: lowest 12, median 512, highest 2,315`. In the flow file:
 `{columns: [success_pct], kind: colour_scale, colours: ["#f8696b", "#63be7b"], low: 0, high: 100}`.
 
 - A cell at or below the lowest gets the lowest colour, at or above the highest the highest,
@@ -1692,9 +1760,9 @@ included) and red below 80, with padding 15 px, font 15 px and 1 px black border
 Properties: in Table settings, Font 15, Padding 15, Borders 1 and Border colour black; in
 Columns, Header text `Success %` for `success_pct`, then its More…: Format Number, Decimals 2
 and the thousands separator unticked; in Rules, Add rule… three times: Above 95 with Fill
-green (`Success % above 95.00`), Between 80 and 95 with both ends included and Fill amber
-(`Success % from 80.00 up to and including 95.00`), and Below 80 with Fill red
-(`Success % below 80.00`). So 99.2 is green; 95, 80 and 79.9999 (shown as 80.00) are amber;
+Light green (`Success % above 95.00`), Between 80 and 95 with both ends included and Fill
+Light amber (`Success % from 80.00 up to and including 95.00`), and Below 80 with Fill Light
+red (`Success % below 80.00`). So 99.2 is green; 95, 80 and 79.9999 (shown as 80.00) are amber;
 72.5 is red; an empty cell has no colour. The flow file then holds:
 
 ```yaml
@@ -1752,7 +1820,8 @@ blocks:
       table: {font: Georgia, size: 14, color: "#1f2933", fill: "#ffffff", letter_spacing: 0.5,
               line_height: 20, align: left, valign: middle, padding_top: 8, padding_bottom: 8,
               padding_left: 12, padding_right: 12, borders: grid,
-              border: {width: 1, style: solid, color: "#9aa5b1"}, width: full, position: center}
+              border: {width: 1, style: solid, color: "#9aa5b1"}, cell_space: 4, width: full,
+              position: center}
       header: {font: Segoe UI, size: 13, fill: "#2c5d8f", color: "#ffffff", bold: true, case: upper,
                letter_spacing: 1, border_bottom: {width: 3, style: double, color: "#1f2933"}}
       body: {valign: top, border_left: {width: 2, style: dashed, color: "#c00000"}}
@@ -1914,8 +1983,9 @@ rereads changed flow files, so a schedule applies within a second of saving it, 
 restarting the service.
 
 A new or changed schedule, or one turned back on (Active ticked again, the flow scheduled
-again), starts afresh: its times before then neither run nor count as missed. One on the
-clock starts when you save it, also while the service is off: its times after you save it
+again), starts afresh: its times before then neither run nor count as missed. A Schedule block
+you rename is not a new one: it goes on from its last time, and its waiting runs still run.
+One on the clock starts when you save it, also while the service is off: its times after you save it
 that come while the service is off are missed times when the service is back, and follow
 `misfire` like any others. An **Every N** schedule counts from when the service first sees it,
 so it has no missed times before then. Saving a flow with a schedule off makes the service
@@ -2216,14 +2286,14 @@ stores the value there; the block uses it by that name (a header as `secret:CARD
 Anything else in the command, such as a key in the URL's query or in the data, is filled in as
 written. When the block's request is
 filled in already, a box says what Fill in replaces and asks: **Approve**, or **Cancel**, which
-changes nothing. The request is replaced as a whole, Connection included (what the command does
+changes nothing. The request is replaced as a whole, API Connection included (what the command does
 not give is left empty; Follow redirects, Don't verify certificates and the Timeout change only
 with `-L`, `-k` and `-m`), in one step for Undo. Then it says what it filled and lists what it could not use (an
 option it does not read, a second URL); text that is not a curl command is refused, saying so.
 Single braces are plain text, so they are sent as they are.
 
-**Connection**: none (everything is set in the block), or an API connection (Tools →
-Connections, New…, Kind Web API): its **Base URL**, **Auth** with its stored secret, the headers
+**API Connection**: none (everything is set in the block), or an API connection (Tools →
+Connections, New…, Web API): its **Base URL**, **Auth** with its stored secret, the headers
 every request sends and its certificate settings. With one chosen, Properties shows what it gives
 (change it in the Connections window); the block's URL is then whole, or relative to the base URL
 (with `https://api.example.com/v1`, `/orders/{{id}}` calls `https://api.example.com/v1/orders/7`), and

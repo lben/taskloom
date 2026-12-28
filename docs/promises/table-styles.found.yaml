@@ -10,5 +10,9 @@ found:
     found_by: writing the tests
     fixed_in: 10ee015
     guarded_by: tests/test_template_styles.py::test_html_on_a_date_stops_the_run_too_and_does_not_show_the_word_html
+  - what: "A note in a Template was not ended where a browser ends it: <!--> and <!---> are empty notes, ended at once, and --!> ends a note as --> does, but HTML Template read each on to the next -->, so the text and the {{name}} between them were left out of the email, unsaid. Now a note ends where the HTML standard's comment rules end it, and they show. Outlook's conditional comments, <style> elements and a {{name}} inside a note are as they were."
+    found_by: the Table Stylizer's import work (stage 8b), reading the HTML standard's comment rules
+    fixed_in: 529aa70 (its tests, failing before it, in babc5e0)
+    guarded_by: tests/test_starter_comments.py::test_a_templates_note_ends_where_a_browser_ends_it
 lighter:
   - "Checked in the email's HTML (the style on each cell), not in Outlook itself."

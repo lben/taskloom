@@ -848,9 +848,10 @@ def test_the_login_limit_is_set_in_connections_kept_with_the_connection_and_used
         jdbc_env, h2_server, stand_in, win, qtbot, monkeypatch):
     from PySide6.QtCore import Qt
     from PySide6.QtGui import QAction
-    from PySide6.QtWidgets import QDialogButtonBox, QPushButton
+    from PySide6.QtWidgets import QDialogButtonBox
 
     from taskloom.editor.dialogs import ConnectionsDialog
+    from tests.test_paths_editor_editing import press_new
 
     server = stand_in()
     monkeypatch.setattr("PySide6.QtWidgets.QInputDialog.getText", staticmethod(lambda *a, **k: ("slow_db", True)))
@@ -871,7 +872,7 @@ def test_the_login_limit_is_set_in_connections_kept_with_the_connection_and_used
 
     def new_connection(dialog):
         dialog.show()
-        next(b for b in dialog.findChildren(QPushButton) if b.text() == "New…").click()
+        press_new(dialog, "jdbc")
         dialog.edits["driver"].setText("org.h2.Driver")
         dialog.edits["url"].setText(server.url)
         dialog.edits["jars"].setText(h2_server["jar"].as_posix())
