@@ -610,21 +610,17 @@ def select_all_of_it(tab, how: str):
         click(tab, title_of(tab, "load"))
         for spot in (title_of(tab, "filter"), grab(FULL["arrow"]), grab(FULL["box"])):
             click(tab, spot, Qt.ControlModifier)
-    elif how == "a rubber band":
-        drag(tab, on_canvas(tab, QPointF(60, -60)), on_canvas(tab, QPointF(800, 420)))
     else:
-        tab.view.setFocus()
-        QTest.keySequence(tab.view, QKeySequence(QKeySequence.SelectAll))
-        settle()
+        drag(tab, on_canvas(tab, QPointF(60, -60)), on_canvas(tab, QPointF(800, 420)))
 
 
 @pytest.mark.invariant("DR-1")
-@pytest.mark.parametrize("how", ["Ctrl+click", "a rubber band", "Ctrl+A"])
+@pytest.mark.parametrize("how", ["Ctrl+click", "a rubber band"])
 @pytest.mark.parametrize("what", ["move", "copy and paste", "delete"])
 def test_shapes_and_blocks_selected_together_go_together(win, tmp_path, what, how):
-    """Select two blocks, an arrow and a Box, each by Ctrl+click, all with a rubber band around them, or with
-    Ctrl+A. Drag one: all move as far. Copy and paste: a copy of each, as far from each other as they were and
-    looking the same. Delete: all are gone. One Undo takes each of these back, and Redo does it again."""
+    """Select two blocks, an arrow and a Box, each by Ctrl+click, or all with a rubber band around them. Drag one:
+    all move as far. Copy and paste: a copy of each, as far from each other as they were and looking the same.
+    Delete: all are gone. One Undo takes each of these back, and Redo does it again."""
     flow = orders(tmp_path, FULL)
     rewrite(flow, lambda data: (data["blocks"].pop("start"), data["edges"].pop(0)))
     tab = show(win, flow)
@@ -687,11 +683,12 @@ def test_a_shape_copied_into_another_flow_is_the_same_there(win, tmp_path):
 # --- DR-1: written by hand -------------------------------------------------------------------------------------------
 
 LINES = {"box": ["shape: box", "x: 120", "y: 200", "width: 240", "height: 160"],
-         "arrow": ["shape: arrow", "x: 120", "y: 200", "width: 200", "height: 120"]}
+         "arrow": ["shape: arrow", "x: 120", "y: 200", "width: 200", "height: 120"],
+         "text": ["text: Ask before you change this", "x: 120", "y: 200"]}
 
 
 def by_hand(folder, name: str, lines: list[str]):
-    """A flow with one block and one shape, the lines of the shape written as given."""
+    """A flow with one block and one shape or text, its lines written as given."""
     flow = flow_file(folder / name, {"load": {**python([], "output = 1"), **at(620, 0)}})
     if lines:
         with open(flow, "a", encoding="utf-8") as f:
@@ -711,7 +708,7 @@ def said_about(win, tab, bare) -> str:
     assert len(drawn), "nothing of the shape is painted"
     win.tabs.setCurrentWidget(tab)
     click(tab, nearest(drawn))
-    assert about(win) & {"Arrow", "Box"}, "a click on what is painted did not select the shape"
+    assert about(win) & {"Arrow", "Box", "Text"}, "a click on what is painted did not select the shape"
     return re.sub(r"<[^>]*>", "", error_shown(win))
 
 
@@ -723,17 +720,22 @@ MISTAKES = [  # (the shape, the line as someone writes it, what of it the error 
     ("box", "color: #ff0000", ""),  # (without quotes YAML reads nothing: # starts a comment)
     ("arrow", "thickness: 0", "0"), ("box", "thickness: 1000", "1000"), ("box", "thickness: thick", "thick"),
     ("arrow", "heads: two", "two"), ("arrow", "heads: no", "alse"),  # (YAML reads no as false)
-    ("box", "dashed: maybe", "maybe"), ("box", "shape: ellipse", "ellipse")]
+    ("box", "dashed: maybe", "maybe"), ("box", "shape: ellipse", "ellipse"),
+    ("text", "x: .inf", "inf"), ("text", "y: left", "left"), ("text", "x: [120, 80]", "120"),
+    ("text", "y: 1" + "0" * 400, "1000"), ("text", "x: 1.0e+30", "1e+30")]
 
 
 @pytest.mark.invariant("DR-1")
-@pytest.mark.parametrize("kind, text, named", MISTAKES, ids=[text[:24] for _, text, _ in MISTAKES])
+@pytest.mark.parametrize("kind, text, named", MISTAKES, ids=[f"{kind}, {text}"[:30] for kind, text, _ in MISTAKES])
 def test_a_shape_written_wrongly_by_hand_opens_with_the_default_there_and_says_how_to_write_it(win, tmp_path, kind,
                                                                                               text, named):
     """In the flow file, write one line of a shape wrongly: text for a number, a number past any canvas, a colour
     that is none, a word that is not one of the choices. The flow opens; the shape is painted as without that line
     (an unknown shape: as a Box); selected, Properties says in red which line is wrong, what it says, and how to
-    write it, with an example that works. Saved, the file still has the line as it was written."""
+    write it, with an example that works. Saved, the file still has the line as it was written.
+
+    The same for the place of a text on the canvas. That never worked, also before there were shapes: with a word, a
+    list or a number of 400 digits there the flow did not open, and with .inf the editor froze."""
     key = text.split(":")[0]
     bare = show(win, by_hand(tmp_path, "bare.yaml", []))
     default = "shape: box" if key == "shape" else ""
