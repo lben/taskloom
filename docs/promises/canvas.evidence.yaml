@@ -28,11 +28,14 @@ PN-1:
   enforced: >-
     While the button is on, FlowView (taskloom/editor/canvas.py) takes each left press for a drag of the canvas
     (_start_pan) before the canvas's blocks, holes, lines and shapes see it, and a double-click too. The middle button
-    takes that way whether the button is on or off. Each flow has its own button, off as it opens; it is kept nowhere.
+    takes that way whether the button is on or off. While the button is on or the canvas is dragged, nothing on the
+    canvas hears of the mouse as it moves (FlowScene.mouseMoveEvent), so the mouse pointer stays the hand. Each flow has
+    its own button, off as it opens; it is kept nowhere.
   not_green: >-
     Tests drag, click and double-click with the hand on from a block, a hole, a line, a text, a Loop and the empty
-    canvas, and drag from a shape, and compare the flow; and look at the mouse pointer, an open hand while the button
-    is on and a closed one while the canvas is dragged. A touch screen or a trackpad's two fingers are not tried.
+    canvas, and drag from a shape, and compare the flow; and look at the mouse pointer: a closed hand while the canvas
+    is dragged, an open one while the button is on, also after the zoom's buttons, Fit, the wheel or a scroll bar moved
+    the canvas under the mouse. A touch screen or a trackpad's two fingers are not tried.
 PN-2:
   enforced: >-
     As a flow's tab or Taskloom closes, its zoom and the middle of what is in view are written to editor.ini under the
