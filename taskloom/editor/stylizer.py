@@ -1781,8 +1781,7 @@ class RuleEditor(QGroupBox):
         kind = self.rule.get("kind")
         value = _typed(text) if text.strip() or kind == "equal_to" else None  # (an equal to's blank: Validate says why)
         if isinstance(value, str) and kind != "equal_to":
-            self.editor.panel.error.setText(f"Rules: rule {self.i + 1}: {key}: {value!r} is not a number")
-            self.editor.panel.error.show()
+            self.editor.panel.refuse(f"Rules: rule {self.i + 1}: {key}: {value!r} is not a number")
             return
         self.put(key, value)
 

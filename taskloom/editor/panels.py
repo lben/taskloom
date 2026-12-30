@@ -1008,12 +1008,17 @@ class PropertiesPanel(QScrollArea):
         try:
             fn()
         except ValueError as e:
-            self.error.setText(str(e))
-            self.error.show()
+            self.refuse(str(e))
             return
         finally:
             self._committing = False
         self._show_problems()
+
+    def refuse(self, why: str):
+        """In red: why the value typed is not kept."""
+        self.refused = why
+        self.error.setText(why)
+        self.error.show()
 
     def refresh(self):
         self.card.dismiss()  # its row is going
@@ -1494,8 +1499,7 @@ class PropertiesPanel(QScrollArea):
         try:
             f.coerce(names)  # a name it cannot take is told before anything changes
         except ValueError as e:
-            self.error.setText(f"{setting_label(key, f)}: {e}")
-            self.error.show()
+            self.refuse(f"{setting_label(key, f)}: {e}")
             return
         edit.setText(name)
         self._set(key, names)
@@ -1597,8 +1601,7 @@ class PropertiesPanel(QScrollArea):
                 else:
                     self._set(key, value)
             except (ValueError, yaml.YAMLError) as e:  # (YAML: a plugin field type's value, not finished)
-                self.error.setText(f"{setting_label(key, f)}: {e}")
-                self.error.show()
+                self.refuse(f"{setting_label(key, f)}: {e}")
 
         w.editingFinished.connect(commit)
         if isinstance(f, fields.Path):
@@ -2211,6 +2214,7 @@ class ParametersPanel(QWidget):
             self.doc.set_params(params)
         finally:
             self._committing = False
+        self.refused = "  ".join(problems)
         self._preview(problems)
 
     def _preview(self, problems=()):

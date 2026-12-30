@@ -1029,6 +1029,9 @@ class MainWindow(QMainWindow):
         if self.statusBar().currentMessage().startswith("Showing run"):  # what the tab you left showed
             self.statusBar().clearMessage()
         self._update_history_action()
+        for left in self.tabs_list():  # the flow the panels still show (none: its tab was closed)
+            if left.doc is self.flow_settings.doc:
+                self._finish_editing(left)
         tab = self.current
         if tab is None:  # (the last flow was closed: nothing of it stays)
             self.properties.show_block(None, None)
@@ -1188,11 +1191,30 @@ class MainWindow(QMainWindow):
     # --- running --------------------------------------------------------------------
 
     def _finish_editing(self, tab: FlowTab):
-        """Before saving, running or closing a flow: what you are typing (a field in Properties, a text on
-        the canvas) goes into it first."""
-        if self.properties.doc is tab.doc:
-            self.properties._finish_editing()
+        """Before saving, running, closing or leaving a flow: what you are typing (a field of Properties, Parameters or
+        Flow settings, a text on the canvas) goes into it first. Why a value is refused, which its panel says in red
+        until it is drawn again or shows another flow, the status bar says too."""
+        field = QApplication.focusWidget()
+        panel = next((p for p in (self.properties, self.parameters, self.flow_settings)
+                      if p.doc is tab.doc and p.isAncestorOf(field)), None)
+        if panel is not None:
+            panel.refused = ""
+            field.clearFocus()  # (a field saves when it loses focus)
+            if panel is not self.properties and field.isVisible():  # (Properties builds its fields again)
+                field.setFocus()  # you go on typing in it
+            if panel.refused:
+                self._tell_refused(f"{tab.doc.title}: not changed: {panel.refused}")
         tab.scene.commit_editing()
+
+    def _tell_refused(self, told: str):
+        """In the status bar, once the save, the run or the other flow is there: beside what that says in it itself."""
+        bar, before = self.statusBar(), self.statusBar().currentMessage()
+
+        def tell():
+            now = bar.currentMessage()
+            bar.showMessage(told if now == before else f"{now}  {told}", 30000)
+
+        QTimer.singleShot(0, self, tell)
 
     def _ready_to_run(self, tab: FlowTab, run: dict | None = None, check: bool = True):
         """Save and validate: for the run `run` says (engine.run_part's trigger, only or run_from), or the flow as a
