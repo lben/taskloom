@@ -46,10 +46,19 @@ class _ByHand(yaml.SafeDumper):
         return how
 
 
+# (What no flow file can hold, such as the time between two others an expression gives, is said as Python writes it.)
+_ByHand.add_representer(None, lambda dumper, value: dumper.represent_str(repr(value)))
+
+
 def written(value) -> str:
     """`value` as a flow file can hold it after a name, on one line."""
     return yaml.dump(value, Dumper=_ByHand, default_flow_style=True, sort_keys=False, allow_unicode=True,
                      width=float("inf")).removesuffix("...\n").strip()
+
+
+def quoted(value) -> str:
+    """`value` as a flow file has it (true, null, [rows, 1]), a text in quotes."""
+    return repr(value) if isinstance(value, str) else written(value)
 
 
 def example(name, spec, taken) -> str:
@@ -110,11 +119,11 @@ def coerce(type_: str, value):
         return str(value)
     if type_ == "int":
         if isinstance(value, (bool, list, dict)) or isinstance(value, float) and not value.is_integer():
-            raise ValueError(f"expected an integer, got {value!r}")
+            raise ValueError(f"expected an integer, got {quoted(value)}")
         return int(value)
     if type_ == "float":
         if isinstance(value, (list, dict)):
-            raise ValueError(f"expected a number, got {value!r}")
+            raise ValueError(f"expected a number, got {quoted(value)}")
         return float(value)
     if type_ == "bool":
         if isinstance(value, bool):
@@ -124,7 +133,7 @@ def coerce(type_: str, value):
             return True
         if text in ("false", "no", "0"):
             return False
-        raise ValueError(f"expected true/false, got {value!r}")
+        raise ValueError(f"expected true/false, got {quoted(value)}")
     if type_ == "date":
         if isinstance(value, dt.datetime):
             return value.date()

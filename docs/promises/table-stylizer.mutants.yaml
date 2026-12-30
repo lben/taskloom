@@ -298,7 +298,7 @@ scope:
     # Validate: each setting checked against its fixed list, each rule against its kind (TS-7, TS-9, TS-13, TS-14).
     - mutate:
         - taskloom/blocks/stylizer.py _as_written
-        - taskloom/blocks/stylizer.py _quoted
+        - taskloom/params.py quoted
         - taskloom/blocks/stylizer.py _whole
         - taskloom/blocks/stylizer.py _one_of
         - taskloom/blocks/stylizer.py _bool

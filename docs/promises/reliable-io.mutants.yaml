@@ -323,7 +323,7 @@ scope:
       tests:
         - tests/test_group_properties.py
         - tests/test_group_modes.py
-        - tests/test_paths_flow_format.py -k every_duration
+        - tests/test_paths_flow_format.py -k "every_duration or every_kind"
         - tests/test_engine.py -k block_timeout_fails
         - tests/test_reliable_io_limits_mutants.py -k "tries or give_up or sentence or line_of_its_own or if_one_fails or wait_help"
 not_tested:

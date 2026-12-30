@@ -24,7 +24,7 @@ import polars as pl
 from ..block import Block, fields, ports, setting_label
 from ..config import _load_yaml
 from ..engine import Failed
-from ..params import without_comments, written
+from ..params import quoted, without_comments, written
 from ..report import (DATE_CODES, DATE_FORMATS, FONTS, LINES, MARKS, NUMBER_SPEC, SIDES, Html, cell_text,
                       shown_number, styled_table)
 from .check_table import ROW, _q, condition, in_range, missing, not_checkable, one_of
@@ -46,28 +46,23 @@ def _as_written(v) -> str:
     return v if isinstance(v, str) else written(v)
 
 
-def _quoted(v) -> str:
-    """_as_written, a text in quotes."""
-    return repr(v) if isinstance(v, str) else written(v)
-
-
 def _whole(low: int, high: int):
     def check(v):
         if type(v) is not int or not low <= v <= high:  # (a bool is not a number)
-            return f"{_quoted(v)} is not a whole number from {low} to {high}"
+            return f"{quoted(v)} is not a whole number from {low} to {high}"
     return check
 
 
 def _one_of(*options: str):
     def check(v):
         if not isinstance(v, str) or v not in options:
-            return f"{_quoted(v)} is not one of {', '.join(options)}"
+            return f"{quoted(v)} is not one of {', '.join(options)}"
     return check
 
 
 def _bool(v):
     if type(v) is not bool:
-        return f"{_quoted(v)} is not true or false"
+        return f"{quoted(v)} is not true or false"
 
 
 def _text(v):
@@ -81,17 +76,17 @@ def _is_number(v) -> bool:
 
 def _colour(v):
     if not (isinstance(v, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", v)):
-        return f"{_quoted(v)} is not a colour: write #rrggbb"
+        return f"{quoted(v)} is not a colour: write #rrggbb"
 
 
 def _fill(v):
     if v != "none" and _colour(v):
-        return f"{_quoted(v)} is not a colour: write #rrggbb or none"
+        return f"{quoted(v)} is not a colour: write #rrggbb or none"
 
 
 def _spacing(v):
     if not (_is_number(v) and 0 <= v <= 20 and round(v, 1) == v):
-        return f"{_quoted(v)} is not a number from 0 to 20 with at most one decimal"
+        return f"{quoted(v)} is not a number from 0 to 20 with at most one decimal"
 
 
 _TYPED_FONT = re.compile(r"[A-Za-z0-9][A-Za-z0-9 -]{0,39}")
@@ -100,18 +95,18 @@ _TYPED_FONT = re.compile(r"[A-Za-z0-9][A-Za-z0-9 -]{0,39}")
 def _font(v):
     if isinstance(v, str) and (v in FONTS or _TYPED_FONT.fullmatch(v) and not re.match(r"system-ui$|ui-", v, re.I)):
         return None
-    return (f"{_quoted(v)} is not a font from the list ({', '.join(FONTS)}) nor a name of up to 40 letters, digits, "
+    return (f"{quoted(v)} is not a font from the list ({', '.join(FONTS)}) nor a name of up to 40 letters, digits, "
             "spaces and hyphens (not system-ui nor ui-...)")
 
 
 def _map_problems(value, keys: dict) -> list[str]:
     """What is wrong in a map of settings, key by key, as `keys` ({key: its check}) allows them."""
     if not isinstance(value, dict):
-        return [f"{_quoted(value)} is not a map of settings"]
+        return [f"{quoted(value)} is not a map of settings"]
     found = []
     for key, v in value.items():
         if key not in keys:
-            found.append(f"unknown setting {_quoted(key)}")
+            found.append(f"unknown setting {quoted(key)}")
         elif (why := keys[key](v)) is not None:
             found.append(f"{key}: {why}")
     return found
@@ -132,7 +127,7 @@ def _side(v):
 
 def _names(v, least: int = 0):
     if not (isinstance(v, list) and all(isinstance(n, str) for n in v) and len(v) >= least):
-        return f"{_quoted(v)} is not a list of column names" + (", at least one" if least else "")
+        return f"{quoted(v)} is not a list of column names" + (", at least one" if least else "")
     twice = sorted({n for n in v if v.count(n) > 1})
     if twice:
         return f"{', '.join(twice)} named more than once"
@@ -206,7 +201,7 @@ LOOK_SCOPES = ("table", "header", "body", "stripes")
 
 def look_problems(look: dict) -> list[str]:
     """What a Table look holds that the Stylizer refuses at its scopes, each naming the setting ([]: nothing)."""
-    problems = [f"unknown key {_quoted(key)} (the keys are {', '.join(LOOK_SCOPES)})" for key in look
+    problems = [f"unknown key {quoted(key)} (the keys are {', '.join(LOOK_SCOPES)})" for key in look
                 if key not in LOOK_SCOPES]
     return problems + [f"{scope}: {why}" for scope in LOOK_SCOPES if look.get(scope) is not None
                        for why in _map_problems(look[scope], _LEVELS[scope])]
@@ -267,17 +262,17 @@ _SCALE_KEYS = ("columns", "row", "kind", "colours", *SCALE_PLACES)  # what a col
 
 def _scale_colours(v):
     if not (isinstance(v, list) and 2 <= len(v) <= 3):
-        return f"{_quoted(v)} is not a list of 2 or 3 colours"
+        return f"{quoted(v)} is not a list of 2 or 3 colours"
     return next((why for why in map(_colour, v) if why), None)
 
 
 _RULE = {"columns": lambda v: _names(v, least=1), "row": _bool, "kind": _one_of(*_LINES, SCALE),
-         "a": lambda v: None if _is_number(v) or isinstance(v, str) else f"{_quoted(v)} is not a number or a text",
-         "a_in": _bool, "b": lambda v: None if _is_number(v) else f"{_quoted(v)} is not a number", "b_in": _bool,
+         "a": lambda v: None if _is_number(v) or isinstance(v, str) else f"{quoted(v)} is not a number or a text",
+         "a_in": _bool, "b": lambda v: None if _is_number(v) else f"{quoted(v)} is not a number", "b_in": _bool,
          "values": lambda v: None if isinstance(v, list) and v and all(_is_number(x) or isinstance(x, str) for x in v)
-         else f"{_quoted(v)} is not a list of numbers or texts, at least one",
+         else f"{quoted(v)} is not a list of numbers or texts, at least one",
          "sql": _text, **{key: _LOOK[key] for key in _CHANGES}, "colours": _scale_colours,
-         **{key: lambda v: None if v is None or _is_number(v) else f"{_quoted(v)} is not a number"
+         **{key: lambda v: None if v is None or _is_number(v) else f"{quoted(v)} is not a number"
             for key in SCALE_PLACES}}
 
 
@@ -294,7 +289,7 @@ def _rule_problems(rule) -> list[str]:
     if kind == SCALE:
         return _scale_problems(rule)
     if kind in ("above", "below", "between"):
-        found = [f"{key}: {_quoted(rule[key])} is not a number" for key in needs if not _is_number(rule[key])]
+        found = [f"{key}: {quoted(rule[key])} is not a number" for key in needs if not _is_number(rule[key])]
         if kind == "between" and not found and rule["a"] > rule["b"]:
             found.append(f"a ({written(rule['a'])}) is above b ({written(rule['b'])})")
     elif kind in ("equal_to", "is_one_of"):  # (a blank value would match empty cells, which only is_empty matches)
@@ -500,7 +495,7 @@ METRICS = {"number": ("sum", "average", "median", "minimum", "maximum", "range",
 ALL_METRICS = tuple(dict.fromkeys(m for kind in METRICS.values() for m in kind))
 COUNTS = ("count", "count_distinct", "count_empty")  # (shown as whole numbers, in any column)
 _TOTAL = {"metric": _one_of(*ALL_METRICS),
-          "p": lambda v: None if _is_number(v) and 0 <= v <= 100 else f"{_quoted(v)} is not a number from 0 to 100",
+          "p": lambda v: None if _is_number(v) and 0 <= v <= 100 else f"{quoted(v)} is not a number from 0 to 100",
           "text": _text}
 
 
@@ -519,11 +514,11 @@ def _total_problems(cell) -> list[str]:
 
 def _totals_problems(rows) -> list[str]:
     if not isinstance(rows, list):
-        return [f"{_quoted(rows)} is not a list of totals rows"]
+        return [f"{quoted(rows)} is not a list of totals rows"]
     found = []
     for k, row in enumerate(rows, 1):
         if not isinstance(row, dict):
-            found.append(f"row {k}: {_quoted(row)} is not a map of the columns' names to their cells")
+            found.append(f"row {k}: {quoted(row)} is not a map of the columns' names to their cells")
             continue
         found += [f"row {k}: {written(name)} is not a column name: write it as a text" for name in row
                   if not isinstance(name, str)]
@@ -696,7 +691,7 @@ class TableStylizer(Block):
         found = [f"{label(level)}: {why}" for level, keys in _LEVELS.items() for why in _map_problems(config[level], keys)]
         columns = config["columns"]
         if not isinstance(columns, dict):
-            found.append(f"{label('columns')}: {_quoted(columns)} is not a map of the columns' names to their settings")
+            found.append(f"{label('columns')}: {quoted(columns)} is not a map of the columns' names to their settings")
         else:
             found += [f"{label('columns')}: {written(name)} is not a column name: write it as a text"
                       for name in columns if not isinstance(name, str)]
@@ -705,7 +700,7 @@ class TableStylizer(Block):
         if why := _names(config["order"]):
             found.append(f"{label('order')}: {why}")
         if not isinstance(config["rules"], list):
-            found.append(f"{label('rules')}: {_quoted(config['rules'])} is not a list of rules")
+            found.append(f"{label('rules')}: {quoted(config['rules'])} is not a list of rules")
         else:
             found += [f"{_where(n, rule if isinstance(rule, dict) else {})}: {why}"
                       for n, rule in enumerate(config["rules"], 1) for why in _rule_problems(rule)]

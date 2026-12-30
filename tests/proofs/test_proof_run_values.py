@@ -10,8 +10,8 @@ from proofs.test_proof_preview_long_error import in_window
 from proofs.test_proof_scheduler_start import click_tab
 from tests import test_theme
 from tests.test_api_request import serving
-from tests.test_data_preview_html import (KB, PAGE, SOURCE, buttons, grey_box, look_at, page_of, picture, press, reads,
-                                          says, shows)
+from tests.test_data_preview_html import (KB, PAGE, SOURCE, buttons, grey_box, in_tables, look_at, page_of, picture,
+                                          press, reads, rows, says, shows)
 from tests.test_lines import run_elsewhere
 from tests.test_log_in_context import under
 from tests.test_paths_editor_running import eventually, open_the_editor
@@ -156,6 +156,11 @@ def large_page() -> str:
     return f"<h2>All prices</h2>\n<table border=\"1\" cellpadding=\"3\">\n{lines}\n</table>\n"
 
 
+def tables_in_tables() -> str:
+    """A small page whose table of 100 rows is in 7 others, as old emails are laid out: slow to draw."""
+    return "<h2>Stock of the week</h2>\n" + in_tables(rows(100, 3), 7)
+
+
 def pages_flow(picture: str) -> dict:
     return {"blocks": {
         "start": {"type": "trigger.manual", "ui": {"x": 0, "y": 0}},
@@ -163,9 +168,10 @@ def pages_flow(picture: str) -> dict:
                               "'Orders': [312, 204, 0]})", 230, gives=("rows",)),
         "daily_report": {"type": "reports.html_template", "ui": {"x": 480, "y": 0}, "config": {
             "names": {"load_orders.rows": "rows"}, "template": REPORT.replace("{picture}", picture)}},
-        "price_list": python("page = open('prices.html', encoding='utf-8').read()", 230, gives=("page",), y=150)},
+        "price_list": python("page = open('prices.html', encoding='utf-8').read()", 230, gives=("page",), y=150),
+        "stock_list": python("page = open('stock.html', encoding='utf-8').read()", 230, gives=("page",), y=300)},
         "edges": ["start.start -> load_orders.after", "load_orders.rows -> daily_report.data",
-                  "start.start -> price_list.after"]}
+                  "start.start -> price_list.after", "start.start -> stock_list.after"]}
 
 
 def test_a_text_that_is_html_shows_as_the_page_it_is(proof, win, qtbot, tmp_path, monkeypatch, as_found):
@@ -173,7 +179,8 @@ def test_a_text_that_is_html_shows_as_the_page_it_is(proof, win, qtbot, tmp_path
     p.idea("A block whose output is HTML, such as an HTML Template or a Table Stylizer, shows it in Data preview as a "
            "page. The switch Page | Source over it shows the code instead.")
     p.idea("A page over 200 KB opens on Source, with its size and why. Page draws it all the same; that can take "
-           "several seconds, in which Taskloom does not answer.")
+           "several seconds, in which Taskloom does not answer. So does a small page that is slow to draw, for its "
+           "many table cells or its tables inside tables.")
     p.idea("Showing a page fetches nothing from the internet, reads no file and runs no script. A grey box stands "
            "where a picture would be.")
     p.why_simplest("The page is drawn by the reader of HTML that is in Taskloom's windows already. It has no scripts, "
@@ -185,6 +192,7 @@ def test_a_text_that_is_html_shows_as_the_page_it_is(proof, win, qtbot, tmp_path
     p.fits("Any other text shows as before, with no switch. A table stays a table.")
     p.note("This is not the picture of an email as each email program draws it: some looks differ there too.")
     (tmp_path / "prices.html").write_text(large_page(), encoding="utf-8")
+    (tmp_path / "stock.html").write_text(tables_in_tables(), encoding="utf-8")
     with serving() as api:
         p.step("Run the flow, whose HTML Template names a picture on a web server and holds a script, and click its "
                "block daily_report.")
@@ -239,12 +247,32 @@ def test_a_text_that_is_html_shows_as_the_page_it_is(proof, win, qtbot, tmp_path
         p.shot(win, "And Page draws it: ① the whole list is there as a page.", highlight=[page_of(win)], badges=True)
         p.check("The page is there from its first article to its last (HP-1)",
                 drawn and "Article 00000" in reads(win) and "Article 06499" in reads(win))
+
+        size = f"{len(tables_in_tables().encode()) / KB:.0f} KB"
+        p.step(f"Click the block stock_list. Its page is only {size}, but its table of 100 rows is inside 7 other "
+               "tables.")
+        look_at(win, qtbot, tab, "stock_list")
+        qtbot.wait(500)
+        p.shot(win, "It opens as its code too. ① Over it stands why: the page is slow to draw, for its tables inside "
+                    "tables, and what Page can take.", highlight=[win.preview.large], badges=True,
+               zoom=page_close_up(win, 1150, 160))
+        p.check("① It opens on Source and says that the page is slow to draw, why, and what Page can take (HP-1)",
+                shows(win) == SOURCE and "<h2>Stock of the week</h2>" in reads(win) and all(
+                    words in says(win) for words in ("slow to draw", "tables inside tables", "several seconds")))
+        p.step("Tools → Settings…: choose the theme Dark, and click the block again.")
+        test_theme.choose(win, "Dark")
+        look_at(win, qtbot, tab, "stock_list")
+        qtbot.wait(500)
+        p.shot(win, "The same in the dark theme.", highlight=[win.preview.large], badges=True,
+               zoom=page_close_up(win, 1150, 160))
+        p.check("① It says the same there (HP-1)", shows(win) == SOURCE and "slow to draw" in says(win))
+        test_theme.choose(win, "Light")
         qtbot.wait(1000)  # (time for a request, if one were made)
         p.check("The web server that has the picture was asked for nothing in all this (HP-2)", api.requests == [])
 
 
-def page_close_up(win) -> QRect:
+def page_close_up(win, wide: int = 740, high: int = 400) -> QRect:
     """The start of Data preview, for a close-up."""
     area = in_window(win, win.preview)
-    return QRect(area.topLeft(), area.topLeft()).adjusted(0, 0, 740, min(area.height(), 400) - 1)
+    return QRect(area.topLeft(), area.topLeft()).adjusted(0, 0, wide, min(area.height(), high) - 1)
 

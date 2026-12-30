@@ -6,7 +6,7 @@ import itertools
 import re
 from types import SimpleNamespace
 
-from .params import written
+from .params import quoted
 
 IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 # Input of every block but a start block: it waits for what is connected there (any output of another block, or a
@@ -24,7 +24,7 @@ def parse_duration(value) -> float:
     """A time as written (30, 500ms, 30s, 10m or 2h), in seconds."""
     match = _DURATION.match(str(value))
     if not match:
-        raise ValueError(f"invalid duration {value!r} (examples: 30, 500ms, 30s, 10m, 2h)")
+        raise ValueError(f"invalid duration {quoted(value)} (examples: 30, 500ms, 30s, 10m, 2h)")
     return float(match.group(1)) * _UNITS[match.group(2)]
 
 
@@ -106,7 +106,7 @@ class fields:
             if has_placeholders(value):
                 return _placeholders_in(self, value, "whole number")
             if isinstance(value, bool) or not isinstance(value, (int, str)):
-                raise ValueError(f"expected an integer, got {written(value)}")
+                raise ValueError(f"expected an integer, got {quoted(value)}")
             value = int(value)
             if self.minimum is not None and value < self.minimum:
                 raise ValueError(f"expected {self.minimum} or more, got {value}")
@@ -121,13 +121,13 @@ class fields:
             if has_placeholders(value):
                 return _placeholders_in(self, value, "number")
             if isinstance(value, bool) or not isinstance(value, (int, float, str)):
-                raise ValueError(f"expected a number, got {value!r}")
+                raise ValueError(f"expected a number, got {quoted(value)}")
             return float(value)
 
     class Bool(Field):
         def coerce(self, value):
             if not isinstance(value, bool):
-                raise ValueError(f"expected true or false, got {value!r}")
+                raise ValueError(f"expected true or false, got {quoted(value)}")
             return value
 
     class Choice(Field):
@@ -137,7 +137,7 @@ class fields:
 
         def coerce(self, value):
             if value not in self.options:
-                raise ValueError(f"expected one of {self.options}, got {value!r}")
+                raise ValueError(f"expected one of {self.options}, got {quoted(value)}")
             return value
 
     class Duration(Field):
@@ -191,7 +191,7 @@ class fields:
 
         def coerce(self, value):
             if not isinstance(value, list):
-                raise ValueError(f"expected a list, got {value!r}")
+                raise ValueError(f"expected a list, got {quoted(value)}")
             return [str(v) for v in value]
 
     class KeyValues(Field):
@@ -209,15 +209,15 @@ class fields:
         def coerce(self, value):
             allowed = {"key", "value", "on"} | ({"file"} if self.files else set())
             if not isinstance(value, list):
-                raise ValueError(f"expected a list of rows, each {{key: ..., value: ...}}, got {value!r}")
+                raise ValueError(f"expected a list of rows, each {{key: ..., value: ...}}, got {quoted(value)}")
             rows = []
             for row in value:
                 if not isinstance(row, dict) or "key" not in row or set(row) - allowed:
                     raise ValueError(f"each row is {{key: ..., value: ...}} (with on: false when it is not ticked"
-                                     f"{', file: true for a file' if self.files else ''}), got {row!r}")
+                                     f"{', file: true for a file' if self.files else ''}), got {quoted(row)}")
                 for flag in {"on", "file"} & set(row):
                     if not isinstance(row[flag], bool):
-                        raise ValueError(f"{flag} is true or false, got {row[flag]!r} in {row!r}")
+                        raise ValueError(f"{flag} is true or false, got {quoted(row[flag])} in {quoted(row)}")
                 text = row.get("value")
                 rows.append({**row, "key": str(row["key"]), "value": "" if text is None else str(text)})
             return rows
@@ -231,7 +231,7 @@ class fields:
 
         def coerce(self, value):
             if not isinstance(value, list) or not all(isinstance(v, str) and IDENTIFIER.match(v) for v in value):
-                raise ValueError(f"expected a list of names (letters, digits, _), got {value!r}")
+                raise ValueError(f"expected a list of names (letters, digits, _), got {quoted(value)}")
             if len(set(value)) != len(value):
                 raise ValueError(f"duplicate names in {value!r}")
             taken = self.reserved & set(value)
@@ -249,13 +249,13 @@ class fields:
 
         def coerce(self, value):
             if not isinstance(value, dict):
-                raise ValueError(f"expected block.port: name for each output connected here, got {value!r}")
+                raise ValueError(f"expected block.port: name for each output connected here, got {quoted(value)}")
             for source, name in value.items():
                 if not (isinstance(source, str) and len(parts := source.split(".")) == 2
                         and all(IDENTIFIER.fullmatch(p) for p in parts)):
                     raise ValueError(f"'{source}' should be block.port, the output it names, e.g. totals.result")
                 if not (isinstance(name, str) and IDENTIFIER.fullmatch(name)):
-                    raise ValueError(f"'{name}' is not a name (letters, digits and _, not starting with a digit)")
+                    raise ValueError(f"{quoted(name)} is not a name (letters, digits and _, not starting with a digit)")
             return dict(value)
 
         @staticmethod

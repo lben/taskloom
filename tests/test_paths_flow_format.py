@@ -13,6 +13,7 @@ import pytest
 import yaml
 
 from conftest import REPO
+from taskloom import fields
 
 
 def write(env, text: str, name: str = "flow.yaml"):
@@ -326,7 +327,7 @@ WRONG_KINDS = {
     "whole number: true": ("label: x, count: true", "count", "expected an integer, got true"),
     "whole number: a word": ("label: x, count: many", "count", "'many'"),
     "whole number: below its minimum": ("label: x, count: 0", "count", "expected 1 or more, got 0"),
-    "number: true": ("label: x, ratio: true", "ratio", "expected a number, got True"),
+    "number: true": ("label: x, ratio: true", "ratio", "expected a number, got true"),
     "number: a list": ("label: x, ratio: [1]", "ratio", "expected a number"),
     "number: a word": ("label: x, ratio: soon", "ratio", "'soon'"),
     "true or false: quoted": ("label: x, flag: 'yes'", "flag", "expected true or false, got 'yes'"),
@@ -362,6 +363,62 @@ def test_a_setting_of_the_wrong_kind_is_refused_naming_the_block_the_setting_and
 
     assert refused(result), result.stderr
     assert any(f"k: {name.capitalize()}" in line and problem in line for line in errors(result)), result.stderr
+
+
+EVERY_KIND = """
+    from taskloom import Block, fields
+
+    class EveryKind(Block):
+        type_id = "test.every_kind"
+        title = "Every kind"
+        description = "A setting of each kind that refuses some values."
+        config = {
+            "int": fields.Int(default=1), "float": fields.Float(default=1), "bool": fields.Bool(default=True),
+            "choice": fields.Choice(["fast", "slow"], default="fast"), "duration": fields.Duration(default=1),
+            "list": fields.List(default=[]), "keyvalues": fields.KeyValues(default=[]),
+            "names": fields.Names(default=[]), "sourcenames": fields.SourceNames("data"),
+        }
+"""
+ANY_VALUE = {"Field", "Text", "Code", "Path", "Connection", "Server"}  # kinds that take each value, most as a text
+# For each other kind, wrong values as a flow file has them, and what is said of them.
+AS_THE_FILE_HAS_IT = {
+    "Int": {"true": "expected an integer, got true", "[true, null]": "expected an integer, got [true, null]"},
+    "Float": {"true": "expected a number, got true", "[false]": "expected a number, got [false]"},
+    "Bool": {"[null]": "expected true or false, got [null]"},
+    "Choice": {"true": "expected one of ['fast', 'slow'], got true"},
+    "Duration": {"true": "invalid duration true (", "[null]": "invalid duration [null] ("},
+    "List": {"{a: null}": "expected a list, got {a: null}"},
+    "KeyValues": {"true": ", got true", "[{key: a, valu: null}]": ", got {key: a, valu: null}",
+                  "[{key: a, on: null}]": "on is true or false, got null in {key: a, 'on': null}"},
+    "Names": {"[true]": ", got [true]"},
+    "SourceNames": {"true": ", got true", "{a.b: null}": "null is not a name"},
+}
+
+
+def test_every_kind_of_setting_and_parameter_says_a_wrong_value_as_the_flow_file_has_it(env):
+    """You wrote true, false or null where a setting or a parameter takes something else. Validate says so with the
+    word you find in the file, never True, False or None, which are nowhere in it."""
+    kinds = {name for name, kind in vars(fields).items() if isinstance(kind, type)}
+    assert kinds - ANY_VALUE == set(AS_THE_FILE_HAS_IT)  # a new kind of setting belongs here too
+    wrong = [(f"{kind}_{n}".lower(), kind.lower(), value, said) for kind, values in AS_THE_FILE_HAS_IT.items()
+             for n, (value, said) in enumerate(values.items())]
+    write(env, EVERY_KIND, "home/blocks/every_kind.py")
+    settings = write(env, "blocks:\n" + "".join(f"  {block}: {{type: test.every_kind, config: {{{key}: {value}}}}}\n"
+                                                for block, key, value, _ in wrong), "settings.yaml")
+
+    lines = errors(env.taskloom("validate", settings))
+
+    said = {block: next((line for line in lines if f" {block}: " in line), "") for block, *_ in wrong}
+    for n, (given, words) in enumerate((  # (the last: a time between two others, which no flow file can hold)
+            ("type: int, value: true", "an integer, got true"), ("type: float, value: [true]", "a number, got [true]"),
+            ("type: bool, value: [null, false]", "true/false, got [null, false]"),
+            ("type: bool, expr: now() - now()", "true/false, got datetime.timedelta(0)"))):
+        flow = write(env, f"params:\n  given: {{{given}}}\nblocks: {{}}\n", f"param_{n}.yaml")
+        wrong.append((f"param_{n}", "", given, f"expected {words}"))
+        said[f"param_{n}"] = "\n".join(errors(env.taskloom("validate", flow)))
+    unlike = {block: said[block] for block, _, _, words in wrong
+              if words not in said[block] or re.search(r"\b(True|False|None)\b", said[block])}
+    assert unlike == {}
 
 
 def test_each_kind_of_setting_reaches_the_block_as_written_and_one_left_out_gets_its_default(env):
