@@ -41,11 +41,13 @@ FX-4:
     read_flow (taskloom/scheduler.py) puts whatever is wrong with a file into its answer, with why and what to correct,
     instead of an error: a null character in the path, a folder, a name too long, and any other error. The list and
     Check flows show that answer; Scheduler._load tells you once and goes on with the other flows. update._place does
-    the same for the older versions looked at as the editor starts.
+    the same for the older versions looked at as the editor starts. A run that waits its turn keeps its place while its
+    flow's file cannot be read (Scheduler._still_waiting).
   not_green: >-
     Three such paths are tried (a null character, a name too long, a folder), each with a good flow before it and one
     after it. Paths that only Windows refuses, such as one with a colon or a question mark in a name, take the same way
-    but have no test.
+    but have no test. A run does not wait when a mistake is saved in its flow's file in the about one second between
+    the service starting the run's program and the program reading the file: that run fails, as in 0.48.0.
 FX-5:
   enforced: >-
     Every number box of the form is made by _spin or _text_box (taskloom/editor/stylizer.py). _spin shows a value
@@ -80,8 +82,8 @@ FX-8:
     written right, and turns Add and Remove off when `params:` is no mapping, so a save writes back what the file held.
   not_green: >-
     Eleven ways to write them wrongly are tried, in the panel and in Validate. YAML that cannot be read at all does not
-    open as a flow, and is said in another way. The comments of the file are not kept by a save, here as elsewhere. No
-    test selects a block, for its Properties, in a flow whose `params:` is written wrongly.
+    open as a flow, and is said in another way. The comments of the file are not kept by a save, here as elsewhere.
+    Of the blocks, one is selected and changed in Properties beside such parameters, an HTML Template.
 FX-9:
   enforced: >-
     _only_inputs (taskloom/engine.py) refuses, and _run_first looks back from the block for those whose results are old

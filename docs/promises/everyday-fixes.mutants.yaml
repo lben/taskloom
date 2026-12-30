@@ -19,11 +19,17 @@
 # looked for by the tests of printed lines alone. The others: the properties FlowFiles.files and FlowDocument.params,
 # flow.py's _params_in (kept by lru_cache) and WHOLE, params.py's EXAMPLES, scheduler.py's FlowFile and its messages,
 # stylizer.py's _RULE_LISTS, and the imports.
+# ParametersPanel._add and ParametersPanel._remove (the panel's Add and Remove, in which the stage changed two lines and
+# added one: the rows as the file has them) are left out: Qt calls them with the clicked signal's value, which mutmut's
+# wrapper of a function it plants in would pass on, so both would fail with no bug planted. Add's lines are checked by
+# test_parameters_written_wrongly_are_kept_when_you_use_the_panel, Remove's by
+# test_parameters_added_in_the_panel_preview_on_a_chosen_day_and_reach_the_run.
 # Left out because they wait long, or measure seconds that four runs at once would stretch, and no bug planted here is
 # seen by them alone: the drive that does not answer for 30 seconds; the run that the scheduler service in a process of
-# its own started and a tab shows; the 9000 lines within 10 seconds and the line within a second. Two tests of the
+# its own started and a tab shows; the 9000 lines within 10 seconds and the line within a second. Three tests of the
 # service in a process of its own stay, last: nothing else sees the service start the flows listed after one it cannot
-# read (with one of its three paths), nor go on while a scheduled file hangs.
+# read (with one of its three paths), go on while a scheduled file hangs, or keep a waiting run while its flow's file
+# has a mistake.
 # The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants it explains) or
 # one by one, once a run on CI has listed them.
 # parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). About 2,050 mutants, most with 12 to
@@ -117,6 +123,7 @@ scope:
         - tests/test_scheduler_service_calls.py -k "crashed_scheduled_run or taken_off_the or no_service_runs"
         - tests/test_scheduled_files_out_of_reach.py -k "asks_about_a_run or run_crashes or off_and_on"
         - tests/test_scheduled_files_out_of_reach.py -k "starts_every_other_flow and NUL or the_real_scheduler_service"
+        - tests/test_scheduled_files_out_of_reach.py -k keeps_its_place
     # the first start after an update: where the scheduled flows are
     - mutate:
         - taskloom/update.py _place
@@ -154,7 +161,7 @@ scope:
         - taskloom/params.py example
         - taskloom/params.py example_of_all
       tests:
-        - tests/test_everyday_fixes.py -k "parameters_written or params_with_nothing"
+        - tests/test_everyday_fixes.py -k "parameters_written or parameters_are_written or params_with_nothing"
         - tests/test_paths_editor_editing.py -k "parameter_given_a_name or parameters_added"
         - tests/test_credentials_refs.py -k input_named_secret
         - tests/test_paths_engine.py -k "parameters_tab or parameter_left_empty or cannot_be_worked_out"
@@ -172,7 +179,7 @@ scope:
         - taskloom/editor/document.py FlowDocument._fill_in_lists
         - taskloom/editor/document.py FlowDocument.save
       tests:
-        - tests/test_everyday_fixes.py -k "parameters_written or params_with_nothing"
+        - tests/test_everyday_fixes.py -k "parameters_written or parameters_are_written or params_with_nothing"
         - tests/test_paths_editor_editing.py -k "parameter_given_a_name or parameters_added or undo_and_redo_step_back"
         - tests/test_paths_engine.py -k "parameters_tab or parameter_left_empty"
         - tests/test_inspector_tab_stays.py -k parameter
@@ -237,8 +244,6 @@ scope:
         - taskloom/flow.py validate
         - taskloom/editor/document.py FlowDocument.__init__
         - taskloom/editor/panels.py ParametersPanel.__init__
-        - taskloom/editor/panels.py ParametersPanel._add
-        - taskloom/editor/panels.py ParametersPanel._remove
         - taskloom/editor/panels.py PropertiesPanel._source_names_box
         - taskloom/editor/panels.py PropertiesPanel._set_source_name
         - taskloom/editor/panels.py PropertiesPanel._show_problems
@@ -341,9 +346,8 @@ not_tested:
     scheduler.mutants.yaml tests it.
   taskloom/scheduler.py Scheduler._still_waiting: >-
     The stage changed one line: a waiting run whose flow cannot be read as its process is about to begin keeps its
-    place. No test reads that yet; that it keeps it while the list of scheduled flows cannot be read is checked by
-    test_a_waiting_run_refused_while_the_list_cannot_be_read_is_kept_and_runs_later. The rest is as
-    scheduler.mutants.yaml tests it.
+    place, checked by test_a_waiting_run_keeps_its_place_while_its_flows_file_cannot_be_read_and_runs_once_it_can. The
+    rest is as scheduler.mutants.yaml tests it.
   taskloom/scheduler.py Scheduler._poll: >-
     The stage added five lines: the flows' files are read first, for a few seconds at most, checked by
     test_the_scheduler_service_starts_every_other_flow_with_an_impossible_path_in_its_list, and by
@@ -418,20 +422,12 @@ not_tested:
     The stage added the line under the table that says what is wrong, and the rows as the file has them, checked by
     test_parameters_written_wrongly_are_said_with_their_line_and_an_example_that_works and
     test_parameters_written_wrongly_are_kept_when_you_use_the_panel.
-  taskloom/editor/panels.py ParametersPanel._add: >-
-    The stage changed two lines: the row added is kept among the rows as the file has them, checked by
-    test_parameters_written_wrongly_are_kept_when_you_use_the_panel.
-  taskloom/editor/panels.py ParametersPanel._remove: >-
-    The stage added one line: the row removed is left out of the rows as the file has them, checked by
-    test_parameters_added_in_the_panel_preview_on_a_chosen_day_and_reach_the_run.
   taskloom/editor/panels.py PropertiesPanel._source_names_box: >-
-    The stage changed one word: the flow's parameters are read as FlowDocument.params gives them. No test opens this
-    box, of an input's sources, in a flow whose parameters are not a mapping.
+    The stage changed one word: the flow's parameters are read as FlowDocument.params gives them, checked by
+    test_a_blocks_properties_work_while_parameters_are_written_wrongly.
   taskloom/editor/panels.py PropertiesPanel._set_source_name: >-
-    The stage changed one word: the flow's parameters are read as FlowDocument.params gives them. No test opens this
-    box, of an input's sources, in a flow whose parameters are not a mapping.
+    The stage changed one word: the flow's parameters are read as FlowDocument.params gives them, checked by
+    test_a_blocks_properties_work_while_parameters_are_written_wrongly.
   taskloom/editor/panels.py PropertiesPanel._show_problems: >-
-    The stage changed one word: the flow's parameters are read as FlowDocument.params gives them, checked, for a
-    flow whose parameters are a mapping, by
-    test_run_only_this_block_with_several_inputs_missing_names_the_first_block. No test selects a block of a flow
-    whose parameters are written as something else.
+    The stage changed one word: the flow's parameters are read as FlowDocument.params gives them, checked by
+    test_a_blocks_properties_work_while_parameters_are_written_wrongly.
