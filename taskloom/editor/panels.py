@@ -54,6 +54,7 @@ from .canvas import (ARROW_ICON, ARROW_ITEM, BLOCK_ICONS, BLOCK_MIME, BOX_ICON, 
                      NOTE_STYLES, STATUS_COLORS, TEXT_ICON, TEXT_ITEM, USER_COLOR, USER_ICON, WRONG, WrongLabel,
                      block_ports, is_dark, paint_icon, set_typed_value, takes_no_value, typed_text)
 from .document import NOTE_KEYS, THICKNESS, read_note
+from .field_undo import _units
 from .log_lines import LINES_AHEAD, LINES_AT_ONCE, about
 from .page import PreviewPage, is_page
 from .stylizer import COLOURS, StylizerEditor, colour_button
@@ -495,7 +496,7 @@ class CodeHighlighter(QSyntaxHighlighter):
                 position = self._long(text, token.start(), token.end(), "*/" if start == "/*" else start)
             else:
                 if token.lastgroup != "word":
-                    self.setFormat(token.start(), token.end() - token.start(), self.formats[token.lastgroup])
+                    self._colour(text, token.start(), token.end(), token.lastgroup)
                 position = token.end()
 
     def _long(self, text: str, start: int, after: int, end: str) -> int:
@@ -503,10 +504,13 @@ class CodeHighlighter(QSyntaxHighlighter):
         where to read on."""
         found = text.find(end, after)
         stop = len(text) if found < 0 else found + len(end)
-        self.setFormat(start, stop - start, self.formats[self.long])
+        self._colour(text, start, stop, self.long)
         if found < 0:
             self.setCurrentBlockState(LONG_ENDS.index(end) + 1)
         return stop
+
+    def _colour(self, text: str, start: int, stop: int, kind: str):
+        self.setFormat(_units(text[:start]), _units(text[start:stop]), self.formats[kind])
 
 
 class _LineNumbers(QWidget):
@@ -571,7 +575,9 @@ class CodeEditor(CodeEdit):
         plain = not event.modifiers() & ~Qt.KeypadModifier
         doc = self.document()
         first, last = doc.findBlock(cursor.selectionStart()), doc.findBlock(cursor.selectionEnd())
-        before = first.text()[:cursor.selectionStart() - first.position()]  # the line up to what is typed over
+        line = QTextCursor(first)
+        line.setPosition(cursor.selectionStart(), QTextCursor.KeepAnchor)
+        before = line.selectedText()  # the line up to what is typed over
         if last != first and cursor.selectionEnd() == last.position():
             last = last.previous()  # (a selection of whole lines ends at the start of the next one)
         lines = [first]
