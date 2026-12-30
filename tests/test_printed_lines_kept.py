@@ -4,22 +4,27 @@ or killed (docs/promises/everyday-fixes.yaml, FX-1 and FX-2).
 Each run is a real one, started as a user starts it: the engine's own run, `taskloom run` in a terminal, the scheduler
 service, Run now in the editor. The code of its block notes in files next to the flow, outside the run history, when it
 printed each line (FX-1) or each line it has printed (FX-2); the tests compare those with what Run history has, read
-while the run goes as the editor reads it (History.look). Each timing test prints the seconds it measured, also when it
-passes: a CI log shows them."""
+while the run goes as the editor reads it (History.look). Each timing test reads it in a process of its own, so that it
+measures when the lines are there, not how long the editor's window takes to draw them (a thread of the test would wait
+for the window too: they take turns); and prints the seconds it measured, also when it passes: a CI log shows them."""
 
 import contextlib
+import multiprocessing
 import os
 import signal
 import subprocess
 import sys
 import threading
 import time
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import pytest
 import yaml
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtCore import Qt, QTimer  # noqa: E402
 
 from taskloom.config import Home  # noqa: E402
 from taskloom.engine import run_flow  # noqa: E402
@@ -125,10 +130,10 @@ def printed_so_far(folder: Path) -> list[str]:
 
 class Going:
     """A run started one of the ways a user has. `wait(check, seconds)`: until check() holds or the time is up (what it
-    says then); `ended()`: it goes no more; `stop()`: what you do to stop it."""
+    says then); `ended()`: it goes no more; `stop()`: what you do to stop it; `window`: the editor's, if it has one."""
 
-    def __init__(self, home: Home, wait, ended, stop=None):
-        self.history, self.wait, self.stop = History(home.history_db), wait, stop
+    def __init__(self, home: Home, wait, ended, stop=None, window=None):
+        self.history, self.wait, self.stop, self.window = History(home.history_db), wait, stop, window
         self.ended = ended or (lambda: self.history.run(self.id)["status"] != "running")
         self.id = 0
 
@@ -142,25 +147,25 @@ class Going:
         """The lines its block printed that Run history has, as it lists them."""
         return [entry["message"] for entry in self.history.logs(self.id) if entry["message"].startswith("line ")]
 
-    def lines_as_they_come(self, count: int) -> tuple[list[str], list[float]]:
-        """The lines its block printed, read while it goes until `count` are in Run history or no more come; and when
-        each was seen there (seconds since 1970)."""
-        lines, seen = [], []
-        after, news = 0, time.monotonic()
 
-        def look() -> bool:
-            nonlocal after, news
-            _, _, entries, places = self.history.look(self.id, after)
-            now = time.time()
-            if entries:
-                after, news = places[-1], time.monotonic()
-                came = [entry["message"] for entry in entries if entry["message"].startswith("line ")]
-                lines.extend(came)
-                seen.extend([now] * len(came))
-            return len(lines) >= count or time.monotonic() - news > STALLED
+class Window:
+    """The editor's window from now on: `longest`: the most seconds it did not turn (it draws nothing and answers no
+    click meanwhile)."""
 
-        self.wait(look, 600)
-        return lines, seen
+    def __init__(self, win):
+        self.log, self.longest, self.turned = win.log.text.document(), 0.0, time.perf_counter()
+        self.timer = QTimer(win, interval=10, timerType=Qt.PreciseTimer)
+        self.timer.timeout.connect(self.turn)
+        self.timer.start()
+
+    def turn(self):
+        now = time.perf_counter()
+        self.longest, self.turned = max(self.longest, now - self.turned), now
+
+    def shows(self, line: str) -> bool:
+        """Whether that is the last line of its Log."""
+        self.turn()  # (the turn that drew it counts too)
+        return self.log.lastBlock().text().endswith(f" {line}")
 
 
 def wait_for(check, seconds: float) -> bool:
@@ -170,6 +175,31 @@ def wait_for(check, seconds: float) -> bool:
             return False
         time.sleep(0.01)
     return True
+
+
+def lines_as_they_come(history_db: Path, count: int) -> tuple[list[str], list[float]]:
+    """The lines the block of the only run printed, read from when it begins until `count` are in Run history or no more
+    come; and when each was seen there (seconds since 1970)."""
+    lines, seen = [], []
+    with contextlib.closing(History(history_db)) as history:
+        if not wait_for(history.runs, 120):
+            return lines, seen
+        (run,) = history.runs()
+        after, news = 0, time.monotonic()
+
+        def look() -> bool:
+            nonlocal after, news
+            _, _, entries, places = history.look(run["id"], after)
+            now = time.time()
+            if entries:
+                after, news = places[-1], time.monotonic()
+                came = [entry["message"] for entry in entries if entry["message"].startswith("line ")]
+                lines.extend(came)
+                seen.extend([now] * len(came))
+            return len(lines) >= count or time.monotonic() - news > STALLED
+
+        wait_for(look, 600)
+    return lines, seen
 
 
 def in_a_terminal(home: Home, flow: Path, *args) -> subprocess.Popen:
@@ -200,7 +230,7 @@ def started(way: str, flow: Path, request):
         tab = win.open_flow(flow)
         win.run_action.trigger()  # Run now
         going = Going(home, lambda check, seconds: eventually(qtbot, lambda: bool(check()), int(1000 * seconds)),
-                      lambda: not tab.running and tab.runs[-1].status is not None, win.stop_action.trigger)
+                      lambda: not tab.running and tab.runs[-1].status is not None, win.stop_action.trigger, Window(win))
     try:
         going.began()
         yield going
@@ -237,15 +267,24 @@ def measured(way: str, environment: bool, texts: str, folder: Path, request, cap
     being there, and the most a line took from its print to being there; both are printed for the CI log."""
     printed = list(eval(texts))
     flow = one_job(folder, way, TIMED, environment, request, texts=texts, every=every)
-    with started(way, flow, request) as run:
-        lines, seen = run.lines_as_they_come(len(printed))
-        assert run.wait((folder / "times.txt").exists, 60), "the code did not print them all"
-        times = [float(when) for when in (folder / "times.txt").read_text().split("\n")]
+    history_db = Home(folder / "home").history_db
+    with ProcessPoolExecutor(1, multiprocessing.get_context("spawn")) as beside:
+        reading = beside.submit(lines_as_they_come, history_db, len(printed))
+        assert wait_for(lambda: history_db.exists() or reading.done(), 60), "the process that reads did not start"
+        with started(way, flow, request) as run:
+            run.wait(reading.done, 600)
+            lines, seen = reading.result()
+            assert run.wait((folder / "times.txt").exists, 60), "the code did not print them all"
+            times = [float(when) for when in (folder / "times.txt").read_text().split("\n")]
+            drawn = run.window is not None and run.wait(lambda: run.window.shows(printed[-1]), 60)
     every_one = seen[-1] - times[0] if seen else float("inf")
     slowest = max((there - when for there, when in zip(seen, times)), default=float("inf"))
     with capsys.disabled():
         print(f"\n[FX-1] {request.node.name}: {len(lines):,} of {len(printed):,} lines in Run history "
               f"{every_one:.2f} s after the first was printed; each within {slowest:.2f} s of being printed")
+        if run.window is not None:
+            print(f"[FX-1 window] from Run now until its Log showed them all, the window did not turn for "
+                  f"{run.window.longest:.2f} s at the longest{'' if drawn else ' (the last line is not there)'}")
     assert difference(lines, printed) is None, f"while the run goes ({STALLED} s without a new line)"
     return every_one, slowest
 
