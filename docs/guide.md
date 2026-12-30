@@ -297,9 +297,10 @@ taskloom editor examples/daily-sales-report.yaml
   where a picture or a chart would be (the email has them). A page has the look that Send
   Email gives it; an email program or a browser can place things a little differently.
 - **Ctrl+Z in a text field** (Cmd+Z on macOS) takes back what you typed in it, step by step:
-  letters typed one after another are one step, and so are letters deleted that way; a paste, a
-  new line or a letter somewhere else in the text begins another. **Ctrl+Y** or **Ctrl+Shift+Z**
-  brings it back. Every field of every block, flow and window (Settings, Connections, …) keeps
+  letters typed one after another are one step, and so are letters deleted that way; a new line
+  or a letter somewhere else in the text begins another. A paste, and what a button, a list or a
+  file you choose writes in the field, is a step of its own. **Ctrl+Y** or **Ctrl+Shift+Z** brings
+  it back. Every field of every block, flow and window (Settings, Connections, …) keeps
   its own steps until you close Taskloom: also after you go to another field, block or tab, and
   after you close the flow or the window and open it again. A value changed elsewhere meanwhile
   (on the canvas, by an Undo there) is one more step. With nothing left to take back, nothing

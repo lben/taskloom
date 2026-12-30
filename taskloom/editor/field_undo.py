@@ -66,22 +66,24 @@ def _units(text: str) -> int:
 
 class Steps:
     """What a field holds, and its changes: (where, what went, what came). Letters typed one after another are one
-    change, and so are letters deleted so; a new line, a paste over something and a letter elsewhere begin another."""
+    change, and so are letters deleted so; a new line and a letter elsewhere begin another. What was not typed (a paste,
+    what a button or a list wrote) is always one alone."""
 
     def __init__(self, text: str):
         self.text, self.changes = text, []
         self.at = 0  # how many of the changes are in the text: Redo has the rest
         self.held = [None]  # before the first change and after each: the box's held() (None: the text says it all)
-        self.going_on = False  # the last change is still being typed
+        self.going_on = False  # the last change was typed, and what is typed next may go on with it
         self.over = False  # it began by typing over selected text
 
-    def add(self, where: int, went: str, came: str, over: bool = False):
-        """The next change, if it is one (`over`: a letter typed over selected text)."""
+    def add(self, where: int, went: str, came: str, typed: bool = False, over: bool = False):
+        """The next change, if it is one (`typed`: with a key; `over`: over selected text)."""
         if not went and not came:
             return
         del self.changes[self.at:], self.held[self.at + 1:]
         self.text = self.text[:where] + came + self.text[where + len(went):]
-        place, gone, new = self.changes[-1] if self.changes and self.going_on and not over else (None, "", "")
+        goes_on = self.changes and self.going_on and typed and not over
+        place, gone, new = self.changes[-1] if goes_on else (None, "", "")
         if place is None:
             letter = deleted = False
         else:
@@ -99,13 +101,13 @@ class Steps:
         self.changes.append((where, went, came))
         self.held.append(None)
         del self.changes[:-STEPS], self.held[:-STEPS - 1]
-        self.at, self.going_on = len(self.changes), True
+        self.at, self.going_on = len(self.changes), typed
 
     def ends(self, text: str):
         """The change being typed ends in `text`: Qt completed the word."""
         self.move(-1)
         del self.changes[self.at:]
-        self.add(*_difference(self.text, text, len(text)), over=True)
+        self.add(*_difference(self.text, text, len(text)), typed=True, over=True)
 
     def move(self, by: int) -> tuple[int, str, str] | None:
         """A step back (-1) or forward (1): the change that makes it (None: no step is left)."""
@@ -123,6 +125,17 @@ class Steps:
     def size(self) -> int:
         return (sys.getsizeof(self.text) + sum(sys.getsizeof(repr(held)) for held in self.held if held is not None)
                 + sum(200 + sys.getsizeof(went) + sys.getsizeof(came) for _, went, came in self.changes))
+
+
+def _typed(event) -> str:
+    """What the key pressed types, or the input method (an accent, another script): "" for a key that types nothing, as
+    an arrow, or that pastes (on a Mac, Cmd+V has the text v too). One that deletes counts as typed."""
+    if event.type() == QEvent.InputMethod:
+        return event.commitString()
+    if event.key() in (Qt.Key_Backspace, Qt.Key_Delete):
+        return "\b"
+    held = event.modifiers() & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)
+    return "" if held in (Qt.ControlModifier, Qt.MetaModifier) else event.text()  # (Ctrl+Alt is AltGr)
 
 
 # --- the field the keyboard is in ------------------------------------------------------------------------------------
@@ -227,8 +240,8 @@ class _Page(_Field):
     def text(self) -> str:
         return self.edit.toPlainText()
 
-    def by_hand(self) -> bool:
-        return self.document.isModified()
+    def by_hand(self) -> bool:  # (a text set by the program empties Qt's steps; isModified tells the first one late)
+        return self.document.availableUndoSteps() > 0
 
     def selected(self) -> bool:
         return self.edit.textCursor().hasSelection()
@@ -330,7 +343,8 @@ class FieldUndo(QObject):
         self.scene = lambda: None  # the canvas's, held by no one here (weakref)
         self.shown = ""  # the text the field showed when last looked at
         self._set = False  # the program changed it since (_changed)
-        self._over = False  # the letter being typed goes over selected text
+        self._typed = False  # the key being pressed types (or deletes)
+        self._over = False  # and goes over selected text
         self._moving = False  # Undo or Redo is putting its text in the field
         self._numbers = itertools.count()
         self._flows = WeakKeyDictionary()  # each flow's number
@@ -399,7 +413,6 @@ class FieldUndo(QObject):
         self.steps.going_on = False
         if self.steps.text != self.shown:  # changed elsewhere: one more step
             self.steps.add(*_difference(self.steps.text, self.shown, len(self.shown)))
-            self.steps.going_on = False
         self.steps.held[self.steps.at] = field.held()
         field.listen(True, self._changed)
 
@@ -433,14 +446,15 @@ class FieldUndo(QObject):
             return
         if self.field.by_hand():
             self._add(*where)
-        else:  # set by the program, maybe emptied first and filled again: one change, looked at before the next key
+        elif not self._set:  # by the program, maybe emptied first and filled again: one change, looked at once done
             self._set = True
+            QTimer.singleShot(0, self, self._look)
 
     def _add(self, *where):
         field = self.field
         change = field.difference(self.steps.text, *(where if isinstance(field, _Page) and not self._set else ()))
-        self._set = False
-        self.steps.add(*change, over=self._over)
+        self.steps.add(*change, typed=self._typed, over=self._over)
+        self._set = self._typed = self._over = False
         if len(change[1]) + len(change[2]) > LARGE:
             self._make_room()
         if isinstance(field, _Line):
@@ -455,8 +469,10 @@ class FieldUndo(QObject):
         if self._set or isinstance(self.field, _Line) and self.field.text() != self.shown:
             if self._look_whose() or self._offered() and not leaving:
                 return
-            if self._set and self.steps.going_on and self.field.completes():
-                self.steps.ends(self.field.text())
+            typed, now = self.steps.text, self.field.text()
+            if (self._set and self.steps.going_on and self.field.completes()
+                    and now.lower().startswith(typed.lower())):  # (else another was picked with an arrow key)
+                self.steps.ends(now)
                 self._set, self.shown = False, self.field.text()
             else:
                 self._add()
@@ -516,10 +532,13 @@ class FieldUndo(QObject):
                     self._move(by)
                 event.accept()
                 return True
-        if kind in (QEvent.KeyPress, QEvent.Wheel, QEvent.MouseButtonPress):
-            self._look()
-            self._over = kind == QEvent.KeyPress and bool(event.text()) and event.text().isprintable() \
-                and self.field.selected() and not self._offered()
+        keys = (QEvent.KeyPress, QEvent.KeyRelease, QEvent.InputMethod)
+        if kind in (*keys, QEvent.Wheel, QEvent.MouseButtonPress):
+            self._look()  # (released: a box may have written what was typed anew, with its px; that is typed still)
+        if kind in keys:
+            text = "" if kind == QEvent.KeyRelease else _typed(event)
+            self._typed = bool(text)
+            self._over = text.isprintable() and self._typed and self.field.selected() and not self._offered()
         if (kind == QEvent.FocusOut and event.reason() != Qt.PopupFocusReason  # (its menu or its list opens: not left)
                 or kind == QEvent.KeyPress and event.key() in (Qt.Key_Return, Qt.Key_Enter)):
             self.field.tell()
