@@ -593,6 +593,33 @@ def test_commit_history_shows_the_amended_commit_in_place_of_the_old_one(win, qt
 
 
 @pytest.mark.invariant("AM-2")
+def test_the_open_commit_history_of_another_flow_shows_the_amended_commit_too(win, qtbot, tmp_path):
+    """The last commit changed two flows. The Commit History of one is open while you amend from the other: it shows
+    the amended commit, with the new message, in place of the old one, which is no commit of the branch any more."""
+    folder = new_repo(tmp_path / "flows")
+    names = ["report.yaml", "costs.yaml"]
+    report, costs = [write_flow(folder / name) for name in names]
+    first = commit(folder, FIRST, *names)
+    for flow in (report, costs):
+        write_flow(flow, x=100)
+    old = commit(folder, LAST, *names)
+    win.open_flow(costs)
+    window = commit_history.open_history(win, qtbot, "costs.yaml")
+    assert window.ids([old, first]) == [old, first]
+    edit(win.open_flow(report), 300)
+
+    amend(win, "Price every order")
+
+    new = head(folder)
+    assert new not in (old, first) and win.message_boxes == []
+
+    def replaced():
+        assert window.ids([new, old, first]) == [new, first]
+        assert "Price every order" in window.cards()[0]
+    qtbot.waitUntil(replaced, timeout=5_000)
+
+
+@pytest.mark.invariant("AM-2")
 def test_when_another_program_commits_while_the_window_is_open_nothing_is_amended(win, tmp_path):
     """Amend is ticked for the commit the window names; before you press the button, another program commits. It is
     refused, saying that the last commit is another one now: that commit, the one the window named and what is
