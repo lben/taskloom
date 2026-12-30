@@ -963,7 +963,7 @@ def test_text_from_the_blocks_tree_written_and_resized_on_the_canvas(win, qtbot)
     win.activateWindow()
     tab = win.new_flow()
     tree = win.palette_panel.tree
-    notes = next(tree.topLevelItem(i) for i in range(tree.topLevelItemCount()) if tree.topLevelItem(i).text(0).startswith("Notes"))
+    notes = next(tree.topLevelItem(i) for i in range(tree.topLevelItemCount()) if tree.topLevelItem(i).text(0).startswith("Annotations"))
     assert notes.child(0).text(0) == "Text" and notes.child(0).data(0, Qt.UserRole) == TEXT_ITEM
     tab.view.add_item(TEXT_ITEM, QPointF(0, 0))  # as when dropping it on the canvas
     (note_id,) = tab.doc.notes

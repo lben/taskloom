@@ -352,12 +352,23 @@ taskloom editor examples/daily-sales-report.yaml
   from. If you copy a block's part of the file by hand, with its `id`, the first of the two
   keeps the results; the second is new, and gets an `id` of its own when you save the flow in
   the editor.
-- **Text on the canvas:** drag **Text** (under **Notes** in the blocks tree) onto the
+- **Text on the canvas:** drag **Text** (under **Annotations** in the blocks tree) onto the
   canvas, or right-click an empty spot (also inside a Loop) → **Add text here**, for titles
   and remarks. Double-click it to write in it. When it is selected, drag the square past its
   corner to make the text bigger or smaller, and the square on its right to change where it wraps.
   Properties has its style (title, heading, normal, small), bold, italic, underline and
   any font installed on your computer. Text does not run.
+- **Arrows and Boxes on the canvas:** drag **Arrow** or **Box** (under **Annotations** too) onto
+  the canvas, or double-click it there: an arrow to point at something, a Box to go around some
+  blocks. Neither runs, takes a line or changes what the flow does. Drag an arrow by its line; when
+  it is selected, drag one of its ends. A Box is behind the blocks and you grab it by its frame: a
+  click inside it reaches what is there. Drag the frame to move the Box with everything that is
+  wholly inside it (a block that sticks out stays), or, when it is selected, one of its corners
+  to change its size. Properties has the heads of an arrow (one end, both ends or none), and the
+  colour, the thickness and **Dashed** of both. In the flow file they are under `notes`, e.g.
+  `note_1: {shape: box, x: 120, y: 200, width: 240, height: 160, color: '#ff8c00'}` (keep the
+  quotes around a colour); a shape written wrongly there is drawn as it would come, and
+  Properties says in red what to correct.
 - **Retry after a fix:** right-click the block →
   - **Run only this block, with the same inputs**: only that block runs, with what reached
     it in the newest run among the results on the canvas of the block and the blocks before

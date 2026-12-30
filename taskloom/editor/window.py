@@ -692,6 +692,7 @@ class MainWindow(QMainWindow):
         tab.scene.block_clicked.connect(lambda block_id, t=tab: self._on_block_clicked(t, block_id))
         tab.scene.block_menu.connect(lambda block_id, pos, hole, t=tab: self._block_menu(t, block_id, pos, hole))
         tab.scene.note_selected.connect(lambda note_id, chosen, t=tab: self._on_note_selected(t, note_id, chosen))
+        tab.scene.not_added.connect(lambda why: self.statusBar().showMessage(why, 30000))
         tab.scene.canvas_menu.connect(lambda at, pos, t=tab: self._canvas_menu_for(t, at).exec(pos))
         doc.changed.connect(lambda t=tab: self._on_doc_changed(t))
         doc.changed.connect(tab.autosave.start)
@@ -704,6 +705,8 @@ class MainWindow(QMainWindow):
             self._take_latest(tab)
         if doc.path is not None and (loaded := self.settings.value(_flow_key("state", doc.path))) is not None:
             self._restore_state(tab, int(loaded))
+        for wrong in doc.wrong_notes():
+            self._log(tab, {"ts": dt.datetime.now().isoformat(), "level": "WARNING", "message": wrong, "about": set()})
         self.flow_status.update_tab(tab)
         self.tabs.setCurrentWidget(tab)
         self._look_elsewhere()  # (a run of it may be going: its latest run)
@@ -1129,7 +1132,7 @@ class MainWindow(QMainWindow):
         QApplication.clipboard().setText(yaml.safe_dump(data, sort_keys=False))
 
     def paste_blocks(self, at=None):
-        """The copied blocks and texts, in their layout and selected, with their top-left corner at `at` (the spot
+        """The copied blocks, texts, shapes, in their layout and selected, with their top-left corner at `at` (the spot
         right-clicked), else at the mouse pointer on the canvas, else in the middle of the visible canvas (moved right
         and down while one would be hidden: FlowView.paste_corner; then the canvas scrolls to show them). Copies of
         Local blocks come with their definitions; the status bar names one kept under another name."""
@@ -1143,6 +1146,9 @@ class MainWindow(QMainWindow):
         if not (isinstance(data, dict) and isinstance(data.get(CLIPBOARD_KEY), dict)):
             return
         notes = data.get("notes") if isinstance(data.get("notes"), dict) else {}
+        if notes and not tab.doc.takes_notes:
+            tab.scene.not_added.emit(" ".join(tab.doc.wrong_notes()))
+            notes = {}
         if data[CLIPBOARD_KEY] or notes:
             at, for_text = tab.view.paste_corner(data[CLIPBOARD_KEY], notes, at)
             local = data.get("local_blocks") if isinstance(data.get("local_blocks"), dict) else {}

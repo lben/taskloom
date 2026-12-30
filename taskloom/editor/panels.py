@@ -50,12 +50,13 @@ from ..report import MAX_IMAGE_WIDTH
 from ..rounds import worst_case
 from ..scheduler import counted_from
 from . import docs
-from .canvas import (BLOCK_ICONS, BLOCK_MIME, CATEGORY_COLORS, NOTE_SIZES, NOTE_STYLES, STATUS_COLORS, TEXT_ICON,
-                     TEXT_ITEM, USER_COLOR, USER_ICON, WRONG, WrongLabel, block_ports, is_dark, paint_icon,
-                     set_typed_value, takes_no_value, typed_text)
+from .canvas import (ARROW_ICON, ARROW_ITEM, BLOCK_ICONS, BLOCK_MIME, BOX_ICON, BOX_ITEM, CATEGORY_COLORS, NOTE_SIZES,
+                     NOTE_STYLES, STATUS_COLORS, TEXT_ICON, TEXT_ITEM, USER_COLOR, USER_ICON, WRONG, WrongLabel,
+                     block_ports, is_dark, paint_icon, set_typed_value, takes_no_value, typed_text)
+from .document import NOTE_KEYS, THICKNESS, read_note
 from .log_lines import LINES_AHEAD, LINES_AT_ONCE, about
 from .page import PreviewPage, is_page
-from .stylizer import StylizerEditor
+from .stylizer import COLOURS, StylizerEditor, colour_button
 from .zoom import mark
 
 # A fixed-width font, so a table's columns line up. "monospace" names no font on Windows or macOS, and it is also what
@@ -183,7 +184,7 @@ class _BlockTree(QTreeWidget):
         drag.exec(Qt.CopyAction)
 
 
-NOTES_COLOR = "#9aa5b1"
+NOTES_COLOR = "#9aa5b1"  # of the group Annotations
 
 
 class Palette(QWidget):
@@ -242,20 +243,27 @@ class Palette(QWidget):
                 folder.addChild(item)
             folder.setExpanded(True)
         # Not blocks: things you put on the canvas to explain the flow. They do not run.
-        folder = QTreeWidgetItem(["Notes  (1)"])
+        rows = (("Text", TEXT_ITEM, TEXT_ICON, "A title or remark on the canvas, to explain the flow. It does not run."
+                 "<br>Double-click it on the canvas to write in it; Properties has its style and font."),
+                ("Arrow", ARROW_ITEM, ARROW_ICON, "An arrow on the canvas, to point at something. It does not run."
+                 "<br>Drag its ends on the canvas; Properties has its heads, colour and thickness."),
+                ("Box", BOX_ITEM, BOX_ICON, "A frame on the canvas, to go around some blocks. It does not run."
+                 "<br>Drag its corners on the canvas, or its frame to move it with what is wholly inside; Properties "
+                 "has its colour and thickness."))
+        folder = QTreeWidgetItem([f"Annotations  ({len(rows)})"])
         folder.setIcon(0, _square_icon(NOTES_COLOR, 12))
         folder.setFlags(Qt.ItemIsEnabled)
         font = folder.font(0)
         font.setBold(True)
         folder.setFont(0, font)
         self.tree.addTopLevelItem(folder)
-        item = QTreeWidgetItem(["Text"])
-        item.setIcon(0, QIcon(_BlockIcon(TEXT_ICON, NOTES_COLOR)))
-        item.setData(0, Qt.UserRole, TEXT_ITEM)
-        item.setToolTip(0, "<b>Text</b><br>A title or remark on the canvas, to explain the flow. It does not run."
-                           "<br>Double-click it on the canvas to write in it; Properties has its style and font.")
-        item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsDragEnabled)
-        folder.addChild(item)
+        for title, type_id, icon, what in rows:
+            item = QTreeWidgetItem([title])
+            item.setIcon(0, QIcon(_BlockIcon(icon, NOTES_COLOR)))
+            item.setData(0, Qt.UserRole, type_id)
+            item.setToolTip(0, f"<b>{title}</b><br>{what}")
+            item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | Qt.ItemIsDragEnabled)
+            folder.addChild(item)
         folder.setExpanded(True)
         self._filter(self.search.text())
 
@@ -968,7 +976,7 @@ class PropertiesPanel(QScrollArea):
         self.refresh()
 
     def show_note(self, doc, note_id):
-        """A text on the canvas: its text, style, emphasis and font."""
+        """A text, an arrow or a Box on the canvas."""
         self._finish_editing()
         self.doc, self.block_id, self.note_id = doc, None, note_id
         self.refresh()
@@ -1895,13 +1903,56 @@ class PropertiesPanel(QScrollArea):
         self.safe.setVisible(cls.changes_outside(config))
 
     def _note_form(self, layout):
+        """A text (its text, style, emphasis and font) or a shape (its heads, colour, thickness and dashes)."""
         note = self.doc.notes[self.note_id]
-        layout.addWidget(QLabel("<b>Text</b><br><span style='color: gray'>on the canvas, for titles and remarks; "
+        look, _ = read_note(note)
+        title, what = {"text": ("Text", "for titles and remarks"), "arrow": ("Arrow", "to point at something"),
+                       "box": ("Box", "to go around some blocks")}[look["kind"]]
+        layout.addWidget(QLabel(f"<b>{title}</b><br><span style='color: gray'>on the canvas, {what}; "
                                 "it does not run</span>"))
-        self.error = QLabel()
-        self.error.hide()
+        self.error = WrongLabel(wordWrap=True, textFormat=Qt.PlainText)
+        self._show_wrong_note()
+        layout.addWidget(self.error)
         form = QFormLayout()
         form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
+        if look["kind"] == "text":
+            self._text_rows(form, note, look)
+        else:
+            self._shape_rows(form, look)
+        layout.addLayout(form)
+
+    def _shape_rows(self, form: QFormLayout, look: dict):
+        """The look of an arrow or a Box (as read_note gives it). What is as it comes is not in the flow file."""
+        usual = {key: spec.default for key, spec in NOTE_KEYS[look["kind"]].items()}
+        if look["kind"] == "arrow":
+            heads = QComboBox()
+            for title, value in (("One end", "one"), ("Both ends", "both"), ("None (a line)", "none")):
+                heads.addItem(title, value)
+            heads.setCurrentIndex(heads.findData(look["heads"]))
+            heads.activated.connect(lambda _: self._set_note(
+                "heads", None if heads.currentData() == usual["heads"] else heads.currentData()))
+            self._add_row(form, "shape.heads", heads)
+        names = {colour: name for group in COLOURS.values() for name, colour in group.items()}
+        colour = look["color"]
+        self._add_row(form, "shape.color", colour_button(
+            names.get(colour.lower(), colour) if colour else "As the texts", colour,
+            lambda value: (self._set_note("color", value), self.refresh()), name="Colour", none="as the texts"))
+        thickness = QSpinBox(minimum=THICKNESS[0], maximum=THICKNESS[1], suffix=" px", value=look["thickness"])
+        # A change only (leaving the field is not one).
+        thickness.editingFinished.connect(lambda: self._set_thickness(thickness.value(), usual["thickness"]))
+        self._add_row(form, "shape.thickness", thickness)
+        dashed = QCheckBox("Dashed", checked=bool(look["dashed"]))
+        dashed.toggled.connect(lambda on: self._set_note("dashed", on))
+        form.addRow("", dashed)
+        self._row_help("shape.dashed", None, dashed)
+
+    def _set_thickness(self, value: int, usual: int):
+        if self.doc is not None and self.note_id in self.doc.notes and (
+                value != read_note(self.doc.notes[self.note_id])[0]["thickness"]):
+            self._set_note("thickness", None if value == usual else value)
+
+    def _text_rows(self, form: QFormLayout, note: dict, look: dict):
+        """A text's own: `note` as the flow file has it, `look` with its wrong place and sizes left out (read_note)."""
         text = CodeEdit(str(note.get("text", "")))
         text.setFont(QApplication.font())
         text.editing_finished.connect(lambda: text.toPlainText().strip() and self._set_note("text", text.toPlainText()))
@@ -1916,7 +1967,7 @@ class PropertiesPanel(QScrollArea):
             self.refresh()))
         self._add_row(form, "text.style", style)
         style_size = float(NOTE_STYLES.get(note.get("style") or "normal", 11))
-        current = float(note.get("size") or style_size)
+        current = float(look["size"] or style_size)
         size = QDoubleSpinBox(minimum=NOTE_SIZES[0], maximum=NOTE_SIZES[1], decimals=1, suffix=" pt")
         size.setValue(current)
         # A change only (leaving the field is not one); the style's own size means no size of its own.
@@ -1936,7 +1987,6 @@ class PropertiesPanel(QScrollArea):
         font.setCurrentIndex(max(font.findData(note.get("font") or ""), 0))
         font.activated.connect(lambda _: self._set_note("font", font.currentData() or None))
         self._add_row(form, "text.font", font)
-        layout.addLayout(form)
 
     def _set_note(self, key, value):
         self._set_note_values({key: value})
@@ -1945,6 +1995,13 @@ class PropertiesPanel(QScrollArea):
         if self.doc is None or self.note_id not in self.doc.notes:
             return
         self._commit(lambda: self.doc.set_note_values(self.note_id, values))
+        self._show_wrong_note()
+
+    def _show_wrong_note(self):
+        """In red: what is written wrongly in the flow file for the text or the shape shown."""
+        _, wrong = read_note(self.doc.notes[self.note_id])
+        self.error.setText("\n".join(wrong))
+        self.error.setVisible(bool(wrong))
 
     def _show_problems(self):
         spec = self.doc.blocks.get(self.block_id)

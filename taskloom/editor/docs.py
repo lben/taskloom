@@ -100,10 +100,18 @@ ROWS = {
     "text.underline": ("Underline", "Ticked: the text is underlined.", TICKED),
     "text.font": ("Font", "The font it is written in: one of the fonts on this computer, or (the usual font).",
                   ("Arial", "Georgia", "Courier New")),
+    "shape.heads": ("Heads", "Where the arrow has a head: at its end, at both ends, or nowhere (a plain line).",
+                    OneOf(("One end", "Both ends", "None (a line)"))),
+    "shape.color": ("Colour", "The colour of its line. Not set, it is that of the texts on the canvas: dark in the "
+                              "light theme, light in the dark one.", ("#ff8c00", "#0070c0", "#808080")),
+    "shape.thickness": ("Thickness", "How thick its line is, in pixels, from 1 to 20 (2 when not set).",
+                        ("2", "4", "8")),
+    "shape.dashed": ("Dashed", "Ticked: its line is dashed.", TICKED),
 }
 # The groups of the Properties panel page, by the first part of a row's id.
 GROUPS = {"Every block": ("name", "retry", "timeout", "safe_to_repeat"), "Schedule: When": ("when",),
-          "Keep runs": ("keep",), "Input values": ("inputs",), "Code boxes": ("wrap",), "Text on the canvas": ("text",)}
+          "Keep runs": ("keep",), "Input values": ("inputs",), "Code boxes": ("wrap",), "Text on the canvas": ("text",),
+          "Arrow or Box on the canvas": ("shape",)}
 # Schedule's settings that the When box sets (they are no rows): the rows that set them.
 WHEN_SET_BY = {"cron": ("when.how_often", "when.cron"), "every": ("when.every",), "at": ("when.at",)}
 
@@ -258,6 +266,8 @@ def _properties_page() -> str:
                         "double-click the input there to type it).",
         "Code boxes": "Under each Python and SQL code box.",
         "Text on the canvas": "The rows of a text on the canvas (Edit > Add text).",
+        "Arrow or Box on the canvas": "The rows of an arrow or a Box on the canvas (Annotations in the blocks tree). "
+                                      "Neither runs.",
     }
     parts = ["<h1>Properties panel</h1><p>When you select a block, the Properties tab shows its settings (on its "
              "block's page) and the rows below. Rest the mouse on a row to see what it is for, with examples.</p>"]

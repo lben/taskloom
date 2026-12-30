@@ -46,7 +46,7 @@ GROUP_COLORS = {"Start": "#1f8a4c", "Database": "#2c5d8f", "Data": "#2f7f7a", "C
                 "Reports": "#9a6a1f", "Email": "#a24d6b", "Servers": "#4d6a35", "Files": "#6d7682", "Logic": "#7a4f9e",
                 "Debug": "#b7791f"}
 USER_CREATED = "#b0563a"
-NOTES = "#9aa5b1"  # the Notes group of the Blocks list (Text)
+NOTES = "#9aa5b1"  # the Annotations group of the Blocks list (Text, Arrow, Box)
 
 # Our own drawings, as the user approved them (Style): viewBox 0 0 24 24, white strokes of width 2, round caps/joins.
 OUR_DRAWINGS = {
@@ -306,7 +306,7 @@ def without_icons() -> dict:
     return {"taskloom": taskloom.__file__,
             "canvas": sorted(t for t, a in canvas.items() if not has_icon(a, 1.0)),
             "list": sorted(title for title, shown in listed.items() if not shown),
-            "text": bool(has_icon(ink(row(palette, groups["Notes"][0], 1.0), NOTES), 1.0))}
+            "text": bool(has_icon(ink(row(palette, groups["Annotations"][0], 1.0), NOTES), 1.0))}
 
 
 CHECK = """
@@ -459,7 +459,7 @@ def test_any_user_created_block_shows_the_puzzle_icon(win, qtbot, tmp_path):
 def test_the_blocks_list_shows_each_blocks_icon_on_a_square_of_its_group_colour(win, tmp_path):
     """Spec 3: in the Blocks list, each block's row shows the same icon as its header on the canvas, white on a small
     square of its group colour; each group's row keeps its plain colour square; Text shows an icon of its own ("Tt")
-    on the Notes colour."""
+    on the Annotations colour."""
     colors = built_in(win.registry)
     canvas = canvas_icons(win, tmp_path, colors)
     titles = {win.registry.blocks[t].title: t for t in colors}
@@ -469,14 +469,14 @@ def test_the_blocks_list_shows_each_blocks_icon_on_a_square_of_its_group_colour(
     for i in range(tree.topLevelItemCount()):
         folder = tree.topLevelItem(i)
         group = folder.text(0).split("  (")[0]
-        color = NOTES if group == "Notes" else GROUP_COLORS[group]
+        color = NOTES if group == "Annotations" else GROUP_COLORS[group]
         painted = row(win.palette_panel, folder)
         if (np.abs(painted - QColor(color).getRgb()[:3]).max(axis=2) <= 10).sum() < 50 or \
                 ink(painted, color).sum() > MIN_INK:
             plain.append(group)
     assert plain == [], f"these groups no longer show a plain square of their colour: {plain}"
     for group, items in groups.items():
-        if group == "Notes":
+        if group == "Annotations":
             continue
         for item in items:
             type_id = titles[item.text(0)]
@@ -489,12 +489,13 @@ def test_the_blocks_list_shows_each_blocks_icon_on_a_square_of_its_group_colour(
                 mismatched.append(f"{item.text(0)} shows the icon of {closest}")
     assert without == [], f"these blocks show no icon on their group colour in the Blocks list: {without}"
     assert mismatched == [], mismatched
-    [text] = groups["Notes"]
-    assert text.text(0) == "Text"
-    assert has_icon(ink(row(win.palette_panel, text), NOTES), 2.0), "Text shows no icon on the Notes colour"
-    distance = unlike_listed(text, NOTES, canvas)
-    closest = min(distance, key=distance.get)
-    assert distance[closest] > 0.05, f"Text shows the icon of {closest}"
+    assert [item.text(0) for item in groups["Annotations"]] == ["Text", "Arrow", "Box"]
+    for item in groups["Annotations"]:
+        title = item.text(0)
+        assert has_icon(ink(row(win.palette_panel, item), NOTES), 2.0), f"{title} shows no icon on the group's colour"
+        distance = unlike_listed(item, NOTES, canvas)
+        closest = min(distance, key=distance.get)
+        assert distance[closest] > 0.05, f"{title} shows the icon of {closest}"
 
 
 # --- 4: crisp when the screen is scaled, the same in light and dark ---------------------------------------------------
@@ -522,7 +523,7 @@ def test_the_icons_are_crisp_when_the_screen_is_scaled(win, tmp_path, scale):
     titles = {win.registry.blocks[t].title: t for t in colors}
     for group, items in rows(win.palette_panel).items():
         for item in items:
-            color = NOTES if group == "Notes" else colors[titles[item.text(0)]]
+            color = NOTES if group == "Annotations" else colors[titles[item.text(0)]]
             small, scaled = ink(row(win.palette_panel, item, 1.0), color), ink(row(win.palette_panel, item, scale), color)
             assert has_icon(small, 1.0) and has_icon(scaled, scale), f"{item.text(0)} shows no icon in the list"
             if not blur(scaled) < 0.85 * as_bitmaps(small, scaled, scale):
@@ -540,7 +541,7 @@ def test_the_icons_look_the_same_in_light_and_dark(win, tmp_path):
         theme("light")
         tab = open_blocks(win, tmp_path, list(colors))
         light = {t: header_icon(tab, k, c) for k, (t, c) in enumerate(colors.items())}
-        text = rows(win.palette_panel)["Notes"][0]
+        text = rows(win.palette_panel)["Annotations"][0]
         light_text = ink(row(win.palette_panel, text), NOTES)
         theme("dark")
         dark = {t: header_icon(tab, k, c) for k, (t, c) in enumerate(colors.items())}
