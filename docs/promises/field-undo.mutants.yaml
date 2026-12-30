@@ -1,0 +1,351 @@
+# Mutation testing of Ctrl+Z in the text fields, stage 8d (read by packaging/mutants.py --explained): in every text
+# field of the window and its dialogs, Undo and Redo go through your typing step by step until Taskloom is closed, and a
+# change from elsewhere is one more step (UN-1); a password's typing is forgotten once you leave its field (UN-2).
+# scope: what the bugs are planted in, the functions the change added or mostly rewrote, in groups: each group's bugs
+# run the tests that can see them (each line of tests: is one pytest run, a file or several, with -k words or without;
+# the quick ones first). A function in which the change touched a line or a few, among much that was there before, is
+# under not_tested: its bugs are planted and counted (the last group), not run, and its reason names the tests that
+# check the changed lines, or says that none does.
+# Left out, as mutmut's wrapper of a function passes on what Qt then gives a slot, and the function fails with no bug
+# planted: field_undo.py's FieldUndo._moved (told by the application where the keyboard goes: every test of
+# tests/test_field_undo.py goes from field to field) and FieldUndo._writes (told by the canvas:
+# test_a_text_on_the_canvas_takes_back_what_was_typed_in_it), and dialogs.py's ConnectionsDialog._rename (on the button
+# Rename…: test_connection_names_that_are_taken_or_not_names_are_refused_and_a_rename_is_saved; that a renamed
+# connection's fields keep their steps, the line the change added, is checked by no test).
+# The change's other lines are in no function that mutmut plants bugs in: field_undo.py's STEPS, ROOM and LARGE, and its
+# methods of one line that hand on what Qt says; ValueBox.typing_secret in credentials_window.py, checked by
+# test_a_passwords_typing_is_forgotten_once_its_field_is_left; ConnectionsDialog.typing_of; the imports.
+# Left out of the tests because no bug planted here is seen by them alone:
+# test_a_field_begins_afresh_in_a_taskloom_opened_again, which starts a second Taskloom, and
+# test_the_table_stylizers_form_drawn_again_while_you_type, half a minute for what the walk of the same form goes
+# through, but for a crash as the form is drawn again, which test_a_window_drawn_again_and_closed_while_you_type and
+# test_a_blocks_properties_drawn_again_while_you_type look for in the other forms.
+# The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants it explains). Only
+# those no user could notice are: the others stay without a reason until a test catches them.
+# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). About 1,200 mutants count, most with
+# 20 to 50 seconds of editor tests: about 100 a part, so 17 to 23 minutes each in 12 parts, about 8 of them before the
+# first bug is tried (from what the runs of canvas and run-values took). To be set again from the first run's minutes.
+parts: 12
+scope:
+  mutate:
+    # the steps of a field: what is one step, and what each Undo and Redo puts back
+    - mutate:
+        - taskloom/editor/field_undo.py _alike
+        - taskloom/editor/field_undo.py _difference
+        - taskloom/editor/field_undo.py _units
+        - taskloom/editor/field_undo.py _typed
+        - taskloom/editor/field_undo.py Steps.__init__
+        - taskloom/editor/field_undo.py Steps.add
+        - taskloom/editor/field_undo.py Steps.ends
+        - taskloom/editor/field_undo.py Steps.move
+      tests:
+        - tests/test_field_undo.py -k "steps_after or redo_key or nothing_left or refused_value or save_writes or
+          text_on_the_canvas or whole_visit or one_more_step or going_elsewhere or has_its_own or closed_and_opened or
+          brought_back or pasted_or_new or renamed_block or new_connection"
+        - tests/test_field_undo_written_for_you.py
+        - tests/test_html_template_formatting.py -k one_undo_step
+        - tests/test_field_undo.py -k "of_the_panels or of_a_window_takes and not LookWindow"
+        - tests/test_field_undo.py -k "blocks_properties_takes and (python or statistics or html)"
+    # a line of text and a text of many lines: what changed in it, and Undo's text put in it
+    - mutate:
+        - taskloom/editor/field_undo.py _Field.there
+        - taskloom/editor/field_undo.py _Line.__init__
+        - taskloom/editor/field_undo.py _Line.listen
+        - taskloom/editor/field_undo.py _Line.completes
+        - taskloom/editor/field_undo.py _Line.difference
+        - taskloom/editor/field_undo.py _Page.__init__
+        - taskloom/editor/field_undo.py _Page.listen
+        - taskloom/editor/field_undo.py _Page.by_hand
+        - taskloom/editor/field_undo.py _Page.completes
+        - taskloom/editor/field_undo.py _Page.difference
+        - taskloom/editor/field_undo.py _Page.put
+        - taskloom/editor/field_undo.py _takes_typing
+      tests:
+        - tests/test_field_undo.py -k "steps_after or redo_key or nothing_left or refused_value or save_writes or
+          text_on_the_canvas or whole_visit or one_more_step or going_elsewhere or has_its_own or closed_and_opened or
+          brought_back or pasted_or_new or renamed_block or new_connection"
+        - tests/test_field_undo_written_for_you.py
+        - tests/test_code_editor.py -k copy_paste_and_undo
+        - tests/test_field_undo.py -k "of_the_panels or of_a_window_takes and not LookWindow"
+        - tests/test_forms_drawn_again.py -k "is_gone_once or a_window_drawn and not LookWindow"
+        - tests/test_field_undo.py -k "blocks_properties_takes and (python or statistics or html)"
+    # a box for a number, or that shows a number where none is set: what Undo sets in it, and its program is told
+    - mutate:
+        - taskloom/editor/field_undo.py _Line.held
+        - taskloom/editor/field_undo.py _Line._now
+        - taskloom/editor/field_undo.py _Line.tell
+        - taskloom/editor/field_undo.py _Line.put
+        - taskloom/editor/field_undo.py _Line._show
+      tests:
+        - tests/test_field_undo.py -k "steps_after or redo_key or nothing_left or refused_value or save_writes or
+          text_on_the_canvas or whole_visit or one_more_step or going_elsewhere or has_its_own or closed_and_opened or
+          brought_back or pasted_or_new or renamed_block or new_connection"
+        - tests/test_field_undo_written_for_you.py
+        - tests/test_field_undo.py -k "of_the_panels or of_a_window_takes and not LookWindow"
+        - tests/test_forms_drawn_again.py -k "is_gone_once or a_window_drawn and not LookWindow"
+        - tests/test_field_undo.py -k "of_a_window_takes and LookWindow"
+        - tests/test_field_undo.py -k stylizers_form
+    # going from field to field, and what is typed, undone and redone in one
+    - mutate:
+        - taskloom/editor/field_undo.py redo_keys
+        - taskloom/editor/field_undo.py FieldUndo.__init__
+        - taskloom/editor/field_undo.py FieldUndo.closed
+        - taskloom/editor/field_undo.py FieldUndo._boxes
+        - taskloom/editor/field_undo.py FieldUndo._enter
+        - taskloom/editor/field_undo.py FieldUndo._leave
+        - taskloom/editor/field_undo.py FieldUndo._changed
+        - taskloom/editor/field_undo.py FieldUndo._add
+        - taskloom/editor/field_undo.py FieldUndo._look
+        - taskloom/editor/field_undo.py FieldUndo._offered
+        - taskloom/editor/field_undo.py FieldUndo._look_whose
+        - taskloom/editor/field_undo.py FieldUndo._move
+        - taskloom/editor/field_undo.py FieldUndo.eventFilter
+      tests:
+        - tests/test_field_undo.py -k "steps_after or redo_key or nothing_left or refused_value or save_writes or
+          text_on_the_canvas or whole_visit or one_more_step or going_elsewhere or has_its_own or closed_and_opened or
+          brought_back or pasted_or_new or renamed_block or new_connection"
+        - tests/test_field_undo_written_for_you.py
+        - tests/test_field_undo.py -k passwords_typing
+        - tests/test_field_undo.py -k "of_the_panels or of_a_window_takes and not LookWindow"
+        - tests/test_forms_drawn_again.py -k "is_gone_once or a_window_drawn and not LookWindow"
+        - tests/test_forms_drawn_again.py -k "the_panels_drawn or blocks_properties and (python or write_file)"
+        - tests/test_field_undo.py -k "of_a_window_takes and LookWindow"
+    # which field it is: the boxes it is in, each by its title or its label, and the flow, block or window they show
+    - mutate:
+        - taskloom/editor/field_undo.py _in_order
+        - taskloom/editor/field_undo.py _called
+        - taskloom/editor/field_undo.py _name
+        - taskloom/editor/field_undo.py FieldUndo._where
+        - taskloom/editor/field_undo.py FieldUndo._is
+        - taskloom/editor/field_undo.py FieldUndo._flow
+      tests:
+        - tests/test_field_undo.py -k "steps_after or redo_key or nothing_left or refused_value or save_writes or
+          text_on_the_canvas or whole_visit or one_more_step or going_elsewhere or has_its_own or closed_and_opened or
+          brought_back or pasted_or_new or renamed_block or new_connection"
+        - tests/test_field_undo.py -k "of_the_panels or of_a_window_takes and not LookWindow"
+        - tests/test_forms_drawn_again.py -k "is_gone_once or a_window_drawn and not LookWindow"
+        - tests/test_field_undo.py -k that_a_choice_shows
+        - tests/test_forms_drawn_again.py -k "the_panels_drawn or blocks_properties and (python or write_file)"
+        - tests/test_field_undo.py -k "blocks_properties_takes and not api_request"
+    # a field in one of several rows (a table's cell, a card's key): the row it is in, also once another is gone
+    - mutate:
+        - taskloom/editor/field_undo.py FieldUndo._in_row
+        - taskloom/editor/field_undo.py FieldUndo._row_left
+        - taskloom/editor/field_undo.py _cell
+        - taskloom/editor/field_undo.py _row_names
+        - taskloom/editor/field_undo.py _apart
+        - taskloom/editor/credentials_window.py RowLine.typing_row
+        - taskloom/editor/credentials_window.py CredentialsDialog.typing_of
+      tests:
+        - tests/test_field_undo.py -k "of_the_panels or of_a_window_takes and not LookWindow"
+        - tests/test_field_undo.py -k "blocks_properties_takes and (statistics or check_table)"
+        - tests/test_forms_drawn_again.py -k "is_gone_once or a_window_drawn and not LookWindow"
+        - tests/test_field_undo.py -k "blocks_properties_takes and api_request"
+        - tests/test_forms_drawn_again.py -k "the_panels_drawn or blocks_properties and (check_table or statistics)"
+    # the room the steps may take, the right-click menu's Undo and Redo, and what is renamed in its window: the tests
+    # go through these and see that nothing else breaks; what each is for is checked by none yet
+    - mutate:
+        - taskloom/editor/field_undo.py Steps.size
+        - taskloom/editor/field_undo.py renamed
+        - taskloom/editor/field_undo.py FieldUndo.renamed
+        - taskloom/editor/field_undo.py FieldUndo._menu
+        - taskloom/editor/field_undo.py FieldUndo._make_room
+      tests:
+        - tests/test_field_undo.py -k "steps_after or redo_key or nothing_left or refused_value or save_writes or
+          text_on_the_canvas or whole_visit or one_more_step or going_elsewhere or has_its_own or closed_and_opened or
+          brought_back or pasted_or_new or renamed_block or new_connection"
+        - tests/test_value_box_stays.py -k find_bar_first
+        - tests/test_credentials_window_actions.py -k renaming_a_card
+    # the Table Stylizer's boxes: Undo sets again what was set in a field, not the number the box showed
+    - mutate:
+        - taskloom/editor/stylizer.py _fonts
+        - taskloom/editor/stylizer.py _at
+        - taskloom/editor/stylizer.py _place
+        - taskloom/editor/stylizer.py StylizerEditor.holding
+        - taskloom/editor/stylizer.py StylizerEditor._paths
+        - taskloom/editor/stylizer.py StylizerEditor._styling
+        - taskloom/editor/stylizer.py StylizerEditor._style
+      tests:
+        - tests/test_field_undo.py -k "of_a_window_takes and LookWindow"
+        - tests/test_table_stylizer_clicks.py -k "sets_every_number or each_change_from"
+        - tests/test_field_undo.py -k stylizers_form
+    # those of a number format
+    - mutate:
+        - taskloom/editor/stylizer.py StylizerEditor._symbol
+        - taskloom/editor/stylizer.py StylizerEditor._custom
+      tests:
+        - tests/test_table_stylizer_clicks.py -k "sets_every_number or each_change_from"
+        - tests/test_table_stylizer_editor.py -k each_change_in_the_form
+    # and those of a rule
+    - mutate:
+        - taskloom/editor/stylizer.py RuleEditor.put
+        - taskloom/editor/stylizer.py RuleEditor._holding
+      tests:
+        - tests/test_table_stylizer_editor.py -k each_change_in_the_form
+        - tests/test_field_undo.py -k stylizers_form
+    # what each panel says it shows, a setting that cannot be empty, and a new text's name
+    - mutate:
+        - taskloom/editor/panels.py _refuses_empty
+        - taskloom/editor/panels.py PropertiesPanel.typing_of
+        - taskloom/editor/panels.py ParametersPanel.show_doc
+        - taskloom/editor/panels.py FlowSettingsPanel.show_doc
+        - taskloom/editor/document.py FlowDocument.new_note_id
+      tests:
+        - tests/test_field_undo.py -k "steps_after or redo_key or nothing_left or refused_value or save_writes or
+          text_on_the_canvas or whole_visit or one_more_step or going_elsewhere or has_its_own or closed_and_opened or
+          brought_back or pasted_or_new or renamed_block or new_connection"
+        - tests/test_field_undo.py -k "of_the_panels or of_a_window_takes and not LookWindow"
+        - tests/test_canvas_paste_and_reuse.py -k "ctrl_c or text_alone"
+        - tests/test_shapes.py -k "go_together and paste"
+        - tests/test_field_undo.py -k "blocks_properties_takes and (write_file or delete)"
+    # counted, not run (not_tested below)
+    - mutate:
+        - taskloom/editor/canvas.py NoteItem.__init__
+        - taskloom/editor/canvas.py TypedValueBox.__init__
+        - taskloom/editor/credentials_window.py CredentialsDialog._rename
+        - taskloom/editor/panels.py PropertiesPanel._field_widget
+        - taskloom/editor/send_dialog.py _password
+        - taskloom/editor/stylizer.py LookEditor.rebuild
+        - taskloom/editor/stylizer.py RuleEditor.__init__
+        - taskloom/editor/stylizer.py RuleEditor._end
+        - taskloom/editor/stylizer.py RuleEditor._scale_rows
+        - taskloom/editor/stylizer.py RuleEditor._values
+        - taskloom/editor/stylizer.py StylizerEditor._border_rows
+        - taskloom/editor/stylizer.py StylizerEditor._cell_rows
+        - taskloom/editor/stylizer.py StylizerEditor._cell_space
+        - taskloom/editor/stylizer.py StylizerEditor._more_box
+        - taskloom/editor/stylizer.py StylizerEditor._number_rows
+        - taskloom/editor/stylizer.py StylizerEditor._padding
+        - taskloom/editor/stylizer.py StylizerEditor._style_bar
+        - taskloom/editor/stylizer.py StylizerEditor._table_box
+        - taskloom/editor/stylizer.py StylizerEditor._text_rows
+        - taskloom/editor/stylizer.py StylizerEditor._total_bar
+        - taskloom/editor/stylizer.py StylizerEditor._total_list
+        - taskloom/editor/window.py FlowTab.__init__
+        - taskloom/editor/window.py MainWindow.__init__
+        - taskloom/editor/window.py MainWindow._ask
+        - taskloom/editor/window.py MainWindow._make_actions
+        - taskloom/editor/window.py MainWindow._on_event
+        - taskloom/editor/window.py MainWindow._remove_tab
+        - taskloom/editor/window.py MainWindow.create_reusable_block
+        - taskloom/editor/window.py MainWindow.promote_local_block
+        - taskloom/editor/window.py MainWindow.run_block_with_inputs
+        - taskloom/editor/window.py MainWindow.run_flow
+        - taskloom/editor/window.py MainWindow.save_and_commit
+      tests:
+        - tests/test_field_undo.py -k refused_value
+not_tested:
+  taskloom/editor/canvas.py NoteItem.__init__: >-
+    The change touched one line: a text says which it is, so that its steps are its own; checked by
+    test_a_text_on_the_canvas_takes_back_what_was_typed_in_it, which types in one, goes away and comes back.
+  taskloom/editor/canvas.py TypedValueBox.__init__: >-
+    The change added one line: the box beside a hole says which block's hole it is for. No test types in it for two
+    holes and presses Ctrl+Z there; test_a_value_typed_on_the_canvas_is_one_more_step types a value in it and undoes it
+    in Properties. The rest is as typed-values.mutants.yaml tests it.
+  taskloom/editor/credentials_window.py CredentialsDialog._rename: >-
+    The change added one line, which tells the undo a card's new name. The tests of Rename… go through it
+    (test_renaming_a_card_open_flows_use_asks_naming_each_flow_and_its_blocks_and_rename_only_leaves_them); none looks
+    whether the card's fields keep their steps. The rest is as credentials.mutants.yaml tests it.
+  taskloom/editor/panels.py PropertiesPanel._field_widget: >-
+    A field's box in Properties, about ninety lines, in which the change touched one: a setting that cannot be empty may
+    be when Undo brings that back (_refuses_empty, tested above), checked by
+    test_every_field_of_a_blocks_properties_takes_back_what_was_typed.
+  taskloom/editor/send_dialog.py _password: >-
+    The change added one line: the key stays a secret for Undo also while the eye shows it. No test types in it with
+    the eye on; hidden, test_a_passwords_typing_is_forgotten_once_its_field_is_left types in it. The rest is as
+    server-credentials.mutants.yaml tests it.
+  taskloom/editor/stylizer.py LookEditor.rebuild: >-
+    The change added one line: the look's old form leaves the window's layout before the new one comes, so that the
+    fields are found again, checked by test_a_window_drawn_again_and_closed_while_you_type. The rest is as
+    table-stylizer.mutants.yaml tests it.
+  taskloom/editor/stylizer.py RuleEditor.__init__: >-
+    The change touched two lines: a rule says which it is, and the box of a condition in SQL sets again what was set in
+    it. test_every_field_of_the_table_stylizers_form_takes_back_what_was_typed types in five rules, none of them in SQL.
+    The rest is as table-stylizer.mutants.yaml tests it.
+  taskloom/editor/stylizer.py RuleEditor._end: >-
+    The change put _holding (tested above) around the box of a rule's number, checked by
+    test_every_field_of_the_table_stylizers_form_takes_back_what_was_typed. The rest is as table-stylizer.mutants.yaml
+    tests it.
+  taskloom/editor/stylizer.py RuleEditor._scale_rows: >-
+    The change put _holding (tested above) around the box of a colour scale's number, checked by
+    test_every_field_of_the_table_stylizers_form_takes_back_what_was_typed. The rest is as table-stylizer.mutants.yaml
+    tests it.
+  taskloom/editor/stylizer.py RuleEditor._values: >-
+    The change put _holding (tested above) around the box of the values a rule is one of, checked by
+    test_every_field_of_the_table_stylizers_form_takes_back_what_was_typed. The rest is as table-stylizer.mutants.yaml
+    tests it.
+  taskloom/editor/stylizer.py StylizerEditor._border_rows: >-
+    The change put _styling (tested above) around the box of a border's width, checked by
+    test_every_field_of_the_table_stylizers_form_takes_back_what_was_typed. The rest is as table-stylizer.mutants.yaml
+    tests it.
+  taskloom/editor/stylizer.py StylizerEditor._cell_rows: >-
+    The change put _styling (tested above) around the boxes of the padding and of a column's width, checked by
+    test_every_field_of_the_table_stylizers_form_takes_back_what_was_typed. The rest is as table-stylizer.mutants.yaml
+    tests it.
+  taskloom/editor/stylizer.py StylizerEditor._cell_space: >-
+    The change put holding (tested above) around the box of the space between cells, checked by
+    test_every_field_of_the_table_stylizers_form_takes_back_what_was_typed. The rest is as table-stylizer.mutants.yaml
+    tests it.
+  taskloom/editor/stylizer.py StylizerEditor._more_box: >-
+    The change added one line: More… says what it styles, so that the size of a column is not the header row's, gone
+    through by test_every_field_of_the_table_stylizers_form_takes_back_what_was_typed, which opens it for each thing in
+    turn. The rest is as table-stylizer.mutants.yaml tests it.
+  taskloom/editor/stylizer.py StylizerEditor._number_rows: >-
+    The change put _styling (tested above) around the box of the decimals, checked by
+    test_every_field_of_the_table_stylizers_form_takes_back_what_was_typed. The rest is as table-stylizer.mutants.yaml
+    tests it.
+  taskloom/editor/stylizer.py StylizerEditor._padding: >-
+    The change put holding (tested above) around the box of the cells' padding, checked by
+    test_every_field_of_the_table_stylizers_form_takes_back_what_was_typed. The rest is as table-stylizer.mutants.yaml
+    tests it.
+  taskloom/editor/stylizer.py StylizerEditor._style_bar: >-
+    The change added one line: the bar says which totals cell it is for. No test presses Ctrl+Z in the bar's fields,
+    that cell's text and its percentile. The rest is as table-stylizer.mutants.yaml tests it.
+  taskloom/editor/stylizer.py StylizerEditor._table_box: >-
+    The change put holding (tested above) around the boxes of the table's font, size and border width, checked by
+    test_every_field_of_the_table_stylizers_form_takes_back_what_was_typed. The rest is as table-stylizer.mutants.yaml
+    tests it.
+  taskloom/editor/stylizer.py StylizerEditor._text_rows: >-
+    The change put _styling (tested above) around the boxes of the font, size, letter spacing and line height, checked
+    by test_every_field_of_the_table_stylizers_form_takes_back_what_was_typed. The rest is as
+    table-stylizer.mutants.yaml tests it.
+  taskloom/editor/stylizer.py StylizerEditor._total_bar: >-
+    The change put holding (tested above) around the box of a totals cell's percentile. No test presses Ctrl+Z in it.
+    The rest is as table-stylizer.mutants.yaml tests it.
+  taskloom/editor/stylizer.py StylizerEditor._total_list: >-
+    The change put holding (tested above) around a totals cell's list, which takes a text too. No test presses Ctrl+Z in
+    it. The rest is as table-stylizer.mutants.yaml tests it.
+  taskloom/editor/window.py FlowTab.__init__: >-
+    The change touched one line: a tab says which flow it shows, so that the text of one flow's canvas is not
+    another's. No test types in the texts of two flows; test_a_text_on_the_canvas_takes_back_what_was_typed_in_it types
+    in one.
+  taskloom/editor/window.py MainWindow.__init__: >-
+    The editor's window, in which the change added one line: it has the undo of the text fields, checked by
+    test_typing_is_taken_back_after_going_elsewhere.
+  taskloom/editor/window.py MainWindow._ask: >-
+    The change touched two lines: the question of a running flow says which flow and block ask, so that what you typed
+    comes back when the same block asks again. No test types in one twice; test_ask_user_block_asks_during_a_manual_run
+    answers one.
+  taskloom/editor/window.py MainWindow._make_actions: >-
+    The editor's menus, in which the change touched one line: Redo has the same keys on the canvas as in a field,
+    checked by test_each_redo_key_redoes_in_fields_and_on_the_canvas.
+  taskloom/editor/window.py MainWindow._on_event: >-
+    The change touched one line: _ask is told the flow; test_ask_user_block_asks_during_a_manual_run goes through it.
+  taskloom/editor/window.py MainWindow._remove_tab: >-
+    The change added one line: the undo is told that the flow closes, checked by
+    test_a_flow_closed_and_opened_again_gives_back_what_was_typed.
+  taskloom/editor/window.py MainWindow.create_reusable_block: >-
+    The change added one line: the window says which flow it is for, so that what you typed there for one flow is not
+    offered in another. No test types in it for two flows. The rest is as local-blocks.mutants.yaml tests it.
+  taskloom/editor/window.py MainWindow.promote_local_block: >-
+    The change added one line: the window says which flow it is for, so that what you typed there for one flow is not
+    offered in another. No test types in it for two flows. The rest is as local-blocks.mutants.yaml tests it.
+  taskloom/editor/window.py MainWindow.run_block_with_inputs: >-
+    The change added one line: the window says which block it is for. No test types in it for two blocks and presses
+    Ctrl+Z; test_every_field_of_a_window_takes_back_what_was_typed types in one opened by itself.
+  taskloom/editor/window.py MainWindow.run_flow: >-
+    The change added one line: the window of the parameters says which flow it is for. No test types in it for two
+    flows; test_every_field_of_a_window_takes_back_what_was_typed types in one opened by itself.
+  taskloom/editor/window.py MainWindow.save_and_commit: >-
+    The change added one line: the window says which flow it is for. No test types in it for two flows;
+    test_a_window_closed_and_opened_again_gives_back_what_was_typed opens it twice for one.

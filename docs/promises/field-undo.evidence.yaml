@@ -1,0 +1,41 @@
+# How each agreed row of docs/promises/field-undo.yaml is kept, and why a row is not green (read by packaging/ledger.py;
+# the reviewer checks these words against the code). What the boxes of a window do has no model to check: its rows are
+# amber, checked by tests only, and not_green says what the tests leave out.
+UN-1:
+  enforced: >-
+    The application itself tells FieldUndo (taskloom/editor/field_undo.py) which box the keyboard goes into, so every
+    text field passes there, also one added later. Each change of its text is a step (Steps): letters typed one after
+    another are one; a paste, or what a button or a list wrote, is one alone; and where the field holds another text
+    than when you left it, that change is one more. A field is known by the boxes it is in and by the flow, block or
+    connection they show (FieldUndo._where), so its steps are there when it is shown again, until Taskloom is closed.
+    Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z in a field come there first (FieldUndo.eventFilter), and the text is put back as if
+    typed, so the flow holds what the field shows.
+  not_green: >-
+    A test types in every text field it finds, goes away, comes back, and undoes and redoes: in the Properties of every
+    block with each choice that shows other fields, the panels, the twelve windows that have a field, and the Table
+    Stylizer's form. That form is not opened with a currency, a date or a format of your own, a condition in SQL or a
+    totals cell, so their boxes are not in the walk. Undo and Redo of a field's right-click menu, the fields of a card
+    or a connection after Rename…, and one window opened for two flows (as Save & Commit…) are tried by no test. The
+    steps have a limit that the row does not name and no test reaches: 1,000 for a field and 32 MB for all, the oldest
+    go first (STEPS and ROOM). Mutation testing leaves out FieldUndo._moved, FieldUndo._writes and
+    ConnectionsDialog._rename: Qt gives them a value they do not take, which the wrapper of the planted bugs would pass
+    on.
+UN-2:
+  enforced: >-
+    For a box that hides its text, or says it holds a secret (typing_secret: a card's value and a server's key, also
+    while the eye shows them), FieldUndo keeps no steps (_enter). Until you leave it, Ctrl+Z there is Qt's own; as you
+    leave it, its text is set anew, by which Qt forgets what was typed (_leave).
+  not_green: >-
+    A test types three passwords, one over the other, in four windows: a database connection's, a card's value, a new
+    server key's and a question's. After leaving the field, Undo and Redo do nothing, and the two typed over are in no
+    text that Python holds; once the window is closed, nor is the last. Qt's own memory is not looked into. A password
+    typed while the eye shows it is not tried.
+
+# The checker of this feature: mutation testing of the functions the change touched, which are the scope in
+# field-undo.mutants.yaml. CI runs it in the checkers-features job (.github/workflows/build.yml).
+checkers:
+  - name: Mutation testing
+    kind: mutation
+    command: >-
+      python packaging/mutants.py . --run --explained docs/promises/field-undo.mutants.yaml --out {out}/mutants.json
+    key: '^(PASSED|FAILED): mutation score'
