@@ -2007,7 +2007,8 @@ class ParametersPanel(QWidget):
         self.error = QLabel(textFormat=Qt.PlainText)  # (to copy its example from)
         self.error.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.error.setWordWrap(True)
-        self.error.setStyleSheet(f"color: {STATUS_COLORS['failed']};")
+        self.error.hide()
+        self._redden()
         layout.addWidget(self.error)
         self.note = QLabel()
         self.note.setWordWrap(True)
@@ -2182,6 +2183,15 @@ class ParametersPanel(QWidget):
         except P.ParamError as e:
             found += [str(e)] if param_line(written, e.name, text) else []
         return found
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.PaletteChange:  # (e.g. the theme changed)
+            self._redden()
+
+    def _redden(self):
+        """What is written wrongly, in the red that reads in the theme now, light or dark."""
+        self.error.setStyleSheet(f"color: {INVALID[is_dark()]};")
 
     def _show_wrong(self, problems: list[str]):
         self.error.setText("\n".join(problems))
