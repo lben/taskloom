@@ -19,13 +19,13 @@ import yaml
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QPointF, QProcess, QRectF, QSizeF, Qt, QTimer, Signal  # noqa: E402
+from PySide6.QtCore import QEvent, QObject, QPointF, QProcess, QRectF, QSizeF, Qt, QTimer, Signal  # noqa: E402
 from PySide6.QtGui import QContextMenuEvent, QPalette  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QAbstractButton, QApplication  # noqa: E402
 
 from taskloom.block import all_ports  # noqa: E402
-from taskloom.editor import runs, theme  # noqa: E402
+from taskloom.editor import panels, runs, theme  # noqa: E402
 from taskloom.history import History  # noqa: E402
 from taskloom.registry import discover  # noqa: E402
 from tests.ports import closed_port  # noqa: E402
@@ -729,8 +729,62 @@ def test_clear_log_clears_this_flows_log_only(win, qtbot, tmp_path):
 
 # --- LG-4: a long Log, and the find bar -------------------------------------------------------------------------------
 
+class Turns(QObject):
+    """What the window's thread does as a run's lines come into the Log: for the message of a test that fails. A turn
+    tells some of them; Qt goes on to the next, to timers and to repaints."""
+
+    def __init__(self, win, monkeypatch):
+        super().__init__(win)
+        self.lines = win.log.text.document().blockCount
+        self.done = []  # (what, when, its start, its end, the lines the Log had more after it)
+        for owner, what in ((runs.RunProcess, "_read_stdout"), (runs.RunProcess, "_tell"), (panels.LogPanel, "append"),
+                            (panels.LogPanel, "_entry"), (panels.LogPanel, "_render")):
+            monkeypatch.setattr(owner, what, self.timed(what, getattr(owner, what)))
+        self.precise = QTimer(self, interval=50, timerType=Qt.PreciseTimer)
+        self.precise.timeout.connect(self.timed("precise", lambda: None))
+        self.precise.start()
+        win.log.text.viewport().installEventFilter(self)
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.Paint:
+            self.timed("paint", lambda: None)()
+        return False
+
+    def timed(self, what: str, does):
+        def do(*args):
+            when, start, lines = time.monotonic(), time.perf_counter(), self.lines()
+            try:
+                return does(*args)
+            finally:
+                self.done.append((what, when, start, time.perf_counter(), self.lines() - lines))
+        return do
+
+    def between(self, begin: float, end: float) -> str:
+        """What was done from `begin` to `end` (time.monotonic)."""
+        parts = {what: [] for what in ("_read_stdout", "_tell", "append", "_entry", "_render", "precise", "paint")}
+        for what, when, *part in self.done:
+            if begin <= when <= end:
+                parts[what].append(part)
+
+        def spent(what, within=(float("-inf"), float("inf"))):
+            return sum(b - a for a, b, _ in parts[what] if within[0] <= a <= within[1])
+
+        turns = parts["_tell"]
+        start, stop, lines = max(turns, key=lambda turn: turn[1] - turn[0], default=(0, 0, 0))
+        reading = sum(b - a - spent("_tell", (a, b)) for a, b, _ in parts["_read_stdout"])
+        after = [b[0] - a[1] for a, b in zip(turns, turns[1:])]
+        return (f"{len(turns)} turns told lines, the longest {stop - start:.2f} s and {lines:,} lines, of which "
+                f"{spent('_entry', (start, stop)):.2f} s writing them and "
+                f"{spent('append', (start, stop)) - spent('_entry', (start, stop)):.2f} s layout and scrolling; all "
+                f"the turns {spent('_tell'):.2f} s; reading {reading:.2f} s; from a turn to the next "
+                f"{sum(after):.2f} s in all, {max(after, default=0):.2f} s at the longest; {len(parts['paint'])} "
+                f"repaints; the Log drawn again {len(parts['_render'])} times; a precise timer of 50 ms fired "
+                f"{len(parts['precise'])} times")
+
+
 @pytest.mark.invariant("LG-4")
-def test_with_ten_thousand_lines_and_the_find_bar_open_a_new_line_still_comes_at_once(win, qtbot, tmp_path):
+def test_with_ten_thousand_lines_and_the_find_bar_open_a_new_line_still_comes_at_once(win, qtbot, tmp_path,
+                                                                                      monkeypatch):
     """A run writes 10,000 lines: all the while the window goes on answering. Then the find bar is open on a word of
     them, and the block writes one line more: it is in the Log within 2 seconds, and the find bar counts it. With the
     block selected, the same."""
@@ -740,7 +794,7 @@ def test_with_ten_thousand_lines_and_the_find_bar_open_a_new_line_still_comes_at
     flow = write_blocks(tmp_path / "long.yaml", {
         "manual": MANUAL, "talk": {"type": "logic.python", "config": {"inputs": [], "outputs": [], "code": code}}},
         ["manual.start -> talk.after"])
-    tab = win.open_flow(flow)
+    tab, turns = win.open_flow(flow), Turns(win, monkeypatch)
     answered = [time.monotonic()]
     ticking = QTimer(win, interval=50)
     ticking.timeout.connect(lambda: answered.append(time.monotonic()))
@@ -749,8 +803,9 @@ def test_with_ten_thousand_lines_and_the_find_bar_open_a_new_line_still_comes_at
     # The run saves each line to Run history as it comes: on Windows CI 5 ms a line, about a minute for all of them.
     assert eventually(qtbot, lambda: "line 9999" in win.log.text.toPlainText(), timeout=240_000)
     ticking.stop()
-    waited = max(b - a for a, b in zip(answered, [*answered[1:], time.monotonic()]))
-    assert waited < 2, f"the window did not answer for {waited:.1f} s while the lines came"
+    waited, since = max((b - a, a) for a, b in zip(answered, [*answered[1:], time.monotonic()]))
+    assert waited < 2, (f"the window did not answer for {waited:.1f} s while the lines came. In that time "
+                        f"{turns.between(since, since + waited)}")
     bar = open_find(win, qtbot, win.log.text)
     bar.type("line")
     assert bar.total() == 10_000
@@ -802,7 +857,7 @@ def test_the_window_answers_while_the_log_catches_up_with_the_many_lines_that_we
     flow = write_blocks(tmp_path / "long.yaml", {
         "manual": MANUAL, "talk": {"type": "logic.python", "config": {"inputs": [], "outputs": [], "code": code}}},
         ["manual.start -> talk.after"])
-    tab = win.open_flow(flow)
+    tab, turns = win.open_flow(flow), Turns(win, monkeypatch)
     ticks, at_end = [], []
 
     def tick():  # when, how long the window's thread has worked, and the Log's lines
@@ -822,9 +877,9 @@ def test_the_window_answers_while_the_log_catches_up_with_the_many_lines_that_we
     ticking.start()
     assert eventually(qtbot, lambda: bool(at_end), timeout=60_000), "the run did not end"
 
-    silent, worked, lines = max((b[0] - a[0], b[1] - a[1], b[2] - a[2]) for a, b in zip(ticks, ticks[1:]))
+    silent, worked, lines, since = max((b[0] - a[0], b[1] - a[1], b[2] - a[2], a[0]) for a, b in zip(ticks, ticks[1:]))
     assert silent < 1.5, (f"the window did not answer for {silent:.1f} s, of which its thread worked {worked:.1f} s "
-                          f"and wrote {lines:,} lines to the Log")
+                          f"and wrote {lines:,} lines to the Log. In that time {turns.between(since, since + silent)}")
     status, said = at_end[0]
     whole = said == [f"line {n}" for n in range(count)]
     assert status == "success" and whole, f"{status}: the Log had {len(said):,} of {count:,} lines, or in another order"
