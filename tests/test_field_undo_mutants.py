@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDateEdit, QG
 import test_credentials_window as credentials
 import test_field_undo as field_undo
 import test_source_diff as source_diff
+from taskloom.editor.document import FlowDocument
 from test_field_undo import (CODE_BLOCK, CODE_FIELD, CTRL, SHIFT, WINDOWS, WITH_A_PASSWORD, Field, adds_a_row, beside,
                              click_the_canvas, fields_in, flow_now, go_into, here, in_a_password, kept_in_memory, key,
                              leave_for_another, password_field, ready_for_windows, redo, replace, shown, steps, undo)
@@ -1230,6 +1231,69 @@ def test_the_value_of_an_input_is_taken_back_also_where_the_file_leaves_the_inpu
     click_the_canvas(tab)
     assert (seen, win.tabs.tabText(win.tabs.indexOf(tab))) == (["1", "", ""], "flow.yaml *")
     clean(win)
+
+
+class Counted(str):
+    """A text that counts how often one like it is compared with another."""
+
+    times = 0
+    __hash__ = str.__hash__
+
+    def __eq__(self, other):
+        Counted.times += 1
+        return str.__eq__(self, other)
+
+    def __ne__(self, other):
+        return not self == other
+
+    def __deepcopy__(self, memo):
+        return self
+
+
+def with_rows(rows: list) -> FlowDocument:
+    return FlowDocument({"blocks": {"it": {"type": "test.lists", "config": {"rows": rows}}}})
+
+
+@UN1
+@pytest.mark.parametrize("row", [lambda text: text, lambda text: {"key": text, "value": text},
+                                 lambda text: {"columns": [text], "style": {"fill": text}}],
+                         ids=["texts", "names and values", "rules"])
+def test_each_row_of_a_long_list_keeps_its_number_with_few_comparisons(row):
+    """A thousand rows are replaced by a thousand others, then put in the opposite order, then moved down by one more
+    at the top. Which row is which is found with a few comparisons a row, not with a thousand (5,000 options pasted
+    over others held the window for five seconds)."""
+    first, second = ([row(Counted(f"{name} {n}")) for n in range(1000)] for name in ("old", "new"))
+    doc = with_rows(first)
+    for rows, numbers in ((second, [*range(1000)]), (second[::-1], [*range(999, -1, -1)]),
+                          ([row(Counted("top")), *second[::-1]], [*range(999, -1, -1)])):
+        Counted.times = 0
+        doc.set_block_value("it", "rows", rows)
+        assert Counted.times <= 10 * len(rows)
+        assert doc.numbers("it", "rows", len(rows))[-1000:] == numbers
+
+
+@UN1
+@pytest.mark.parametrize("old, new, was", [
+    (["a", "b", "a", "end"], ["b", "a", "a", "end"], [1, 0, 2, 3]),
+    ([{"columns": ["x"], "style": {"bold": True}}, {"columns": ["y"]}, {"columns": ["x", "y"]}],
+     [{"columns": ["x", "y"]}, {"columns": ["x"], "style": {"bold": True}}, {"columns": ["y"]}], [2, 0, 1]),
+    ([{"top": 1, "widths": [2]}, {"top": 2}], [{"top": 2}, {"widths": [2.0], "top": 1}, {"top": 3}], [1, 0, None]),
+    ([{"a", "b"}, None, "x"], ["x", {"b", "a"}, None, "y"], [2, 0, 1, None]),
+    ([{"key": "a", "value": 1}, {"key": "b", "value": 2}], [{"key": "b", "value": 3}, {"key": "a", "value": 4}, "c"],
+     [1, 0, None]),
+    ([{"key": ["a"], "value": 1}, {"key": {"b": 1}, "value": 2}],
+     [{"key": {"b": 1}, "value": 3}, {"key": ["a"], "value": 4}, "c"], [1, 0, None]),
+    ([{"value": 1}, {"value": 2}], [{"value": 3}], [None]),
+    ([{"value": 1}, {"value": 2}], [{"value": 3}, {"value": 4}], [0, 1]),
+], ids=["two alike", "rules moved", "keys in another order", "sets and nothing", "named and changed", "names by hand",
+        "no name, one fewer", "no name, as many"])
+def test_a_row_keeps_its_number_whatever_it_holds(old, new, was):
+    """A list of a flow is changed, with rows as a flow's file can hold them, also written by hand: each that is still
+    there, equal or of the same name, has the number it had (None: it is a new one), and so has each changed one where
+    there are as many rows as before."""
+    doc = with_rows(old)
+    doc.set_block_value("it", "rows", new)
+    assert [n if n >= 0 else None for n in doc.numbers("it", "rows", len(new))] == was
 
 
 @pytest.mark.invariant("TS-13")

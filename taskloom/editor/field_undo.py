@@ -34,7 +34,6 @@ from .document import FlowDocument
 
 STEPS = 1000  # kept for a field; the oldest go first
 ROOM = 32 * 1024 * 1024  # bytes for all the fields' together; the field left longest ago goes first
-LARGE = 100_000  # characters changed at once, after which the room is looked at before the field is left
 
 
 def redo_keys() -> list[QKeySequence]:
@@ -85,6 +84,7 @@ class Steps:
         self.held = [None]  # before the first change and after each: the box's held() (None: the text says it all)
         self.going_on = False  # the last change was typed, and what is typed next may go on with it
         self.over = False  # it began by typing over selected text
+        self.measure()
 
     def add(self, where: int, went: str, came: str, typed: bool = False, over: bool = False):
         """The next change, if it is one (`typed`: with a key; `over`: over selected text)."""
@@ -133,9 +133,10 @@ class Steps:
         self.going_on = False
         return where, went, came
 
-    def size(self) -> int:
-        return (sys.getsizeof(self.text) + sum(sys.getsizeof(repr(held)) for held in self.held if held is not None)
-                + sum(200 + sys.getsizeof(went) + sys.getsizeof(came) for _, went, came in self.changes))
+    def measure(self):
+        """How many bytes it holds."""
+        self.size = (sys.getsizeof(self.text) + sum(sys.getsizeof(repr(held)) for held in self.held if held is not None)
+                     + sum(200 + sys.getsizeof(went) + sys.getsizeof(came) for _, went, came in self.changes))
 
 
 def _typed(event) -> str:
@@ -455,6 +456,7 @@ class FieldUndo(QObject):
         self.steps.going_on = False
         if self.steps.text != self.shown:  # changed elsewhere: one more step
             self.steps.add(*_difference(self.steps.text, self.shown))
+            self._make_room()
         self.steps.held[self.steps.at] = field.held()
         field.listen(True, self._changed)
 
@@ -478,7 +480,6 @@ class FieldUndo(QObject):
             del self.kept[self.key]
         if row is not None:
             self._row_left(*row)
-        self._make_room()
 
     # --- typing ----------------------------------------------------------------------------------
 
@@ -497,8 +498,7 @@ class FieldUndo(QObject):
         change = field.difference(self.steps.text, *(where if isinstance(field, _Page) else ()))
         self.steps.add(*change, typed=self._typed, over=self._over)
         self._set = self._typed = self._over = False
-        if len(change[1]) + len(change[2]) > LARGE:
-            self._make_room()
+        self._make_room()
         if isinstance(field, _Line):
             self.shown = field.text()
             field.edit.setProperty("undone", False)
@@ -544,6 +544,7 @@ class FieldUndo(QObject):
         if field is None:
             return
         while (change := steps.move(by)) is not None:
+            self._make_room()  # (the text is another, maybe a long one)
             before = self.shown
             self._moving = True
             try:
@@ -602,20 +603,23 @@ class FieldUndo(QObject):
                 action.setEnabled(steps > 0)
 
     def _make_room(self):
-        sizes = {key: steps.size() for key, steps in self.kept.items()}
-        over = sum(sizes.values()) - ROOM
-        for key, size in sizes.items():
+        """After each step in the field you are in (one more, Undo, Redo), so only its own are measured: the others are
+        as you left them. Its last step always stays."""
+        steps = self.steps
+        steps.measure()
+        over = sum(kept.size for kept in self.kept.values()) - ROOM
+        for key, kept in list(self.kept.items()):
             if over <= 0:
                 return
-            if self.kept[key] is not self.steps:
+            if kept is not steps:
                 del self.kept[key]
-                over -= size
-        steps = self.steps  # the field you are in, or left last: its last step always stays
+                over -= kept.size
         while over > 0 and steps.at > 1:
             _, went, came = steps.changes.pop(0)
             steps.held.pop(0)
             steps.at -= 1
-            over -= sys.getsizeof(went) + sys.getsizeof(came)
+            gone = sys.getsizeof(went) + sys.getsizeof(came)
+            steps.size, over = steps.size - gone, over - gone
 
     # --- which field it is -----------------------------------------------------------------------
 

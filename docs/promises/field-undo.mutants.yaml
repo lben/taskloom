@@ -12,7 +12,7 @@
 # tests/test_field_undo.py goes from field to field) and FieldUndo._writes (told by the canvas:
 # test_a_text_on_the_canvas_takes_back_what_was_typed_in_it), and dialogs.py's ConnectionsDialog._rename (on the button
 # Rename…: test_a_renamed_card_or_connection_keeps_the_steps_of_its_fields).
-# The change's other lines are in no function that mutmut plants bugs in: field_undo.py's STEPS, ROOM and LARGE, and its
+# The change's other lines are in no function that mutmut plants bugs in: field_undo.py's STEPS and ROOM, and its
 # methods of one line that hand on what Qt says; ValueBox.typing_secret in credentials_window.py, checked by
 # test_a_passwords_typing_is_forgotten_once_its_field_is_left; ConnectionsDialog.typing_of; the imports.
 # Left out of the tests because no bug planted here is seen by them alone:
@@ -31,8 +31,15 @@
 # completed that is the one the field held already, as another window comes in front (_leave 1 and 2:
 # test_a_word_completed_is_one_step_also_when_another_window_comes_in_front), and a line you left that Undo goes on
 # listening to (_leave 14 and _Line.listen 3: test_a_line_you_left_is_written_anew_while_you_are_in_a_code).
+# The fourth run caught 93.1 of 100, and let none through that had no reason. Since then the room is looked at after
+# each step, not only after a long one or once the field is left (_add, _enter, _move, _make_room, Steps.measure:
+# test_past_32_mb_the_oldest_steps_go_while_you_stay_in_the_field and
+# test_the_room_is_looked_at_after_undo_too_as_the_text_it_brings_back_is_held), and the rows of a list are looked up,
+# not compared each with each (_as_key, _numbered:
+# test_each_row_of_a_long_list_keeps_its_number_with_few_comparisons and
+# test_a_row_keeps_its_number_whatever_it_holds).
 # parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). The second run's 20 parts of 76
-# mutants took 16 to 30 minutes, 5 of them before the first bug was tried. Now 1,457 mutants count, in 30 parts, to stay
+# mutants took 16 to 30 minutes, 5 of them before the first bug was tried. Now 1,470 mutants count, in 30 parts, to stay
 # under 20 minutes each.
 parts: 30
 scope:
@@ -55,7 +62,7 @@ scope:
         - &typing tests/test_field_undo_mutants.py -k "not (keeps_its or their_own_steps or their_steps or has_its_own
           or anothers or that_flows or never_gets or inputs_empty or first_sign)"
         - &emoji tests/test_field_undo_emoji.py
-        - &limits tests/test_field_undo_rest.py -k "past_1000 or past_32_mb"
+        - &limits tests/test_field_undo_rest.py -k "past_1000 or past_32_mb or room_is_looked_at"
         - &written tests/test_field_undo_written_for_you.py
         - &html tests/test_html_template_formatting.py -k one_undo_step
         - &windows tests/test_field_undo.py -k "of_the_panels or of_a_window_takes and not LookWindow"
@@ -193,7 +200,7 @@ scope:
         - &card tests/test_credentials_window_actions.py -k renaming_a_card
     # the room the steps may take, and the right-click menu's Undo and Redo
     - mutate:
-        - taskloom/editor/field_undo.py Steps.size
+        - taskloom/editor/field_undo.py Steps.measure
         - taskloom/editor/field_undo.py FieldUndo._menu
         - taskloom/editor/field_undo.py FieldUndo._make_room
       tests:
@@ -205,6 +212,7 @@ scope:
     # number of its own, that it keeps when others come, go or are renamed, and that Undo on the canvas brings back
     - mutate:
         - taskloom/editor/document.py _named
+        - taskloom/editor/document.py _as_key
         - taskloom/editor/document.py _numbered
         - taskloom/editor/document.py FlowDocument._change
         - taskloom/editor/document.py FlowDocument._done
@@ -558,7 +566,7 @@ kinds:
       - taskloom.editor.field_undo.xǁFieldUndoǁ__init____mutmut_13
       - taskloom.editor.field_undo.xǁFieldUndoǁ__init____mutmut_15
       - taskloom.editor.field_undo.xǁFieldUndoǁ_add__mutmut_13
-      - taskloom.editor.field_undo.xǁFieldUndoǁ_add__mutmut_19
+      - taskloom.editor.field_undo.xǁFieldUndoǁ_add__mutmut_17
       - taskloom.editor.field_undo.xǁFieldUndoǁ_enter__mutmut_18
       - taskloom.editor.field_undo.xǁFieldUndoǁ_leave__mutmut_10
       - taskloom.editor.field_undo.xǁFieldUndoǁ_move__mutmut_13
@@ -588,21 +596,19 @@ kinds:
   - kind: A few bytes of 32 MB
     why: >-
       The oldest steps go a few bytes, or one step of a field, sooner or later than at 32 MB: what a Stylizer's box held
-      is a few bytes, a step counts as 201 bytes in place of 200 (Steps.size), the limit is met to the very byte, or
-      only a Stylizer's box has such a value and its steps alone would have to pass 32 MB (_make_room), or the text has
-      exactly 100,000 letters and the room is looked at once you leave the field too (_add).
+      is a few bytes, a step counts as 201 bytes in place of 200 (Steps.measure), the limit is met to the very byte,
+      or only a Stylizer's box has such a value and its steps alone would have to pass 32 MB (_make_room).
     mutants:
-      - taskloom.editor.field_undo.xǁStepsǁsize__mutmut_2
-      - taskloom.editor.field_undo.xǁStepsǁsize__mutmut_5
-      - taskloom.editor.field_undo.xǁStepsǁsize__mutmut_6
-      - taskloom.editor.field_undo.xǁStepsǁsize__mutmut_7
-      - taskloom.editor.field_undo.xǁStepsǁsize__mutmut_11
-      - taskloom.editor.field_undo.xǁFieldUndoǁ_make_room__mutmut_5
+      - taskloom.editor.field_undo.xǁStepsǁmeasure__mutmut_3
+      - taskloom.editor.field_undo.xǁStepsǁmeasure__mutmut_6
+      - taskloom.editor.field_undo.xǁStepsǁmeasure__mutmut_7
+      - taskloom.editor.field_undo.xǁStepsǁmeasure__mutmut_8
+      - taskloom.editor.field_undo.xǁStepsǁmeasure__mutmut_12
       - taskloom.editor.field_undo.xǁFieldUndoǁ_make_room__mutmut_6
+      - taskloom.editor.field_undo.xǁFieldUndoǁ_make_room__mutmut_7
       - taskloom.editor.field_undo.xǁFieldUndoǁ_make_room__mutmut_12
       - taskloom.editor.field_undo.xǁFieldUndoǁ_make_room__mutmut_13
       - taskloom.editor.field_undo.xǁFieldUndoǁ_make_room__mutmut_20
-      - taskloom.editor.field_undo.xǁFieldUndoǁ_add__mutmut_16
   - kind: Another word for the same field
     why: >-
       It is compared only with itself, and no two fields get the same one: the inner name of the empty last line of a

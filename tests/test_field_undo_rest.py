@@ -1476,3 +1476,64 @@ def test_past_32_mb_the_oldest_steps_go_and_the_newest_stay_right(win):
         "the line": (["a2", "a1"], ["a2", "a3"]), "the first, then": "H",
         "eight in the second": ("ONMLL", "MNOPP"), "the line, then": ["a3"], "a huge one": ("H", "a"),
         "two huge ones": "aa", "typed since": ["a3", "a3"]}
+
+
+@UN1
+def test_past_32_mb_the_oldest_steps_go_while_you_stay_in_the_field(win):
+    """Paste over all of a long text 90 times without leaving its field, each time 49,900 emojis (Python holds 4 bytes
+    for each, so a step takes 0.4 MB): Undo takes back the last 83, all that 32 MB hold beside the text. Go to another
+    field and type there, while the text is changed from elsewhere, and come back: that is one more step, and only the
+    oldest is gone, before you type again."""
+    texts, seen = ["", *((chr(0x1F600 + n) * 99 + "\n") * 499 for n in range(91))], []
+
+    def back():
+        """Which of the texts Undo goes back to, and Redo on to."""
+        for press in (undo, redo):
+            for _ in range(92):
+                press()
+            seen.append(texts.index(shown()))
+
+    def do(window):
+        line, long, _ = fields_in(window)
+        go_into(lambda: [window], long)
+        for text in texts[1:91]:
+            key(Qt.Key_A, CTRL)
+            paste(text)
+        back()
+        box = here()
+        go_into(lambda: [window], line)
+        replace(TYPED[0])
+        box.setPlainText(texts[91])
+        go_into(lambda: [window], long)
+        back()
+
+    WINDOWS["ReusableBlockDialog"](win, do)
+    assert seen == [7, 90, 8, 91]
+
+
+@UN1
+def test_the_room_is_looked_at_after_undo_too_as_the_text_it_brings_back_is_held(win, monkeypatch):
+    """With room for a million letters: type in a line, then in another field paste 400,000 and type an a over them. All
+    of it is held. Undo there: the long text is in the field again, beside its two steps, which is too much, so the
+    line's step goes, as the oldest. The long text's own two stay."""
+    monkeypatch.setattr("taskloom.editor.field_undo.ROOM", 1_000_000)
+    text, seen = ("x" * 99 + "\n") * 4000, []
+
+    def do(window):
+        line, long, _ = fields_in(window)
+        go_into(lambda: [window], line)
+        replace(TYPED[0])
+        go_into(lambda: [window], long)
+        paste(text)
+        replace("a")
+        go_into(lambda: [window], line)
+        seen.append(steps(undo, 1) != steps(redo, 1) == [TYPED[0]])
+        go_into(lambda: [window], long)
+        undo()
+        go_into(lambda: [window], line)
+        seen.append(steps(undo, 1) == [TYPED[0]])
+        go_into(lambda: [window], long)
+        seen.append(steps(undo, 1) + steps(redo, 2) == ["", text, "a"])
+
+    WINDOWS["ReusableBlockDialog"](win, do)
+    assert seen == [True, True, True]

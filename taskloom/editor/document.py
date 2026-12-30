@@ -66,20 +66,33 @@ def _named(row) -> str | None:
     return row[0] if isinstance(row, tuple) else row.get("key") if isinstance(row, dict) else None
 
 
+def _as_key(value):
+    """What stands for `value` as the key of a dict, which a list, a map or a set cannot be: equal for equal ones."""
+    if isinstance(value, dict):
+        return dict, frozenset((key, _as_key(held)) for key, held in value.items())
+    if isinstance(value, set):
+        return frozenset(value)
+    return tuple(map(_as_key, value)) if isinstance(value, list | tuple) else value
+
+
 def _numbered(numbers: list[int], old: list, new: list) -> list[int]:
     """The numbers of the rows `new`, which were `old` with `numbers`: a row that is there still keeps its own (moved,
-    renamed or changed too), an added one gets a new one."""
+    renamed or changed too), an added one gets a new one. Of rows alike, the first goes for the first."""
     most = min(len(old), len(new))
     before = next((i for i in range(most) if old[i] != new[i]), most)
     after = next((i for i in range(most - before) if old[-1 - i] != new[-1 - i]), most - before)
     left = dict(list(zip(numbers, old))[before:len(old) - after])
     rows = new[before:len(new) - after]
     found, as_many = [None] * len(rows), len(left) == len(rows)
-    for same in (lambda a, b: a == b, lambda a, b: _named(a) == _named(b) is not None, lambda a, b: as_many):
+    # By what a row is found again: all of it, its name, that it is one of as many (None: not by that).
+    for by in (lambda row: (_as_key(row),), lambda row: _as_key(_named(row)), lambda row: as_many or None):
+        alike = {}  # the numbers left, the last first (looked up: a comparison of each row with each takes seconds)
+        for n, was in reversed(left.items()):
+            alike.setdefault(by(was), []).append(n)
         for i, row in enumerate(rows):
-            if found[i] is None:
-                found[i] = next((n for n, was in left.items() if same(was, row)), None)
-                left.pop(found[i], None)
+            if found[i] is None and (key := by(row)) is not None and alike.get(key):
+                found[i] = alike[key].pop()
+                del left[found[i]]
     return [*numbers[:before], *(next(_new_rows) if n is None else n for n in found), *numbers[len(old) - after:]]
 
 
