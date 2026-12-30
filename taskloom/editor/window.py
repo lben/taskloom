@@ -1078,6 +1078,10 @@ class MainWindow(QMainWindow):
             self.preview.show_outputs(block_id, tab.block_info.get(block_id), block_id in tab.scene.old)
             return
         with closing(self._history()) as history:
+            if history.run(tab.looked_at) is None:  # (removed since, as Keep runs does: as Back to the latest)
+                tab.looked_at = None
+                self._preview_block(tab, block_id)
+                return
             label, kept_by = history.label(tab.looked_at), tab.doc.kept_by(block_id)
             info = next(({**info, "run_id": tab.looked_at, "block": then}
                          for then, info in history.blocks(tab.looked_at).items() if info["id"] == kept_by), None)

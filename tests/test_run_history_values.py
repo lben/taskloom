@@ -4,7 +4,7 @@ and every output hole, never a secret; and a click on a row shows that run's out
 
 Through real runs (the editor's Run now, `taskloom run`, the scheduler service) and the real editor: the block is
 clicked on the canvas, the rows are read as Run history shows them. The history file itself is only opened to search it
-for secrets, to make it one that Taskloom 0.48 wrote, and to make 10,000 runs of one."""
+for secrets, to make it one that Taskloom 0.48 wrote, to make 10,000 runs of one, and to make a run years old."""
 
 import contextlib
 import json
@@ -667,6 +667,29 @@ def test_a_click_on_a_run_whose_files_were_cleaned_up_says_so(win, qtbot, tmp_pa
     click_run(win, older)
     assert "cleaned up" in preview_data(win) and "Tuesday" not in preview_data(win), preview_data(win)
     assert previewed_run(win) == older and way_back(win)
+
+
+@pytest.mark.invariant("RH-3")
+def test_a_clicked_run_that_keep_runs_removes_gives_way_to_the_latest(win, qtbot, tmp_path):
+    """You look at an older run. It is older than Settings keeps runs for, and a run of another flow, in a terminal,
+    removes it while the editor is open. The blocks did run in it, so Data preview must not say that they did not: the
+    block beside, and then the same block again, show what the latest run gave, as after "Back to the latest"."""
+    tab = win.open_flow(says_the_file(tmp_path / "talk.yaml"))
+    older, latest = ran_saying(win, qtbot, tab, "Monday", "Tuesday")
+    look_at(win, qtbot, tab, "reads", latest)
+    click_run(win, older)
+    assert (preview_data(win), previewed_run(win)) == ("Monday", older)
+
+    with contextlib.closing(sqlite3.connect(win.home.history_db)) as db, db:
+        db.execute("UPDATE runs SET started='2020-01-01T00:00:00' WHERE id=?", (older,))
+    run_elsewhere(win, flow_of(tmp_path / "other.yaml", {"says": python("text = 'other'", gives=["text"])},
+                               ["manual.start -> says.after"]))
+    assert eventually(qtbot, lambda: runs_listed(win) == [latest]), f"Keep runs left {runs_listed(win)}"
+
+    for block, said in (("beside", "beside: Tuesday"), ("reads", "Tuesday")):
+        under(win, qtbot, tab, block)
+        assert "did not run" not in texts(win.preview), f"{block}: {texts(win.preview)}"
+        assert (preview_data(win), previewed_run(win), way_back(win)) == (said, None, None)
 
 
 @pytest.mark.invariant("RH-3")
