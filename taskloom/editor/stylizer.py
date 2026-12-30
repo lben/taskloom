@@ -1799,6 +1799,7 @@ class LookEditor(StylizerEditor):
         """Built again as the look and the selection are now."""
         if self.content is not None:
             self.content.hide()
+            self.layout().removeWidget(self.content)  # (left by now; field_undo._name counts what is laid out)
             self.content.deleteLater()  # (it may be what called: deleted once that is done)
         self.content = QWidget()
         layout = QVBoxLayout(self.content)

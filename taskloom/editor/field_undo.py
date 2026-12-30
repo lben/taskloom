@@ -7,13 +7,18 @@ all of it where a box always shows the same thing. One that shows now this, now 
 which in its attribute `typing_of`: a value, or a method that gives it (what it is called anew: `renamed`); a flow in it
 is the same flow once its file is opened again. A box that is one of several rows has a method `typing_row`: what gives
 the rows' names, which of them it is, and which box of the row. A text that is no password box and still a secret says
-so with `typing_secret = True`."""
+so with `typing_secret = True`.
+
+Of Qt's objects only the field you are in is held, with its row, until you leave it (PySide tells when one of them ends:
+there), and never a window: whoever asked something in a window lets go of it once it is answered, and with the last who
+holds it, it is deleted. Were that the undo here, it would be when the keyboard goes to the next window, in the middle
+of Qt's going through its windows, and Qt would crash."""
 
 from __future__ import annotations
 
 import itertools
 import sys
-from weakref import WeakKeyDictionary
+from weakref import WeakKeyDictionary, ref
 
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QTextCursor
@@ -118,7 +123,16 @@ class Steps:
 
 # --- the field the keyboard is in ------------------------------------------------------------------------------------
 
-class _Line:
+class _Field:
+    """`edit` has the text; `box` (the same, or what it is in) has the keyboard; keys and clicks go to the `watched`."""
+
+    def there(self) -> bool:
+        """Whether it still is. One that Qt is deleting is, until then, what it was built upon: a line of text is only
+        a widget by the time Qt tells that it lost the keyboard."""
+        return all(isValid(it) and it.inherits(type(it).__name__) for it in (self.edit, self.box))
+
+
+class _Line(_Field):
     """A line of text, or the one in a box for a number, a date or a list that takes typing too."""
 
     def __init__(self, edit: QLineEdit, box):
@@ -143,7 +157,7 @@ class _Line:
 
     def tell(self):
         """On Enter and on leaving, as Qt tells a number typed."""
-        if self.untold and self.edit.text() == self.box.specialValueText():
+        if self.untold and self.there() and self.edit.text() == self.box.specialValueText():
             self.box.valueChanged.emit(self.box.value())
         self.untold = False
 
@@ -164,11 +178,11 @@ class _Line:
         self.edit.setCursorPosition(_units(text[:where + len(came)]))
 
 
-class _Page:
+class _Page(_Field):
     """A text of many lines: a box, or a text written on the canvas."""
 
-    def __init__(self, edit, watched: set):
-        self.edit, self.watched, self.document = edit, watched, edit.document()
+    def __init__(self, edit, box):
+        self.edit, self.box, self.watched, self.document = edit, box, {box, box.viewport()}, edit.document()
 
     def listen(self, on: bool, told):
         (self.document.contentsChange.connect if on else self.document.contentsChange.disconnect)(told)
@@ -217,11 +231,11 @@ def _takes_typing(widget) -> _Line | _Page | None:
     if isinstance(widget, QGraphicsView):
         item = widget.scene() and widget.scene().focusItem()
         writing = isinstance(item, QGraphicsTextItem) and item.textInteractionFlags() & Qt.TextEditable
-        return _Page(item, {widget, widget.viewport()}) if writing else None
+        return _Page(item, widget) if writing else None
     inner = widget.lineEdit() if isinstance(widget, QAbstractSpinBox | QComboBox) else widget
     if not isinstance(inner, QLineEdit | QPlainTextEdit | QTextEdit) or inner.isReadOnly():
         return None
-    return _Line(inner, widget) if isinstance(inner, QLineEdit) else _Page(inner, {inner, inner.viewport()})
+    return (_Line if isinstance(inner, QLineEdit) else _Page)(inner, widget)
 
 
 # --- which field it is -----------------------------------------------------------------------------------------------
@@ -272,11 +286,8 @@ class FieldUndo(QObject):
         super().__init__(window)
         self.window, self.redo_keys = window, redo_keys()
         self.kept: dict[tuple, Steps] = {}  # by field; the one left last at the end
-        # Where the keyboard is (steps None: a secret's), and the boxes it is in, from it to the window: held as long as
-        # it is there (PySide lets go of a box that Qt made, and of all in it, with the last who holds it) and no
-        # longer (Qt may put its next box where the last one was).
-        self.field = self.key = self.steps = self.scene = self._row = None
-        self.boxes: list = []
+        self.field = self.key = self.steps = self._row = None  # where the keyboard is (steps None: a secret's)
+        self.scene = lambda: None  # the canvas's, held by no one here (weakref)
         self.shown = ""  # the text the field showed when last looked at
         self._set = False  # the program changed it since (_changed)
         self._over = False  # the letter being typed goes over selected text
@@ -303,35 +314,39 @@ class FieldUndo(QObject):
 
     # --- going from field to field ---------------------------------------------------------------
 
-    def _moved(self, _old, now):
+    def _moved(self):  # (without the field that lost it, which Qt may be deleting)
         self._leave()
-        if self.scene is not None and isValid(self.scene):
-            self.scene.focusItemChanged.disconnect(self._writes)
-        self.scene, self.boxes = None, []
+        if (scene := self.scene()) is not None and isValid(scene):
+            scene.focusItemChanged.disconnect(self._writes)
+        self.scene, now = lambda: None, QApplication.focusWidget()
         if now is None:
             return
         self._enter(now)
-        if self.boxes and isinstance(now, QGraphicsView) and now.scene() is not None:
-            self.scene = now.scene()
-            self.scene.focusItemChanged.connect(self._writes)
+        if isinstance(now, QGraphicsView) and now.scene() is not None:
+            self.scene = ref(now.scene())
+            now.scene().focusItemChanged.connect(self._writes)
 
-    def _writes(self, *_):
+    def _writes(self):
         """On the canvas, writing in a text began or ended."""
         self._leave()
         view = QApplication.focusWidget()
         if isinstance(view, QGraphicsView):
             self._enter(view)
 
+    def _boxes(self, widget) -> list:
+        """`widget` and the boxes it is in, up to the window (none if that is another editor's)."""
+        boxes = [widget]
+        while boxes[-1] is not self.window:
+            if (box := boxes[-1].parentWidget()) is None:
+                return []
+            boxes.append(box)
+        return boxes
+
     def _enter(self, widget):
-        self.boxes = [widget]
-        while self.boxes[-1] is not self.window:
-            if (box := self.boxes[-1].parentWidget()) is None:  # (another editor window's)
-                self.boxes = []
-                return
-            self.boxes.append(box)
-        self.field = field = _takes_typing(widget)
-        if field is None:
+        field = _takes_typing(widget)
+        if field is None or not self._boxes(widget):
             return
+        self.field = field
         for w in field.watched:
             w.installEventFilter(self)
         self.key, self.steps, self._set = None, None, False
@@ -348,14 +363,15 @@ class FieldUndo(QObject):
         field.listen(True, self._changed)
 
     def _leave(self):
-        if self.field is not None and isValid(self.field.edit):
-            self._look(leaving=True)
-        field, self.field = self.field, None
-        if field is None or not isValid(field.edit):
+        self._look(leaving=True)
+        (field, self.field), (row, self._row) = (self.field, None), (self._row, None)
+        if field is None:
             return
         for w in field.watched:
             if isValid(w):
                 w.removeEventFilter(self)
+        if not field.there():
+            return
         if self.steps is None:  # a secret: Qt keeps what was typed in it, until its text is set
             field.edit.blockSignals(True)
             field.edit.setText(field.edit.text())
@@ -364,8 +380,8 @@ class FieldUndo(QObject):
         field.listen(False, self._changed)
         if not self.steps.changes:
             del self.kept[self.key]
-        self._row_left()
-        self._row = None
+        if row is not None:
+            self._row_left(*row)
         self._make_room()
 
     # --- typing ----------------------------------------------------------------------------------
@@ -393,7 +409,9 @@ class FieldUndo(QObject):
     def _look(self, leaving: bool = False):
         """What the program changed. (A number's and a date's box does not even tell: its arrows, the wheel, a day
         picked.)"""
-        if self.steps is not None and (self._set or isinstance(self.field, _Line) and self.field.text() != self.shown):
+        if self.field is None or self.steps is None or not self.field.there():
+            return
+        if self._set or isinstance(self.field, _Line) and self.field.text() != self.shown:
             if self._look_whose() or self._offered() and not leaving:
                 return
             if self._set and self.steps.going_on and self.field.completes():
@@ -410,11 +428,12 @@ class FieldUndo(QObject):
 
     def _look_whose(self, *_) -> bool:
         """The box the field is in may show another thing now, while the keyboard stayed: then it is another field."""
-        if self.field is None or self.steps is None or self._where() == self.key:
+        field = self.field
+        if field is None or self.steps is None or not field.there() or self._where() == self.key:
             return False
-        self.shown, self._set = self.field.text(), False  # (what it shows is the other's already)
+        self.shown, self._set = field.text(), False  # (what it shows is the other's already)
         self._leave()
-        self._enter(self.boxes[0])
+        self._enter(field.box)
         return True
 
     def _move(self, by: int):
@@ -423,6 +442,8 @@ class FieldUndo(QObject):
         self._look()
         self._look_whose()
         field, steps = self.field, self.steps
+        if field is None:
+            return
         if steps is None:  # (Qt's own; asked first, as its Undo in a password empties the box even with none left)
             if by < 0 and field.edit.isUndoAvailable():
                 field.edit.undo()
@@ -496,12 +517,15 @@ class FieldUndo(QObject):
     # --- which field it is -----------------------------------------------------------------------
 
     def _where(self) -> tuple:
-        """The field's name: the boxes it is in, from the inside out, up to its window."""
+        """The field's name: the boxes it is in, from the inside out, up to its window. As it was, once it is taken out
+        of the window (its form is drawn again)."""
+        if not (boxes := self._boxes(self.field.box)):
+            return self.key
         names = [self._is(self.field.edit)] if isinstance(self.field.edit, QGraphicsItem) else []
         self._row = row = None
-        for i, widget in enumerate(self.boxes):
+        for i, widget in enumerate(boxes):
             last = widget.isWindow() or isinstance(widget, QDockWidget)
-            around = self.boxes[i + 2] if len(self.boxes) > i + 2 else None
+            around = boxes[i + 2] if len(boxes) > i + 2 else None
             if hasattr(widget, "typing_of"):
                 names.append(self._is(widget))
             elif isinstance(widget, QInputDialog):  # (the new name of one is not another's: by the name it began with)
@@ -510,7 +534,7 @@ class FieldUndo(QObject):
                 names.append((widget.windowTitle(), widget.property("typing_of")))
             elif last:
                 names.append((type(widget).__name__, "" if widget is self.window else widget.windowTitle()))
-            elif isinstance(around, QAbstractItemView) and around.viewport() is self.boxes[i + 1]:
+            elif isinstance(around, QAbstractItemView) and around.viewport() is boxes[i + 1]:
                 row, at = _cell(around, widget), len(names)
                 names.append(())  # (known by the table's own place too: below)
             elif hasattr(widget, "typing_row"):
@@ -550,14 +574,12 @@ class FieldUndo(QObject):
         self._row = box, rows, nth, number, place
         return number, cell
 
-    def _row_left(self):
+    def _row_left(self, box, rows, nth: int, number: int, place: tuple):
         """The row's name may have been changed in the field just left."""
-        if self._row is not None and isValid(self._row[0]):
-            _, rows, nth, number, place = self._row
-            names = _apart(rows())
-            if nth < len(names):
-                name = (place, *names[nth])
-                self._rows[name], self._row_names[number] = number, name
+        names = _apart(rows()) if isValid(box) else []
+        if nth < len(names):
+            name = (place, *names[nth])
+            self._rows[name], self._row_names[number] = number, name
 
 
 def _cell(table, widget) -> tuple:
