@@ -596,7 +596,7 @@ def run_flow(flow: Flow, registry, home, overrides: dict | None = None, sinks=()
                     # from it works, and its tables survive that run being cleaned up), then takes its
                     # inputs from that.
                     _carry_over(run_folder(home, inputs_from, flow.result_ids()), runner.workspace, start,
-                                _after(flow, start), all_items)
+                                _after(flow, registry, start), all_items)
                 given = {k: Table.from_frame(v, runner.workspace / start / "inputs" / f"{k}.parquet")
                          if Table.is_frame(v) else v for k, v in given.items()}
                 runner.only, runner.run_from, runner.all_items, runner.left = only, run_from, all_items, left
@@ -839,7 +839,7 @@ class _Group:
                                      rounds.NEEDS_YOU if self.rounds.state(j) == rounds.NEEDS_YOU else
                                      {"success": "success", "cancelled": "stopped"}.get(status, "failed"),
                                      record[1], self.rounds.tries(j))
-                self.made[key] = self.made_now
+                self.made[key] = self.runner._there(self, key).get(MADE)  # (as it began, maybe in an earlier run)
                 self.runner._keep_outputs(self.block, {ITEM_RESULTS: self.records, MADE: self.made})  # (no status: J7)
             self._say(([] if status == "cancelled" else self._try_said(j, now)) + self._given_up())
             self._tell_progress()
@@ -1359,7 +1359,7 @@ class _Runner:
             for k in [k for k in range(n) if k not in kept and k not in group.left]:
                 group.add(k, f"[item {k + 1}/{n}]", str(k + 1))
             group.rounds.close()
-        if resuming or carrying and ITEMS in self.only_came:  # (the same items as there)
+        if resuming or carrying:
             self._saved_tries(group)
         group.drive(lambda j: self._launch(group, j))
         if not self.item:  # (inside an item of another Loop: that Loop tells it, for all its items)
@@ -1383,11 +1383,10 @@ class _Runner:
         on from may have happened, and which this run would run again, is not run: it needs you, as there, its record
         saying so (with its tries there; no item, as for one that failed: only one that worked is told from another by
         its item, _earlier_items), and the Log says what for. `tag_of(key)`: its tag in the Log."""
-        mine = [e for e in self.left if e["group"] == group.block and e["item"] <= len(group.records)
-                and group.records[e["item"] - 1] is None]
+        mine = [(key, e) for e in self.left if e["group"] == group.block for key in self._left_now(group, e)
+                if key < len(group.records) and group.records[key] is None]
         earlier = (_saved(self.workspace, group.block).get(ITEM_RESULTS) or []) if mine else []
-        for entry in mine:
-            key = entry["item"] - 1
+        for key, entry in mine:
             if key in group.left:  # (another of its blocks)
                 continue
             tries = earlier[key][3] if key < len(earlier) and earlier[key] is not None else 1
@@ -1396,6 +1395,17 @@ class _Runner:
             group.other += 1
             self.emit({"event": "log", "block": group.block, "level": "ERROR",
                        "message": f"{tag_of(key)} needs you: {group.needs[key]} (not run again)"})
+
+    def _left_now(self, group: _Group, entry: dict) -> list[int]:
+        """Where the item of `entry` (one of those left as they were) is now, among the items of `group`: where it was;
+        for a Loop's, whose list may be another now, wherever the same item is ([]: nowhere)."""
+        was, folder = entry["item"] - 1, entry["there"]
+        there = _saved(folder, folder.parent.parent.name)
+        if ITEM not in there:  # (a Merger's line; or not known)
+            return [was]
+        source = (group.block, ITEM)
+        same = [k for k in range(len(group.records)) if _began_with(there, {source: group.given(k)[source]})]
+        return [was] if was in same else same
 
     def _loop_end(self, spec, group: _Group, items: list, nothing: set, started: float, inputs) -> tuple:
         """How the Loop ends once its items did: stopped; failed (_group_failed); or done, with every item's
@@ -1448,7 +1458,9 @@ class _Runner:
             last = group.tried.get(j)
             runner = group.tried[j] = self._item_runner(group.block, group.tags[j], k + 1, group.given(k), group.part,
                                                         group.tally, (group, j), last)
-            runner.workspace.mkdir(parents=True, exist_ok=True)  # (begun: should the run end now, it was stopped)
+            if last is None:  # (begun: what with, and what its result will be made of, kept with what it does)
+                began = {port: redact(value) for (_, port), value in group.given(k).items()}
+                runner._keep_outputs(group.block, {**began, MADE: group.made_now})
             status = runner.run()
             record = group.take(k, runner)
             told = runner._failed_why(runner.unhandled(), group.names[j] if group.noun == "run" else None)
@@ -1564,16 +1576,33 @@ class _Runner:
                                                    if s in statuses),
                                  "last": last["item"], "status": last["status"]}})
 
+    def _there(self, group: _Group, key) -> dict:
+        """What is kept of item `key` of `group` as it began (_try), here or in the run this one carries on from."""
+        return _saved(self._item_folder(group, key), group.block)
+
+    def _item_folder(self, group: _Group, key) -> Path:
+        kind = "items" if self.flow.blocks[group.block].type == LOOP else "lines"
+        return self.workspace / group.block / kind / str(key + 1)
+
     def _saved_tries(self, group: _Group, items=None):
         """Running from a Loop (or only it), carrying on (RL-17), or in a try again of the item or the line it is in
         (RL-4; likewise a Merger set to each line as it finishes, for its runs `items`): each of its items to run that
         began in the run this one carries on from (or in the try before) goes on from there, as a try again does from
         its try before (_try, _resume); its blocks that worked there keep their results (their folders were carried
-        over with the Loop's, _carry_over, or are this run's)."""
-        kind = "items" if self.flow.blocks[group.block].type == LOOP else "lines"
+        over with the Loop's, _carry_over, or are this run's). Only the same item does: another one, now in its place,
+        runs from the start, and nothing the one there did counts as done for it. (Carrying a Merger on, a run goes on
+        from no block: it runs from the start.)"""
+        resuming, loop = group.block in self.resuming, self.flow.blocks[group.block].type == LOOP
+        made_again = any(e.src in self.resuming for e in self.flow.edges  # (what gives them, in this try)
+                         if e.dst == group.block and e.dst_port in (ITEMS, LINES))
         for j in range(len(group.keys)) if items is None else items:
-            folder = self.workspace / group.block / kind / str(group.keys[j] + 1)
-            if j not in group.tried and folder.is_dir():
+            folder = self._item_folder(group, k := group.keys[j])
+            if j in group.tried or not folder.is_dir():
+                continue
+            there = self._there(group, k)
+            if (made_again or there.get(RAN_IN) != self.run_id) and not _began_with(there, group.given(k)):
+                _begin_anew(folder)
+            elif resuming or loop:
                 group.tried[j] = self._saved_try(group, j, folder)
 
     def _saved_try(self, group: _Group, j: int, folder: Path) -> "_Runner":
@@ -1668,8 +1697,8 @@ class _Runner:
         arrive, arriving = self._lines_arriving(group, edges, names, values, waiting, given,
                                                 config[RUNS_AGAIN] == AS_FINISHED)
 
-        def launch(j: int):  # (in a try again of the item or the line it is in, a run that began there goes on)
-            if merger in self.resuming:
+        def launch(j: int):  # (what its run did in the try, or the run, before: _saved_tries)
+            if given is not None or merger in self.resuming:
                 self._saved_tries(group, [j])
             self._launch(group, j)
         group.drive(launch, arrive, arriving)
@@ -1713,6 +1742,7 @@ class _Runner:
                     continue
                 group.other += 1
                 failed = self._failed_lines([edges[k]])
+                self.failures.update(self.before_unhandled.get(edges[k].src, ()))
                 said.append(f"{names[k]} has no run: " + ("; ".join(failed) if failed else "something before it "
                             "failed" if edges[k].src in self.blocked else "it delivered nothing"))
             if not waiting:
@@ -2243,7 +2273,7 @@ class _Runner:
         keep the Session's cookies as they are now, in place of those from before the block ran again. Run on its own
         from this run, each sends these (e.g. the new login's, not the one it sent last time)."""
         for session, jar in self.jars.items():
-            for block in _after(self.flow, self.only) - self.taking_part:
+            for block in _after(self.flow, self.registry, self.only) - self.taking_part:
                 if self.flow.blocks[block].session == session and self.flow.blocks[block].type == API_REQUEST:
                     self._keep_cookies(block, _held(jar))
 
@@ -2489,11 +2519,28 @@ def _items_of(value) -> list:
 
 
 def _same(a, b) -> bool:
-    """Whether two items are the same (two that cannot be compared are not)."""
+    """Whether two items are the same, also made again: of the same type (1 is not 1.0, nor True) and holding the same,
+    in lists, dicts and tables too (two that cannot be compared are not)."""
     try:
-        return bool(a == b)
+        if type(a) is not type(b):
+            return False
+        if isinstance(a, dict):
+            return a.keys() == b.keys() and all(_same(value, b[key]) for key, value in a.items())
+        if isinstance(a, (list, tuple)):
+            return len(a) == len(b) and all(map(_same, a, b))
+        if isinstance(a, Table):
+            return a.holds_same(b)
+        # (pickled: nan is nan, 1.0 not 1.00; a set's texts may come in another order)
+        return pickle.dumps(a) == pickle.dumps(b) or isinstance(a, (set, frozenset)) and a == b
     except Exception:
         return False
+
+
+def _began_with(there: dict, given: dict) -> bool:
+    """Whether an item began with what it gets now, `given` ({(its group, port): value}); `there`: what is kept of it
+    as it began (_Runner._try; {}: nothing)."""
+    return all(port in there and _same(_map_marks(there[port], Table), redact(value))
+               for (_, port), value in given.items())
 
 
 def _holds_secret(value) -> bool:
@@ -2675,6 +2722,28 @@ def _kept_steps(folder: Path) -> list[dict]:
     return list(steps.values())
 
 
+def _as_earlier(folder: Path):
+    """What the tries of a block did, as kept in its `folder`, when the block runs anew, maybe with other inputs: only
+    earlier steps (P16), done again, over its own; its outcome stays only when it may have happened (RL-15)."""
+    earlier = {(step["source"], step["target"]): step
+               for step in _read_steps(folder / KEPT_EARLIER) + _kept_steps(folder)}
+    if (_kept_outcome(folder) or {}).get("outcome") != failkind.MAY_HAVE:
+        _forget(folder / KEPT_OUTCOME)
+    for name in (KEPT_STEPS, KEPT_EARLIER):
+        _forget(folder / name)
+    for step in earlier.values():
+        _add_step(folder / KEPT_EARLIER, step)
+
+
+def _begin_anew(folder: Path):
+    """An item that is another one than there was in its `folder` begins: no result kept there is its own, nor what the
+    blocks did there, but as earlier steps (_as_earlier)."""
+    for path in folder.rglob(KEPT_OUTPUTS):
+        path.write_bytes(pickle.dumps({}))  # (not removed: Windows does not let a file open elsewhere be)
+    for parts in _outcome_folders(folder):
+        _as_earlier(folder.joinpath(*parts))
+
+
 def _outcome_folders(run_dir: Path) -> list[tuple]:
     """The folders in a run's folder `run_dir` holding a kept outcome or steps (KEPT_OUTCOME, KEPT_STEPS,
     KEPT_EARLIER), each as its parts: (block,), or (group, "items" or "lines", number, ...) inside a group; in order,
@@ -2688,13 +2757,13 @@ def _outcome_folders(run_dir: Path) -> list[tuple]:
 def outcomes(run_dir: Path | RunFolder) -> list[dict]:
     """Every outcome a run kept in its folder `run_dir` ("part done", "may have happened": _keep_outcome, also of a
     block running as the run ended), in order: each with its "block" and its "folder"; inside a group, the outermost
-    "group" and its "item" there (from 1), else None."""
+    "group" and its "item" there (from 1), whose folder is "there", else None."""
     found, (path, now) = [], _then_and_now(run_dir)
     for parts in _outcome_folders(path):
         block, group, inside = now(parts[-1]), now(parts[0]), len(parts) > 1
         if None not in (block, group) and (outcome := _kept_outcome(folder := path.joinpath(*parts))) is not None:
             found.append({**outcome, "block": block, "folder": folder, "group": group if inside else None,
-                          "item": int(parts[2]) if inside else None})
+                          "item": int(parts[2]) if inside else None, "there": path.joinpath(*parts[:3])})
     return found
 
 
@@ -2740,12 +2809,13 @@ def unfinished_items(run_dir: Path | RunFolder, loop: str) -> dict | None:
     counts = dict.fromkeys(("done", "failed", "needs_you", "stopped", "not_run"), 0)
     for k, record in enumerate(records):
         folder = run_dir / loop / "items" / str(k + 1)
+        began = _saved(folder, (run_dir / loop).name)  # (its folder may hold only what another item did there)
         if record is not None:
             counts[{"success": "done", rounds.NEEDS_YOU: "needs_you"}.get(record[1], record[1])] += 1
         elif any(o["outcome"] == failkind.MAY_HAVE for o in outcomes(folder)):
             counts["needs_you"] += 1
         else:
-            counts["stopped" if folder.is_dir() else "not_run"] += 1
+            counts["stopped" if began else "not_run"] += 1
     return None if counts["done"] == len(records) else {**counts, "total": len(records)}
 
 
@@ -2987,7 +3057,7 @@ def blocks_from(flow: Flow, registry, block: str) -> set[str]:
     """What running from `block` on runs: it, and the blocks after it (with the blocks inside a Loop among them) that
     are on (a block connected to no start block is off)."""
     on = _taking_part(flow, registry, _start_blocks(flow, registry))
-    after = _after(flow, block)
+    after = _after(flow, registry, block)
     after |= {b for b in flow.blocks if any(loop in after or loop == block for loop in containers(flow, b))}
     return {block} | {b for b in after if on is None or b in on}
 
@@ -3051,7 +3121,7 @@ def _run_first(flow: Flow, registry, home, only: str, run_id: int) -> str:
     for block in reversed(order(flow, {only})) if again else ():
         part = blocks_from(flow, registry, block)
         if (block == only or not part.issuperset(again) or containers(flow, block)
-                or any(part & runs and merger not in part for merger, runs in sections.items())  # (only it runs them)
+                or per_line_of(sections, block)  # (only its Merger runs it)
                 or block in _start_blocks(flow, registry)):  # (running from a start block is running the flow)
             continue
         try:
@@ -3077,32 +3147,42 @@ def _mixes(now: _Now, group: str, part: set[str], inputs: dict, lacking: set[str
     """Whether running from `group`, a Loop or a Merger set to each line as it finishes (the blocks `part` it runs for
     each item or line, what it gets now: `inputs`), would mix old and new. It keeps what its items gave that succeeded
     and are the same now (_earlier_items): was one made otherwise than now (_made_of), or did a line's run not give what
-    one of the blocks `lacking` an input takes? A Loop's other items go on after the blocks that worked there
-    (_Runner._saved_tries): would one of those get something else now? (Any other block keeps nothing: no.)"""
+    one of the blocks `lacking` an input takes? A Loop's other items that are the same go on after the
+    blocks that worked there (_Runner._saved_tries): would one of those get something else now? (Any other block keeps
+    nothing: no.)"""
     flow, run_dir, loop = now.flow, now.run_dir, now.flow.blocks[group].type == LOOP
     saved = now.state(group)[1]
-    items, made_of = _items_now(flow, group, inputs, saved.get(ITEM_RESULTS) or []), saved.get(MADE) or {}
+    items = _items_now(flow, run_dir, group, inputs, saved.get(ITEM_RESULTS) or [])
     kept, made, ids = _earlier_items(run_dir, group, items), _made_of(flow, run_dir, group, part), flow.result_ids()
     leaving = set() if loop else {(e.src, e.src_port) for e in flow.edges if e.src in part and e.dst in lacking - part}
-    for k in range(len(items)):
-        other = {of[:2] for of in made ^ made_of.get(k, made)}
+
+    def other(then: frozenset | None) -> set:  # (not known, in a run of an older version: all of it)
+        return {of[:2] for of in made ^ (then or frozenset())} - {(ids[group], ITEMS)}
+
+    for k, item in enumerate(items):
+        folder = run_dir / group / "items" / str(k + 1)
+        there = _saved(folder, (run_dir / group).name) if loop else {}
         if k in kept:
-            if other - {(ids[group], ITEMS)} or any(source not in kept[k][0] for source in leaving):
+            if other((saved.get(MADE) or {}).get(k)) or any(source not in kept[k][0] for source in leaving):
                 return True
-        elif loop:
-            folder = run_dir / group / "items" / str(k + 1)
+        elif loop and _began_with(there, {(group, ITEM): item}):
             worked = {ids[b] for b in part
                       if _saved(folder, (run_dir / b).name).get(STATUS) in ("success", SKIPPED)}
-            if worked & {block for block, _ in other} or worked and (ids[group], ITEMS) in other:
+            if worked & {block for block, _ in other(there.get(MADE))}:
                 return True
     return False
 
 
-def _items_now(flow: Flow, group: str, inputs: dict, records: list) -> list:
-    """What a Loop's items are now, by what it gets (`inputs`; typed ones: whatever they are now, as in its kept
-    `records`), or what each of a Merger's lines brings."""
+def _items_now(flow: Flow, run_dir: Path | RunFolder, group: str, inputs: dict, records: list) -> list:
+    """What a Loop's items are now, by what it gets (`inputs`; typed ones: whatever they are now, as kept in its run's
+    folder `run_dir`: in its `records`, or as an item that did not succeed began), or what each of a Merger's lines
+    brings."""
+    if flow.blocks[group].type == LOOP and ITEMS not in inputs:
+        return [record[0] if record and record[1] == "success" else
+                _saved(run_dir / group / "items" / str(k), (run_dir / group).name).get(ITEM, NO_VALUE)
+                for k, record in enumerate(records, 1)]
     if flow.blocks[group].type == LOOP:
-        return _items_of(inputs[ITEMS]) if ITEMS in inputs else [record and record[0] for record in records]
+        return _items_of(inputs[ITEMS])
     lines = [e for e in flow.edges if e.dst == group and e.dst_port == LINES]
     values = _line_values(lines, inputs.get(LINES))
     return [values[k] if k in values else NO_VALUE for k in range(len(lines))]
@@ -3196,16 +3276,18 @@ def _evaluate_inputs(texts: dict, params: dict) -> dict:
     return values
 
 
-def _after(flow: Flow, block: str) -> set[str]:
+def _after(flow: Flow, registry, block: str) -> set[str]:
     """The blocks that come after `block` (directly or through others). A connection from outside a Loop into a block
-    inside it orders the Loop after its source (the Loop runs its blocks): the Loop, and what comes after it, too."""
-    found, todo = set(), [block]
+    inside it orders the Loop after its source (the Loop runs its blocks): the Loop, and what comes after it, too.
+    Likewise one into a block that a Merger set to each line as it finishes runs once per line."""
+    sections, found, todo = per_line(flow, registry), set(), [block]
     while todo:
         for edge in flow.edges:
             if edge.src == todo[-1] and not from_inside(flow, edge):
                 entered = [] if edge.dst not in flow.blocks or edge.src not in flow.blocks else [
                     loop for loop in containers(flow, edge.dst)
                     if loop != edge.src and loop not in containers(flow, edge.src)]
+                entered += [m for m, runs in sections.items() if edge.dst in runs and edge.src not in runs | {m}]
                 for b in [edge.dst, *entered]:
                     if b not in found:
                         found.add(b)
@@ -3308,18 +3390,14 @@ def _carry_over(old: Path | RunFolder, new: Path, start: str, after_only: set[st
         if None in (parts := today(then)):
             continue
         was, now = old.joinpath(*then), new.joinpath(*parts)
-        names = [KEPT_OUTCOME, KEPT_STEPS, KEPT_EARLIER] if parts[0] not in anew else [KEPT_OUTCOME] if (
-            _kept_outcome(was) or {}).get("outcome") == failkind.MAY_HAVE else []
-        earlier = {(step["source"], step["target"]): step for step in _read_steps(was / KEPT_EARLIER) + _kept_steps(was)
-                   } if parts[0] in anew else {}
-        for name in [name for name in names if (was / name).exists()]:
-            now.mkdir(parents=True, exist_ok=True)
+        now.mkdir(parents=True, exist_ok=True)
+        for name in [name for name in (KEPT_OUTCOME, KEPT_STEPS, KEPT_EARLIER) if (was / name).exists()]:
             data = (was / name).read_bytes()
             # Steps: their whole lines only. A last line a crash cut short (_read_steps leaves it out) would join the
             # first step the try going on keeps (_add_step), and that step would be lost.
             (now / name).write_bytes(data if name == KEPT_OUTCOME else data[:data.rfind(b"\n") + 1])
-        for step in earlier.values():
-            _add_step(now / KEPT_EARLIER, step)
+        if parts[0] in anew:
+            _as_earlier(now)
     kept_files = [*old.glob(f"*/{KEPT_OUTPUTS}"), *old.glob(f"*/{KEPT_COOKIES}"),
                   *(f for f in old.glob(f"*/{KEPT_INPUTS}") if name_now(f.parent.name) not in after_only),
                   *(f for f in [*old.glob(f"*/items/**/{KEPT_OUTPUTS}"), *old.glob(f"*/lines/**/{KEPT_OUTPUTS}")]

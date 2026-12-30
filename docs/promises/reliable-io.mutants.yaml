@@ -256,6 +256,8 @@ scope:
         - tests/test_reliable_io_wave2_runner_mutants.py -k without_a_y
         - tests/test_outcomes_reliable_io_mutants.py -k no_repeat_on_a_merger
         - tests/test_outcomes_gate6_q_mutants.py -k merger_twice
+        - tests/test_everyday_mutants_engine.py -k once_per_line
+        - tests/test_rerun_same_item.py -k did_for_a_line
     # Carrying on from a Loop: which items did not finish, and where each stopped (RL-17).
     - mutate:
         - taskloom/engine.py unfinished_items
@@ -279,6 +281,8 @@ scope:
         - tests/test_outcomes_reliable_io_mutants.py -k "carrying or only_the_block_before or part_done_again"
         - tests/test_outcomes_hand_mutants.py -k carrying_on_twice
         - tests/test_carry_over_renamed.py
+        - tests/test_rerun_same_item.py
+        - tests/test_everyday_mutants_engine.py -k "carrying_a_loop or made_again_that"
     # Carrying on from a Loop in the editor: the question, and a run a crash ended (RL-17).
     - mutate:
         - taskloom/editor/window.py MainWindow.rerun_block
@@ -500,7 +504,7 @@ kinds:
       The copies of the tables of one saved file are numbered 0, 1, 2...; a limit of 1,000,001 instead of 1,000,000
       differs only for a block that gave over a million tables in one output, far beyond any run (each is a file).
     mutants:
-      - taskloom.engine.x__carry_over__mutmut_93
+      - taskloom.engine.x__carry_over__mutmut_65
   - kind: The name of the folder the carried tables are linked into
     why: >-
       A carried-over table is hard-linked (or copied) to <run>/<block>/kept/<file>/<n>.parquet, and the path is written
@@ -508,8 +512,8 @@ kinds:
       "XXkeptXX" or "KEPT" is no block's folder nor clashes with one (a block's own folder holds attempt-N, items and
       lines).
     mutants:
-      - taskloom.engine.x__carry_over__mutmut_103
-      - taskloom.engine.x__carry_over__mutmut_104
+      - taskloom.engine.x__carry_over__mutmut_75
+      - taskloom.engine.x__carry_over__mutmut_76
   - kind: The path written for a table already gone when carried over
     why: >-
       A table whose file was cleaned up before the carry-over is marked with its old path so that using it is refused;
@@ -517,7 +521,7 @@ kinds:
       (_earlier_items, _saved_try look only at whether the file is there), and a refusal names the run whose files were
       cleaned up, never the path.
     mutants:
-      - taskloom.engine.x__carry_over__mutmut_97
+      - taskloom.engine.x__carry_over__mutmut_69
   - kind: Making Carry on the carry-on question's default button
     why: >-
       Without setDefaultButton, Qt picks the same one itself: as the question shows, its button box makes its first
@@ -534,7 +538,7 @@ kinds:
       before.
     mutants:
       - taskloom.engine.xǁ_Groupǁ__init____mutmut_26
-      - taskloom.engine.xǁ_Groupǁended__mutmut_90
+      - taskloom.engine.xǁ_Groupǁended__mutmut_95
       - taskloom.engine.xǁ_Groupǁpause__mutmut_4
       - taskloom.engine.xǁ_Groupǁresume__mutmut_4
   - kind: None for False in flags only tested for truth
@@ -586,7 +590,7 @@ kinds:
       then fails with that crash in either case; no flow can make it happen.
     mutants:
       - taskloom.engine.xǁ_Groupǁended__mutmut_37
-      - taskloom.engine.xǁ_Runnerǁ_try__mutmut_49
+      - taskloom.engine.xǁ_Runnerǁ_try__mutmut_51
       - taskloom.engine.xǁ_Groupǁended__mutmut_1
   - kind: only in a run that cannot go on
     why: >-
@@ -832,7 +836,7 @@ kinds:
       no test can make happen on purpose. A pause and a resume that come back to back (a block's own Retry that waits 0
       seconds) do meet that way, and their test catches them counted down (the run never ends).
     mutants:
-      - taskloom.engine.xǁ_Groupǁended__mutmut_89
+      - taskloom.engine.xǁ_Groupǁended__mutmut_94
   - kind: Rounds.pause after Stop
     why: >-
       A block's own Retry wait pauses its item after Stop only when Stop comes in the instant between the block's failed
@@ -887,18 +891,6 @@ kinds:
       nothing.
     mutants:
       - taskloom.blocks.database.xǁRunQueryǁrun__mutmut_53
-  - kind: a block that goes on is given its own done steps again as earlier steps
-    why: >-
-      Carrying a run on, a block that goes on from where it stopped (not run anew) gets its kept outcome, steps and
-      earlier steps copied whole; the mutant also adds, to its earlier steps, the earlier steps it already has and its
-      done steps (_kept_steps of the old folder: its kept outcome's and its steps file's whole lines, which are exactly
-      the steps its first try in the new run is given as done, and which every later try's done keeps, ctx.so_far). The
-      only reader of a try's earlier steps is Copy and Move Files' Overwrite check (blocks/files.py:317), which takes
-      the targets of done and earlier together, as a set: the same set. Carried on again, the run after reads the same
-      steps (by source and target) into earlier, and a block that works forgets them all (_worked). Nothing shows the
-      earlier steps (the editor, the Log and the run history do not read them).
-    mutants:
-      - taskloom.engine.x__carry_over__mutmut_36
   - kind: No kind in place of may pass later
     why: >-
       A mark's kind is read only as can never work (NEVER) or not: the engine's two readers (whether to try again and

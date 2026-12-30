@@ -201,9 +201,25 @@ scope:
         - taskloom/engine.py _items_now
         - taskloom/engine.py _made_of
       tests:
-        - tests/test_everyday_mutants_engine.py -k "to_the_letter or no_list"
+        - tests/test_everyday_mutants_engine.py -k "to_the_letter or no_list or old_one or older_version"
         - tests/test_everyday_mutants_engine.py -k "after_a_loop or after_a_merger"
         - tests/test_everyday_fixes.py -k "after_a_loop or added_to_the_runs_of_a_merger"
+    # what is kept for an item, used only when the item is the same now
+    - mutate:
+        - taskloom/engine.py _same
+        - taskloom/engine.py _began_with
+        - taskloom/engine.py _begin_anew
+        - taskloom/engine.py _as_earlier
+        - taskloom/engine.py _Runner._there
+        - taskloom/engine.py _Runner._item_folder
+        - taskloom/engine.py _Runner._left_now
+        - taskloom/table.py Table.holds_same
+      tests:
+        - tests/test_rerun_same_item.py
+        - tests/test_everyday_mutants_engine.py -k "carrying_a_loop or made_again_that or old_one"
+        - tests/test_outcomes_hand.py
+        - tests/test_outcomes_reliable_io_mutants.py -k "carrying or only_the_block or part_done_again or no_repeat"
+        - tests/test_outcomes_engine_mutants.py -k "part_done_copy or starts_afresh"
     # parameters written wrongly: what is wrong, on which line, and an example
     - mutate:
         - taskloom/flow.py param_line
@@ -305,6 +321,17 @@ scope:
         - taskloom/engine.py _Runner._run_loop
         - taskloom/engine.py _Runner._run_per_line
         - taskloom/engine.py _Runner._keep_outputs
+        - taskloom/engine.py _Runner._try
+        - taskloom/engine.py _Runner._saved_tries
+        - taskloom/engine.py _Runner._lines_arriving
+        - taskloom/engine.py _Runner._leave_items
+        - taskloom/engine.py _Runner.pass_cookies_on
+        - taskloom/engine.py run_flow
+        - taskloom/engine.py outcomes
+        - taskloom/engine.py unfinished_items
+        - taskloom/engine.py blocks_from
+        - taskloom/engine.py _after
+        - taskloom/engine.py _carry_over
         - taskloom/params.py coerce
         - taskloom/params.py resolve
         - taskloom/flow.py load_flow
@@ -485,15 +512,54 @@ not_tested:
     test_the_advice_followed_to_the_letter_gives_what_a_run_of_the_whole_flow_gives. The rest is as
     reliable-io.mutants.yaml, outcomes.mutants.yaml and typed-values.mutants.yaml test it.
   taskloom/engine.py _Runner._run_loop: >-
-    The stage changed one line: _earlier_items is called as the function it now is. All is as reliable-io.mutants.yaml
-    tests it.
+    The stage changed two lines: _earlier_items is called as the function it now is, and items typed or chosen go on
+    from where they stopped too (_saved_tries). All is as reliable-io.mutants.yaml tests it.
   taskloom/engine.py _Runner._run_per_line: >-
-    The stage changed two lines: _earlier_items is called as the function it now is, and which line brought what is read
-    by _line_values, moved out of it. All, _line_values too, is as reliable-io.mutants.yaml tests it.
+    The stage changed three lines: _earlier_items is called as the function it now is, which line brought what is read
+    by _line_values, moved out of it, and what a run did for another value of its line is put aside (_saved_tries). All,
+    _line_values too, is as reliable-io.mutants.yaml tests it.
   taskloom/engine.py _Runner._keep_outputs: >-
     The stage added two lines: the run that gave a block's outputs is kept with them, checked by
     test_the_advice_followed_to_the_letter_gives_what_a_run_of_the_whole_flow_gives. The rest is as
     credentials.mutants.yaml and load-state.mutants.yaml say.
+  taskloom/engine.py _Runner._try: >-
+    The stage changed two lines: what an item begins with, and what its result will be made of, are kept as it begins,
+    checked by test_an_item_carried_on_after_a_typed_value_changed_is_still_made_with_the_old_one. All is as
+    reliable-io.mutants.yaml tests it.
+  taskloom/engine.py _Runner._saved_tries: >-
+    The stage added the question whether the item is the same (_began_with and _begin_anew, tested here), checked by
+    test_carrying_a_loop_on_keeps_what_was_done_for_an_item_only_for_that_item and
+    tests/test_rerun_same_item.py. All is as reliable-io.mutants.yaml tests it.
+  taskloom/engine.py _Runner._lines_arriving: >-
+    The stage added one line: a line that failed in the run this one carries on from fails this one too, checked by
+    test_running_from_a_block_that_feeds_the_runs_of_a_merger_runs_them_once_per_line. All is
+    as reliable-io.mutants.yaml tests it.
+  taskloom/engine.py _Runner._leave_items: >-
+    The stage changed two lines: where an item left as it was is now is asked of _left_now, tested here. All is as
+    outcomes.mutants.yaml tests it.
+  taskloom/engine.py _Runner.pass_cookies_on: >-
+    The stage changed one call: _after takes the registry. All is as reruns.mutants.yaml tests it.
+  taskloom/engine.py run_flow: >-
+    The stage changed one call: _after takes the registry. The rest is as reliable-io.mutants.yaml, outcomes.mutants.yaml
+    and typed-values.mutants.yaml say.
+  taskloom/engine.py outcomes: >-
+    The stage added one thing to what it gives, the item's folder, read by _left_now, tested here. All is as
+    outcomes.mutants.yaml tests it.
+  taskloom/engine.py unfinished_items: >-
+    The stage changed two lines: an item counts as stopped only when it is the one that began, checked by
+    test_the_question_before_carrying_on_counts_an_item_put_in_anothers_place_as_not_run_until_it_runs. All is as
+    reliable-io.mutants.yaml tests it.
+  taskloom/engine.py blocks_from: >-
+    The stage changed one call: _after takes the registry, checked by
+    test_running_from_a_block_that_feeds_the_runs_of_a_merger_runs_them_once_per_line.
+  taskloom/engine.py _after: >-
+    The stage added two lines: a Merger set to each line as it finishes comes after what feeds the blocks it runs,
+    checked by
+    test_running_from_a_block_that_feeds_the_runs_of_a_merger_runs_them_once_per_line. All is
+    as outcomes.mutants.yaml tests it.
+  taskloom/engine.py _carry_over: >-
+    The stage moved what is done with the steps of a block that runs anew out of it, to _as_earlier, tested here. All is
+    as reliable-io.mutants.yaml tests it.
   taskloom/params.py coerce: >-
     The stage changed two lines: a list or a mapping where a number is expected is refused in words, checked by
     test_parameters_written_wrongly_are_said_with_their_line_and_an_example_that_works.

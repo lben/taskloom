@@ -15,11 +15,16 @@ RR-2:
     run_flow (taskloom/engine.py) starts the folder of run #6 as a copy of run #5's (_carry_over), and load_orders
     keeps its 12 rows there in place of the 10. MainWindow.inputs_run names run #6 for clean, so _block_inputs reads
     the 12 rows; a run that ended before reaching clean is seen too, because the runs that the blocks before clean
-    show are looked at, not only clean's own.
+    show are looked at, not only clean's own. What is kept for an item of a Loop, or for a line of a Merger that passes
+    on each line as it finishes, is used only when the item is the same now, equal and of the same type (_same), also
+    for one that goes on from the block where it stopped (_Runner._saved_tries). Running from a block that feeds the
+    blocks such a Merger runs for each line runs the Merger too (_after), so they run once per line, as in a full run.
   not_green: >-
     Tests change a table outside the flow, edit a query, end a full run before the block (Stop, its process dying)
-    and try 15 generated orders of changes and re-runs in a chain of four blocks; no check tries every way a run can
-    end or every flow.
+    and try 15 generated orders of changes and re-runs in a chain of four blocks. They run from a block that feeds a
+    Merger's runs in eight flows, and carry a Loop on over another list after a failure and after Taskloom died, and
+    compare with a run of the whole flow. No check tries every way a run can end or every flow. An item that worked
+    keeps its result when you carry on although a block that feeds it ran again since; the Log says that it was kept.
 RR-3:
   enforced: >-
     History.start_run (taskloom/history.py) records, for each re-run, the run it carried on from, and
@@ -44,8 +49,8 @@ RR-5:
     After a request run alone, _Runner.pass_cookies_on keeps the Session's cookies as they are now for the requests
     after it; after a Merger set to each line, _Runner._run_per_line keeps each block's results over the lines.
   not_green: >-
-    Tests re-run a Loop over 5 items, a Merger of 3 lines and a login request in a Session; no check tries a Loop
-    inside a Loop, or a Session inside a Loop, run again.
+    Tests re-run a Loop over 5 items, a Loop inside a Loop, a Merger of 3 lines and a login request in a Session; no
+    check tries a Session inside a Loop, run again.
 RR-6:
   enforced: >-
     MainWindow.inputs_run names run #6 also when load_orders failed in it; in its folder load_orders is kept as

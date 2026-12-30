@@ -188,6 +188,7 @@ scope:
         - tests/test_outcomes_hand_mutants.py
         - tests/test_outcomes_engine_mutants.py -k "no_repeat or on_any_encoding or part_done_copy or starts_afresh"
         - tests/test_outcomes_gate6_p_mutants.py -k "moved_out_of_its_loop or outside_a_loop"
+        - tests/test_rerun_same_item.py -k no_repeat
         - tests/test_outcomes_review_engine.py -k f3
     # The editor: needs you in purple with what and when, the question before trying it again, and Safe to repeat in
     # Properties (RL-14 to RL-16).
@@ -227,6 +228,7 @@ scope:
         - taskloom/engine.py redact
       tests:
         - tests/test_outcomes_gate6_p_mutants.py -k outside_a_loop
+        - tests/test_everyday_mutants_engine.py -k once_per_line
         - tests/test_outcomes_gate6_q_mutants.py -k holds_a_password_in_a_pair
         - tests/test_rerun_carries_on.py
         - tests/test_rerun_refusal_seen.py
@@ -419,7 +421,7 @@ kinds:
       run's own process wrote, or unpickled and wrote again as it carried the folder over (_carry_over), so reading it
       again cannot fail: the run does and tells the same.
     mutants:
-      - taskloom.engine.xǁ_Runnerǁ_leave_items__mutmut_17
+      - taskloom.engine.xǁ_Runnerǁ_leave_items__mutmut_14
   - kind: A try's stop not seen yet, as None in place of False
     why: >-
       ctx._saw_stop is only set to True (ctx.cancelled, when the try was told to stop) and read as "not ctx._saw_stop"

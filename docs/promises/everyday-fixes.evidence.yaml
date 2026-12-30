@@ -107,8 +107,9 @@ FX-9:
     what it was made of (_made_of): the blocks it went through, the values typed in them, what was connected into them
     and which run gave that. When that is no longer so for one that would be kept, or for the blocks a failed item goes
     on after (_mixes), it says to run all the Loop's items again, or looks further back than the Merger; else to run
-    from there as it is. When there is no such block, it names the blocks whose results are lacking and says to run the
-    whole flow.
+    from there as it is. An item's is kept as the item begins (_Runner._try), so it is known too when Taskloom died in
+    it, or when it was carried on since; one kept without it, by an older version, counts as made of something else.
+    When there is no such block, it names the blocks whose results are lacking and says to run the whole flow.
   not_green: >-
     Tests refuse in the editor and then do what the refusal says: a block that never ran, was changed, failed, was
     stopped, has an old result, was left out by an If, comes after a Loop (also one with a block added since), or was
@@ -119,8 +120,9 @@ FX-9:
     list or a line's value made again, longer, shorter or the same, what the items take made again, a block added, a
     value typed or a connection changed), and what comes out is what a run of the whole flow gives. A block's code or
     other settings changed inside are not counted: an item that worked keeps its result, as when you carry on after
-    mending one. Nor is a value typed or a connection changed inside seen for an item that a killed run left half
-    done, or that you already ran on since. Other ways in which blocks can be connected and have ended are not tried.
+    mending one. A value typed inside is changed also after Taskloom died in an item, and before one is carried on, and
+    a run is read back as an older version left it. Other ways in which blocks can be connected and have ended are not
+    tried.
 FX-10:
   enforced: >-
     StylizerEditor._padding (taskloom/editor/stylizer.py) counts true and false apart from numbers, though Python takes

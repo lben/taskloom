@@ -33,6 +33,16 @@ class Table:
     def head(self, n: int = 10) -> pl.DataFrame:
         return self.scan().head(n).collect()
 
+    def holds_same(self, other: "Table") -> bool:
+        """Whether both have the same columns and rows, in the same order (read in parts: they may be larger than
+        memory)."""
+        if self.path.samefile(other.path):
+            return True
+        rows, part = len(self), 100_000
+        return list(self.schema.items()) == list(other.schema.items()) and rows == len(other) and all(
+            self.scan().slice(at, part).collect().equals(other.scan().slice(at, part).collect())
+            for at in range(0, rows, part))
+
     def summary(self) -> str:
         return f"{self.num_rows:,} rows × {len(self.schema)} columns"
 

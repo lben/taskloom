@@ -4,6 +4,7 @@ of Taskloom a start after an update keeps (taskloom/update.py), with the package
 tests/packaged_windows.py."""
 
 import json
+import pickle
 import re
 
 import pytest
@@ -398,27 +399,27 @@ STATES = {
     "a block added before, an item failed": since(
         "--from added", both(1, 2, 3, "added"), fails=[2], changes=[add_after("regions.output")]),
     "blocks renamed, the list is longer": since(LOOP, both(4), changes=[rename], again=LONGER),
-    "the items come from another block, an item failed": since(ALL_ITEMS, both(1, 5, 6), fails=[2], changes=[
+    "the items come from another block, an item failed": since(LOOP, both(5, 6), fails=[2], changes=[
         connect("regions.output -> per_region.items", "others.output -> per_region.items")]),
     "the items come from another block, without the one that failed": since(LOOP, [], fails=[3], changes=[
         connect("regions.output -> per_region.items", "others.output -> per_region.items")], read={"others": [1, 2]}),
     "the loop now waits for another block, an item failed": since(LOOP, ["check2"], fails=[2], changes=[
         lambda blocks, edges: edges.append("others.output -> per_region.after")]),
-    "typed items, one failed": since(LOOP, both(2), looped_over_a_typed_list, fails=[2]),
+    "typed items, one failed": since(LOOP, ["check2"], looped_over_a_typed_list, fails=[2]),
     "typed items, what they take changed": since(
         ALL_ITEMS, both(1, 2, 3), looped_over_a_typed_list, again={"rates": 20}),
     "a line's run failed": since(MERGE, both(2), by_line, fails=[2]),
     "a line gives another value": since(MERGE, both(5), by_line, again={"sales": 5}),
     "a line gives the same": since(MERGE, [], by_line, again={"sales": 1}),
-    "what the runs take changed": since("--from costs", both(1, 2), by_line, again={"rates": 20}),
+    "what the runs take changed": since("--from rates", both(1, 2), by_line, again={"rates": 20}),
     "what the runs take changed, each line gives another value": since(
         MERGE, both(5, 6), by_line, again={"rates": 20, "sales": 5, "costs": 6}),
     "another value is typed, a run failed": since(
-        "--from costs", both(1, 2), by_line, fails=[2], changes=[type_another_note]),
+        "--from rates", both(1, 2), by_line, fails=[2], changes=[type_another_note]),
     "a block added last in the runs, one failed": since(
-        "--from costs", both(1, 2), by_line, fails=[2], changes=[add_after("check.output")]),
+        "--from rates", both(1, 2), by_line, fails=[2], changes=[add_after("check.output")]),
     "a block added first in the runs, a line gives another value": since(
-        "--from costs", both(102, 105), by_line, changes=[add_after("merge.value")], again={"sales": 5}),
+        "--from rates", both(102, 105), by_line, changes=[add_after("merge.value")], again={"sales": 5}),
     "a block added behind the runs": since("--from added", [], by_line, changes=[add_after("gather.value")]),
     "a line added, a run failed": since(
         "--from stock", both(1, 2, 3), by_line, fails=[2], changes=[add_a_line("stock")]),
@@ -482,6 +483,230 @@ def test_a_loop_that_would_now_get_no_list_is_not_named(env):
     (env.root / "regions.json").write_text("[1, 2]", encoding="utf-8")
     assert_succeeded(env, *run(env, flow, "--from", "regions", "--inputs-from", "2"))
     assert received(env, 3, "report.json") == [[1, 10, "old"], [2, 10, "old"]]
+
+# --- running again gives what the whole flow gives --------------------------------------------------------------------
+
+def to_the_end() -> tuple[dict, list]:
+    """As by_line, with nothing after the runs: fetch and check are the last blocks."""
+    blocks, edges = by_line()
+    del blocks["gather"], blocks["report"]
+    return blocks, [edge for edge in edges if "gather" not in edge]
+
+
+def one_behind() -> tuple[dict, list]:
+    blocks, edges = to_the_end()
+    del blocks["check"]
+    return blocks, [edge for edge in edges if "check" not in edge]
+
+
+def by_line_of_a_splitter() -> tuple[dict, list]:
+    blocks, edges = by_line()
+    blocks["split"] = {"type": "logic.splitter", "config": {"if_one_fails": "go on with the others"}}
+    blocks["merge"] = merger(EACH, 2, if_one_fails="go on with the others")
+    return blocks, [edge.replace("manual.start -> sales", "split.lines -> sales").replace(
+        "manual.start -> costs", "split.lines -> costs") for edge in edges] + ["manual.start -> split.value"]
+
+
+def by_line_with_an_if() -> tuple[dict, list]:
+    """As by_line; what sales gives reaches merge only above 1."""
+    blocks, edges = by_line()
+    blocks["enough"] = {"type": "logic.if", "config": {"condition": "value > 1"}}
+    return blocks, [edge.replace("sales.output -> merge.lines", "sales.output -> enough.value") for edge in edges] + [
+        "enough.true -> merge.lines"]
+
+
+def by_line_with_a_loop() -> tuple[dict, list]:
+    """As by_line, each line a list: a Loop after merge runs fetch and check for each of its items."""
+    blocks, edges = by_line()
+    blocks["per_region"] = looped()[0]["per_region"]
+    for name in ("fetch", "check"):
+        blocks[name]["inside"] = "per_region"
+    return blocks, [edge.replace("merge.value -> fetch.input", "merge.value -> per_region.items").replace(
+        "check.output -> gather.lines", "check.output -> per_region.result") for edge in edges] + [
+        "per_region.item -> fetch.input", "per_region.results -> gather.lines"]
+
+
+def in_a_loop() -> tuple[dict, list]:
+    """The whole of by_line, but rates, runs inside a Loop, for each of regions."""
+    blocks, edges = by_line()
+    for name in ("sales", "costs", "merge", "fetch", "check", "gather"):
+        blocks[name]["inside"] = "outer"
+    return {**blocks, "regions": looped()[0]["regions"], "outer": {"type": "logic.loop", "config": {}}}, [
+        *(edge.replace("manual.start -> sales", "outer.item -> sales").replace(
+            "manual.start -> costs", "outer.item -> costs").replace("gather.value -> report", "outer.results -> report")
+          for edge in edges), "gather.value -> outer.result", "manual.start -> regions.after",
+        "regions.output -> outer.items"]
+
+
+def give(env, **values):
+    """What the blocks of these names read from now on; None: nothing, so that the block fails."""
+    for block, value in values.items():
+        (env.root / f"{block}.json").write_text("" if value is None else json.dumps(value), encoding="utf-8")
+
+
+def what_came_out(env, run_id: int, status: str) -> tuple:
+    """How the run ended, what fetch and check ran for, and what report wrote (None: it did not run)."""
+    wrote = env.root / "report.json"
+    told = json.loads(wrote.read_text(encoding="utf-8")) if wrote.exists() else None
+    wrote.unlink(missing_ok=True)
+    return status, ran_since(env), told
+
+
+@pytest.mark.invariant("FX-9")
+@pytest.mark.parametrize("ends", ["failed", "died"])
+def test_an_item_carried_on_after_a_typed_value_changed_is_still_made_with_the_old_one(env, ends):
+    """The only item fails in check, or Taskloom dies there, after fetch worked. You type another value in fetch and
+    run only the Loop: the item goes on from check, with what fetch gave before. Then the list gets a second item, and
+    you run only report: the refusal says to run all the items again, as what the first one gave was made with the old
+    value, and doing so gives what the whole flow gives. It says so too when you did not run the Loop in between."""
+    blocks, edges = looped()
+    blocks["check"]["config"]["code"] = DIES + blocks["check"]["config"]["code"]
+    give(env, regions=[1], others=[], rates=10)
+    (env.root / ("no_1" if ends == "failed" else "dies_1")).touch()
+    run(env, write_flow(env, blocks, edges))
+    (env.root / "no_1").unlink(missing_ok=True)
+    type_another_note(blocks, edges)
+    flow = write_flow(env, blocks, edges)
+    assert f"or {ALL_ITEMS}); otherwise: " in refused(env, flow, "report")
+    ran_since(env)
+
+    assert_succeeded(env, *run(env, flow, "--only", "per_region", "--inputs-from", "1"))
+    assert ran_since(env) == ["check1"]
+    give(env, regions=[1, 2])
+    assert_succeeded(env, *run(env, flow, "--only", "regions", "--inputs-from", "2"))
+    assert f"or {ALL_ITEMS}); otherwise: " in refused(env, flow, "report", 3)
+    assert_succeeded(env, *run(env, flow, *ALL_ITEMS.split(), "--inputs-from", "3"))
+    assert received(env, 4, "report.json") == [[1, 10, "new"], [2, 10, "new"]]
+
+
+@pytest.mark.invariant("RR-2")
+@pytest.mark.parametrize("flow_of, values", [
+    pytest.param(by_line, {}, id="several blocks, up to a Merger of all lines"),
+    pytest.param(to_the_end, {}, id="several blocks, to the end"), pytest.param(one_behind, {}, id="one block"),
+    pytest.param(by_line, {"sales": None}, id="a line failed"),
+    pytest.param(by_line_of_a_splitter, {"sales": None}, id="a line of a Splitter failed"),
+    pytest.param(by_line_with_an_if, {}, id="a line gave nothing"),
+    pytest.param(by_line_with_a_loop, {"sales": [1, 2], "costs": [3]}, id="a Loop in the runs"),
+    pytest.param(in_a_loop, {"regions": [7, 8]}, id="all inside a Loop"),
+])
+def test_running_from_a_block_that_feeds_the_runs_of_a_merger_runs_them_once_per_line(env, flow_of, values):
+    """merge passes on each line as it finishes, and fetch, which it runs for each, also takes rates. rates gives
+    another number now, and you run from rates on: fetch and what follows run once for each line, with the new number,
+    as when the whole flow runs, and not once for all the lines together."""
+    give(env, **{"sales": 1, "costs": 2, "rates": 10, **values})
+    flow = write_flow(env, *flow_of())
+    what_came_out(env, *run(env, flow)[1:])
+    give(env, rates=20)
+
+    from_rates = what_came_out(env, *run(env, flow, "--from", "rates", "--inputs-from", "1")[1:])
+
+    assert from_rates == what_came_out(env, *run(env, flow)[1:]), report(env, 2)
+    assert any(ran.startswith("fetch") for ran in from_rates[1])
+
+
+def nested() -> tuple[dict, list]:
+    """looped inside another Loop, outer, which runs it once."""
+    blocks, edges = looped()
+    for name in ("per_region", "fetch", "check"):
+        blocks[name]["inside"] = blocks[name].get("inside") or "outer"
+    blocks["outer"] = {"type": "logic.loop", "config": {}, "inputs": {"items": {"type": "list", "value": [0]}}}
+    return blocks, [edge.replace("per_region.results -> report", "outer.results -> report") for edge in edges] + [
+        "manual.start -> outer.after", "per_region.results -> outer.result"]
+
+
+FROM_OTHERS = connect("regions.output -> per_region.items", "others.output -> per_region.items")
+DIES = "import os\nif os.path.exists(f'dies_{input[0]}'):\n    os.remove(f'dies_{input[0]}')\n    os._exit(3)\n"
+
+
+@pytest.mark.invariant("RR-2")
+@pytest.mark.parametrize("flow_of, start, now, options, then_runs", [
+    pytest.param(looped, "per_region", [1, 5, 3], (), both(5), id="the one that failed"),
+    pytest.param(looped, "per_region", [1, 5, 6], (), both(5, 6), id="one that finished too"),
+    pytest.param(looped, "per_region", [4, 2, 3], (), ["check2", *both(4)], id="only one that finished"),
+    pytest.param(looped, "per_region", [True, 2.0, 3], (), both(True, 2.0), id="equal, of another type"),
+    pytest.param(nested, "outer", [1, 5, 6], (), both(5, 6), id="in a Loop in a Loop"),
+    pytest.param(looped, "per_region", [1, 5, 6], ("--input", "items=[1, 5, 6]"), both(5, 6), id="a list you choose"),
+])
+@pytest.mark.parametrize("ends", ["failed", "died"])
+def test_carrying_a_loop_on_keeps_what_was_done_for_an_item_only_for_that_item(
+        env, flow_of, start, now, options, then_runs, ends):
+    """A Loop runs fetch, then check, for 1, 2 and 3. Item 2 fails in check, or Taskloom dies there. You connect another
+    list to the Loop, or choose one, and carry the Loop on: an item that is another now runs from the start, also where
+    one had finished; one that is the same keeps what was done for it. report gets what the whole flow gives."""
+    give(env, regions=[1, 2, 3], others=now, rates=10)
+    blocks, edges = flow_of()
+    blocks["check"]["config"]["code"] = DIES + blocks["check"]["config"]["code"]
+    (env.root / ("no_2" if ends == "failed" else "dies_2")).touch()
+    run(env, write_flow(env, blocks, edges))
+    (env.root / "no_2").unlink(missing_ok=True)
+    ran = ran_since(env)
+    if not options:
+        FROM_OTHERS(blocks, edges)
+    flow = write_flow(env, blocks, edges)
+
+    carried_on = what_came_out(env, *run(env, flow, "--from", start, "--inputs-from", "1", *options)[1:])
+    FROM_OTHERS(blocks, edges) if options else None
+    whole = what_came_out(env, *run(env, write_flow(env, blocks, edges))[1:])
+
+    assert (carried_on[0], carried_on[2]) == (whole[0], whole[2]) and whole[0] == "success"
+    # (3 had not begun when Taskloom died: it runs now, if it is still there)
+    assert carried_on[1] == sorted({*then_runs, *(both(3) if "check3" not in ran and 3 in now else ())})
+
+
+MADE_AGAIN = """
+    import polars as pl
+    nan = float('nan')
+    output = {}
+"""
+NUMBER = ("n = (input[0] if isinstance(input, list) else input['n'] if isinstance(input, dict)\n"
+          "     else input.scan().collect()['n'][0])\n")
+
+
+@pytest.mark.invariant("RR-2")
+@pytest.mark.parametrize("items", [
+    pytest.param("[[n, {'x': nan, 'to': ('a', None)}] for n in (1, 2, 3)]", id="lists"),
+    pytest.param("[pl.DataFrame({'n': [n], 'x': [nan]}) for n in (1, 2, 3)]", id="tables"),
+    pytest.param("[{'n': n, 'rows': pl.DataFrame({'x': [n]})} for n in (1, 2, 3)]", id="tables in dicts"),
+    pytest.param("pl.DataFrame({'n': [1, 2, 3], 'x': [nan, 1.5, None]})", id="rows of a table"),
+])
+def test_an_item_made_again_that_is_equal_is_the_same_item(env, items):
+    """Item 2 of three fails in check. Another block, which makes the same list anew, now gives the Loop its items, and
+    you carry the Loop on: only check runs, for item 2. Lists and tables that hold the same are the same."""
+    blocks, edges = looped()
+    blocks["regions"] = blocks["others"] = python(MADE_AGAIN.format(items), ())
+    blocks["fetch"]["config"]["code"] = NUMBER + NOTED.format("fetch", "n") + "output = [n, rate, note]"
+    give(env, rates=10)
+    (env.root / "no_2").touch()
+    first_run(env, blocks, edges, ends="failed")
+    (env.root / "no_2").unlink()
+    ran_since(env)
+    FROM_OTHERS(blocks, edges)
+
+    assert_succeeded(env, *run(env, write_flow(env, blocks, edges), "--from", "per_region", "--inputs-from", "1"))
+    assert ran_since(env) == ["check2"]
+    assert received(env, 2, "report.json") == [[n, 10, "old"] for n in (1, 2, 3)]
+
+
+@pytest.mark.invariant("FX-9")
+@pytest.mark.parametrize("flow_of, says, then_runs", [
+    (looped, "--from per_region --all-items", both(1, 2, 3)), (by_line, "--from rates", both(1, 2))])
+def test_the_advice_after_a_run_of_an_older_version_does_not_keep_what_may_be_old(env, flow_of, says, then_runs):
+    """The run was made by a version of Taskloom that did not note what each item's result was made of. rates, which the
+    items take, gives another number now, and you run it on its own; then only report: the refusal says to run in a way
+    that keeps none of the results made of the old number, and doing so gives what the whole flow gives."""
+    give(env, regions=[1, 2, 3], others=[], sales=1, costs=2, rates=10)
+    first_run(env, *flow_of())
+    for path in (env.home / "runs" / "1").rglob("outputs.pickle"):
+        kept = pickle.loads(path.read_bytes())
+        path.write_bytes(pickle.dumps({name: value for name, value in kept.items() if name != "__made__"}))
+    give(env, rates=20)
+    flow = env.root / "flow.yaml"
+    assert_succeeded(env, *run(env, flow, "--only", "rates", "--inputs-from", "1"))
+
+    assert f"or {says}); otherwise: " in refused(env, flow, "report", 2)
+    ran_since(env)
+    followed = what_came_out(env, *run(env, flow, *says.split(), "--inputs-from", "2")[1:])
+    assert followed[1] == then_runs and followed == what_came_out(env, *run(env, flow)[1:])
 
 
 # --- which of the blocks connected into it a refused block still needs ----------------------------------------------
