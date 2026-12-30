@@ -116,7 +116,6 @@ class PreviewPage(Page):
         self.shown = ""
         self._normal = self.font().pointSizeF()
         self._sized: list[tuple[int, int, int]] = []  # the page's words of a size of its own: where, how many, px
-        self._blank = QTextEdit()  # never shown: what createMimeDataFromSelection asks Qt's object of
 
     def show_page(self, page: str):
         """`page`, unless it is on screen already (drawing a large one takes seconds, and goes to its top); "": none."""
@@ -155,6 +154,6 @@ class PreviewPage(Page):
     def createMimeDataFromSelection(self):
         # Its words only. Not Qt's object of the selection: as soon as that is read, Qt also writes it as an ODF
         # document, for which it opens each picture's file. The object must come from Qt, as in _TextBox.
-        mime = QTextEdit.createMimeDataFromSelection(self._blank)
+        mime = QTextEdit.createMimeDataFromSelection(QTextEdit())
         mime.setText(self.textCursor().selection().toPlainText().replace("\ufffc", ""))
         return mime

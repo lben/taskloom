@@ -3171,7 +3171,6 @@ class _TextBox(QPlainTextEdit):
         self.whole, self.folds, self._rest = "", [], []
         self._more = QTimer(self, interval=0)
         self._more.timeout.connect(self._fill)
-        self._blank = QPlainTextEdit()  # never shown: what createMimeDataFromSelection asks Qt's object of
 
     def show_text(self, text: str, fold: bool):
         """`text` in the box, in place of what it holds or was still being filled with; `fold`: its long lines
@@ -3208,7 +3207,7 @@ class _TextBox(QPlainTextEdit):
         before.setPosition(cursor.selectionStart(), QTextCursor.KeepAnchor)
         start = len(before.selectedText())
         end = start + len(cursor.selectedText())
-        mime = QPlainTextEdit.createMimeDataFromSelection(self._blank)
+        mime = QPlainTextEdit.createMimeDataFromSelection(QPlainTextEdit())
         mime.setText(self.whole[start - bisect_left(self.folds, start):end - bisect_left(self.folds, end)])
         return mime
 

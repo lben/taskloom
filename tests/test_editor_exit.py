@@ -8,10 +8,12 @@ Through the real entry point (`taskloom editor`, as the taskloom command runs it
 import os
 import sys
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QEvent, QTimer
 from PySide6.QtWidgets import QApplication, QDialogButtonBox
 
+from taskloom.config import Home
 from taskloom.editor import dialogs
+from taskloom.editor.window import MainWindow
 from taskloom.launch import ARGS_VARIABLE
 from tests.test_dialog_speed import run_to_files
 
@@ -161,3 +163,15 @@ def test_python_environment_closed_while_creating_lets_it_and_its_package_list_r
                     timeout=15_000)
     assert done_file.read_text(encoding="utf-8").splitlines() == [f"env create --python {sys.executable}",
                                                                   "env pip list"]
+
+
+def test_a_closed_window_leaves_no_other_window_behind(win, tmp_path):
+    """Two unseen boxes of Data preview stayed. After thousands of tests, each with its window, a look through all the
+    boxes there were took a second, as long as a test waits for the one it opened."""
+    before = QApplication.topLevelWidgets()
+    window = MainWindow(Home(tmp_path / "another"))
+    window.show()
+    window.close()
+    window.deleteLater()
+    QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+    assert [box for box in QApplication.topLevelWidgets() if box not in before] == []
