@@ -10,7 +10,9 @@
 # The change's other lines are in no function that mutmut plants bugs in: page.py's TAGS, NEVER_CLOSED, BEGINS and BOX,
 # checked by test_html_opens_as_a_page_and_source_shows_its_code_exactly_as_the_block_gave_it,
 # test_text_that_only_looks_like_html_shows_as_text_as_before and
-# test_a_grey_box_stands_where_a_picture_would_be_and_nothing_is_fetched_or_read; panels.py's LARGE_PAGE and the names
+# test_a_grey_box_stands_where_a_picture_would_be_and_nothing_is_fetched_or_read; page.py's PART, TAKES and SLOW,
+# checked by test_a_page_slow_to_draw_opens_as_source_says_why_and_page_still_draws_it and
+# test_ordinary_emails_and_long_tables_open_as_pages; panels.py's LARGE_PAGE and the names
 # of the columns; the two columns in history.py's SCHEMA; the imports. That a secret is hidden in what is stored
 # is the redact of engine.py, which belongs to credentials.
 # Left out because they measure seconds that four runs at once would stretch, or wait for the scheduler service in a
@@ -20,7 +22,7 @@
 # test_runs_of_a_terminal_and_of_the_scheduler_service_say_the_same_as_yours.
 # The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants it explains). Only
 # those no user could notice are: the others stay without a reason until a test catches them.
-# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). About 710
+# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). About 750
 # mutants, most with 20 to 100 seconds of editor tests, many of which start a run: about 180 a part, so one to one and
 # a half hours each in 4 parts. To be set again from the first run's minutes.
 parts: 4
@@ -36,7 +38,8 @@ scope:
         - taskloom/editor/panels.py PreviewPanel._pick
         - taskloom/editor/panels.py PreviewPanel._show_html
       tests:
-        - tests/test_data_preview_html.py -k "after_a_page or one_click_on or 200_kb or large_page or find_finds"
+        - tests/test_data_preview_html.py -k "after_a_page or one_click_on or 200_kb or large_page or find_finds or
+          slow_to_draw"
         - tests/test_run_history_values.py -k "older_run or cleaned_up or gave_nothing"
         - tests/test_editor.py -k data_preview_shows
         - tests/test_preview_long_error.py -k "box_holds_the_error or file_is_gone or every_character"
@@ -78,6 +81,11 @@ scope:
         - tests/test_run_history_values.py -k secret_is_neither
         - tests/test_run_history_values.py -k every_type_of_block
         - tests/test_run_values_mutants_history.py
+    # which page would be slow to draw
+    - mutate:
+        - taskloom/editor/page.py is_slow
+      tests:
+        - tests/test_data_preview_html.py -k "slow_to_draw or ordinary_emails"
     # which text is a page, and the page as it is drawn
     - mutate:
         - taskloom/editor/page.py is_page
@@ -321,3 +329,13 @@ kinds:
     mutants:
       - taskloom.history.xǁHistoryǁblock_runs__mutmut_29
       - taskloom.history.xǁHistoryǁblock_runs__mutmut_30
+  - kind: The estimate of a page's time a little higher
+    why: >-
+      A count begun at 1, a count of exactly 800,000 taken for slow, a closing tag counted as one letter, or another tag
+      as 9 letters instead of 8: the estimate grows by a tenth at most. Pages at its limit take between 0.2 and 1.7
+      seconds as it is, and the same page takes longer on another computer by more than that.
+    mutants:
+      - taskloom.editor.page.x_is_slow__mutmut_2
+      - taskloom.editor.page.x_is_slow__mutmut_27
+      - taskloom.editor.page.x_is_slow__mutmut_32
+      - taskloom.editor.page.x_is_slow__mutmut_33

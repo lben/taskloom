@@ -36,14 +36,18 @@ RH-3:
 HP-1:
   enforced: >-
     PreviewPanel._show_html (taskloom/editor/panels.py) shows a text that is HTML as a page or, with the switch on
-    Source or over 200 KB (LARGE_PAGE), as its code, unchanged. A text is HTML when it begins, after white space and
-    comments, with a doctype, with a tag of HTML that is closed later in it, or with one that HTML never closes
-    (is_page, taskloom/editor/page.py); what HTML Template and Table Stylizer give always is.
+    Source, over 200 KB (LARGE_PAGE) or slow to draw, as its code, unchanged. Whether it is slow is told by counting its
+    cells, other tags and letters, twice for each table around them (is_slow, taskloom/editor/page.py). A text is HTML
+    when it begins, after white space and comments, with a doctype, with a tag of HTML that is closed later in it, or
+    with one that HTML never closes (is_page, taskloom/editor/page.py); what HTML Template and Table Stylizer give
+    always is.
   not_green: >-
-    Tests give texts that only look like HTML, pages of a template, a report and a web server, and one over 200 KB. HTML
-    that begins with a tag Taskloom does not know shows as text. The page is drawn by the window's own reader of HTML,
-    not by a browser: some looks of an email or a website differ, and no test compares them. The seconds a page of 5
-    MB takes are measured on the test's computer only.
+    Tests give texts that only look like HTML, pages of a template, a report and a web server, one over 200 KB, ones
+    slow to draw, a newsletter and long tables. The count was held against the time measured for about 100 pages on one
+    computer, where those at its limit took between 0.2 and 1.7 seconds; a slower computer takes longer for the same
+    page. HTML that begins with a tag Taskloom does not know shows as text. The page is drawn by the window's own reader
+    of HTML, not by a browser: some looks of an email or a website differ, and no test compares them. The seconds a page
+    of 5 MB takes are measured on the test's computer only.
 HP-2:
   enforced: >-
     Whatever a page asks to load, its document gives nothing back (_Document.loadResource, taskloom/editor/page.py),

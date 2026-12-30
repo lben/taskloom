@@ -16,7 +16,7 @@
   revisit_if: people click a run and then look for its data on Run history.
 - chosen: HTML is drawn by the window's own reader of HTML, not by a browser, which would make the download several times as large and could run scripts.
   revisit_if: a page that people make every day looks wrong in it.
-- chosen: Page and Source are one switch over a text that is HTML, always there to press; over 200 KB it opens on Source (agreed), as drawing the page keeps the window busy for seconds.
+- chosen: Page and Source are one switch over a text that is HTML, always there to press; over 200 KB, or when its tables would take over about a second to draw, it opens on Source (agreed), as drawing the page keeps the window busy for that long.
   revisit_if: the page can be drawn beside the window, which then goes on answering.
 - chosen: A page loads nothing, from the internet or from a file (agreed); a grey box stands for each picture, also for one that is inside the page itself.
   revisit_if: people need to see a picture that is inside the page, which would ask nobody for anything.

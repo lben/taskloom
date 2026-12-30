@@ -19,6 +19,11 @@ TAGS = ("html head title style script body header footer main nav section articl
 NEVER_CLOSED = "base br col embed hr img input link meta wbr".split()
 BEGINS = re.compile(rf"\s*(?>(?:<!--.*?-->\s*)*)<(?:!doctype\s+html\b|(?:{'|'.join(NEVER_CLOSED)})(?=[\s/>])|"
                     rf"({'|'.join(TAGS)})(?=[\s/>]))", re.IGNORECASE | re.DOTALL)
+# What a page is drawn from, to tell how long that takes: each comment or tag and the words after it. A cell takes as
+# long as 15 letters, another tag (a line, a picture) as 8, the table around the cells nothing more: measured.
+PART = re.compile(r"(?:<!--.*?(?:-->|\Z)|<(/?)(table|tbody|tr|td|th)?\b[^<>]*>)([^<]*)", re.IGNORECASE | re.DOTALL)
+TAKES = {"table": 0, "tbody": 0, "tr": 0, "td": 15, "th": 15}
+SLOW = 800_000  # letters: about a second
 BOX = QSizeF(240, 72)  # a picture's grey box where the page does not say how wide or how high it is
 
 
@@ -28,6 +33,20 @@ def is_page(text: str) -> bool:
     begins = BEGINS.match(text)
     return begins is not None and (begins[1] is None or re.compile(rf"</{begins[1]}\s*>", re.IGNORECASE).search(
         text, begins.end()) is not None)
+
+
+def is_slow(page: str) -> bool:
+    """Drawing the page takes over about a second, in which the window does not answer. Qt lays out what is in a table
+    twice, so what is in a table inside it four times, and so on: it is the tables around a cell that make it slow."""
+    around = total = 0
+    for closes, tag, words in PART.findall(page):
+        tag = tag.lower()
+        if tag == "table":
+            around = max(around + (-1 if closes else 1), 0)
+        total += (len(" ".join(words.split())) + (0 if closes else TAKES.get(tag, 8))) << around
+        if total > SLOW:
+            return True
+    return False
 
 
 def _as_qt_reads(page: str) -> str:

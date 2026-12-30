@@ -56,7 +56,7 @@ from .canvas import (ARROW_ICON, ARROW_ITEM, BLOCK_ICONS, BLOCK_MIME, BOX_ICON, 
 from .document import NOTE_KEYS, THICKNESS, read_note
 from .field_undo import _units
 from .log_lines import LINES_AHEAD, LINES_AT_ONCE, about
-from .page import PreviewPage, is_page
+from .page import PreviewPage, is_page, is_slow
 from .stylizer import COLOURS, StylizerEditor, colour_button
 from .zoom import mark
 
@@ -3269,7 +3269,7 @@ class PreviewPanel(QWidget):
             switch.addWidget(button)
         bar.addLayout(switch)
         layout.addLayout(bar)
-        self.large = QLabel(wordWrap=True, margin=6)  # why a large page opened as Source
+        self.large = QLabel(wordWrap=True, margin=6)  # why a large or slow page opened as Source
         layout.addWidget(self.large)
         self.view = QTableView()
         self.view.setFont(MONO)
@@ -3393,12 +3393,13 @@ class PreviewPanel(QWidget):
         self._show_html()
 
     def _show_html(self):
-        """The HTML output as a page, or as its code: as you picked on it, Page on a large one for that result only
-        (the window never draws a large one unasked); else a large one as its code."""
+        """The HTML output as a page, or as its code: as you picked on it, Page on a large or slow one for that result
+        only (the window never draws such a one unasked); else a large or slow one as its code."""
         text, (button, result) = self.previews[self.output[2]], self.picked
         size = len(text.encode("utf-8", "surrogatepass"))
         large = size > self.LARGE_PAGE
-        source = button is self.as_source or large and result != (self.run, text)
+        waits = large or is_slow(text)
+        source = button is self.as_source or waits and result != (self.run, text)
         self.as_page.setChecked(not source)
         self.as_source.setChecked(source)
         self._put(self.text if source else self.page, html=True)
@@ -3406,10 +3407,12 @@ class PreviewPanel(QWidget):
             self.page.show_page(text)
             return
         self.text.show_text(text, fold=True)
-        self.large.setVisible(large)
+        self.large.setVisible(waits)
         shown = f"{size / 1024:.0f} KB" if size < 1024 * 1024 else f"{size / 1024 / 1024:.1f} MB"
-        self.large.setText(f"This page is large ({shown}), so it opened as Source. Page can take several seconds to "
-                           "draw it, and Taskloom does not answer until then.")
+        why, takes = ((f"large ({shown})", "several seconds") if large else
+                      ("slow to draw (many table cells, or tables inside tables)", "several seconds, even minutes,"))
+        self.large.setText(f"This page is {why}, so it opened as Source. Page can take {takes} to draw it, and "
+                           "Taskloom does not answer until then.")
 
 
 # --- Run history --------------------------------------------------------------------

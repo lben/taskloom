@@ -292,10 +292,14 @@ taskloom editor examples/daily-sales-report.yaml
   with one that HTML never closes, e.g. `<br>`. Source stays pressed while you
   look at that same output, also as you run the flow again. A page over 200 KB opens as
   Source and says so with its size: Page still draws it, which can take several seconds in
-  which Taskloom does not answer. Showing a page never fetches anything from the internet,
-  opens no file and runs no script, and a click on a link opens nothing: a grey box stands
-  where a picture or a chart would be (the email has them). A page has the look that Send
-  Email gives it; an email program or a browser can place things a little differently.
+  which Taskloom does not answer. So does a smaller page that is slow to draw, which says
+  why: it has very many table cells, or many of them in tables inside tables, where each
+  table around another doubles the time (100 rows of 3 cells inside 8 tables take about 3
+  seconds). Ordinary emails, which are laid out in tables too, open as pages. Showing a page
+  never fetches anything from the internet, opens no file and runs no script, and a click on
+  a link opens nothing: a grey box stands where a picture or a chart would be (the email has
+  them). A page has the look that Send Email gives it; an email program or a browser can
+  place things a little differently.
 - **Ctrl+Z in a text field** (Cmd+Z on macOS) takes back what you typed in it, step by step:
   letters typed one after another are one step, and so are letters deleted that way; a new line
   or a letter somewhere else in the text begins another. A paste, and what a button, a list or a

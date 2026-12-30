@@ -513,6 +513,83 @@ def test_a_page_over_200_kb_opens_as_source_says_why_and_page_still_draws_it(win
     assert (opened, wrong) == ({"under": PAGE, "exactly": PAGE, "over": SOURCE, "accents": SOURCE}, {})
 
 
+def in_tables(page: str, levels: int) -> str:
+    """`page` with `levels` tables around it, each in the only cell of the next, as emails are laid out."""
+    return ('<table width="100%" cellspacing="0"><tr><td align="center" style="padding:8px">' * levels + page
+            + "</td></tr></table>" * levels)
+
+
+def rows(count: int, cells: int, words: str = "North", closed: bool = True) -> str:
+    """A table of `count` rows of `cells` cells with `words` in each; not `closed`: no </td> and no </tr>, which HTML
+    allows."""
+    row = "<tr>" + f"<td>{words}{'</td>' if closed else ''}" * cells + ("</tr>" if closed else "")
+    return f"<table>{row * count}</table>"
+
+
+def newsletter(sections: int, levels: int) -> str:
+    """An email laid out as newsletters are: in tables down to `levels` inside one another, in each section two columns
+    of a picture, a heading, a text and a button, and around each section the table that only Outlook reads, in
+    comments."""
+    button = in_tables('<a href="https://example.com/news">Read more</a>', levels - 4)
+    column = ('<table width="100%"><tr><td><img src="https://example.com/news.png" width="260" height="120"></td></tr>'
+              f'<tr><td><h3>News of the week</h3></td></tr><tr><td>{"What is new this week, and why. " * 6}</td></tr>'
+              f"<tr><td>{button}</td></tr></table>")
+    section = ('<!--[if mso]><table width="600"><tr><td><![endif]--><table width="100%"><tr>'
+               + f'<td width="50%" valign="top">{column}</td>' * 2
+               + "</tr></table><!--[if mso]></td></tr></table><![endif]-->")
+    return in_tables(f'<table width="600"><tr><td>{section * sections}</td></tr></table>', 1)
+
+
+@pytest.mark.invariant("HP-1")
+def test_a_page_slow_to_draw_opens_as_source_says_why_and_page_still_draws_it(win, qtbot, tmp_path):
+    """Pages of under 200 KB that take well over a second to draw, as the time doubles with each table around a table:
+    100 rows in 8 tables (5 KB; also after other tables), rows whose cells are never closed, long texts, and one table
+    of 37,000 cells. Each opens as Source: over the code stands that the page is slow to draw, why, and that Page can
+    take several seconds, even minutes, in which Taskloom does not answer. The only buttons are Page and Source, and
+    Page draws the page to its end."""
+    pages = {"tables": in_tables(rows(100, 3), 7), "after_others": in_tables(rows(1, 1) * 9 + rows(100, 3), 7),
+             "not_closed": in_tables(rows(200, 4, closed=False), 6),
+             "long_texts": in_tables(rows(100, 4, "Some words of a longer text in a cell. " * 5), 3),
+             "one_table": "<table>" + ("<tr>" + "<td>a" * 10) * 3700 + "</table>"}
+    for name, text in pages.items():
+        assert len(text) < 200 * KB, name
+        (tmp_path / f"{name}.html").write_text(text + "<p>The end</p>", encoding="utf-8", newline="")
+    tab = ran(win, qtbot, flow_of(tmp_path / "slow.yaml", {name: python(reading(f"{name}.html"), gives=["text"])
+                                                           for name in pages}))
+    why = ("This page is slow to draw (many table cells, or tables inside tables), so it opened as Source. Page can "
+           "take several seconds, even minutes, to draw it, and Taskloom does not answer until then.")
+    seen = {}
+    for block in pages:
+        look_at(win, qtbot, tab, block)
+        seen[block] = shows(win), why in says(win), sorted(buttons(win))
+    assert seen == {block: (SOURCE, True, [PAGE, SOURCE]) for block in pages}
+
+    look_at(win, qtbot, tab, "tables")
+    press(win, PAGE)
+    assert eventually(qtbot, lambda: shows(win) == PAGE, 60_000) and reads(win).endswith("The end"), shows(win)
+    assert "slow to draw" not in says(win)
+
+
+@pytest.mark.invariant("HP-1")
+def test_ordinary_emails_and_long_tables_open_as_pages(win, qtbot, tmp_path):
+    """A newsletter of 20 sections, its tables 8 inside one another (with those that only Outlook reads in comments), a
+    report of 100 rows in an email's 3 tables, a table of 1,500 rows, short paragraphs after a </table> too many, and
+    a page whose tables are all in a comment: each opens as a page, and nothing is said."""
+    pages = {"newsletter": newsletter(20, 8), "report": in_tables(rows(100, 6, "North west"), 3),
+             "long_table": rows(1500, 5), "paragraphs": "<p>Good morning</p></table>" + "<p>a" * 45_000,
+             "in_a_comment": "<p>Good morning</p><!--" + in_tables(rows(100, 3), 11) + "-->"}
+    for name, text in pages.items():
+        assert len(text) < 200 * KB, name
+        (tmp_path / f"{name}.html").write_text(text, encoding="utf-8", newline="")
+    tab = ran(win, qtbot, flow_of(tmp_path / "ordinary.yaml", {name: python(reading(f"{name}.html"), gives=["text"])
+                                                               for name in pages}))
+    seen = {}
+    for block in pages:
+        look_at(win, qtbot, tab, block)
+        seen[block] = shows(win), "opened as Source" in says(win)
+    assert seen == {block: (PAGE, False) for block in pages}
+
+
 @pytest.mark.invariant("HP-1")
 def test_page_picked_on_a_large_page_is_for_that_result_only(win, qtbot, tmp_path):
     """You press Page on a large page and it is drawn; you click another block, a small page, then the first again: it

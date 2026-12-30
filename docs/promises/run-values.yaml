@@ -35,7 +35,9 @@ rows:
   HP-1: >-
     A text output that is HTML shows as a page in Data preview, and as its code with the switch on Source. Other text
     shows as today. Over 200 KB it opens as Source and says why, with its size and that Page still draws it, which can
-    take several seconds in which Taskloom does not answer.
+    take several seconds in which Taskloom does not answer. So does a smaller page that would take over about a second
+    to draw, for its many table cells or its tables inside tables (each table around another doubles the time), and it
+    says that this is why; ordinary emails open as pages.
   HP-2: >-
     Showing a page never reaches the internet or a file, and never runs a script. A grey box stands where a picture
     would be.
