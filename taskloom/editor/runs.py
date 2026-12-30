@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import time
+from collections import deque
 
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, Signal
 
@@ -16,6 +18,7 @@ from ..history import History
 from ..launch import ARGS_VARIABLE, not_started, runner_command
 
 KILL_AFTER_MS = 6000  # after asking a run to stop, kill it if it is still going
+TELL_SECONDS = 0.05  # the lines of a run told at a time: then the window answers before the next
 
 
 def on_not_started(proc: QProcess, then):
@@ -49,6 +52,12 @@ class RunProcess(QObject):
         self.not_started: str | None = None  # why its program could not be started: it is no run then, and has no lines
         self.asking: dict = {}  # ask_id -> the box of its question, while it waits for your answer
         self._pieces = []  # of the line being read: what came of it so far
+        # The lines read and not told yet (of stderr: with their level, as text). Many can come at once: on Windows Qt
+        # reads what a run prints as fast as it comes, also while the window is busy.
+        self._waiting: deque[bytes | tuple[str, str]] = deque()
+        self._telling = QTimer(self, singleShot=True, interval=0)
+        self._telling.timeout.connect(self._tell)
+        self._exit_code: int | None = None  # of its process, once it has ended, until its last line is told
         self.proc = QProcess(self)
         env = QProcessEnvironment.systemEnvironment()
         env.insert("TASKLOOM_HOME", str(home.root))
@@ -73,6 +82,12 @@ class RunProcess(QObject):
 
     @property
     def running(self) -> bool:
+        """Until `finished`: its process goes, or has ended and the last lines are still to be told."""
+        return self.going or self._exit_code is not None
+
+    @property
+    def going(self) -> bool:
+        """Whether its process is there, to be told or stopped."""
         return self.proc.state() != QProcess.NotRunning
 
     @property
@@ -81,7 +96,7 @@ class RunProcess(QObject):
         return self.extra_args[1] if self.extra_args[:1] in (["--only"], ["--from"]) else None
 
     def _send(self, message: dict):
-        if self.running:
+        if self.going:
             self.proc.write((json.dumps(message) + "\n").encode())
 
     def stop(self):
@@ -90,7 +105,7 @@ class RunProcess(QObject):
         QTimer.singleShot(KILL_AFTER_MS, self._kill_if_running)
 
     def _kill_if_running(self):
-        if self.running:
+        if self.going:
             self.proc.kill()
 
     def answer(self, ask_id: str, value):
@@ -104,24 +119,47 @@ class RunProcess(QObject):
             return
         *lines, rest = b"".join(self._pieces).split(b"\n")
         self._pieces = [rest]
-        for line in lines:
-            try:
-                event = json.loads(line)
-            except ValueError:  # not JSON, or not UTF-8 (a library's own line, in another encoding)
-                # (on Windows a line ends \r\n: the \r is its ending too, not a character of its text)
-                self.output.emit("OUTPUT", line.removesuffix(b"\r").decode(errors="replace"))
-                continue
-            if event.get("event") == "run_started":
-                self.run_id, self.ids = event["run_id"], event["ids"]
-            elif event.get("event") == "run_finished":
-                self.status = event["status"]
-            self.event.emit(event)
+        self._take(lines)
+
+    def _take(self, lines):
+        self._waiting += lines
+        if not self._telling.isActive():  # (else they are told in their turn, after those before them)
+            self._tell()
+
+    def _tell(self):
+        """Tell the lines waiting, for TELL_SECONDS: the rest once the window has answered. After the last line of a run
+        whose process has ended, it has."""
+        until = time.monotonic() + TELL_SECONDS
+        while self._waiting and time.monotonic() < until:
+            self._tell_line(self._waiting.popleft())
+        if self._waiting:
+            self._telling.start()
+        elif self._exit_code is not None:
+            self._end()
+
+    def _tell_line(self, line: bytes | tuple[str, str]):
+        if isinstance(line, tuple):
+            self.output.emit(*line)
+            return
+        try:
+            event = json.loads(line)
+        except ValueError:  # not JSON, or not UTF-8 (a library's own line, in another encoding)
+            event = None
+        if not isinstance(event, dict):  # (a library's own line can be JSON too, as a number is)
+            # (on Windows a line ends \r\n: the \r is its ending too, not a character of its text)
+            self.output.emit("OUTPUT", line.removesuffix(b"\r").decode(errors="replace"))
+            return
+        if event.get("event") == "run_started":
+            self.run_id, self.ids = event["run_id"], event["ids"]
+        elif event.get("event") == "run_finished":
+            self.status = event["status"]
+        self.event.emit(event)
 
     def _read_stderr(self):
         # With --json-events, the runner prints only its errors here ("error: ..." and the "warning: ..." before
         # them when it refuses a run); anything else is what the blocks' libraries print.
-        for line in bytes(self.proc.readAllStandardError()).decode(errors="replace").splitlines():
-            self.output.emit("ERROR" if line.startswith(("error: ", "warning: ")) else "OUTPUT", line)
+        self._take([("ERROR" if line.startswith(("error: ", "warning: ")) else "OUTPUT", line)
+                    for line in bytes(self.proc.readAllStandardError()).decode(errors="replace").splitlines()])
 
     def _on_not_started(self, why: str):
         self.not_started, self.status = why, "failed"
@@ -129,6 +167,12 @@ class RunProcess(QObject):
 
     def _on_finished(self, exit_code, exit_status):
         self._read_stdout()
+        self._exit_code = exit_code
+        if not self._waiting:  # (else it has ended once the last of them is told)
+            self._end()
+
+    def _end(self):
+        exit_code, self._exit_code = self._exit_code, None
         if self.status is None:
             if self.run_id is not None:
                 # The process died before finishing (killed or crashed): record that.

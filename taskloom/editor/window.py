@@ -2810,7 +2810,7 @@ class MainWindow(QMainWindow):
         restart()
 
     def closeEvent(self, event):
-        running = [r for t in self.tabs_list() for r in t.runs if r.running]
+        running = [r for t in self.tabs_list() for r in t.runs if r.going]  # (not one with only lines still to come)
         if running:
             answer = QMessageBox.question(self, "Runs in progress",
                                           f"{len(running)} run(s) are still going. Stop them and quit?")

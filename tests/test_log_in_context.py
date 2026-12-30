@@ -828,3 +828,94 @@ def test_the_window_answers_while_the_log_catches_up_with_the_many_lines_that_we
     status, said = at_end[0]
     whole = said == [f"line {n}" for n in range(count)]
     assert status == "success" and whole, f"{status}: the Log had {len(said):,} of {count:,} lines, or in another order"
+
+
+def still_coming(win, qtbot, tmp_path, monkeypatch, then: str):
+    """The tab of a run that wrote 20,000 lines while the window was busy with something else, as the window has shown
+    the first of them; its block goes on with the code `then`."""
+    if sys.platform != "win32":
+        monkeypatch.setattr(runs, "QProcess", ReadAhead)
+    code = ("import os, time\nfor n in range(20_000):\n    print('line', n)\nopen('all.txt', 'w').close()\n" + then)
+    tab = win.open_flow(write_blocks(tmp_path / "long.yaml", {
+        "manual": MANUAL, "talk": {"type": "logic.python", "config": {"inputs": [], "outputs": [], "code": code}}},
+        ["manual.start -> talk.after"]))
+    win.run_action.trigger()
+    wait_without_the_editor((tmp_path / "all.txt").exists)
+    assert eventually(qtbot, lambda: "line 0" in messages(win)), messages(win)[-3:]
+    return tab
+
+
+def ended_as(win, run) -> str:
+    """The run's status in Run history."""
+    history = History(win.home.history_db)
+    try:
+        return next(r["status"] for r in history.runs() if r["id"] == run.run_id)
+    finally:
+        history.close()
+
+
+@pytest.mark.invariant("FX-2")
+@pytest.mark.parametrize("how, ends", [("stopped", "cancelled"), ("killed", "failed")])
+def test_a_run_ends_at_once_with_many_of_its_lines_still_to_come_and_the_log_gets_them_all(
+        win, qtbot, tmp_path, monkeypatch, how, ends):
+    """While the Log catches up with a run's 20,000 lines, a program of its block writes an error, and then you press
+    Stop, or the run's process is killed. The run has ended, in Run history too, before the Log has its last line. Then
+    the Log has every line, the program's error after them, and last how the run ended."""
+    tab = still_coming(win, qtbot, tmp_path, monkeypatch, "while not os.path.exists('go.txt'):\n    time.sleep(0.02)\n"
+                       "os.write(2, b'a driver complains\\n')\nopen('said.txt', 'w').close()\n"
+                       "while True:\n    time.sleep(0.02)\n")
+    (tmp_path / "go.txt").write_text("")
+    wait_without_the_editor((tmp_path / "said.txt").exists)
+    run = tab.runs[-1]
+
+    if how == "stopped":
+        win.stop_action.trigger()
+    else:
+        run.proc.kill()
+
+    qtbot.waitUntil(lambda: ended_as(win, run) != "running", timeout=30_000)
+    assert "line 19999" not in messages(win), "the run ended only after the Log had all its lines"
+    assert ended_as(win, run) == ends
+    wait_runs(qtbot, tab, 1)
+    said = messages(win)
+    first = said.index("line 0")
+    whole = said[first:first + 20_000] == [f"line {n}" for n in range(20_000)]
+    assert whole, "lines are missing or in another order"
+    assert said[first + 20_000] == "a driver complains", said[first + 20_000:]
+    assert ("cancelled" if how == "stopped" else "the run process stopped unexpectedly") in said[-1], said[-1]
+    assert run.status == ends
+
+
+@pytest.mark.invariant("LG-4")
+@pytest.mark.parametrize("how, ends", [("by itself", "success"), ("killed", "failed")])
+def test_the_editor_quits_at_once_with_many_lines_of_a_run_still_to_come(
+        win, qtbot, tmp_path, monkeypatch, how, ends):
+    """A run has ended by itself, or its process was killed, and the Log still catches up with its 20,000 lines. You
+    quit: the editor closes at once and does not ask whether to stop the run (the win fixture allows no question). Run
+    history says how the run ended."""
+    tab = still_coming(win, qtbot, tmp_path, monkeypatch, "while True:\n    time.sleep(0.02)\n" * (how == "killed"))
+    run = tab.runs[-1]
+    if how == "killed":
+        run.proc.kill()
+    qtbot.waitUntil(lambda: run.proc.state() == QProcess.NotRunning, timeout=30_000)
+    assert "line 19999" not in messages(win)
+
+    asked = time.monotonic()
+    assert win.close()
+
+    assert time.monotonic() - asked < 1.5, f"{time.monotonic() - asked:.1f} s"
+    assert ended_as(win, run) == ends
+
+
+@pytest.mark.invariant("FX-2")
+def test_a_number_that_a_blocks_library_writes_itself_is_a_line_of_the_log_as_any_other(win, qtbot, tmp_path):
+    """A program that a block uses writes a line that is only a number. The Log has it in its place, then the lines
+    printed after it, and last how the run ended."""
+    code = "import os\nprint('before')\nos.write(1, b'100\\n')\nprint('after')\n"
+    tab = win.open_flow(write_blocks(tmp_path / "number.yaml", {
+        "manual": MANUAL, "talk": {"type": "logic.python", "config": {"inputs": [], "outputs": [], "code": code}}},
+        ["manual.start -> talk.after"]))
+    win.run_action.trigger()
+    assert eventually(qtbot, lambda: not tab.runs[-1].running), messages(win)
+    said = messages(win)
+    assert said[1:] == ["before", "100", "after", f"run #{tab.runs[-1].run_id} success"], said
