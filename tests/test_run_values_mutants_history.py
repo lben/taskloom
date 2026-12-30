@@ -9,15 +9,20 @@ import pytest
 
 pytest.importorskip("PySide6")
 
+from PySide6.QtGui import QColor  # noqa: E402
+
 from taskloom.flow import EACH_LINE, IF_ONE_FAILS, PASSES_ON  # noqa: E402
 from taskloom.rounds import GO_ON  # noqa: E402
 from tests.test_lines import under as under_it  # noqa: E402
 from tests.test_log_in_context import run_now, under  # noqa: E402
 from tests.test_loop_container import inside  # noqa: E402
-from tests.test_paths_editor_running import MANUAL, open_the_editor, write_blocks  # noqa: E402
+from tests.test_panels_in_context import click_empty_canvas, runs_listed, texts  # noqa: E402
+from tests.test_paths_editor_running import MANUAL, eventually, open_the_editor, write_blocks  # noqa: E402
 from tests.test_run_history_values import (NONE, NOT_KEPT, as_0_48_wrote_it, came, flow_of, look_at,  # noqa: E402
                                            preview_data, python, row_of, went)
 
+CLICK = "Click a run to see what it gave in Data preview; double-click it to show it on the canvas."
+DOUBLE_CLICK = "Double-click a run to show it on the canvas."
 COPY = python("out = text", ["text"], ["out"])
 
 
@@ -112,11 +117,60 @@ def test_a_merger_one_of_whose_lines_failed_shows_what_the_others_brought_and_wh
     failed = run_now(win, qtbot, tab)
 
     look_at(win, qtbot, tab, "merge", failed)
+    assert row_of(win, failed)["Tries"] == "1"
     assert {run: (row_of(win, run)["Status"], came(win, run), went(win, run)) for run in (well, failed)} == {
         well: ("success", ['lines: { "north.out": "north cold", "south.out": "south cold" }'],
                ['value: { "north": "north cold", "south": "south cold" }']),
         failed: ("failed", ['lines: { "north.out": "north cold" }'], ['value: { "north": "north cold" }'])}
     assert "south" in row_of(win, failed)["Error"] and "no such day" in row_of(win, failed)["Error"]
+
+
+@pytest.mark.invariant("RH-1")
+def test_a_merger_that_passes_on_each_line_says_the_lines_that_came_once_they_all_did(win, qtbot, tmp_path):
+    """Two Mergers set to each line as it finishes: one gets the lines north and south, the only line of the other
+    fails. While the runs of the first go on its row has a dash in Inputs, for its lines are still coming; then it has
+    both. Nothing came into the second: it is skipped, with a dash."""
+    each = {"type": "logic.merger", "config": {PASSES_ON: EACH_LINE}}
+    waits = ("import os, time\nwhile not os.path.exists('go.txt'):\n    time.sleep(0.05)\nout = text")
+    tab = win.open_flow(flow_of(tmp_path / "each.yaml", {
+        "makes": python("word = 'cold'", gives=["word"]),
+        "north": python("out = 'north ' + text", ["text"], ["out"]),
+        "south": python("out = 'south ' + text", ["text"], ["out"]),
+        "both": each, "work": python(waits, ["text"], ["out"]),
+        "fails": python("raise ValueError('no such day')", ["text"], ["out"]), "none": each, "after": COPY},
+        ["manual.start -> makes.after", "makes.word -> north.text", "makes.word -> south.text",
+         "north.out -> both.lines", "south.out -> both.lines", "both.value -> work.text",
+         "makes.word -> fails.text", "fails.out -> none.lines", "none.value -> after.text"]))
+    win.run_action.trigger()
+    assert eventually(qtbot, lambda: "running" in under_it(tab, "work"), 20_000), under_it(tab, "work")
+    run = tab.runs[-1].run_id
+    look_at(win, qtbot, tab, "both", run)
+    assert (row_of(win, run)["Status"], came(win, run)) == ("running", NONE)
+    (tmp_path / "go.txt").write_text("")
+    assert eventually(qtbot, lambda: not tab.running, 20_000)
+
+    found = {}
+    for block in ("both", "none"):
+        look_at(win, qtbot, tab, block, run)
+        found[block] = row_of(win, run)["Status"], came(win, run)
+    assert found == {"both": ("success", ['lines: { "north.out": "north cold", "south.out": "south cold" }']),
+                     "none": ("skipped", NONE)}
+
+
+@pytest.mark.invariant("RH-1")
+def test_a_block_in_a_loop_that_fails_before_it_reads_its_input_has_a_dash_not_what_the_item_before_got(
+        win, qtbot, tmp_path):
+    """A Loop's Wait waits as many seconds as its item says: 0, then "soon", which is no number, so for item 2 it fails
+    before it reads what came to it. Its row, of item 2, has a dash in Inputs, and not the 0 of item 1."""
+    tab = win.open_flow(flow_of(tmp_path / "soon.yaml", {
+        "makes": python("items = [0, 'soon']", gives=["items"]), "loop": {"type": "logic.loop"},
+        "waits": inside("loop", {"type": "logic.wait", "config": {"seconds": "{{value}}"}})},
+        ["manual.start -> makes.after", "makes.items -> loop.items", "loop.item -> waits.value",
+         "waits.value -> loop.result"]))
+    run = run_now(win, qtbot, tab)
+    look_at(win, qtbot, tab, "waits", run)
+    assert row_of(win, run)["Status"] == "failed" and "soon" in row_of(win, run)["Error"]
+    assert came(win, run) == [*NONE, "(last of 2 items)"]
 
 
 @pytest.mark.invariant("RH-1")
@@ -187,3 +241,33 @@ def test_what_blocks_gave_in_a_run_of_an_older_taskloom_is_a_line_for_each_outpu
                                         f"late: {repr(late)[:60]}…"]),
         "quiet": ("success", NOT_KEPT, NONE), "skipped": ("skipped", NOT_KEPT, NONE),
         "work": ("failed", NOT_KEPT, ["out: 20"])}
+
+
+@pytest.mark.invariant("RH-1")
+def test_a_blocks_runs_say_what_a_click_does_have_a_line_for_each_value_and_not_kept_is_grey(win, qtbot, tmp_path):
+    """Run history over a block says what a click on a run does, and over the flow again what a double-click does. A run
+    that an earlier Taskloom wrote says "not kept" under Inputs, in grey, and nothing else in the list is grey; the row
+    of a block with two outputs is as high as its two lines."""
+    flow = flow_of(tmp_path / "older.yaml", {
+        "makes": python("text = 'Prices'", gives=["text"]),
+        "adds": python("rows, note = [1, 2], text + ' of March'", ["text"], ["rows", "note"])},
+        ["manual.start -> makes.after", "makes.text -> adds.text"])
+    tab = win.open_flow(flow)
+    older = run_now(win, qtbot, tab)
+    win.close()
+    as_0_48_wrote_it(win.home.history_db)
+    window = open_the_editor(qtbot, win.home)
+    tab = window.open_flow(flow)
+    newer = run_now(window, qtbot, tab)
+    panel = window.history_panel
+
+    look_at(window, qtbot, tab, "adds", newer)
+
+    assert CLICK in texts(panel) and DOUBLE_CLICK not in texts(panel)
+    table, grey = panel.table, QColor("gray")
+    cells = [table.item(row, column) for row in range(table.rowCount()) for column in range(table.columnCount())]
+    assert sorted(runs_listed(window)) == [older, newer]
+    assert [cell.text() for cell in cells if cell.foreground().color() == grey] == ["not kept"]
+    assert min(table.rowHeight(row) for row in range(table.rowCount())) >= 2 * table.fontMetrics().height()
+    click_empty_canvas(window, qtbot, tab)
+    assert DOUBLE_CLICK in texts(panel) and CLICK not in texts(panel)

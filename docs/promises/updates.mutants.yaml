@@ -23,9 +23,9 @@
 # The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants it explains) or
 # one by one (mutant name: why it changes nothing a user could notice). Only those no user could notice are
 # explained: the others stay without a reason until a test catches them.
-# parts: the CI jobs its mutants run in at once, each job every Nth mutant (packaging/mutants.py --part K/N),
-# the parts scored as one run in one job; it took 168 to 178 minutes whole.
-parts: 4
+# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). In 4 parts they took 47 to 50
+# minutes, 6 of them before the first mutant: about half an hour in 7.
+parts: 7
 scope:
   mutate:
     # Help > Check for updates: the release asked of GitHub, the download, its checks and the unpacking.
@@ -81,8 +81,6 @@ scope:
         - taskloom/cli.py main
         - taskloom/cli.py cmd_scheduler
         - taskloom/cli.py cmd_editor
-        - taskloom/update.py clean_up
-        - taskloom/update.py _yours
         - taskloom/update.py _remove
         - taskloom/update.py _marker
         - taskloom/update.py _key
@@ -106,6 +104,25 @@ scope:
         - tests/test_paths_scheduler.py -k older_scheduler_service_is_taken_over
         - tests/test_service_off.py -k older_service_that_cannot_be_stopped
         - tests/test_updates.py -k turned_on_again_while_this_versions_service_still_runs
+    # Changed by the everyday fixes (stage 8d): their mutants run the tests of everyday-fixes.mutants.yaml, where they
+    # are tested too.
+    - mutate:
+        - taskloom/update.py _yours
+      tests:
+        - tests/test_everyday_mutants_engine.py -k written_inside_it
+        - tests/test_scheduled_files_out_of_reach.py -k a_start_after_an_update
+        - tests/test_updates.py -k u10_
+    # It asks where the scheduled flows are in threads of their own (stage 8d).
+    - mutate:
+        - taskloom/update.py clean_up
+      tests:
+        - tests/test_updates.py -k "u4_ or u5_ or u6_two_quick_starts or u10_"
+        - tests/test_scheduler.py -k at_login
+        - tests/test_paths_cli_config.py -k at_login
+        - tests/test_paths_scheduler.py -k "starting_at_login or start_at_login"
+        - tests/test_scheduler_service_calls.py -k at_login
+        - tests/test_server_credentials.py -k old_plain_file
+        - tests/test_scheduled_files_out_of_reach.py -k a_start_after_an_update
 not_tested:
   taskloom/editor/window.py MainWindow._make_actions: >-
     The editor's menus and toolbar as they are built, about 66 lines, to which this change added two (Help > Check

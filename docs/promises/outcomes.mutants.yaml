@@ -29,11 +29,9 @@
 # The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants it explains) or
 # one by one (mutant name: why it changes nothing a user could notice). Only those no user could notice are explained:
 # the others stay without a reason until a test catches them.
-# parts: the CI jobs its mutants run in at once, each job every Nth mutant (packaging/mutants.py --part K/N), the parts
-# scored as one run in one job. It has not run whole yet: 8 is set from its size, about 1,470 mutants (about 2.85 a
-# line of code tested, as in reliable-io), at about 48 s of a worker's time each, as in reliable-io's first full run
-# (run 47591613946: about 300 mutants a part, jobs of 66 to 98 minutes): about 37 minutes a part on 4 workers, and 20
-# for the setup and the runs with no mutant; to be set again from the first full run's minutes.
+# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). In 8 parts they took 60 to 76
+# minutes, 25 of them before the first mutant (the runs of its 70 lines of tests with none), so no number of parts
+# takes them under 25.
 parts: 8
 scope:
   mutate:
@@ -79,6 +77,7 @@ scope:
         - tests/test_paths_servers.py -k ssh_command_gives_what_it_printed
         - tests/test_outcomes_review_engine.py -k f1
         - tests/test_new_blocks.py -k check_table_compares_with_its_own_earlier_run_only
+        - tests/test_run_records_whole.py -k "asks_before_it_sends_again or cannot_be_read"
     # How a block inside a Loop, or after a Merger set to each line, ended over its items: one that needs you is
     # counted with ! (RL-15).
     - mutate:
@@ -91,6 +90,7 @@ scope:
         - tests/test_outcomes_engine.py -k "p10_ or p11_ or p12_ or p14_"
         - tests/test_outcomes_gaps.py -k p10_p11_p12
         - tests/test_outcomes_engine_mutants.py -k "tells_its_ends_over_the_items or tells_it_cancelled_over_the_items"
+        - tests/test_run_history_values.py -k shows_the_last_item_to_end
     # Send Email: nothing done until the mail server is asked to take the message, may have happened from then until
     # it took it, and what may have been sent (RL-13, RL-16).
     - mutate:
@@ -189,7 +189,10 @@ scope:
         - tests/test_outcomes_engine_mutants.py -k "no_repeat or on_any_encoding or part_done_copy or starts_afresh"
         - tests/test_outcomes_gate6_p_mutants.py -k "moved_out_of_its_loop or outside_a_loop"
         - tests/test_rerun_same_item.py -k no_repeat
+        - tests/test_rerun_says_what_is_old.py -k a_loop_that_finished_asks
+        - tests/test_outcomes_gate6_q_mutants.py -k last_line_was_deleted
         - tests/test_outcomes_review_engine.py -k f3
+        - tests/test_run_records_whole.py -k "asks_before_it_sends_again or cannot_be_read"
     # The editor: needs you in purple with what and when, the question before trying it again, and Safe to repeat in
     # Properties (RL-14 to RL-16).
     - mutate:
@@ -229,7 +232,7 @@ scope:
       tests:
         - tests/test_outcomes_gate6_p_mutants.py -k outside_a_loop
         - tests/test_everyday_mutants_engine.py -k once_per_line
-        - tests/test_outcomes_gate6_q_mutants.py -k holds_a_password_in_a_pair
+        - tests/test_outcomes_gate6_q_mutants.py -k "holds_a_password_in_a_pair or last_line_was_deleted or beside_a_merger"
         - tests/test_rerun_carries_on.py
         - tests/test_rerun_refusal_seen.py
         - tests/test_rerun_stopped_and_cleaned.py
@@ -402,11 +405,11 @@ kinds:
       - taskloom.mail.xǁ_Watchedǁmail__mutmut_4
   - kind: A codec's name written in capitals
     why: >-
-      Python finds a codec by its name in either case: "UTF-8" is the codec "utf-8", so a kept step is written as the
-      same bytes and a kept outcome is read as the same text.
+      Python finds a codec by its name in either case: "UTF-8" is the codec "utf-8", so a kept step and a kept
+      outcome are written as the same bytes.
     mutants:
       - taskloom.engine.x__add_step__mutmut_17
-      - taskloom.engine.x__kept_outcome__mutmut_5
+      - taskloom.engine.xǁ_Runnerǁ_keep_outcome__mutmut_15
   - kind: One part or two parts of a folder are both inside a group
     why: >-
       outcomes reads only the folders _outcome_folders gives, whose parts are 1, 4, 7, ... long ((block,), or (group,
@@ -436,15 +439,6 @@ kinds:
       says nothing either way.
     mutants:
       - taskloom.engine.xǁ_Runnerǁ_told_outcome__mutmut_16
-  - kind: The codec the kept outcome is written in
-    why: >-
-      The kept outcome (outcome.json) is json.dumps' text, which escapes every character outside ASCII (é), so it is
-      ASCII only; every codec Python writes it in by default (UTF-8, cp1252, ASCII) gives the same bytes, and "UTF-8" is
-      the codec "utf-8". It is read back (_kept_outcome) as the same outcome, with the same words.
-    mutants:
-      - taskloom.engine.xǁ_Runnerǁ_keep_outcome__mutmut_15
-      - taskloom.engine.xǁ_Runnerǁ_keep_outcome__mutmut_17
-      - taskloom.engine.xǁ_Runnerǁ_keep_outcome__mutmut_20
   - kind: Kept steps another program has open, which only Windows keeps from removal
     why: >-
       On Linux, where mutation testing runs, a file is removed even while another program has it open (unlink does not
@@ -487,13 +481,3 @@ kinds:
     mutants:
       - taskloom.engine.x_may_repeat__mutmut_22
       - taskloom.engine.x_may_repeat__mutmut_29
-  - kind: The codec the kept outcome is read in
-    why: >-
-      The kept outcome (outcome.json) is written only by _Runner._keep_outcome, as json.dumps' text, which escapes every
-      character outside ASCII (é as é), so it is ASCII only; carrying a run on (_carry_over) copies its bytes unchanged,
-      and no released version wrote one (it is new in this release). The codec Python reads text in by default (UTF-8 on
-      macOS and Linux and in UTF-8 mode; on Windows the ANSI code page: cp1250 to cp1258, cp874, cp932, cp936, cp949 or
-      cp950) reads ASCII as the same characters as UTF-8 does, so json.loads gives the same outcome, with the same words
-      and time.
-    mutants:
-      - taskloom.engine.x__kept_outcome__mutmut_2

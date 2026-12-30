@@ -608,6 +608,37 @@ def test_a_first_send_chooses_the_servers_key_typed_twice_and_keys_that_differ_a
 
 @SERVER
 @pytest.mark.invariant("SV-7")
+def test_undo_in_the_key_gives_nothing_back_once_you_left_the_field_also_while_its_eye_shows_it(env, remote, win):
+    """A server with no cards, the eye open on its key: Undo takes back what you type in Key while you are in it; once
+    you went to Again and came back, Undo leaves the key as you left it."""
+    pc_cards(win, LISTED, VALUES)
+    seen = []
+
+    def steps(dialog):
+        the_eye(dialog).click()
+        key, again = field(dialog, "key"), field(dialog, "again")
+        W.activate(dialog)
+        QTest.mouseClick(key, Qt.LeftButton)
+        QTest.keyClicks(key, "abc")
+        QTest.keyClick(key, Qt.Key_Backspace)
+        QTest.keyClick(key, Qt.Key_Z, Qt.ControlModifier)
+        W.settle()
+        seen.append(key.displayText())
+        for clicked in (again, key):
+            QTest.mouseClick(clicked, Qt.LeftButton)
+            W.settle()
+        QTest.keyClick(key, Qt.Key_Z, Qt.ControlModifier)
+        W.settle()
+        seen.append(key.displayText())
+        key.clear()
+
+    in_send_dialog(win, steps)
+
+    assert seen == ["abc", "abc"]
+
+
+@SERVER
+@pytest.mark.invariant("SV-7")
 def test_enter_presses_send_not_close_in_the_second_key_field_and_on_the_server_list(env, remote, win):
     """Enter does what Send does: a server with no cards, cards ticked and its key typed in Key and Again, Enter in
     Again sends them, and the dialog stays open, telling what was added; then, the PC keeping the key, Enter on the

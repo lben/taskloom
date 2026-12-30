@@ -17,7 +17,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QBuffer, QIODevice, QPoint, QPointF, QRect, QRectF, QSize, Qt  # noqa: E402
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QPainter  # noqa: E402
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QImage, QKeySequence, QPainter  # noqa: E402
 from PySide6.QtSvg import QSvgGenerator  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QGroupBox, QLabel, QLineEdit, QListWidget  # noqa: E402
@@ -698,3 +698,45 @@ def test_properties_input_values_rows_say_what_each_hole_has(win, qtbot, tmp_pat
 def input_values_labels(win) -> list[QLabel]:
     return win.properties.widget().findChild(QGroupBox, INPUT_VALUES).findChildren(QLabel)
 
+
+@pytest.mark.invariant("TV-1")
+def test_a_click_on_the_words_of_the_box_leaves_you_in_the_value_field(win, qtbot, tmp_path):
+    """Type 2 in the box of a hole, click its words "Enter keeps it, Esc cancels", and type 5: the value is 25."""
+    flow, _ = filter_flow(tmp_path)
+    tab = open_in(win, flow)
+    box = box_for(qtbot, win, tab, "filter", "threshold")
+    fill_in(box, "int", "2")
+    hint = next(label for label in box.findChildren(QLabel) if label.text() == HINT)
+
+    QTest.mouseClick(win.windowHandle(), Qt.LeftButton, Qt.NoModifier, hint.mapTo(win, hint.rect().center()))
+    settle()
+    QTest.keyClick(QApplication.focusWidget(), Qt.Key_5)
+
+    assert open_box(win) is box
+    assert part(box, QLineEdit, VALUE_FIELD).text() == "25"
+    key(win, box, Qt.Key_Escape)
+
+
+@pytest.mark.invariant("TV-1")
+def test_undo_in_the_box_takes_back_nothing_typed_for_another_block(win, qtbot, tmp_path):
+    """Type 1 for the Value of one Inspect block and keep it, then double-click the Value of another: Undo there leaves
+    its field empty, and back at the first one it takes back the 1."""
+    flow = flow_file(tmp_path / "two.yaml", {"one": {"type": "logic.inspect", **at(0, 0)},
+                                             "two": {"type": "logic.inspect", **at(300, 0)}})
+    tab = open_in(win, flow)
+    box = box_for(qtbot, win, tab, "one", "value")
+    fill_in(box, "text", "1")
+    key(win, box, Qt.Key_Return)
+    assert saved_values(win, tab, "one") == {"value": typed("text", "1")}
+
+    shown = {}
+    for block in ("two", "one"):
+        box = box_for(qtbot, win, tab, block, "value")
+        value = part(box, QLineEdit, VALUE_FIELD)
+        before = value.text()
+        QTest.keySequence(value, QKeySequence(QKeySequence.Undo))
+        settle()
+        shown[block] = before, value.text()
+        key(win, box, Qt.Key_Escape)
+
+    assert shown == {"two": ("", ""), "one": ("1", "")}

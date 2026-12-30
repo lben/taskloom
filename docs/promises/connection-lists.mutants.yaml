@@ -32,12 +32,19 @@ scope:
         - tests/test_connection_lists_word_for_word.py -k "two_lines or cannot_be_opened"
     - mutate:
         - taskloom/editor/dialogs.py ConnectionsDialog._new
-        - taskloom/editor/dialogs.py ConnectionsDialog._add
         - taskloom/editor/dialogs.py open_dialog
       tests:
         - tests/test_connection_lists.py -k "connections_window or new_beside"
         - tests/test_settings_wording_and_drivers.py
         - tests/test_connection_lists_word_for_word.py -k "beside or message_over"
+    # A new connection, whose fields keep their steps of Undo (stage 8d).
+    - mutate:
+        - taskloom/editor/dialogs.py ConnectionsDialog._add
+      tests:
+        - tests/test_connection_lists.py -k "connections_window or new_beside"
+        - tests/test_settings_wording_and_drivers.py
+        - tests/test_connection_lists_word_for_word.py -k "beside or message_over"
+        - tests/test_field_undo_rest.py -k "renamed_card or that_was_there_before or took_the_name"
 not_tested:
   taskloom/config.py _load_yaml: >-
     The reading of any of Taskloom's own YAML files, in which this change touched two messages (what is wrong goes

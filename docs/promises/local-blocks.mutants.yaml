@@ -21,6 +21,9 @@
 # The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants it explains) or
 # one by one (mutant name: why it changes nothing a user could notice). Only those no user could notice are explained:
 # the others stay without a reason until a test catches them.
+# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). In one job they took 37 to 39
+# minutes: about 22 in 2.
+parts: 2
 scope:
   mutate:
     - mutate:
@@ -56,15 +59,12 @@ scope:
         - tests/test_local_blocks_editor.py -k "create_local_turns or properties_of_any_copy or deleting_the_copies or last_copy_copied"
         - tests/test_local_blocks_mutants.py -k "beside_a_local_block_named_python or hand_written_block_with_a_version"
     - mutate:
-        - taskloom/editor/window.py MainWindow.create_reusable_block
         - taskloom/editor/window.py MainWindow._add_block_file
-        - taskloom/editor/dialogs.py ReusableBlockDialog.__init__
       tests:
         - tests/test_reusable_block.py tests/test_local_blocks_editor.py -k "right_click_create_reusable or cancel_saves or empty_name_is_refused or another_block_already_has or keeps_the_run_in_my or its_ports_no_code_field or create_local_turns"
         - tests/test_local_blocks_editor.py -k promote_with_a_name
         - tests/test_local_blocks_mutants.py -k "window_over_the_editor_shows or settings_cannot_be_read or taken_name_asks_over"
     - mutate:
-        - taskloom/editor/window.py MainWindow.promote_local_block
         - taskloom/editor/document.py FlowDocument.promote
       tests:
         - tests/test_local_blocks_editor.py -k "promote_asks_first or promote_with_a_name"
@@ -109,6 +109,22 @@ scope:
         - taskloom/editor/window.py MainWindow._load_last_run
       tests:
         - tests/test_local_blocks.py -k problem_in_a_definition
+    # Their window, whose fields keep their steps of Undo (stage 8d), each flow's its own.
+    - mutate:
+        - taskloom/editor/window.py MainWindow.create_reusable_block
+        - taskloom/editor/dialogs.py ReusableBlockDialog.__init__
+      tests:
+        - tests/test_reusable_block.py tests/test_local_blocks_editor.py -k "right_click_create_reusable or cancel_saves or empty_name_is_refused or another_block_already_has or keeps_the_run_in_my or its_ports_no_code_field or create_local_turns"
+        - tests/test_local_blocks_editor.py -k promote_with_a_name
+        - tests/test_local_blocks_mutants.py -k "window_over_the_editor_shows or settings_cannot_be_read or taken_name_asks_over"
+        - tests/test_field_undo_rest.py -k "keeps_the_steps_of_each_apart and (Create or Promote)"
+    # Their window, whose fields keep their steps of Undo (stage 8d), each flow's its own.
+    - mutate:
+        - taskloom/editor/window.py MainWindow.promote_local_block
+      tests:
+        - tests/test_local_blocks_editor.py -k "promote_asks_first or promote_with_a_name"
+        - tests/test_local_blocks_mutants.py -k "promote_asks_over_the_window or taken_name_asks_over"
+        - tests/test_field_undo_rest.py -k "keeps_the_steps_of_each_apart and (Create or Promote)"
 not_tested:
   taskloom/registry.py Registry.__init__: >-
     This change added one line to it, the problems of a flow's Local blocks (.problems), which for_flow fills and
@@ -296,9 +312,9 @@ kinds:
       What Create reusable block… and Promote say on the status bar goes 15.001 seconds after it is shown instead of
       15.
     mutants:
-      - taskloom.editor.window.xǁMainWindowǁcreate_reusable_block__mutmut_70
-      - taskloom.editor.window.xǁMainWindowǁcreate_reusable_block__mutmut_87
-      - taskloom.editor.window.xǁMainWindowǁpromote_local_block__mutmut_80
+      - taskloom.editor.window.xǁMainWindowǁcreate_reusable_block__mutmut_71
+      - taskloom.editor.window.xǁMainWindowǁcreate_reusable_block__mutmut_88
+      - taskloom.editor.window.xǁMainWindowǁpromote_local_block__mutmut_81
   - kind: The name and type a block's settings are read under
     why: >-
       flow.block_config reads only the settings (config) and the version of the BlockSpec it is given, never its id or

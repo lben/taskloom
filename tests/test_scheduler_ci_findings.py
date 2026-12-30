@@ -62,13 +62,19 @@ def began_through_a_launcher(home: Path, run: FakeRun, child: subprocess.Popen) 
 
 
 @pytest.mark.invariant("SCH-12")
-def test_a_run_whose_recorded_process_is_a_launchers_child_counts_once_for_max_concurrent_runs(env, fake_runs):
+@pytest.mark.parametrize("listed", ["as it is", "in another spelling"])
+def test_a_run_whose_recorded_process_is_a_launchers_child_counts_once_for_max_concurrent_runs(env, fake_runs, listed):
     """Max concurrent runs 2. nightly runs at 07:00 and other at 07:01. nightly's run begins through a launcher: its
     recorded process is not the one the service started. The service checks once before it reads that run's id, which
-    it reads then. One run goes at 07:01, so other's run starts at its time."""
+    it reads then. One run goes at 07:01, so other's run starts at its time. Also with nightly's path spelled another
+    way in scheduled.yaml (flows/../nightly.yaml, as a hand edit may write it)."""
     (env.home / "settings.yaml").write_text("max_concurrent_runs: 2\n", encoding="utf-8")
-    schedule(env.home, env.root, {"nightly": flow_yaml({"cron": "0 7 * * *"}),
-                                  "other": flow_yaml({"cron": "1 7 * * *"})})
+    paths = schedule(env.home, env.root, {"nightly": flow_yaml({"cron": "0 7 * * *"}),
+                                          "other": flow_yaml({"cron": "1 7 * * *"})})
+    if listed == "in another spelling":
+        (env.root / "flows").mkdir()
+        Home(env.home).set_scheduled(paths["nightly"], False)
+        Home(env.home).set_scheduled(Path(f"{env.root / 'flows'}{os.sep}..{os.sep}nightly.yaml"), True)
     told_you = []
     fake_runs.holding.add("nightly")  # its run goes on
     fake_runs.loading.add("nightly")  # its program loads until it begins (began_through_a_launcher)

@@ -7,6 +7,8 @@ Through the engine's run (engine.run_flow, as tests/test_group_modes.py calls it
 notes each of its runs in a journal: its key is "<block>/<what it got>"), Run Query's in-process run against a real H2
 database (tests/test_run_query_cancel.py) and the real `taskloom run --json-events` (tests/test_error_kinds.py)."""
 
+import errno
+import os
 import threading
 import time
 
@@ -16,6 +18,7 @@ from test_group_log import try_lines
 from test_group_modes import (WATCHDOG, failed_list, go, in_background, journal, loop_flow, plan, run, starts,
                               wait_for)
 from test_reliable_io_driver_mutants import ends, progress
+from test_run_records_whole import halfway
 
 from sshserver import free_port
 from tests import test_run_query_cancel
@@ -155,6 +158,40 @@ def test_stop_during_a_query_says_in_the_log_word_for_word_that_the_query_was_ca
     assert result.status == "cancelled", running.said()
     lines = [e["message"] for _, e in list(running.seen) if e["event"] == "log" and e.get("block") == "q"]
     assert "the query was cancelled: Stop was pressed" in lines, lines
+
+
+# --- the disk is full as items end (RL-17) ---------------------------------------------------------------------------
+
+@pytest.mark.invariant("RL-17")
+def test_a_loop_that_can_keep_the_record_of_none_of_its_items_fails_saying_so_and_does_not_hang(tmp_path, monkeypatch):
+    """A Loop runs its two items at the same time and the disk is full: item 1 ends and its record cannot be written,
+    then item 2 ends and neither can its own. The run fails, saying which file could not be saved, without a Stop."""
+    flow = loop_flow(tmp_path, ["i1", "i2"], at_once=2)
+    plan(tmp_path, {"work/i1": ["hold"], "work/i2": ["hold"]})
+    full = []
+
+    def then(place, number):
+        if place == "each/outputs.pickle":
+            full.append(threading.current_thread())
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+    halfway(monkeypatch, then)
+    cancel = threading.Event()
+    thread, out = in_background(tmp_path, flow, cancel=cancel)
+    try:
+        wait_for(lambda: len(starts(tmp_path)) == 2, "both items to start", ran=out)
+        go(tmp_path, "work", "i1")
+        wait_for(lambda: full and not full[0].is_alive(), "item 1's record not to be written", ran=out)
+        go(tmp_path, "work", "i2")
+        thread.join(WATCHDOG)
+        hangs = thread.is_alive()
+    finally:
+        cancel.set()
+        thread.join(WATCHDOG)
+
+    assert not hangs, "the run went on until it was stopped"
+    assert isinstance(out[0], OSError) and "outputs.pickle could not be saved" in str(out[0]), out
+    assert [item.name for item in full[:2]] == ["each-item-1", "each-item-2"], full
 
 
 # --- Send Email: a connection with a username and no password (RL-5) ----------------------------------------------

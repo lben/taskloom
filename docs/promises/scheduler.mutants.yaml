@@ -3,10 +3,11 @@
 # notice in a case a row covers needs a test instead. Credentials on a server (stage 6) added a server's locked
 # state: the functions it added are tested in server-credentials.mutants.yaml (not_tested here), and the tests of
 # tests/test_server_scheduler.py that run in this process are in the selection (pyproject.toml) for its lines in the
-# functions it changed.
-# parts: the CI jobs its mutants run in at once, each job every Nth mutant (packaging/mutants.py --part K/N),
-# the parts scored as one run in one job; 45 to 72 minutes each.
-parts: 3
+# functions it changed. So are the functions that the everyday fixes (stage 8d) added or rewrote (a flow's file read in
+# a thread of its own), tested in everyday-fixes.mutants.yaml.
+# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). In 3 parts they took 68 to 108
+# minutes, about 5 of them before the first mutant: about half an hour in 9.
+parts: 9
 taskloom.schedule.x__monday_first__mutmut_9: "The days here are 0 to 6 (a 7 in a cron line is read as 0 first), and for those, counting from Monday modulo 8 gives the same order as modulo 7: Monday to Saturday, then Sunday."
 taskloom.schedule.x_clock_moment__mutmut_6: "The search only does something for a time the clock skips (first reading later than the second); for a time shown once both readings are the same moment, so the search stops at once and returns that moment either way."
 taskloom.schedule.x_clock_moment__mutmut_15: "The search runs only for a time the clock skips, which the clock never shows, so no second shows exactly that time: 'later than it' and 'it or later' pick the same second."
@@ -28,8 +29,8 @@ taskloom.scheduler.x__new_epoch__mutmut_14: "SQLite reads keywords and table and
 taskloom.scheduler.x__new_epoch__mutmut_15: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
 taskloom.scheduler.x__quiet__mutmut_22: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
 taskloom.scheduler.x__quiet__mutmut_23: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
-taskloom.scheduler.x__quiet__mutmut_35: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
-taskloom.scheduler.x__quiet__mutmut_36: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
+taskloom.scheduler.x__quiet__mutmut_42: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
+taskloom.scheduler.x__quiet__mutmut_43: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
 taskloom.scheduler.x__turn_off_choices__mutmut_3: "The choices are written by json.dumps, which writes only ASCII (other letters as \\u escapes): read in any encoding a PC has, the text and the choices are the same."
 taskloom.scheduler.x__turn_off_choices__mutmut_8: "'UTF-8' and 'utf-8' name the same encoding."
 taskloom.scheduler.x__turn_off_choices__mutmut_10: "scheduler.paused is written only by Taskloom, as json.dumps of a dict (request_turn_off): what it holds is always a dict, checked or not."
@@ -40,11 +41,11 @@ taskloom.scheduler.x_claim_time__mutmut_6: "SQLite reads keywords and table and 
 taskloom.scheduler.x_claim_time__mutmut_7: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
 taskloom.scheduler.x_claim_time__mutmut_15: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
 taskloom.scheduler.x_claim_time__mutmut_16: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
-taskloom.scheduler.x_claim_time__mutmut_50: "Why a run does not begin is printed only by that run's process, to the service, which shows it nowhere (a run that does not begin is not told, and nothing is recorded for it): these words are never seen."
-taskloom.scheduler.x_claim_time__mutmut_51: "Why a run does not begin is printed only by that run's process, to the service, which shows it nowhere (a run that does not begin is not told, and nothing is recorded for it): these words are never seen."
-taskloom.scheduler.x_claim_time__mutmut_66: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
-taskloom.scheduler.x_claim_time__mutmut_74: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
-taskloom.scheduler.x_claim_time__mutmut_75: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
+taskloom.scheduler.x_claim_time__mutmut_53: "Why a run does not begin is printed only by that run's process, to the service, which shows it nowhere (a run that does not begin is not told, and nothing is recorded for it): these words are never seen."
+taskloom.scheduler.x_claim_time__mutmut_54: "Why a run does not begin is printed only by that run's process, to the service, which shows it nowhere (a run that does not begin is not told, and nothing is recorded for it): these words are never seen."
+taskloom.scheduler.x_claim_time__mutmut_69: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
+taskloom.scheduler.x_claim_time__mutmut_77: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
+taskloom.scheduler.x_claim_time__mutmut_78: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
 taskloom.scheduler.x_counted_from__mutmut_9: "The same answer, None for each schedule: without a run history the query finds no table and gives none; at most it makes the empty run history file a little before the first run would."
 taskloom.scheduler.x_counted_from__mutmut_21: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
 taskloom.scheduler.x_counted_from__mutmut_22: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
@@ -65,21 +66,20 @@ taskloom.scheduler.x_request_turn_off__mutmut_5: "Its callers have the Taskloom 
 taskloom.scheduler.x_request_turn_off__mutmut_26: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
 taskloom.scheduler.x_request_turn_off__mutmut_27: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
 taskloom.scheduler.x_running_scheduler_version__mutmut_7: "scheduler.version holds a version, one space and a process number, and no version has a space: splitting at the first or the last space is the same."
-taskloom.scheduler.x_tell_crashed__mutmut_6: "mail.notify_settings reads a flow's notify as `flow_notify or {}`: '' and None both mean the settings' own."
 taskloom.scheduler.x_version_tuple__mutmut_6: "Taskloom's versions have three numbers (taskloom/__init__.py, as scheduler.version and the start-at-login script write them): there is no fourth part to compare."
 taskloom.scheduler.xǁSchedulerǁ__init____mutmut_5: "Both services make their Scheduler with a notify of their own (serve: the server's log; _serve_tray: the tray's messages), so the default is never called, and nothing reads what a notify returns."
 taskloom.scheduler.xǁSchedulerǁ__init____mutmut_16: "Each check sets the flows you started yourself afresh (_adopt, in _poll, before the check decides anything); only _busy and _may_start read them, later in a check, so what it holds before the first check is never read."
 taskloom.scheduler.xǁSchedulerǁ__init____mutmut_21: "Each check first reads whether you turned the service off (_take_requests, first in _poll) and sets turning_off to None or your choices (a dict, never equal to ''); nothing reads it before the first check."
 taskloom.scheduler.xǁSchedulerǁ__init____mutmut_22: "off is only read for truth (serve's loop, the tray's check, 'turned off by you'), where None and False are the same; it is set to True only as the service ends."
-taskloom.scheduler.xǁSchedulerǁ__init____mutmut_30: "It is only compared with a mistake about to be told (a non-empty tuple, equal to neither '' nor None) and read for truth (_next_in_line), where '' and None are the same; each read of the list sets it anew."
-taskloom.scheduler.xǁSchedulerǁ__init____mutmut_31: "It is only compared with the bytes of settings.yaml (or b'' when it cannot be read), which equal neither '' nor None: the first mistake is told either way."
-taskloom.scheduler.xǁSchedulerǁ__init____mutmut_43: "The service makes its Scheduler only after taking the Taskloom folder's lock (serve: acquire_lock), which has made the folder with its parents (_taking_turns): the folder exists, so mkdir without parents does the same."
-taskloom.scheduler.xǁSchedulerǁ__init____mutmut_45: "The service makes its Scheduler only after taking the Taskloom folder's lock (serve: acquire_lock), which has made the folder with its parents (_taking_turns): the folder exists, so mkdir without parents does the same."
-taskloom.scheduler.xǁSchedulerǁ__init____mutmut_47: "The service makes its Scheduler only after taking the Taskloom folder's lock (serve: acquire_lock), which has made the folder with its parents (_taking_turns): the folder exists, so mkdir without parents does the same."
-taskloom.scheduler.xǁSchedulerǁ__init____mutmut_54: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
+taskloom.scheduler.xǁSchedulerǁ__init____mutmut_31: "It is only compared with a mistake about to be told (a non-empty tuple, equal to neither '' nor None) and read for truth (_next_in_line), where '' and None are the same; each read of the list sets it anew."
+taskloom.scheduler.xǁSchedulerǁ__init____mutmut_32: "It is only compared with the bytes of settings.yaml (or b'' when it cannot be read), which equal neither '' nor None: the first mistake is told either way."
+taskloom.scheduler.xǁSchedulerǁ__init____mutmut_44: "The service makes its Scheduler only after taking the Taskloom folder's lock (serve: acquire_lock), which has made the folder with its parents (_taking_turns): the folder exists, so mkdir without parents does the same."
+taskloom.scheduler.xǁSchedulerǁ__init____mutmut_46: "The service makes its Scheduler only after taking the Taskloom folder's lock (serve: acquire_lock), which has made the folder with its parents (_taking_turns): the folder exists, so mkdir without parents does the same."
+taskloom.scheduler.xǁSchedulerǁ__init____mutmut_48: "The service makes its Scheduler only after taking the Taskloom folder's lock (serve: acquire_lock), which has made the folder with its parents (_taking_turns): the folder exists, so mkdir without parents does the same."
 taskloom.scheduler.xǁSchedulerǁ__init____mutmut_55: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
-taskloom.scheduler.xǁSchedulerǁ__init____mutmut_61: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
+taskloom.scheduler.xǁSchedulerǁ__init____mutmut_56: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
 taskloom.scheduler.xǁSchedulerǁ__init____mutmut_62: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
+taskloom.scheduler.xǁSchedulerǁ__init____mutmut_63: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
 taskloom.scheduler.xǁSchedulerǁ_answer__mutmut_6: "Keeping an answered question's answer function only means a later question about that schedule gets the same function, which sets the same answer for the same schedule (it is that schedule's question then, so its answer applies); the tray uses that identity only to close the window of the question it replaces or that is withdrawn, and an answered one is already closed (only Proceed answers, and it closes it)."
 taskloom.scheduler.xǁSchedulerǁ_answer__mutmut_31: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
 taskloom.scheduler.xǁSchedulerǁ_answer__mutmut_32: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
@@ -99,13 +99,11 @@ taskloom.scheduler.xǁSchedulerǁ_forget__mutmut_6: "SQLite reads keywords and t
 taskloom.scheduler.xǁSchedulerǁ_forget__mutmut_7: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
 taskloom.scheduler.xǁSchedulerǁ_last__mutmut_7: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
 taskloom.scheduler.xǁSchedulerǁ_last__mutmut_8: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
-taskloom.scheduler.xǁSchedulerǁ_load__mutmut_2: "The mark for a flow file that cannot be looked at (missing) only has to differ from the date of one that can: None equals no file's date, so a missing file is told once and a file that is back is read, as with -1.0 (which a file dated exactly one second before 1970 would match)."
-taskloom.scheduler.xǁSchedulerǁ_load__mutmut_4: "Like -1.0, -2.0 is a date before 1970, which no flow file Taskloom reads has (the editor, a person or an archive dates it at or after 1970): a missing file is told once, and a file that is back is read."
 taskloom.scheduler.xǁSchedulerǁ_loading_too_long__mutmut_20: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
 taskloom.scheduler.xǁSchedulerǁ_loading_too_long__mutmut_21: "SQLite reads keywords and table and column names in any case: the statement is the same (its quoted values and parameters are not changed)."
-taskloom.scheduler.xǁSchedulerǁ_may_start__mutmut_15: "Each saved run (row id, never reused) is in one place only: due again, or in a line; so a run in a line never has the same id as a time due again, and `<` and `<=` decide alike."
+taskloom.scheduler.xǁSchedulerǁ_may_start__mutmut_19: "Each saved run (row id, never reused) is in one place only: due again, or in a line; so a run in a line never has the same id as a time due again, and `<` and `<=` decide alike."
 taskloom.scheduler.xǁSchedulerǁ_next_in_line__mutmut_6: "Only _request gives `before`: the row it has just saved for a run about to start for its time, which is in no line. That row is a new one, whose id is higher than every id given before (waiting_runs ids AUTOINCREMENT, never reused), or the row of the time due again it stands for, saved back under its own id, which was due again and so in no line (each saved run is in one place only). No run in the line has that id, so 'from that row on' and 'after that row' stop at the same run."
-taskloom.scheduler.xǁSchedulerǁ_poll__mutmut_7: "A run asked to stop that is still going is forced at the first check from STOP_SECONDS on; the two differ only for a check exactly 6 s after the request (time.monotonic's fractions of a second), and then it is forced at most one check, a second, sooner. The guide (docs/guide.md) promises it is forced 'within a few seconds' and recorded as cancelled all the same, which holds either way."
+taskloom.scheduler.xǁSchedulerǁ_poll__mutmut_16: "A run asked to stop that is still going is forced at the first check from STOP_SECONDS on; the two differ only for a check exactly 6 s after the request (time.monotonic's fractions of a second), and then it is forced at most one check, a second, sooner. The guide (docs/guide.md) promises it is forced 'within a few seconds' and recorded as cancelled all the same, which holds either way."
 taskloom.scheduler.xǁSchedulerǁ_read__mutmut_3: "The next line only asks whether what was read is a dict, and neither None nor '' is: a line that is not JSON is kept as what the run printed, the same way."
 taskloom.scheduler.xǁSchedulerǁ_read__mutmut_9: "Only the last of these lines is ever used (the detail you are told, Scheduler._ended reads output[-1]): keeping the last 21 instead of the last 20 keeps the same last line."
 taskloom.scheduler.xǁSchedulerǁ_request__mutmut_1: "The service's one call of _request gives every argument: the default of `behind` is never used."
@@ -145,6 +143,26 @@ taskloom.scheduler.xǁ_Adoptedǁpoll__mutmut_9: "A run from before a restart has
 # decides what runs and when. packaging/mutants.py lists each function below with its number of mutants and leaves
 # them out of the score; these are the slow tests and proofs (tests/proofs, on screen in the proof PDF) that cover it
 # instead.
+taskloom.scheduler.xǁSchedulerǁ_adopt__mutmut_8: >-
+  Each run of this service whose id is not known yet was started after its flow's file was read, so the file read is
+  always there: what the search gives when it is not there is never used.
+taskloom.scheduler.xǁSchedulerǁ_adopt__mutmut_9: >-
+  Each run of this service whose id is not known yet was started after its flow's file was read, so the file read is
+  always there: what the search gives when it is not there is never used.
+taskloom.scheduler.xǁSchedulerǁ_adopt__mutmut_13: >-
+  Only for a scheduled flow whose drive has not answered yet: it is then listed under no path of its own, and a run
+  of it is looked up by the path the run recorded, which is what is taken when none is listed: the same flow.
+taskloom.scheduler.xǁSchedulerǁ_adopt__mutmut_14: >-
+  Only for a scheduled flow whose drive has not answered yet: it is then listed under no path of its own, and a run
+  of it is looked up by the path the run recorded, which is what is taken when none is listed: the same flow.
+taskloom.scheduler.xǁSchedulerǁ_adopt__mutmut_15: >-
+  Only for a scheduled flow whose drive has not answered yet: it is then listed under no path of its own, and a run
+  of it is looked up by the path the run recorded, which is what is taken when none is listed: the same flow.
+taskloom.scheduler.xǁSchedulerǁ_adopt__mutmut_17: >-
+  Only for a scheduled flow whose drive has not answered yet: it is then listed under no path of its own, and a run
+  of it is looked up by the path the run recorded, which is what is taken when none is listed: the same flow.
+taskloom.scheduler.x__stop_runs_going__mutmut_5: >-
+  Only when no flow is to be stopped: the runs going are read all the same, and none of them is of a flow to stop.
 not_tested:
   taskloom.scheduler.x__lock__mutmut_11: "Windows only: it changes the msvcrt branch of the file lock (or the test that picks it), which runs only on Windows, where no mutation run is made; on macOS and Linux it changes nothing. The SCH-1 tests run this branch on the Windows test job."
   taskloom.scheduler.x__lock__mutmut_12: "Windows only: it changes the msvcrt branch of the file lock (or the test that picks it), which runs only on Windows, where no mutation run is made; on macOS and Linux it changes nothing. The SCH-1 tests run this branch on the Windows test job."
@@ -188,6 +206,36 @@ not_tested:
   taskloom/scheduler.py Scheduler._kept: "Added by credentials on a server (stage 6): the service's own emails held while locked; tested in server-credentials.mutants.yaml with tests/test_server_scheduler.py."
   taskloom/scheduler.py Scheduler._unlock_server: "Added by credentials on a server (stage 6): the keeper's unlock of a server's scheduler over SSH; tested in server-credentials.mutants.yaml with tests/test_server_unlock.py's keeper tests."
   taskloom/scheduler.py _keep_door_open: "Added by credentials on a server (stage 6): the service's unlock door, a socket served by a thread of its own; tested in server-credentials.mutants.yaml with tests/test_server_unlock.py."
+  taskloom/scheduler.py read_flow: >-
+    Changed or added by the everyday fixes (stage 8d): what a flow's file says at a check; tested in everyday-
+    fixes.mutants.yaml, with this feature's own tests that reach it.
+  taskloom/scheduler.py FlowReader.__init__: >-
+    Changed or added by the everyday fixes (stage 8d): the flows' files, each read in a thread of its own; tested in
+    everyday-fixes.mutants.yaml, with this feature's own tests that reach it.
+  taskloom/scheduler.py FlowReader.read: >-
+    Changed or added by the everyday fixes (stage 8d): the flows' files read again, waiting at most so long for
+    each; tested in everyday-fixes.mutants.yaml, with this feature's own tests that reach it.
+  taskloom/scheduler.py FlowReader._ask: >-
+    Changed or added by the everyday fixes (stage 8d): one flow's file read, in its thread; tested in everyday-
+    fixes.mutants.yaml, with this feature's own tests that reach it.
+  taskloom/scheduler.py FlowReader.unanswered: >-
+    Changed or added by the everyday fixes (stage 8d): how long a flow's drive has not answered; tested in everyday-
+    fixes.mutants.yaml, with this feature's own tests that reach it.
+  taskloom/scheduler.py Scheduler._load: >-
+    Changed or added by the everyday fixes (stage 8d): a flow as its file said at this check, and what you are told
+    if it cannot be read; tested in everyday-fixes.mutants.yaml, with this feature's own tests that reach it.
+  taskloom/scheduler.py Scheduler._finishing: >-
+    Changed or added by the everyday fixes (stage 8d): turning off does not wait for a flow that cannot be read;
+    tested in everyday-fixes.mutants.yaml, with this feature's own tests that reach it.
+  taskloom/scheduler.py tell_crashed: >-
+    Changed or added by the everyday fixes (stage 8d): the crash of a scheduled run that the editor found; tested in
+    everyday-fixes.mutants.yaml, with this feature's own tests that reach it.
+  taskloom/scheduler.py _as_listed: >-
+    Changed or added by the everyday fixes (stage 8d): a run's flow as scheduled.yaml lists it, asking no drive when
+    it is listed as recorded; tested in everyday-fixes.mutants.yaml, with this feature's own tests that reach it.
+  taskloom/scheduler.py runs_going: >-
+    Changed or added by the everyday fixes (stage 8d): the flows with a run going, as listed; tested in everyday-
+    fixes.mutants.yaml, with this feature's own tests that reach it.
   # Single mutants of lines whose change shows only on Windows, where no mutation run is made:
   taskloom.scheduler.xǁSchedulerǁ_start__mutmut_57: "Windows only: CREATE_NO_WINDOW is in subprocess only on Windows (elsewhere getattr gives 0, as Popen's default), so the change shows only there (a console window for each scheduled run), where no mutation run is made; on macOS and Linux it changes nothing."
   taskloom.scheduler.xǁSchedulerǁ_start__mutmut_64: "Windows only: CREATE_NO_WINDOW is in subprocess only on Windows (elsewhere getattr gives 0, as Popen's default), so the change shows only there (a console window for each scheduled run), where no mutation run is made; on macOS and Linux it changes nothing."
@@ -195,19 +243,19 @@ not_tested:
   taskloom.scheduler.xǁSchedulerǁ_start__mutmut_71: "Windows only: CREATE_NO_WINDOW is in subprocess only on Windows (elsewhere getattr gives 0, as Popen's default), so the change shows only there (a console window for each scheduled run), where no mutation run is made; on macOS and Linux it changes nothing."
   taskloom.scheduler.xǁ_Adoptedǁkill__mutmut_4: "Windows only: signal has SIGKILL everywhere but Windows, so the SIGTERM default is taken only there (getattr without it fails), where no mutation run is made; on macOS and Linux it changes nothing."
   taskloom.scheduler.xǁ_Adoptedǁkill__mutmut_7: "Windows only: signal has SIGKILL everywhere but Windows, so the SIGTERM default is taken only there (getattr without it fails), where no mutation run is made; on macOS and Linux it changes nothing."
-taskloom.scheduler.xǁSchedulerǁ__init____mutmut_33: >-
-  Each check sets it before anything reads it (tick: _take_unlock sets locked first; _needing is set before _check,
-  _hold and _next_in_line read it), and the service's first check comes before any run, email or heartbeat; only
-  wait_for_runs, a helper of the tests, could read it before a first check.
 taskloom.scheduler.xǁSchedulerǁ__init____mutmut_34: >-
   Each check sets it before anything reads it (tick: _take_unlock sets locked first; _needing is set before _check,
   _hold and _next_in_line read it), and the service's first check comes before any run, email or heartbeat; only
   wait_for_runs, a helper of the tests, could read it before a first check.
-taskloom.scheduler.xǁSchedulerǁ__init____mutmut_39: >-
+taskloom.scheduler.xǁSchedulerǁ__init____mutmut_35: >-
   Each check sets it before anything reads it (tick: _take_unlock sets locked first; _needing is set before _check,
   _hold and _next_in_line read it), and the service's first check comes before any run, email or heartbeat; only
   wait_for_runs, a helper of the tests, could read it before a first check.
-taskloom.scheduler.xǁSchedulerǁ__init____mutmut_36: >-
+taskloom.scheduler.xǁSchedulerǁ__init____mutmut_40: >-
+  Each check sets it before anything reads it (tick: _take_unlock sets locked first; _needing is set before _check,
+  _hold and _next_in_line read it), and the service's first check comes before any run, email or heartbeat; only
+  wait_for_runs, a helper of the tests, could read it before a first check.
+taskloom.scheduler.xǁSchedulerǁ__init____mutmut_37: >-
   The stamp is read only while the scheduler holds cards (_take_unlock: self._cards is not None and ...), and it
   is set only with them, from the same unlock (self._cards, self._stamp = opened): whatever it starts as is
   never read.

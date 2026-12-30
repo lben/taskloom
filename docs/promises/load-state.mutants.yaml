@@ -10,6 +10,9 @@
 # PASSWORDS and window.py's imports. The mutants the tests let through are explained here, by kind (kinds: a kind,
 # its why, the mutants it explains) or one by one (mutant name: why it changes nothing a user could notice). Only
 # those no user could notice are explained: the others stay without a reason until a test catches them.
+# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). In one job they took 53 to 57
+# minutes, 7 of them before the first mutant: about 24 in 3.
+parts: 3
 scope:
   mutate:
     - mutate:

@@ -15,7 +15,8 @@ folder as the editor reads them (engine.unfinished_items, engine.not_kept)."""
 import pytest
 import yaml
 from test_group_modes import MANUAL, each_line_flow, home_of, plan, python, run, starts, step, write_flow
-from test_outcomes_engine import ITEMS_IN, loop, outside, run_outside
+from test_outcomes_engine import ITEMS_IN, finished, loop, outside, run_outside
+from test_outcomes_gaps import runs_flow
 from test_outcomes_reliable_io_mutants import PASSWORD, asked, counted, named_not_kept
 
 
@@ -163,3 +164,44 @@ def test_a_loop_that_left_an_item_holding_a_password_in_a_pair_with_no_repeat_is
     assert again.status == "failed" and starts(tmp_path) == ["send/a", "send/b", "send/a"]
     assert asked(tmp_path, again) == counted(done=1, needs_you=1)
     assert "__items__" not in named_not_kept(tmp_path, again), named_not_kept(tmp_path, again)
+
+
+@pytest.mark.invariant("RL-15")
+def test_no_repeat_on_a_merger_whose_last_line_was_deleted_since_leaves_nothing_and_succeeds(tmp_path):
+    """RL-15: a Merger set to each line as it finishes over l1 to l3; the run for l3 began sending and failed (needs
+    you). l3 is deleted, and you run from the Merger with --no-repeat: there is no line that needs you now, the two
+    others keep their results, nothing is sent, and the run works."""
+    flow, _, last, merger = runs_flow(tmp_path, "G")
+    plan(tmp_path, {last: ["may"]})
+    first = run_outside(tmp_path, flow)
+    before = starts(tmp_path)
+    assert first.status == "failed" and {"send/i1", "send/i2", "send/i3"} <= set(before), before
+    data = yaml.safe_load(flow.read_text(encoding="utf-8"))
+    del data["blocks"]["l3"]
+    data["edges"] = [edge for edge in data["edges"] if "l3." not in edge]
+    flow.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+
+    again = run_outside(tmp_path, flow, run_from=merger, inputs_from=first.run_id, repeat=False)
+
+    assert (again.status, finished(again, merger)) == ("success", ["success"]), logs(again, merger)
+    assert starts(tmp_path) == before
+
+
+@pytest.mark.invariant("RR-8")
+def test_running_from_a_block_beside_a_merger_set_to_each_line_leaves_the_merger_and_its_runs_alone(tmp_path):
+    """RR-8 (the guide: Run from this block on runs "that block and every block after it"): beside a Merger set to each
+    line as it finishes, whose runs send i1 to i3, aside gives to note. Running from aside runs it and note, and sends
+    nothing."""
+    flow, *_ = runs_flow(tmp_path, "S")
+    data = yaml.safe_load(flow.read_text(encoding="utf-8"))
+    data["blocks"] |= {"aside": step("aside", gives="a", x=0, y=400), "note": step("note", x=300, y=400)}
+    data["edges"] += ["manual.start -> aside.input", "aside.output -> note.input"]
+    flow.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    first = run_outside(tmp_path, flow)
+    before = starts(tmp_path)
+    assert first.status == "success" and {"send/i1", "send/i2", "send/i3", "note/a"} <= set(before), before
+
+    again = run_outside(tmp_path, flow, run_from="aside", inputs_from=first.run_id)
+
+    ran = starts(tmp_path)[len(before):]
+    assert again.status == "success" and [key.partition("/")[0] for key in ran] == ["aside", "note"], ran

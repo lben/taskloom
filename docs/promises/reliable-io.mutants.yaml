@@ -15,11 +15,9 @@
 # parameter with no default). The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants
 # it explains) or one by one (mutant name: why it changes nothing a user could notice). Only those no user could
 # notice are explained: the others stay without a reason until a test catches them.
-# parts: the CI jobs its mutants run in at once, each job every Nth mutant (packaging/mutants.py --part K/N),
-# the parts scored as one run in one job. It has not run whole yet: 12 is set from its size, about 3,600 mutants, at
-# about 27 s of a worker's time each, as in credentials' first full run (715 mutants a part, jobs of 83 to 116
-# minutes): about 35 minutes a part on 4 workers, and 20 for the setup and the runs with no mutant; to be set again
-# from the first full run's minutes.
+# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). In 12 parts they took 82 to 119
+# minutes, 29 of them before the first mutant (the runs of its 110 lines of tests with none), so no number of parts
+# takes them under 29.
 parts: 12
 scope:
   mutate:
@@ -195,12 +193,17 @@ scope:
         - tests/test_group_random.py
         - tests/test_reliable_io_driver_mutants.py
         - tests/test_reliable_io_progress_order.py
-        - tests/test_reliable_io_wave2_group_mutants.py -k "own_retry or give_up or waits_0_seconds"
+        - tests/test_reliable_io_wave2_group_mutants.py -k "own_retry or give_up or waits_0_seconds or record_of_none"
         - tests/test_outcomes_engine.py -k "p4_ or p5_ or p10_ or p11_ or p12_ or p14_ or s4_ or s6_"
         - tests/test_outcomes_gaps.py -k p10_p11_p12
         - tests/test_outcomes_reliable_io_mutants.py -k "second_try or inner_loop or no_repeat_on_a_loop"
         - tests/test_outcomes_gate6_q_mutants.py -k failed_item_holds
         - tests/test_outcomes_gate6_t_mutants.py -k failed_item_holds
+        - tests/test_rerun_same_item.py
+        - tests/test_rerun_says_what_is_old.py -k "says_in_the_log or says_nothing_is_old"
+        - tests/test_run_history_values.py -k shows_the_last_item_to_end
+        - tests/test_run_values_mutants_history.py -k "run_for_each_line_in_a_loop or before_it_reads_its_input"
+        - tests/test_run_records_whole.py -k "stop_while or nothing_is_written_once or items_kept"
     # A Loop's items (RL-1 to RL-4). Of test_loop_container, all but its guide test, which reads README.md: the
     # mutation folder holds docs/ but no README.md.
     - mutate:
@@ -218,6 +221,8 @@ scope:
         - tests/test_outcomes_hand.py -k item_2
         - tests/test_outcomes_reliable_io_mutants.py -k no_repeat_on_a_loop
         - tests/test_outcomes_gate6_q_mutants.py -k "carrying_a_loop_on_twice or holds_a_password_in_a_pair"
+        - tests/test_rerun_says_what_is_old.py -k "says_in_the_log or says_nothing_is_old"
+        - tests/test_run_history_values.py -k every_type_of_block
     # A Splitter's lines, and what a Merger joining them passes on (RL-1 to RL-4).
     - mutate:
         - taskloom/engine.py _Runner.run
@@ -240,6 +245,7 @@ scope:
         - tests/test_reliable_io_driver_mutants.py
         - tests/test_group_resume.py -k line_tried_again
         - tests/test_outcomes_reliable_io_mutants.py -k joining_lines
+        - tests/test_run_values_mutants_history.py -k one_of_whose_lines_failed
     # A Merger's each-line runs (RL-1 to RL-4, RL-18).
     - mutate:
         - taskloom/engine.py _Runner._run_per_line
@@ -258,6 +264,8 @@ scope:
         - tests/test_outcomes_gate6_q_mutants.py -k merger_twice
         - tests/test_everyday_mutants_engine.py -k once_per_line
         - tests/test_rerun_same_item.py -k did_for_a_line
+        - tests/test_rerun_says_what_is_old.py -k "says_in_the_log or says_nothing_is_old or names_both"
+        - tests/test_run_values_mutants_history.py -k "run_for_each_line_in_a_loop or passes_on_each_line_says"
     # Carrying on from a Loop: which items did not finish, and where each stopped (RL-17).
     - mutate:
         - taskloom/engine.py unfinished_items
@@ -295,6 +303,7 @@ scope:
         - tests/test_reliable_io_loop_mutants.py -k carry_on_question
         - tests/test_reliable_io_wave2_runner_mutants.py -k carry_on_question
         - tests/test_outcomes_editor.py -k "carrying_on_a_loop or run_all_again or stop_while_an_item_posts or cancel_in_the_question"
+        - tests/test_rerun_says_what_is_old.py -k "question_before_carrying_on_says or nothing_is_said_to_be_old"
     # Tries, Give up after and If one fails, read and shown with their worst case (RL-7, RL-18).
     - mutate:
         - taskloom/blocks/logic.py _Tries.coerce
@@ -504,7 +513,7 @@ kinds:
       The copies of the tables of one saved file are numbered 0, 1, 2...; a limit of 1,000,001 instead of 1,000,000
       differs only for a block that gave over a million tables in one output, far beyond any run (each is a file).
     mutants:
-      - taskloom.engine.x__carry_over__mutmut_65
+      - taskloom.engine.x__carry_over__mutmut_69
   - kind: The name of the folder the carried tables are linked into
     why: >-
       A carried-over table is hard-linked (or copied) to <run>/<block>/kept/<file>/<n>.parquet, and the path is written
@@ -512,8 +521,8 @@ kinds:
       "XXkeptXX" or "KEPT" is no block's folder nor clashes with one (a block's own folder holds attempt-N, items and
       lines).
     mutants:
-      - taskloom.engine.x__carry_over__mutmut_75
-      - taskloom.engine.x__carry_over__mutmut_76
+      - taskloom.engine.x__carry_over__mutmut_79
+      - taskloom.engine.x__carry_over__mutmut_80
   - kind: The path written for a table already gone when carried over
     why: >-
       A table whose file was cleaned up before the carry-over is marked with its old path so that using it is refused;
@@ -521,7 +530,7 @@ kinds:
       (_earlier_items, _saved_try look only at whether the file is there), and a refusal names the run whose files were
       cleaned up, never the path.
     mutants:
-      - taskloom.engine.x__carry_over__mutmut_69
+      - taskloom.engine.x__carry_over__mutmut_73
   - kind: Making Carry on the carry-on question's default button
     why: >-
       Without setDefaultButton, Qt picks the same one itself: as the question shows, its button box makes its first
@@ -534,10 +543,11 @@ kinds:
     why: >-
       A group's version tells its waiting driver that a try ended, paused or resumed: the driver only compares it with
       the value it saw before it began to wait, it never counts with it. Starting it at 1, or stepping it by 2 at an
-      end, a pause or a resume, still changes it at every one of those, so the driver wakes and goes on exactly as
+      end (also one whose record could not be kept), a pause or a resume, still changes it at every one of those, so the driver wakes and goes on exactly as
       before.
     mutants:
       - taskloom.engine.xǁ_Groupǁ__init____mutmut_26
+      - taskloom.engine.xǁ_Runnerǁ_try__mutmut_62
       - taskloom.engine.xǁ_Groupǁended__mutmut_95
       - taskloom.engine.xǁ_Groupǁpause__mutmut_4
       - taskloom.engine.xǁ_Groupǁresume__mutmut_4
@@ -549,7 +559,7 @@ kinds:
       False is, so every branch goes the same way and nothing the run does or says changes.
     mutants:
       - taskloom.engine.xǁ_Groupǁ__init____mutmut_27
-      - taskloom.engine.xǁ_Groupǁdrive__mutmut_38
+      - taskloom.engine.xǁ_Groupǁdrive__mutmut_41
       - taskloom.rounds.xǁRoundsǁ__init____mutmut_16
       - taskloom.engine.xǁ_Runnerǁ_start_lines__mutmut_102
   - kind: the idle driver's timeout is only a fallback
@@ -663,8 +673,8 @@ kinds:
       group's), and it tells them itself, not through an item; so no event with "items" ever passes through an item's
       Log and event wrapper, and testing for that key changes nothing.
     mutants:
-      - taskloom.engine.xǁ_Runnerǁ_item_runner__mutmut_34
-      - taskloom.engine.xǁ_Runnerǁ_item_runner__mutmut_35
+      - taskloom.engine.xǁ_Runnerǁ_item_runner__mutmut_63
+      - taskloom.engine.xǁ_Runnerǁ_item_runner__mutmut_64
   - kind: A reason that is never read
     why: >-
       A mark's reason is read only for an error that can never work (NEVER: the engine's _not_again gives it as why it
@@ -837,6 +847,7 @@ kinds:
       seconds) do meet that way, and their test catches them counted down (the run never ends).
     mutants:
       - taskloom.engine.xǁ_Groupǁended__mutmut_94
+      - taskloom.engine.xǁ_Runnerǁ_try__mutmut_61
   - kind: Rounds.pause after Stop
     why: >-
       A block's own Retry wait pauses its item after Stop only when Stop comes in the instant between the block's failed
@@ -872,7 +883,7 @@ kinds:
       input; a Merger joining lines that failed in this run is neither (run on its own, its lines do not run here), so
       giving it None instead of its inputs changes nothing.
     mutants:
-      - taskloom.engine.xǁ_Runnerǁ_run_gone__mutmut_44
+      - taskloom.engine.xǁ_Runnerǁ_run_gone__mutmut_49
   - kind: A default that is never used
     why: >-
       _first walks only errors and None: every Python error has a __context__ and a __cause__ (None when it has none,
@@ -899,3 +910,18 @@ kinds:
       outcome, nothing done) gives the same tries, outcome and Log with no kind as with LATER.
     mutants:
       - taskloom.mail.x_send__mutmut_93
+  - kind: Asked, or looked for, where the answer is known
+    why: >-
+      In a try again of an item or a line all it takes from outside was given in this same run, so none of what it
+      keeps is old and the Log says no more; and an item nothing gave anew is the same one when asked again.
+    mutants:
+      - taskloom.engine.xǁ_Runnerǁ_run_per_line__mutmut_163
+      - taskloom.engine.xǁ_Runnerǁ_saved_tries__mutmut_30
+  - kind: An item with nothing kept of it
+    why: >-
+      Items begin in the order of the list, so after one that has no folder there is none that has; and such a folder
+      holds nothing to put aside, while the last try's results in the folder of one tried again are what its runner
+      holds.
+    mutants:
+      - taskloom.engine.xǁ_Runnerǁ_saved_tries__mutmut_19
+      - taskloom.engine.xǁ_Runnerǁ_saved_tries__mutmut_22

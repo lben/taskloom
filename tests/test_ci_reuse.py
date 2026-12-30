@@ -645,16 +645,14 @@ def test_the_test_job_fetches_tlc_1_7_4_on_linux_and_checks_its_sha256(tmp_path,
 
 # --- select: the features a run by hand names, each with its parts and its check (I1; W2, W6 of the CI work) ---------
 
-# The jobs each feature's mutation testing runs in at once (`parts:` in its mutants yaml; without it, 1): the
-# scheduler's 3 as before, and the three that took longest whole in stage 3's full runs, updates (168-178 minutes),
-# braces (76-99) and rows (77 and 103), and credentials' 4, server-credentials' 4, reliable-io's 12, outcomes' 8,
-# save-as-and-amend's 2, everyday-fixes' 8, canvas's 6, run-values' 4 and field-undo's 20, each set from its size
-# before its first full run, and the table stylizer's 80 since 8c (about 15,300 run: its mutants yaml says why). Every
-# other feature: 1.
-SPLIT = {"scheduler": 3, "updates": 4, "braces": 2, "rows": 2, "credentials": 4, "server-credentials": 4,
-         "reliable-io": 12, "outcomes": 8, "table-stylizer": 120, "panels-in-context": 6,
-         "running-flows": 4, "save-as-and-amend": 2, "everyday-fixes": 8, "canvas": 6,
-         "run-values": 4, "field-undo": 30}
+# The jobs each feature's mutation testing runs in at once (`parts:` in its mutants yaml; without it, 1), set from the
+# minutes they took on CI, or from its size before its first full run: its mutants yaml says which. GitHub starts at
+# most 256 jobs of a matrix, and the mutation job is one: a full run needs them all to be no more (255 now).
+SPLIT = {"scheduler": 9, "updates": 7, "braces": 4, "rows": 2, "credentials": 4, "server-credentials": 4,
+         "reliable-io": 12, "outcomes": 8, "table-stylizer": 120, "panels-in-context": 9,
+         "running-flows": 12, "save-as-and-amend": 2, "everyday-fixes": 8, "canvas": 6,
+         "run-values": 4, "field-undo": 30, "load-state": 3, "typed-values": 3, "long-output": 2, "source-diff": 2,
+         "local-blocks": 2, "table-styles": 2}
 LISTING = re.compile(r"^\S+ \d+ (mutation|feature:\S+)\s*$", re.M)
 
 
@@ -684,9 +682,10 @@ def lines(*names) -> list[str]:
 def test_select_lists_every_mutation_feature_with_its_parts_and_its_check():
     """A full run (no features named, or the by-hand input left empty) runs every feature's mutation testing: one line
     for each docs/promises/*.mutants.yaml, sorted by name, with the jobs it runs in and the check whose key keeps its
-    result."""
+    result. All the parts together are no more than the 256 jobs GitHub starts of one matrix."""
     names = mutation_features()
     assert set(SPLIT) <= set(names), names
+    assert sum(SPLIT.values()) <= 256, sum(SPLIT.values())
     assert selected() == lines(*names)
     assert selected("--features", "") == lines(*names)
 

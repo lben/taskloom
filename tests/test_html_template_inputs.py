@@ -357,7 +357,7 @@ def test_an_empty_template_shows_every_input_in_edge_order(env, smtp, config):
 
 def test_a_bare_html_template_is_valid_and_with_nothing_connected_shows_text_and_parameters(env, smtp):
     """A2: `type: reports.html_template` with no config validates (rc 0); D23: with nothing connected it runs with
-    its text and the flow parameters."""
+    its text and the flow parameters, and the mail reads that text and nothing else."""
     bare = write(env, {"body": {"type": "reports.html_template"}}, name="bare.yaml")
     flow = write(env, {"body": template("Report for {{day:%Y-%m-%d}}"), "mail": MAIL}, ["body.html -> mail.body"],
                  params=DAY)
@@ -368,7 +368,7 @@ def test_a_bare_html_template_is_valid_and_with_nothing_connected_shows_text_and
     assert checked.returncode == 0, checked.stderr
     assert "required" not in checked.stderr
     assert result.returncode == 0, result.stderr
-    assert "Report for 2026-10-02" in html_of(smtp.messages[0])
+    assert re.sub("<[^>]*>", " ", html_of(smtp.messages[0])).split() == ["Report", "for", "2026-10-02"]
 
 
 # --- problems: before anything is sent ---------------------------------------------------------

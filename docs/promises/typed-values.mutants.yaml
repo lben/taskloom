@@ -17,6 +17,9 @@
 # explained here, by kind (kinds: a kind, its why, the mutants it explains) or one by one (mutant name: why it changes
 # nothing a user could notice). Only those no user could notice are explained: the others stay without a reason until a
 # test catches them.
+# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). In one job they took 38 minutes,
+# 8 of them before the first mutant, and there are more now: about 20 in 3.
+parts: 3
 scope:
   mutate:
     - mutate:
@@ -40,7 +43,6 @@ scope:
         - taskloom/editor/canvas.py why_no_value
         - taskloom/editor/canvas.py typed_text
         - taskloom/editor/canvas.py set_typed_value
-        - taskloom/editor/window.py MainWindow._block_menu
         - taskloom/editor/window.py MainWindow._value_items
       tests:
         - tests/test_typed_values_editor.py tests/test_local_blocks_editor.py -k "(takes_no_typed_value and (Write or Merger or after or Query or Loop)) or plain_hole_offers or reusable_blocks_input_offers or (with_a_line_offers_no and If) or does_not_fit or properties_input_values or removing_an_input_that_copies_use"
@@ -57,13 +59,13 @@ scope:
         - tests/test_typed_values_mutants.py -k "names_font or holes_colour or names_its_type"
     - mutate:
         - taskloom/editor/canvas.py TypedValueBox.__init__
-        - taskloom/editor/canvas.py TypedValueBox.place
         - taskloom/editor/canvas.py TypedValueBox.keep
         - taskloom/editor/canvas.py TypedValueBox.keyPressEvent
-        - taskloom/editor/canvas.py FlowView.open_value_box
       tests:
         - tests/test_typed_values_editor.py -k "double_clicking or esc_closes or does_not_fit or beside_the_hole_inside or drawn_again or holes_menu_opens or properties_input_values or with_a_line_offers_no"
-        - tests/test_typed_values_mutants.py -k "starts_as_text or every_type_whole or explained_in_red or where_the_canvas_has_room or taller_than_the_canvas or no_use_for"
+        - tests/test_typed_values_mutants.py -k "starts_as_text or every_type_whole or explained_in_red or where_the_canvas_has_room or taller_than_the_canvas or no_use_for or leaves_you_in_the_value or typed_for_another_block"
+        - tests/test_canvas_faults.py -k click_on_a_type
+        - tests/test_field_undo_rest.py -k "canvas and code and (added_after_one or the_other_row_keeps)"
     - mutate:
         - taskloom/editor/panels.py PropertiesPanel._input_values_box
         - taskloom/editor/panels.py PropertiesPanel._set_typed
@@ -71,6 +73,7 @@ scope:
       tests:
         - tests/test_typed_values_editor.py tests/test_docs_help.py -k "properties_input_values or connecting_a_line_removes or renaming_a_python_input or a_reusable_block_has_cards"
         - tests/test_typed_values_mutants.py -k "emptying_a_value or without_typed_values or what_each_hole_has"
+        - tests/test_field_undo_rest.py -k "code and not canvas and (added_after_one or the_other_row_keeps)"
     - mutate:
         - taskloom/engine.py run_flow
         - taskloom/engine.py _Runner._gather
@@ -96,7 +99,29 @@ scope:
         - taskloom/editor/window.py MainWindow.run_block_with_inputs
       tests:
         - tests/test_typed_values.py -k validate_counts_a_typed_value_at_an_api
+    # Changed by the canvas (stage 8d): their mutants run the tests of canvas.mutants.yaml, where they are tested too.
+    - mutate:
+        - taskloom/editor/canvas.py FlowView.open_value_box
+      tests:
+        - tests/test_typed_values_editor.py -k "enter_keeps_the_typed or opens_the_same_box or esc_closes_the_box"
+        - tests/test_typed_values_editor.py -k offers_no_set_value
+        - tests/test_value_box_stays.py -k "wherever_the_focus or go_to_another_flow or undo_takes or hidden_with"
+        - tests/test_value_box_stays.py -k "not wherever_the_focus and not go_to_another and not undo_takes and not hidden_with"
+    # Changed by the canvas (stage 8d): their mutants run the tests of canvas.mutants.yaml, where they are tested too.
+    - mutate:
+        - taskloom/editor/window.py MainWindow._block_menu
+      tests:
+        - tests/test_paths_editor_editing.py -k empty_spot
+        - tests/test_canvas_hand_and_view.py -k "loops_menu or anywhere_inside_a_loop or keep_their_own or a_session"
+        - tests/test_shapes.py -k right_click_on_a_shape
+        - tests/test_typed_values_editor.py -k "opens_the_same_box or offers_set_value"
+        - tests/test_canvas_mutants_words.py -k add_text_here
 not_tested:
+  taskloom/editor/canvas.py TypedValueBox.place: >-
+    Where the box goes beside its hole, or that it hides. Qt calls it with what changed on the canvas, which it does
+    not take and mutmut's wrapper of a function would pass on, so every test of the box would fail with no bug planted.
+    Checked by tests/test_value_box_stays.py, and by test_the_box_opens_where_the_canvas_has_room and
+    test_a_box_taller_than_the_canvas_stays_left_of_the_hole.
   taskloom/engine.py run_flow: >-
     The whole of a run, in which this change touched two calls: they give _only_inputs the flow parameters, which fill
     {{name}} in the typed values of a block run alone. With none given there,
@@ -202,19 +227,13 @@ kinds:
       down in its frame, or its text area 1 px narrower. A row of Input values 1 px in from its edges. The tests read
       where things are to within a pixel.
     mutants:
-      - taskloom.editor.canvas.xǁTypedValueBoxǁ__init____mutmut_34
-      - taskloom.editor.canvas.xǁTypedValueBoxǁ__init____mutmut_58
-      - taskloom.editor.canvas.xǁTypedValueBoxǁ__init____mutmut_67
-      - taskloom.editor.canvas.xǁTypedValueBoxǁ__init____mutmut_110
-      - taskloom.editor.canvas.xǁTypedValueBoxǁ__init____mutmut_111
-      - taskloom.editor.canvas.xǁTypedValueBoxǁ__init____mutmut_112
-      - taskloom.editor.canvas.xǁTypedValueBoxǁ__init____mutmut_113
-      - taskloom.editor.canvas.xǁTypedValueBoxǁplace__mutmut_16
-      - taskloom.editor.canvas.xǁTypedValueBoxǁplace__mutmut_28
-      - taskloom.editor.canvas.xǁTypedValueBoxǁplace__mutmut_30
-      - taskloom.editor.canvas.xǁTypedValueBoxǁplace__mutmut_42
-      - taskloom.editor.canvas.xǁTypedValueBoxǁplace__mutmut_44
-      - taskloom.editor.canvas.xǁTypedValueBoxǁplace__mutmut_69
+      - taskloom.editor.canvas.xǁTypedValueBoxǁ__init____mutmut_43
+      - taskloom.editor.canvas.xǁTypedValueBoxǁ__init____mutmut_69
+      - taskloom.editor.canvas.xǁTypedValueBoxǁ__init____mutmut_78
+      - taskloom.editor.canvas.xǁTypedValueBoxǁ__init____mutmut_118
+      - taskloom.editor.canvas.xǁTypedValueBoxǁ__init____mutmut_119
+      - taskloom.editor.canvas.xǁTypedValueBoxǁ__init____mutmut_120
+      - taskloom.editor.canvas.xǁTypedValueBoxǁ__init____mutmut_121
       - taskloom.editor.canvas.xǁValueChipǁ__init____mutmut_16
       - taskloom.editor.canvas.xǁValueChipǁ__init____mutmut_23
       - taskloom.editor.canvas.xǁValueChipǁ__init____mutmut_27
@@ -231,10 +250,10 @@ kinds:
       - taskloom.editor.canvas.xǁValueChipǁpaint__mutmut_45
       - taskloom.editor.canvas.xǁValueChipǁpaint__mutmut_47
       - taskloom.editor.canvas.xǁValueChipǁpaint__mutmut_48
-      - taskloom.editor.panels.xǁPropertiesPanelǁ_input_values_box__mutmut_70
-      - taskloom.editor.panels.xǁPropertiesPanelǁ_input_values_box__mutmut_71
-      - taskloom.editor.panels.xǁPropertiesPanelǁ_input_values_box__mutmut_72
-      - taskloom.editor.panels.xǁPropertiesPanelǁ_input_values_box__mutmut_73
+      - taskloom.editor.panels.xǁPropertiesPanelǁ_input_values_box__mutmut_75
+      - taskloom.editor.panels.xǁPropertiesPanelǁ_input_values_box__mutmut_76
+      - taskloom.editor.panels.xǁPropertiesPanelǁ_input_values_box__mutmut_77
+      - taskloom.editor.panels.xǁPropertiesPanelǁ_input_values_box__mutmut_78
   - kind: The type list 4 px narrower
     why: >-
       The box's type list 72 px wide in place of 76 (its frame taken from the room added for the names instead of added
@@ -243,21 +262,21 @@ kinds:
       that width: left of the hole where the canvas has room for it, else below (so a canvas that is 4 px short of room
       for the wider box has room for this one).
     mutants:
-      - taskloom.editor.canvas.xǁTypedValueBoxǁ__init____mutmut_64
+      - taskloom.editor.canvas.xǁTypedValueBoxǁ__init____mutmut_75
   - kind: The same number in the editor's look
     why: >-
       The type list's frame is 1 px wide in the Fusion style the editor sets for itself, so 2 / 1 is 2 * 1; and its rows
       are each one line in one font, so the second row is as high as the first. The list is the same size, 76 by 107 px
       (checked).
     mutants:
-      - taskloom.editor.canvas.xǁTypedValueBoxǁ__init____mutmut_57
-      - taskloom.editor.canvas.xǁTypedValueBoxǁ__init____mutmut_71
+      - taskloom.editor.canvas.xǁTypedValueBoxǁ__init____mutmut_68
+      - taskloom.editor.canvas.xǁTypedValueBoxǁ__init____mutmut_82
   - kind: A style sheet written in capitals
     why: >-
       Qt reads a style sheet's properties and functions in any case: COLOR: PALETTE(PLACEHOLDER-TEXT) draws the same
       grey as color: palette(placeholder-text) (#777777 on white, checked).
     mutants:
-      - taskloom.editor.canvas.xǁTypedValueBoxǁ__init____mutmut_79
+      - taskloom.editor.canvas.xǁTypedValueBoxǁ__init____mutmut_90
       - taskloom.editor.panels.xǁPropertiesPanelǁ_input_values_box__mutmut_49
   - kind: The same colour, pen or text area said another way
     why: >-
@@ -273,19 +292,19 @@ kinds:
       For a hole without a value, Properties' type list is told to show text, and it starts at its first type, which is
       text: told to show None, nothing, XXtextXX or TEXT (none of its types) it shows text all the same (checked).
     mutants:
-      - taskloom.editor.panels.xǁPropertiesPanelǁ_input_values_box__mutmut_89
-      - taskloom.editor.panels.xǁPropertiesPanelǁ_input_values_box__mutmut_91
       - taskloom.editor.panels.xǁPropertiesPanelǁ_input_values_box__mutmut_94
-      - taskloom.editor.panels.xǁPropertiesPanelǁ_input_values_box__mutmut_95
+      - taskloom.editor.panels.xǁPropertiesPanelǁ_input_values_box__mutmut_96
+      - taskloom.editor.panels.xǁPropertiesPanelǁ_input_values_box__mutmut_99
+      - taskloom.editor.panels.xǁPropertiesPanelǁ_input_values_box__mutmut_100
   - kind: Room that goes to the same part either way
     why: >-
       In a row of Input values the value field is the part that grows (a line edit does; the type list beside it does
       not), so it takes all the room whether its stretch is 1, 0 or 2. The box is made exactly as large as its parts ask
       (adjustSize), so no room is left over for the type list's stretch to give it. Each is drawn the same (checked).
     mutants:
-      - taskloom.editor.panels.xǁPropertiesPanelǁ_input_values_box__mutmut_115
-      - taskloom.editor.panels.xǁPropertiesPanelǁ_input_values_box__mutmut_116
-      - taskloom.editor.canvas.xǁTypedValueBoxǁ__init____mutmut_121
+      - taskloom.editor.panels.xǁPropertiesPanelǁ_input_values_box__mutmut_120
+      - taskloom.editor.panels.xǁPropertiesPanelǁ_input_values_box__mutmut_121
+      - taskloom.editor.canvas.xǁTypedValueBoxǁ__init____mutmut_129
   - kind: A tint one 255th stronger
     why: >-
       The value's frame is filled with the holes' colour 61 or 41 parts in 255 opaque in place of 60 or 40 (Dark theme
@@ -305,13 +324,6 @@ kinds:
       - taskloom.editor.canvas.xǁValueChipǁboundingRect__mutmut_12
       - taskloom.editor.canvas.xǁValueChipǁboundingRect__mutmut_13
       - taskloom.editor.canvas.xǁValueChipǁboundingRect__mutmut_14
-  - kind: A box always placed for a block on the canvas
-    why: >-
-      The box is placed only for a block on the canvas: open_value_box opens it only for one there, and keep places it
-      again only after why_no_value found the hole in the flow, every block of which is on the canvas (drawn again from
-      the flow after each change). So asking whether the block is there changes nothing.
-    mutants:
-      - taskloom.editor.canvas.xǁTypedValueBoxǁplace__mutmut_5
   - kind: No edit for a block Properties no longer shows
     why: >-
       Properties has Input values fields only while it shows a block of the flow on screen: when the flow changes (the
@@ -351,3 +363,10 @@ kinds:
       DONE is "done": the output name a row shows for it is "done" either way.
     mutants:
       - taskloom.editor.canvas.xǁNodeItemǁrow_output__mutmut_8
+  - kind: Whether the box had the focus when it was hidden, of a box that never was
+    why: >-
+      The box asks this only as it comes back into view after its hole was out of it, and by then it was set as the
+      box was hidden. As it opens it is given the focus anyway, and None counts as False.
+    mutants:
+      - taskloom.editor.canvas.xǁTypedValueBoxǁ__init____mutmut_18
+      - taskloom.editor.canvas.xǁTypedValueBoxǁ__init____mutmut_19

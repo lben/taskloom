@@ -4,6 +4,9 @@
 # without). The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants it
 # explains) or one by one (mutant name: why it changes nothing a user could notice). Only those no user could notice
 # are explained: the others stay without a reason until a test catches them.
+# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). In one job they took 23 to 28
+# minutes: about 15 in 2.
+parts: 2
 scope:
   mutate:
     - mutate:
@@ -19,6 +22,7 @@ scope:
         - taskloom/report.py email_document
       tests:
         - tests/test_template_styles.py
+        - tests/test_html_template_inputs.py -k a_bare_html_template
     - mutate:
         - taskloom/blocks/reports.py _placed
       tests:
@@ -33,13 +37,14 @@ kinds:
     mutants:
       - taskloom.report.x_email_document__mutmut_10
       - taskloom.report.x_email_document__mutmut_11
+      - taskloom.report.x_email_document__mutmut_15
   - kind: The second pass finds no linked stylesheet
     why: >-
       The first pass takes every <link> out of the email (after it, a body that held
       <link rel="stylesheet" href="https://example.com/look.css"> has no <link> left), so the second pass has none to
       download, whatever it is told about them; left untold, it also takes out <style> elements, as it is told to.
     mutants:
-      - taskloom.report.x_email_document__mutmut_25
+      - taskloom.report.x_email_document__mutmut_27
   - kind: A table's tag or attribute written in capitals
     why: >-
       HTML reads tag and attribute names in any case: email_document's inliner reads <TR>, <TD>, </TR> and WIDTH as tr,

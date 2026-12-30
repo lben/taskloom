@@ -6,9 +6,10 @@
 # functions of their own, so nothing is planted in them: flow.py's _ABOUT, log_lines.py's three limits, and the imports.
 # The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants it explains) or
 # one by one, once a run on CI has listed them.
-# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). Its first run: about 80 functions,
-# many with editor tests, so 6 parts keep each well under the job's limit. To be set again from this run's minutes.
-parts: 6
+# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). In 6 parts they took 131 to 197
+# minutes, 40 of them before the first mutant (the runs of its 70 lines of tests with none), so no number of parts
+# takes them under 40: about two and a half hours in 9.
+parts: 9
 scope:
   mutate:
     - mutate:
@@ -19,8 +20,6 @@ scope:
         - taskloom/editor/log_lines.py RunSoFar.look
         - taskloom/editor/log_lines.py _in_order
         - taskloom/editor/window.py MainWindow._look_elsewhere
-        - taskloom/editor/window.py MainWindow._join_runs
-        - taskloom/editor/window.py MainWindow._leave_ended
         - taskloom/editor/window.py MainWindow._show_blocks
         - taskloom/editor/window.py MainWindow._show_running
         - taskloom/editor/window.py MainWindow._taken_since
@@ -88,7 +87,6 @@ scope:
         - taskloom/editor/window.py MainWindow._open_log
         - taskloom/editor/window.py MainWindow._choose_runs
         - taskloom/editor/window.py MainWindow._clear_log
-        - taskloom/editor/window.py MainWindow._load_last_run
         - taskloom/editor/panels.py _LogView.contextMenuEvent
       tests:
         - tests/test_panels_in_context_mutants_log.py -k "right_clicking or clear_log"
@@ -115,7 +113,6 @@ scope:
         - taskloom/editor/document.py FlowDocument.kept_by
         - taskloom/editor/document.py FlowDocument.result_ids
         - taskloom/editor/document.py FlowDocument.block_kept_by
-        - taskloom/editor/document.py FlowDocument._fill_in_lists
       tests:
         - tests/test_new_blocks.py
         - tests/test_panels_in_context.py
@@ -137,12 +134,10 @@ scope:
         - tests/test_panels_in_context_mutants_engine.py
         - tests/test_carry_over_renamed.py
     - mutate:
-        - taskloom/history.py History.last_run
         - taskloom/history.py History.block_ids
         - taskloom/history.py History.blocks
         - taskloom/history.py History.latest_block_results
         - taskloom/history.py History.block_results
-        - taskloom/history.py History.block_runs
         - taskloom/history.py History.last_success
         - taskloom/history.py History._block_results
         - taskloom/history.py History.running
@@ -162,12 +157,8 @@ scope:
     - mutate:
         - taskloom/editor/panels.py _took
         - taskloom/editor/panels.py HistoryPanel._set_columns
-        - taskloom/editor/panels.py HistoryPanel._row
-        - taskloom/editor/panels.py HistoryPanel.show_runs
         - taskloom/editor/panels.py FlowSettingsPanel.refresh
-        - taskloom/editor/window.py MainWindow._on_tab_changed
         - taskloom/editor/window.py MainWindow._on_block_selected
-        - taskloom/editor/window.py MainWindow._preview_block
         - taskloom/editor/window.py MainWindow._run_begun
         - taskloom/editor/window.py MainWindow._clear_results
         - taskloom/editor/window.py MainWindow._refresh_history
@@ -183,6 +174,118 @@ scope:
         - tests/test_paths_editor_running.py
         - tests/test_paths_editor_editing.py
         - tests/test_panels_in_context_window_mutants.py -k "status_bar or properties or never_run or come_back or leaves_data_preview_on_the_block"
+    # Changed by the everyday fixes (stage 8d): their mutants run the tests of everyday-fixes.mutants.yaml, where they
+    # are tested too.
+    - mutate:
+        - taskloom/editor/document.py FlowDocument._fill_in_lists
+      tests:
+        - tests/test_everyday_mutants_params_panel.py
+        - tests/test_everyday_mutants_params_file.py
+        - tests/test_everyday_mutants_params_said.py -k "no_names_with_values or word_for_word"
+        - tests/test_everyday_fixes.py -k "parameters_written or parameters_are_written or params_with_nothing"
+        - tests/test_paths_editor_editing.py -k "parameter_given_a_name or parameters_added or undo_and_redo_step_back"
+        - tests/test_paths_engine.py -k "parameters_tab or parameter_left_empty"
+        - tests/test_inspector_tab_stays.py -k parameter
+        - tests/test_paths_editor_editing.py -k "file_that_is_not_a_flow or with_an_empty_list"
+        - tests/test_new_blocks.py -k two_blocks_with_one_id
+        - tests/test_save_as.py -k first_file
+        - tests/test_theme.py -k "painted_red_as_wrong and Preview"
+    # Changed by a run's values (stage 8d): their mutants run the tests of run-values.mutants.yaml, where they are
+    # tested too.
+    - mutate:
+        - taskloom/editor/window.py MainWindow._preview_block
+      tests:
+        - tests/test_run_history_values.py -k "older_run or cleaned_up or gives_way or gave_nothing or double_click"
+        - tests/test_data_preview_html.py -k "one_click_on or html_template_gives or earlier_runs_page"
+        - tests/test_result_time.py -k "kept_from_an_earlier or shows_the_times"
+        - tests/test_panels_in_context_mutants_history.py -k "as_far_back or newest_run_opened"
+        - tests/test_panels_in_context_window_mutants.py -k "data_preview and not refused"
+        - tests/test_panels_in_context.py -k "no_place_of or earlier_run_open or back_from_an_older or back_on_a or opened_from_a_blocks or preview_empties"
+        - tests/test_run_values_mutants_preview.py -k "says_old or canvas or did_not_run or needs_you"
+    # Changed by a run's values (stage 8d): their mutants run the tests of run-values.mutants.yaml, where they are
+    # tested too.
+    - mutate:
+        - taskloom/history.py History.block_runs
+      tests:
+        - tests/test_run_history_values.py -k "line_each or 60_characters or last_item or before_it_read or if_skipped or older_taskloom"
+        - tests/test_panels_in_context_mutants_history.py -k "as_far_back or newest_run_opened"
+        - tests/test_panels_in_context.py -k "lists_the_selected or earlier_run_open"
+        - tests/test_run_history_values.py -k secret_is_neither
+        - tests/test_run_history_values.py -k every_type_of_block
+        - tests/test_run_values_mutants_history.py
+    # Changed by Save as and Amend (stage 8d): their mutants run the tests of save-as-and-amend.mutants.yaml, where they
+    # are tested too.
+    - mutate:
+        - taskloom/history.py History.last_run
+      tests:
+        - tests/test_lines.py -k latest_result_is_on
+        - tests/test_save_as.py -k "names_no_result_until or going_as_a"
+        - tests/test_save_as_mutants.py -k two_runs
+    # What came into a block and what went out of it, in its row of Run history (stage 8d).
+    - mutate:
+        - taskloom/editor/panels.py HistoryPanel._row
+        - taskloom/editor/panels.py HistoryPanel.show_runs
+      tests:
+        - tests/test_panels_in_context_mutants_panels.py
+        - tests/test_panels_in_context_mutants_history.py
+        - tests/test_panels_in_context.py
+        - tests/test_new_blocks.py
+        - tests/test_history_selection.py
+        - tests/test_history_list_scheduled.py
+        - tests/test_rerun_old_and_kept.py
+        - tests/test_rerun_mutants.py
+        - tests/test_paths_editor_running.py
+        - tests/test_paths_editor_editing.py
+        - tests/test_panels_in_context_window_mutants.py -k "status_bar or properties or never_run or come_back or leaves_data_preview_on_the_block"
+        - tests/test_run_history_values.py -k "inputs_and_outputs or shows_the_last_item or before_it_read or older_taskloom or if_skipped"
+        - tests/test_run_values_mutants_history.py -k "which_line or what_a_click_does"
+    # How a flow's last run ended, on its tab, also of a file that held another flow (stage 8d).
+    - mutate:
+        - taskloom/editor/window.py MainWindow._load_last_run
+      tests:
+        - tests/test_panels_in_context_mutants_log.py -k "right_clicking or clear_log"
+        - tests/test_log_in_context.py
+        - tests/test_log_in_context_rest.py
+        - tests/test_lines.py
+        - tests/test_load_state.py
+        - tests/test_panels_in_context_mutants_history.py -k first_run_goes_elsewhere
+        - tests/test_log_runs_from_elsewhere.py -k "after_clear_log_stays or went_between_two_looks or validate"
+        - tests/test_log_runs_from_elsewhere.py -k with_earlier_runs_too
+        - tests/test_panels_in_context_window_mutants.py -k "clear or older or your_run_and or selected or error_output or status_bar or between or without_start or flow_behind or after_your_run_has_ended or as_soon_as_the_log or stays_selected_when or other_line_empties or validate"
+        - tests/test_log_cleared_as_the_clocks_go_back.py
+        - tests/test_log_latest_run_as_the_clocks_go_back.py -k "ended_last or validate or warning"
+        - tests/test_save_as.py -k "names_no_result or shows_as_going"
+    # A flow's tab shows a run whoever started it (stage 8d).
+    - mutate:
+        - taskloom/editor/window.py MainWindow._join_runs
+        - taskloom/editor/window.py MainWindow._leave_ended
+      tests:
+        - tests/test_panels_in_context_mutants_log.py
+        - tests/test_log_runs_from_elsewhere.py
+        - tests/test_load_state.py
+        - tests/test_lines.py
+        - tests/test_new_blocks.py -k elsewhere
+        - tests/test_panels_in_context.py -k elsewhere
+        - tests/test_panels_in_context_mutants_history.py
+        - tests/test_panels_in_context_window_mutants.py -k "9000 or flow_behind or stays_until or older_run or your_run_and or earlier_runs_too or unseen or unread or stays_there or other_start or tried_again or keeps_your_result or how_its_items_ended or has_not_reached or after_one_your_run_has_taken or run_again_alone"
+        - tests/test_outcomes_editor.py -k after_a_crash_while_post_waits
+        - tests/test_everyday_fixes.py -k "a_tab_shows or two_runs_at_once"
+    # What you type in a panel is kept as you go to another flow (stage 8d).
+    - mutate:
+        - taskloom/editor/window.py MainWindow._on_tab_changed
+      tests:
+        - tests/test_panels_in_context_mutants_panels.py
+        - tests/test_panels_in_context_mutants_history.py
+        - tests/test_panels_in_context.py
+        - tests/test_new_blocks.py
+        - tests/test_history_selection.py
+        - tests/test_history_list_scheduled.py
+        - tests/test_rerun_old_and_kept.py
+        - tests/test_rerun_mutants.py
+        - tests/test_paths_editor_running.py
+        - tests/test_paths_editor_editing.py
+        - tests/test_panels_in_context_window_mutants.py -k "status_bar or properties or never_run or come_back or leaves_data_preview_on_the_block"
+        - tests/test_typed_and_gone.py -k however_you_go_away
 not_tested:
   taskloom/editor/panels.py LogPanel.__init__: >-
     The Log as it is built, to which this change added the switch, where the earlier lines stand and the timer that
@@ -488,8 +591,8 @@ kinds:
       - taskloom.history.xǁHistoryǁ_logs__mutmut_11
       - taskloom.history.xǁHistoryǁ_logs__mutmut_12
       - taskloom.history.xǁHistoryǁblock_ids__mutmut_8
-      - taskloom.history.xǁHistoryǁblock_runs__mutmut_25
-      - taskloom.history.xǁHistoryǁblock_runs__mutmut_26
+      - taskloom.history.xǁHistoryǁblock_runs__mutmut_29
+      - taskloom.history.xǁHistoryǁblock_runs__mutmut_30
       - taskloom.history.xǁHistoryǁblocks__mutmut_7
       - taskloom.history.xǁHistoryǁblocks__mutmut_8
       - taskloom.history.xǁHistoryǁblocks__mutmut_10
@@ -500,8 +603,6 @@ kinds:
       - taskloom.history.xǁHistoryǁended_last__mutmut_13
       - taskloom.history.xǁHistoryǁended_last__mutmut_14
       - taskloom.history.xǁHistoryǁended_last__mutmut_16
-      - taskloom.history.xǁHistoryǁlast_run__mutmut_9
-      - taskloom.history.xǁHistoryǁlast_run__mutmut_10
       - taskloom.history.xǁHistoryǁlast_success__mutmut_7
       - taskloom.history.xǁHistoryǁlatest_block_results__mutmut_9
       - taskloom.history.xǁHistoryǁlatest_block_results__mutmut_10
@@ -601,7 +702,7 @@ kinds:
       Run history selects whole rows only, so cell 1 is selected when cell 0 is; the Showing label is hidden when no
       block is selected, so its text is never seen.
     mutants:
-      - taskloom.editor.panels.xǁHistoryPanelǁshow_runs__mutmut_31
+      - taskloom.editor.panels.xǁHistoryPanelǁshow_runs__mutmut_35
       - taskloom.editor.panels.xǁHistoryPanelǁshow_runs__mutmut_9
   - kind: Scrolling a row at a time
     why: >-
@@ -611,11 +712,11 @@ kinds:
       in a list narrower than its first two columns. These change what shows only with macOS's own style, which
       scrolls by pixels, where no test runs.
     mutants:
-      - taskloom.editor.panels.xǁHistoryPanelǁshow_runs__mutmut_17
-      - taskloom.editor.panels.xǁHistoryPanelǁshow_runs__mutmut_36
-      - taskloom.editor.panels.xǁHistoryPanelǁshow_runs__mutmut_37
-      - taskloom.editor.panels.xǁHistoryPanelǁshow_runs__mutmut_92
-      - taskloom.editor.panels.xǁHistoryPanelǁshow_runs__mutmut_94
+      - taskloom.editor.panels.xǁHistoryPanelǁshow_runs__mutmut_21
+      - taskloom.editor.panels.xǁHistoryPanelǁshow_runs__mutmut_40
+      - taskloom.editor.panels.xǁHistoryPanelǁshow_runs__mutmut_41
+      - taskloom.editor.panels.xǁHistoryPanelǁshow_runs__mutmut_105
+      - taskloom.editor.panels.xǁHistoryPanelǁshow_runs__mutmut_107
   - kind: A block that runs again is inside a Loop
     why: >-
       A block's row in the run history says "running" with tables only when it starts again in the same run after it
@@ -631,6 +732,12 @@ kinds:
     mutants:
       - taskloom.editor.panels.xǁFindBarǁ_search_again__mutmut_2
 # RunSoFar (log_lines.py)
+  - kind: A value that is always given
+    why: >-
+      From which run on the latest one is looked for, when the caller does not say. The only caller
+      (MainWindow._load_last_run) always says it.
+    mutants:
+      - taskloom.history.xǁHistoryǁlast_run__mutmut_1
 taskloom.editor.log_lines.xǁRunSoFarǁlook__mutmut_25: >-
   The places History.look gives grow from one line to the next (it reads the lines in the order they were written):
   the greater of the last two is the last.

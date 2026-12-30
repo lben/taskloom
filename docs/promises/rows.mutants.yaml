@@ -14,7 +14,6 @@ parts: 2
 scope:
   mutate:
     - mutate:
-        - taskloom/editor/panels.py PropertiesPanel._rows_widget
         - taskloom/editor/panels.py _RowsTable.mousePressEvent
         - taskloom/editor/panels.py _RowsTable.contextMenuEvent
       tests:
@@ -27,6 +26,13 @@ scope:
       tests:
         - tests/test_rows.py -k "same_name or note_under_connection"
         - tests/test_api_request.py -k "params_are_added or headers_are_sent or auth_kind or secret_that_is_not_stored or connection_gives or connection_chosen_its_values or redirect_to_another_host or copy_as_curl or log_says_what_was_sent"
+    # The rows of a block's table, whose fields keep their steps of Undo (stage 8d).
+    - mutate:
+        - taskloom/editor/panels.py PropertiesPanel._rows_widget
+      tests:
+        - tests/test_rows.py -k "not same_name and not note_under_connection"
+        - tests/test_api_request.py -k params_and_the_urls_query_stay_in_step
+        - tests/test_field_undo_rest.py -k "(row_added_after or the_other_row or tables_row or rows_have_their_own) and not Stylizer"
 not_tested:
   taskloom/blocks/servers.py _call: >-
     The API Request's request as it is built, about 60 lines, in which this change replaced the lines that built the
@@ -41,19 +47,19 @@ kinds:
       right-click menu is built when it opens, with a Delete row item of its own), so its text is shown nowhere, and
       its shortcuts work with any text or none.
     mutants:
-      - taskloom.editor.panels.xǁPropertiesPanelǁ_rows_widget__mutmut_164
-      - taskloom.editor.panels.xǁPropertiesPanelǁ_rows_widget__mutmut_166
-      - taskloom.editor.panels.xǁPropertiesPanelǁ_rows_widget__mutmut_167
-      - taskloom.editor.panels.xǁPropertiesPanelǁ_rows_widget__mutmut_168
+      - taskloom.editor.panels.xǁPropertiesPanelǁ_rows_widget__mutmut_172
+      - taskloom.editor.panels.xǁPropertiesPanelǁ_rows_widget__mutmut_174
+      - taskloom.editor.panels.xǁPropertiesPanelǁ_rows_widget__mutmut_175
+      - taskloom.editor.panels.xǁPropertiesPanelǁ_rows_widget__mutmut_176
   - kind: The right-click menu shown on the next turn, 0 or 1 ms later, with or without Properties as the timer's object
     why: >-
       The menu is shown on the event loop's next turn after the right-click, 0 or 1 ms later alike for a person; the
       timer's object (Properties, or none) only drops the call if Properties is gone by then, and Properties lives as
       long as the window, which cannot close between a right-click and the next turn.
     mutants:
-      - taskloom.editor.panels.xǁPropertiesPanelǁ_rows_widget__mutmut_195
-      - taskloom.editor.panels.xǁPropertiesPanelǁ_rows_widget__mutmut_198
-      - taskloom.editor.panels.xǁPropertiesPanelǁ_rows_widget__mutmut_200
+      - taskloom.editor.panels.xǁPropertiesPanelǁ_rows_widget__mutmut_203
+      - taskloom.editor.panels.xǁPropertiesPanelǁ_rows_widget__mutmut_206
+      - taskloom.editor.panels.xǁPropertiesPanelǁ_rows_widget__mutmut_208
   - kind: No row right-clicked, noted as another number below 0
     why: >-
       After a menu the list notes that no row is right-clicked, and it only ever asks whether that number is 0 or
@@ -65,15 +71,15 @@ kinds:
       A row is shown ticked unless its on is false. With these, a row with no on gives None instead of True, and None
       is not false either, so it is ticked as before; a row with on: true or on: false is read as written.
     mutants:
-      - taskloom.editor.panels.xǁPropertiesPanelǁ_rows_widget__mutmut_51
-      - taskloom.editor.panels.xǁPropertiesPanelǁ_rows_widget__mutmut_53
+      - taskloom.editor.panels.xǁPropertiesPanelǁ_rows_widget__mutmut_59
+      - taskloom.editor.panels.xǁPropertiesPanelǁ_rows_widget__mutmut_61
   - kind: The hint's style sheet in capitals
     why: >-
       Qt reads a style sheet's property names, functions and palette roles in any letter case: the hint is painted
       in the same placeholder grey (test_a_grey_hint_under_the_list_says_to_double_click_to_change_and_delete_to_delete
       checks it is fainter than the setting's name, and passes with it).
     mutants:
-      - taskloom.editor.panels.xǁPropertiesPanelǁ_rows_widget__mutmut_246
+      - taskloom.editor.panels.xǁPropertiesPanelǁ_rows_widget__mutmut_254
   - kind: The hint always fits on one line
     why: >-
       Properties is a tab of the Inspector, which cannot be made narrower than its widest tab: Flow, whose row "If a
@@ -82,5 +88,5 @@ kinds:
       are text of the same font, so they grow together. The hint never needs to wrap, and it looks the same whether
       it may wrap or not.
     mutants:
-      - taskloom.editor.panels.xǁPropertiesPanelǁ_rows_widget__mutmut_239
-      - taskloom.editor.panels.xǁPropertiesPanelǁ_rows_widget__mutmut_243
+      - taskloom.editor.panels.xǁPropertiesPanelǁ_rows_widget__mutmut_247
+      - taskloom.editor.panels.xǁPropertiesPanelǁ_rows_widget__mutmut_251

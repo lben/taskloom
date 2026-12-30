@@ -9,11 +9,13 @@
 # million characters shows it. The mutants the tests let through are explained here by kind (kinds: a kind, its why,
 # the mutants it explains). Only those no user could notice are explained: the others stay without a reason until a
 # test catches them.
+# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). In one job they took 36 to 38
+# minutes, 6 of them before the first mutant: about 20 in 2.
+parts: 2
 scope:
   mutate:
     - mutate:
         - taskloom/editor/panels.py _first_lines
-        - taskloom/editor/panels.py LogPanel._entry
         - taskloom/editor/panels.py LogPanel._pressed
       tests:
         - tests/test_long_output_log.py -k "150_lines or 201_lines or first_200_lines_then_how_many or markdown or two_long_messages"
@@ -80,6 +82,15 @@ scope:
         - taskloom/editor/canvas.py FlowScene.show_result
       tests:
         - tests/test_long_output_mutants.py
+    # An error's ERROR in the Log, in the red that reads in the theme (stage 8d).
+    - mutate:
+        - taskloom/editor/panels.py LogPanel._entry
+      tests:
+        - tests/test_long_output_log.py -k "150_lines or 201_lines or first_200_lines_then_how_many or markdown or two_long_messages"
+        - tests/test_long_output_mutants.py -k "201_lines or cut_inside or start_and_end_a_run or tab_key"
+        - tests/test_inspect_log.py -k "charts_picture_shows_under or markdown_entry_draws or readable_in_the_light"
+        - tests/test_run_output_and_tables.py -k "library_prints or own_errors"
+        - tests/test_theme.py -k painted_red
 not_tested:
   taskloom/editor/panels.py LogPanel.__init__: >-
     The Log panel as it is built, to which this change added two lines (the list of each show all's message, and
@@ -210,7 +221,7 @@ kinds:
       The name is only the key under which Data preview text's zoom is written to editor.ini and read back from it.
       Spelled another way that no other pane has, the box still zooms, keeps its own size apart from the other
       panes' and has it again when the editor opens again
-      (test_each_kind_of_pane_has_its_size_when_the_editor_is_opened_again_the_canvas_does_not passes either way); no
+      (test_each_kind_of_pane_has_its_size_when_the_editor_is_opened_again passes either way); no
       editor.ini holds a size under the name from before, as zoom is new in this release.
     mutants:
       - taskloom.editor.panels.xǁ_TextBoxǁ__init____mutmut_8
@@ -238,11 +249,19 @@ kinds:
       table of 12 rows is still its first 5 and last 5), and Python's json takes ensure_ascii=None as False (Zürich
       is written Zürich either way).
     mutants:
-      - taskloom.engine.x_preview__mutmut_26
-      - taskloom.engine.x_preview__mutmut_46
+      - taskloom.engine.x_preview__mutmut_22
+      - taskloom.engine.x_preview__mutmut_42
   - kind: A wide table fitted into 201 characters
     why: >-
       A table too wide for the Log's 200 characters is then fitted into 201: four columns of 55-character texts get
       one character more before a cell's …. No one can tell which of the two it is.
     mutants:
-      - taskloom.engine.x_preview__mutmut_39
+      - taskloom.engine.x_preview__mutmut_35
+  - kind: What Polars finds out by itself
+    why: >-
+      Polars is told the cells it gets back are text. Left out, or None, it takes the type of what it gets back, which
+      is text in a column of text (checked on 2026-12-30 with a column of texts, of nothing but empty cells and of no
+      rows).
+    mutants:
+      - taskloom.engine.x_preview__mutmut_18
+      - taskloom.engine.x_preview__mutmut_20

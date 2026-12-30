@@ -9,8 +9,6 @@
 scope:
   mutate:
     - mutate:
-        - taskloom/editor/panels.py PreviewPanel.show_outputs
-        - taskloom/editor/panels.py PreviewPanel._load
         - taskloom/editor/panels.py PreviewPanel._show_text
       tests:
         - tests/test_preview_long_error.py
@@ -42,6 +40,22 @@ scope:
         - tests/test_dialog_programs_mutants.py
         - tests/test_program_cannot_start.py -k "let_go or python_environment"
         - tests/test_editor_exit.py -k "lets_the_test_run or package_list"
+    # Changed by a run's values (stage 8d): their mutants run the tests of run-values.mutants.yaml, where they are
+    # tested too.
+    - mutate:
+        - taskloom/editor/panels.py PreviewPanel._load
+        - taskloom/editor/panels.py PreviewPanel.show_outputs
+      tests:
+        - tests/test_data_preview_html.py -k "after_a_page or one_click_on or 200_kb or large_page or find_finds"
+        - tests/test_run_history_values.py -k "older_run or cleaned_up or gave_nothing"
+        - tests/test_editor.py -k data_preview_shows
+        - tests/test_preview_long_error.py -k "box_holds_the_error or file_is_gone or every_character"
+        - tests/test_result_time.py -k kept_from_an_earlier
+        - tests/test_panels_in_context_window_mutants.py -k output_you_chose
+        - tests/test_data_preview_html.py -k "source_once_picked or html_template_gives or looks_like_html"
+        - tests/test_panels_in_context.py -k "preview_empties or run_before_out or no_place_of"
+        - tests/test_run_values_mutants_preview.py -k "list_of_outputs or line_of_thousands or its_size_in_kb or says_old"
+        - tests/test_run_values_mutants_page.py -k scrolled_to
 not_tested:
   taskloom/editor/dialogs.py ConnectionsDialog._test: >-
     Save and test connection, about thirty-five lines, of which this change made the four that show the result a
@@ -65,7 +79,7 @@ kinds:
       Filling the list of outputs then shows the first one already, and show_outputs shows it again right after: the
       same output, the same picture.
     mutants:
-      - taskloom.editor.panels.xǁPreviewPanelǁshow_outputs__mutmut_24
+      - taskloom.editor.panels.xǁPreviewPanelǁshow_outputs__mutmut_39
   - kind: A value no caller leaves out
     why: >-
       The window says whether the result is old each time it shows a block's outputs (when the block is selected,
@@ -77,15 +91,15 @@ kinds:
       The box folds a text's long lines only when it is told to, and no value counts as not told: an error and the
       reason a table cannot be shown stay as written.
     mutants:
-      - taskloom.editor.panels.xǁPreviewPanelǁshow_outputs__mutmut_46
-      - taskloom.editor.panels.xǁPreviewPanelǁ_load__mutmut_20
+      - taskloom.editor.panels.xǁPreviewPanelǁshow_outputs__mutmut_61
+      - taskloom.editor.panels.xǁPreviewPanelǁ_load__mutmut_30
   - kind: A reason with no line long enough to fold
     why: >-
       Only a line of over 2,000 characters is folded. Why a table cannot be shown is a line or two of polars, which
       names the file by the last part of its path (it shortens a long path), and one line of ours, each far shorter:
       told to fold them, the box shows the same.
     mutants:
-      - taskloom.editor.panels.xǁPreviewPanelǁ_load__mutmut_23
+      - taskloom.editor.panels.xǁPreviewPanelǁ_load__mutmut_33
   - kind: The text reaches the terminal at once without it
     why: >-
       Python writes each whole line to the error stream at once (since 3.9 also when it is not a terminal), and print
@@ -165,3 +179,10 @@ kinds:
       test_what_creating_the_environment_says_shows_while_it_still_runs fails when the variable is left out.
     mutants:
       - taskloom.editor.dialogs.xǁPythonEnvDialogǁ_run__mutmut_22
+  - kind: A default that no call leaves to it, or whose text is hidden
+    why: >-
+      Only the calls that show no block, or no earlier run, leave out back and html: the button of back is hidden
+      then, and html is read only for an output there is.
+    mutants:
+      - taskloom.editor.panels.xǁPreviewPanelǁshow_outputs__mutmut_2
+      - taskloom.editor.panels.xǁPreviewPanelǁshow_outputs__mutmut_3

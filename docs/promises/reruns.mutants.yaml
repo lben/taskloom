@@ -32,16 +32,6 @@ scope:
         - tests/test_canvas_paste_and_reuse.py -k blocks_added_after_a_run
         - tests/test_rerun_mutants_edits_and_lines.py -k another_lines_run
     - mutate:
-        - taskloom/editor/window.py MainWindow._mark_old
-        - taskloom/editor/canvas.py FlowScene.set_old
-        - taskloom/editor/canvas.py FlowScene._shown_status
-      tests:
-        - tests/test_rerun_old_and_kept.py -k "shows_old_before or hovering or drawn_in_grey or next_block_is_rerun or after_a_full_run"
-        - tests/test_rerun_mutants.py -k "loop_rerun_alone_is_still_going or data_previews_label or deleted or before_a_flow_has_run"
-        - tests/test_run_scope.py -k disconnecting_a_block
-        - tests/test_rerun_mutants_edits_and_lines.py -k "is_deleted or disconnected"
-        - tests/test_rerun_says_what_is_old.py -k "stays_marked or opened_from_run_history or old_loop"
-    - mutate:
         - taskloom/history.py History.start_run
         - taskloom/history.py History.forget
         - taskloom/engine.py run_flow
@@ -67,6 +57,20 @@ scope:
         - taskloom/editor/canvas.py LoopItem.paint
       tests:
         - tests/test_rerun_mutants.py
+    # Changed by the everyday fixes (stage 8d): their mutants run the tests of everyday-fixes.mutants.yaml, where they
+    # are tested too.
+    - mutate:
+        - taskloom/editor/canvas.py FlowScene._shown_status
+        - taskloom/editor/canvas.py FlowScene.set_old
+        - taskloom/editor/window.py MainWindow._mark_old
+      tests:
+        - tests/test_rerun_says_what_is_old.py
+        - tests/test_rerun_old_and_kept.py -k "shows_old_before or hovering or next_block_is_rerun or after_a_full_run"
+        - tests/test_rerun_mutants.py -k "loop_rerun_alone_is_still_going or data_previews_label or deleted or before_a_flow_has_run"
+        - tests/test_run_scope.py -k disconnecting_a_block
+        - tests/test_rerun_mutants_edits_and_lines.py -k "is_deleted or disconnected"
+        - tests/test_everyday_mutants_engine.py -k old_one
+        - tests/test_carry_on.py
 not_tested:
   taskloom/history.py History.start_run: >-
     The record of a run's start, to which this change added one value and three lines (the run it carries on from is

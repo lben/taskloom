@@ -90,7 +90,7 @@ not_tested:
     application): without it no pane zooms, which every zoom test checks.
   taskloom/editor/canvas.py FlowView.__init__: >-
     A flow's canvas as it is built, to which this change added one line (it is a pane, "canvas"): the zoom tests'
-    "canvas" cases zoom it, and test_ctrl_plus_over_the_canvas_zooms_that_flow_only_until_it_is_closed.
+    "canvas" cases zoom it, and test_ctrl_plus_over_the_canvas_zooms_that_flow_only_and_it_opens_so_again.
   taskloom/editor/dialogs.py BlockResultsDialog.__init__: >-
     Results of this block as it is built, to which this change added one line (the box of a run's values is a pane,
     "results"): test_a_text_box_of_a_modal_dialog_zooms_under_the_pointer zooms it.
@@ -147,8 +147,8 @@ kinds:
   - kind: The canvas's kept size, which is never written
     why: >-
       A pane shown for the first time gets its kind's kept size; the canvas is left out by its name. With the name
-      misspelt the canvas is looked at too, but its kept step is always 0: Ctrl + over the canvas zooms that flow and
-      writes nothing to editor.ini (zoom/canvas is never set), so nothing is done to it either way.
+      misspelt the canvas is looked at too, but its kept step is always 0: a canvas's zoom is kept by flow (keep_view),
+      never as its kind's step (zoom/canvas is never set), so nothing is done to it either way.
     mutants:
       - taskloom.editor.zoom.xǁZoomǁeventFilter__mutmut_11
       - taskloom.editor.zoom.xǁZoomǁeventFilter__mutmut_12

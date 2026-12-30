@@ -5,9 +5,9 @@
 # check the changed lines. The change's other lines are not functions of their own (running_flows.py's NONE, BETWEEN
 # and ICONS, and the three drawings), so nothing is planted in them. The mutants the tests let through are explained
 # here, by kind (kinds: a kind, its why, the mutants it explains) or one by one, once a run on CI has listed them.
-# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). Its first run, in one job, lost its
-# runner after 3 hours with no log kept: 4 parts keep each job short and show which part, if any, starves a runner.
-parts: 4
+# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). In 4 parts they took 87 to 90
+# minutes, 6 of them before the first mutant (each about 18 seconds of a part): about half an hour in 12.
+parts: 12
 scope:
   mutate:
     - mutate:
@@ -30,6 +30,35 @@ scope:
         - tests/test_running_flows_bar.py -k waits
         - tests/test_scheduler_service_calls.py -k counted_on
         - tests/test_running_flows_mutants_button.py -k taskloom_folder_was_deleted
+    # Changed by the everyday fixes (stage 8d): their mutants run the tests of everyday-fixes.mutants.yaml, where they
+    # are tested too.
+    - mutate:
+        - taskloom/editor/running_flows.py FlowFiles.__init__
+        - taskloom/editor/running_flows.py FlowFiles._late
+        - taskloom/editor/running_flows.py FlowFiles._look
+        - taskloom/editor/running_flows.py FlowFiles.read
+        - taskloom/editor/running_flows.py _away
+        - taskloom/editor/running_flows.py _upcoming
+      tests:
+        - tests/test_everyday_mutants_window.py -k rows
+        - tests/test_running_flows_mutants_waits.py -k "service_saved or soonest_first or file_breaks"
+        - tests/test_scheduled_files_out_of_reach.py -k the_list_says
+        - tests/test_running_flows_bar.py -k "holds_a_nul or waits_in_grey or wait_for_a_time or has_a_mistake"
+        - tests/test_running_flows_bar.py -k "file_is_gone or file_cannot_be_read"
+        - tests/test_running_flows_mutants_button.py -k "drive or files_answer"
+        - tests/test_scheduled_files_out_of_reach.py -k you_open_the_editor
+    # Changed by the everyday fixes (stage 8d): their mutants run the tests of everyday-fixes.mutants.yaml, where they
+    # are tested too.
+    - mutate:
+        - taskloom/editor/running_flows.py cannot_read
+        - taskloom/editor/running_flows.py check_flow
+      tests:
+        - tests/test_everyday_mutants_window.py -k check_flows
+        - tests/test_paths_editor_editing.py -k "check_flows or first_start_of_a_new_version"
+        - tests/test_editor.py -k check_flows
+        - tests/test_paths_flow_format.py -k fixed_by_check_flows
+        - tests/test_scheduled_files_out_of_reach.py -k "check_flows_says or you_check"
+        - tests/test_scheduled_files_out_of_reach.py -k you_close_the_editor
 not_tested:
   taskloom/launch.py _to_look_into: >-
     Windows only, which no mutation run is on: test_a_run_you_may_not_look_into_is_running_not_crashed checks it there.
@@ -255,68 +284,15 @@ kinds:
       and this one for those whose runs wait for their turn. Only its being above 0 and 1 counts, and 3 is that as 2
       is: every row of that kind gets it, so the list is in the same order.
     mutants:
-      - taskloom.editor.running_flows.x_flow_rows__mutmut_86
-  - kind: The file's path before it is spelt as on disk
-    why: >-
-      real_path fails with an OSError only on Windows (which may refuse a path on a network that does not answer). On
-      Linux and macOS it gives a path for any file, there or not (resolve gives one, and macOS's spelling keeps the
-      one given when the file cannot be opened), so `real` is set from it before anything else can fail, whatever it
-      was before. (A path with a NUL character in scheduled.yaml fails it with a ValueError, before the file's times
-      are known: that ends the same way whatever `real` was.) No mutation run is on Windows.
-    mutants:
-      - taskloom.editor.running_flows.x__read__mutmut_1
-  - kind: What a path that no file can have is stamped with
-    why: >-
-      stamp keeps its first value only for a path that fails before its times are known: one no file can have (a NUL
-      character in scheduled.yaml), whose ValueError makes a FlowFile that says why (wrong). Each reader looks at wrong
-      before stamp: _upcoming says the mistake and never reaches "its file is gone"; FlowFile.away is read otherwise
-      only for the path of a flow that is running, and no run can start from such a path. So "" for None shows the
-      same row.
-    mutants:
-      - taskloom.editor.running_flows.x__read__mutmut_2
-  - kind: Why a file cannot be read, for an error that does not say
-    why: >-
-      What can fail here is the system's: looking at the file (stat) and reading it (open, read), and each such error
-      comes with its reason in words (strerror: Permission denied, Is a directory...). str(e) is only for an error
-      with none, which these never raise, so what it becomes changes nothing.
-    mutants:
-      - taskloom.editor.running_flows.x__read__mutmut_43
-  - kind: More looks at the runs and the files when nothing has changed
-    why: >-
-      Each makes the editor work out the rows again when nothing new was read (the reader starts as if something had
-      been, or stays so after it was shown, or takes every read for a change), or read again a file whose times and
-      size have not changed instead of keeping what it said. It gets what it had: the same runs, the same files, so
-      the same rows; the list keeps rows equal to those it shows as they are (FlowList.show_rows), and the button's
-      text is the same. Only the editor's work grows (two of them read the files and make the rows again at each look,
-      every 50 ms, as making the rows reads the files again, so a change may show sooner than at the editor's look
-      every 2 seconds: never later).
-    mutants:
-      - taskloom.editor.running_flows.xǁFlowFilesǁ__init____mutmut_3
-      - taskloom.editor.running_flows.xǁFlowFilesǁ_look__mutmut_20
-      - taskloom.editor.running_flows.xǁFlowFilesǁ_read__mutmut_3
-      - taskloom.editor.running_flows.xǁFlowFilesǁ_read__mutmut_6
-      - taskloom.editor.running_flows.xǁFlowFilesǁ_read__mutmut_8
-  - kind: A read exactly half a second old at a look taken as late
-    why: >-
-      A look takes a read older than half a second (LATE) for one whose drive does not answer, and stops once every
-      read is that old; with >= in one place, a read exactly 0.5 s old counts too. On a clock of nanoseconds (Linux,
-      where the mutation run is, and macOS; Windows from Python 3.13) no read is ever exactly 0.5 s old at a look, so
-      the rows and when they come are the same. Only Windows' clock of 15.6 ms steps before Python 3.13 can make it
-      so: then one makes the row of the file not read come a look (50 ms) sooner, and the other stops the looks before
-      that row is made, so it comes once another file's read starts them again, at the editor's next look at the runs,
-      or not while that read waits if no other file is read. No test of what a user does can set the clock to that
-      nanosecond.
-    mutants:
-      - taskloom.editor.running_flows.xǁFlowFilesǁ_look__mutmut_5
-      - taskloom.editor.running_flows.xǁFlowFilesǁ_look__mutmut_18
+      - taskloom.editor.running_flows.x_flow_rows__mutmut_87
   - kind: The timer that looks whether the files are read, with no window as its parent
     why: >-
       A timer with no parent works the same in the window's thread; the reader of the files (FlowFiles), which the
       window keeps, keeps it. The editor has one window, which lasts as long as its program, so the timer goes when the
       program ends either way.
     mutants:
-      - taskloom.editor.running_flows.xǁFlowFilesǁ__init____mutmut_7
-      - taskloom.editor.running_flows.xǁFlowFilesǁ__init____mutmut_9
+      - taskloom.editor.running_flows.xǁFlowFilesǁ__init____mutmut_4
+      - taskloom.editor.running_flows.xǁFlowFilesǁ__init____mutmut_6
   - kind: How often the editor looks whether a read is done
     why: >-
       Every 50 ms, every 51, or at each turn of the window's event loop (with no interval, 0 ms: such a timer waits for
@@ -324,11 +300,26 @@ kinds:
       after half a second for a file whose drive does not answer: less than 51 ms sooner or later, which no one can
       tell; what they say is the same.
     mutants:
-      - taskloom.editor.running_flows.xǁFlowFilesǁ__init____mutmut_10
-      - taskloom.editor.running_flows.xǁFlowFilesǁ__init____mutmut_11
+      - taskloom.editor.running_flows.xǁFlowFilesǁ__init____mutmut_7
+      - taskloom.editor.running_flows.xǁFlowFilesǁ__init____mutmut_8
   - kind: The wait for the read when none is given
     why: >-
       read()'s one caller, MainWindow._show_running_flows, always gives how long to wait (0, or 0.3 s as the list
       opens), so its own default is never used.
     mutants:
       - taskloom.editor.running_flows.xǁFlowFilesǁread__mutmut_1
+  - kind: The same rows, drawn once more
+    why: >-
+      FlowFiles.__init__ 2: what the list was last told of the files, None instead of nothing told: the first look
+      finds a difference where there is none and draws the same rows again.
+    mutants:
+      - taskloom.editor.running_flows.xǁFlowFilesǁ__init____mutmut_2
+  - kind: At one very instant only, or a thousandth of a second
+    why: >-
+      Scheduler._load, waited < NO_ANSWER_TOLD_SECONDS, and MainWindow._wait_for 15, < changed to <=, and
+      FlowFiles._late 2, > changed to >=: they differ only when the clock gives the very number at which the time is
+      up. FlowFiles.__init__ 7 and 8, MainWindow._wait_for 30: the files' answers are looked for at once, or every 51
+      thousandths of a second, instead of every 50. MainWindow._wait_for 24: what the status bar says stays 3.001
+      seconds instead of 3.
+    mutants:
+      - taskloom.editor.running_flows.xǁFlowFilesǁ_late__mutmut_2
