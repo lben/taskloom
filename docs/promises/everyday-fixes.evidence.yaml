@@ -1,0 +1,111 @@
+# How each agreed row of docs/promises/everyday-fixes.yaml is kept, and why a row is not green (read by
+# packaging/ledger.py; the reviewer checks these words against the code). These fixes have no model to check: their
+# rows are amber, checked by tests only, and not_green says what the tests leave out.
+FX-1:
+  enforced: >-
+    A printed line is one statement of History.__call__ (taskloom/history.py), in the file as soon as it returns; for
+    log lines _exec does not wait for the disk (synchronous=NORMAL). The lines are written one by one, in the order
+    printed. In a Python environment of your own, print returns once Taskloom has answered that the line is stored
+    (STORED in taskloom/pyenv.py).
+  not_green: >-
+    A test measures 9,000 lines from the engine, the editor, the scheduler service, a terminal and an environment of
+    your own, on each system CI runs on, each line within 1 s plus the 0.9 s that a busy Windows runner pauses. The time
+    on a computer slower than CI's, with a virus scanner that reads every write or with ~/.taskloom on a network drive,
+    is not measured.
+FX-2:
+  enforced: >-
+    History._exec returns only when the line is in the file, so a process killed afterwards loses none it printed
+    before. The next statement that waits for the disk (a block's or the run's start and end) brings the lines before it
+    onto the disk too. A line of an environment of your own is stored by Taskloom's process before print returns. A line
+    that cannot be stored fails the run, saying why.
+  not_green: >-
+    Tests kill and stop runs started in the editor, the scheduler service and a terminal, and end a run right after
+    2,000 lines. No test cuts the power, nor stops the whole computer: that the lines lost are then only the last ones
+    rests on SQLite's own rules. What a library written in C prints without Python is tried only through programs and
+    redirected output.
+FX-3:
+  enforced: >-
+    FlowReader (taskloom/scheduler.py) reads each scheduled flow's file in a thread of its own; where the editor waits
+    for the answers in the window's thread, it is 0.4 s at most for all of them together. FlowFiles
+    (taskloom/editor/running_flows.py) says that a file that has not answered cannot be read now: after half a second if
+    it was never read before, else after 3 seconds. Check flows (MainWindow._wait_for) waits 3 seconds at most while the
+    window goes on. As the editor starts, looking for older versions to remove (taskloom/update.py, _yours) waits half a
+    second at most for all the flows together, and keeps a version that may hold one.
+  not_green: >-
+    The drive that hangs is a stand-in (tests/hung_drive.py): Python's own functions for files wait for a folder. No
+    test uses a real network drive whose server is down, where Windows itself, or Qt, may wait in other places. The
+    window is measured with up to four flows on such a drive, against 0.5 s plus the 0.9 s that a busy Windows runner
+    pauses. A flow open in a tab is not covered, as the promise says.
+FX-4:
+  enforced: >-
+    read_flow (taskloom/scheduler.py) puts whatever is wrong with a file into its answer, with why and what to correct,
+    instead of an error: a null character in the path, a folder, a name too long, and any other error. The list and
+    Check flows show that answer; Scheduler._load tells you once and goes on with the other flows. update._place does
+    the same for the older versions looked at as the editor starts.
+  not_green: >-
+    Three such paths are tried (a null character, a name too long, a folder), each with a good flow before it and one
+    after it. Paths that only Windows refuses, such as one with a colon or a question mark in a name, take the same way
+    but have no test.
+FX-5:
+  enforced: >-
+    Every number box of the form is made by _spin or _text_box (taskloom/editor/stylizer.py). _spin shows a value
+    outside what the box can hold, or that is no number, as the file has it, and changes nothing until you type a
+    number; _text_box changes nothing unless another text is typed. The form writes only the setting you change.
+  not_green: >-
+    Six values are tried in every number box: the largest number a box can hold, one more, one less than the smallest,
+    1e30, 1e400 and true. A number with decimals where the form has whole ones, and a text or a list where a number is
+    expected, are not tried by these tests. Validate names each of them, and the six, as wrong, as before.
+FX-6:
+  enforced: >-
+    A colour scale has no "no colour": in RuleEditor._scale_rows (taskloom/editor/stylizer.py) that entry of a colour
+    button puts Taskloom's own colour of that place, the one a new scale has there. The other colour buttons take the
+    setting out, as before.
+  not_green: >-
+    Tests press it on each colour of scales of 2 and 3 colours, and on every other colour button of the form; the table
+    in the sample is not compared, only the button and the saved file.
+FX-7:
+  enforced: >-
+    FlowTab.list_status (taskloom/editor/window.py) says that the flow runs while this window has a run of it going
+    (running) or another process has (elsewhere). MainWindow._refresh_statuses finds the latter in Run history every 2
+    seconds (_look_elsewhere) before it draws the tabs, and records a run whose process is gone as ended.
+  not_green: >-
+    Tests start runs in a terminal, the scheduler service, another editor window and this one, two at once, and kill
+    one, against 3 s plus the 0.9 s that a busy Windows runner pauses. A run shorter than the 2 seconds between two
+    looks may show only as ended. A run on another computer, with a run history of its own, is not seen.
+FX-8:
+  enforced: >-
+    read_params (taskloom/flow.py) takes the parameters written right and says of each of the others, or of `params:`
+    itself, what is wrong, its line in the file and how to write it (P.example, P.example_of_all in taskloom/params.py);
+    Validate and ParametersPanel (taskloom/editor/panels.py) both show that. The panel changes only the parameters
+    written right, and turns Add and Remove off when `params:` is no mapping, so a save writes back what the file held.
+  not_green: >-
+    Eleven ways to write them wrongly are tried, in the panel and in Validate. YAML that cannot be read at all does not
+    open as a flow, and is said in another way. The comments of the file are not kept by a save, here as elsewhere. No
+    test selects a block, for its Properties, in a flow whose `params:` is written wrongly.
+FX-9:
+  enforced: >-
+    _only_inputs (taskloom/engine.py) refuses, and _run_first looks back from the block for those whose results are old
+    or missing, and names the nearest block from which running gives it all it needs, after checking that running from
+    there would not be refused itself. When there is none, it names the blocks whose results are lacking and says to run
+    the whole flow.
+  not_green: >-
+    Tests refuse in nine cases and then do what the refusal says: a block that never ran, was changed, failed, was
+    stopped, has an old result, was left out by an If, comes after a Loop, or was renamed, several inputs missing, and
+    no one block that can feed it. They read it in the editor; the same words in a terminal (--only) are not read by
+    these tests.
+FX-10:
+  enforced: >-
+    StylizerEditor._padding (taskloom/editor/stylizer.py) counts true and false apart from numbers, though Python takes
+    true for 1 and false for 0, and _spin shows such a value as the file has it. Nothing is written until you type a
+    number.
+  not_green: >-
+    Tests hold true on all four sides, and on one side with 0 on the others. false, and a mix of true and 1, are not
+    tried.
+
+# The checker of this feature: mutation testing of the functions the change touched, which are the scope in
+# everyday-fixes.mutants.yaml. CI runs it in the checkers-features job (.github/workflows/build.yml).
+checkers:
+  - name: Mutation testing
+    kind: mutation
+    command: python packaging/mutants.py . --run --explained docs/promises/everyday-fixes.mutants.yaml --out {out}/mutants.json
+    key: '^(PASSED|FAILED): mutation score'

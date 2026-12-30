@@ -1,0 +1,83 @@
+# How each agreed row of docs/promises/save-as-and-amend.yaml is kept, and why a row is not green (read by
+# packaging/ledger.py; the reviewer checks these words against the code). A change of the editor has no model to
+# check: its rows are amber, checked by tests only, and not_green says what the tests leave out.
+SA-1:
+  enforced: >-
+    MainWindow.save (taskloom/editor/window.py), asked for a file other than the flow's own, calls _save_copy.
+    FlowDocument.save_copy (taskloom/editor/document.py) writes a deep copy of the flow as it is now to the new file and
+    gives it back as a document of its own; the original's document, file and tab are not touched, so its unsaved
+    changes, undo steps and results stay. add_tab opens the copy in a new tab and shows it; it takes no run that the
+    file had before. _carry_history gives the copy the original's Git history, or says why not. When the file cannot be
+    written, _cannot_save says what to check, and no tab opens.
+  not_green: >-
+    Tests save a copy with unsaved changes and undone steps, while a run goes on, with an earlier run shown or loaded,
+    while you type in a field or in a text on the canvas, with Commit History open, after an abrupt end, cancelled, and
+    in a folder you may not write to. No test saves a copy over the file of a flow that has runs in its history, nor on
+    a full or disconnected drive.
+SA-2:
+  enforced: >-
+    MainWindow.save goes to _save_copy only for a flow that has a file already. One without takes the file chosen as its
+    own, in its own tab, as Save does: its schedule stays Active.
+  not_green: >-
+    One test, with one new flow that has a Schedule block; a new flow with a run going on as it gets its file is not
+    tried.
+SA-3:
+  enforced: >-
+    Every way to choose a flow's file goes through MainWindow._ask_path, which compares its real path (real_path) with
+    the file of every other tab and refuses it, naming that tab, before anything is written. open_flow shows the tab
+    that has the file already instead of opening a second one. The flow's own file is a plain save.
+  not_green: >-
+    Tests choose the file by its name, by a link to it, through a linked folder, in other capitals and by Windows' short
+    name, each where the system has it, and by the six ways a new flow gets its first file. A file open in another
+    editor window, of another process, is not looked for: the promise is about the tabs of one window.
+SA-4:
+  enforced: >-
+    FlowDocument.save_copy unticks Active in every Schedule block of the copy and leaves out a `triggers:` list written
+    by hand. MainWindow._sync_schedule then takes the copy's file off the list of scheduled flows, if it was there, and
+    does not touch the original's entry. The status bar says for 30 seconds that the copy does not run by itself and
+    why, together with what is said of the Git history.
+  not_green: >-
+    Tests read the copy's file, the list of scheduled flows and the line, with one and two Schedule blocks, a
+    `triggers:` list, and a copy over the file of a scheduled flow; they do not wait for a scheduled time to pass with
+    the scheduler service on. After 30 seconds the line is gone: from then on only the unticked Active box says it.
+AM-1:
+  enforced: >-
+    CommitDialog (taskloom/editor/dialogs.py) keeps two messages, yours and the last commit's, and _amend swaps them as
+    the box is ticked and unticked, each as you left it. _say names the commit by its short id, its first line and its
+    date, and says what changes: its message and this flow, how many other files stay, that Amend adds this flow if the
+    commit does not hold it, that the new one is not signed if the old one is. last_commit (taskloom/editor/git.py)
+    reads all that from the repository, in the encoding the commit names. With no message, _ok says that one is missing.
+  not_green: >-
+    Tests read commits in UTF-8 and Latin-1, signed and not, that hold this flow and that do not; other encodings are
+    not tried. The signature is a made-up one in the commit's header, not one made with a real key.
+AM-2:
+  enforced: >-
+    commit_flow (taskloom/editor/git.py) first checks that the last commit is still the one the window named
+    (_check_still_last). _amended makes the new commit with the same commits before it, the same author and author date,
+    you as committer, and no signature; only this flow's file differs from the old one's files, and an amend that would
+    leave no change is refused. _stage sets only this flow's entry of what is staged. _advance moves the branch only if
+    it is still at the commit named, else puts that entry back. An open Commit History that showed the old commit is
+    read again. No git program is started.
+  not_green: >-
+    Tests read the result with the git program: a first commit, a merge, an empty commit, somebody else's commit with
+    other files, changes staged, a branch and a tag at the old commit, another program that commits or holds the
+    repository meanwhile. The moment between the check and the move of the branch is not hit on purpose in a test of the
+    window. A repository with several working folders, or with submodules, is not tried.
+AM-3:
+  enforced: >-
+    last_commit (taskloom/editor/git.py) says why the last commit cannot be amended, and CommitDialog greys the box and
+    shows that: there is no commit yet, it is on a remote branch, or it cannot be read. _pushed looks for the commit in
+    the history of every remote branch this computer knows of, whatever the remote's name. _check_still_last looks again
+    as you press the button.
+  not_green: >-
+    The remotes of the tests are folders on the same disk, not a server. As the promise says, only what this computer
+    knows counts: a commit pushed from here is known, but a remote branch that got it another way is known only after a
+    fetch, and no test shows more.
+
+# The checker of this feature: mutation testing of the functions the change touched, which are the scope in
+# save-as-and-amend.mutants.yaml. CI runs it in the checkers-features job (.github/workflows/build.yml).
+checkers:
+  - name: Mutation testing
+    kind: mutation
+    command: python packaging/mutants.py . --run --explained docs/promises/save-as-and-amend.mutants.yaml --out {out}/mutants.json
+    key: '^(PASSED|FAILED): mutation score'
