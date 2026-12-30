@@ -1708,6 +1708,8 @@ class TypedValueBox(QFrame):
         self.types.addItems(P.TYPES)
         self.types.setCurrentRow(P.TYPES.index(stored["type"]) if stored.get("type") in P.TYPES else 0)
         self.types.setFocusPolicy(Qt.NoFocus)  # (choosing a type leaves the typing in the value)
+        self.setFocusPolicy(Qt.ClickFocus)  # (else a click on what takes no focus gives it to the canvas behind)
+        self.setFocusProxy(self.field)
         for policy in (self.types.setHorizontalScrollBarPolicy, self.types.setVerticalScrollBarPolicy):
             policy(Qt.ScrollBarAlwaysOff)
         frame = 2 * self.types.frameWidth()
@@ -1922,7 +1924,15 @@ class FlowView(QGraphicsView):
         factor = 1.15 if event.angleDelta().y() > 0 else 1 / 1.15
         zoom = self.transform().m11() * factor
         if (zoom <= 3) if factor > 1 else (zoom >= 0.2):
+            at = event.position().toPoint()
+            spot, across, down = self.mapToScene(at), self.horizontalScrollBar(), self.verticalScrollBar()
+            self.setInteractive(self._pan_from is None and not self.zoom_bar.hand.isChecked())  # (see mouseMoveEvent)
             self.scale(factor, factor)
+            if not self.isInteractive():  # (Qt zoomed around where the items last heard of the mouse)
+                moved = self.mapFromScene(spot) - at
+                across.setValue(across.value() + moved.x())
+                down.setValue(down.value() + moved.y())
+            self.setInteractive(True)
             self._show_zoom()
 
     def _start_pan(self, event) -> bool:
@@ -1959,16 +1969,16 @@ class FlowView(QGraphicsView):
         if (self._click is not None
                 and (event.position() - self._click).manhattanLength() >= QApplication.startDragDistance()):
             self._click = None
+        # While the canvas is dragged or the hand is on, the items hear nothing of the mouse (a Loop's title or corner
+        # would show its own pointer: Qt tells them of the mouse at each scroll and zoom too).
+        self.setInteractive(self._pan_from is None and not self.zoom_bar.hand.isChecked())
         if self._pan_from is not None:
             _, start, across, down = self._pan_from
             moved = (event.position() - start).toPoint()
             self.horizontalScrollBar().setValue(across - moved.x())
             self.verticalScrollBar().setValue(down - moved.y())
-            return
-        # With the hand on, the items hear nothing of the mouse (a Loop's corner would show its own pointer); Qt does:
-        # the wheel zooms around where the mouse was last.
-        self.setInteractive(not self.zoom_bar.hand.isChecked())
-        super().mouseMoveEvent(event)
+        else:
+            super().mouseMoveEvent(event)
         self.setInteractive(True)
 
     def mouseReleaseEvent(self, event):

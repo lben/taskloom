@@ -1160,19 +1160,18 @@ class MainWindow(QMainWindow):
             return
         if not (isinstance(data, dict) and isinstance(data.get(CLIPBOARD_KEY), dict)):
             return
-        notes = data.get("notes") if isinstance(data.get("notes"), dict) else {}
+        notes, told = data.get("notes") if isinstance(data.get("notes"), dict) else {}, []
         if notes and not tab.doc.takes_notes:
-            tab.scene.not_added.emit(" ".join(tab.doc.wrong_notes()))
-            notes = {}
+            notes, told = {}, tab.doc.wrong_notes()
         if data[CLIPBOARD_KEY] or notes:
             at, for_text = tab.view.paste_corner(data[CLIPBOARD_KEY], notes, at)
             local = data.get("local_blocks") if isinstance(data.get("local_blocks"), dict) else {}
             new_ids, new_notes, kept_as = tab.doc.paste_blocks(data[CLIPBOARD_KEY], data.get("edges") or [], notes,
                                                                at.x(), at.y(), local)
             if kept_as:
-                self.statusBar().showMessage("; ".join(
+                told.insert(0, "; ".join(
                     f"The pasted Local block {old} is kept as {new}" for old, new in kept_as.items()) +
-                    ": this flow or the blocks tree has another block of that name", 15000)
+                    ": this flow or the blocks tree has another block of that name.")
             tab.scene.clearSelection()
             for block_id in new_ids:
                 tab.scene.nodes[block_id].setSelected(True)
@@ -1183,6 +1182,8 @@ class MainWindow(QMainWindow):
                 for item in tab.scene.selectedItems():
                     group |= item.sceneBoundingRect()
                 tab.view.ensureVisible(group, 10, 10)
+        if told:
+            self.statusBar().showMessage("  ".join(told), 30000)
 
     # --- running --------------------------------------------------------------------
 

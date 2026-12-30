@@ -39,10 +39,11 @@ def keep_view(settings, path, view: list):
 
 
 def kept_view(settings, path) -> list | None:
-    """The view kept for the flow of that file (None: none, or not three numbers a canvas can show)."""
+    """The view kept for the flow of that file (None: none, or not three numbers a canvas can show: under 1% nothing
+    of a flow is seen; a large flow shown whole can be under the 20% of the zoom controls)."""
     view = _views(settings).get(str(path))
     if (isinstance(view, list) and len(view) == 3 and all(type(n) in (int, float) and abs(n) < 1e6 for n in view)
-            and 0 < view[0] <= 100 * LARGEST):
+            and 1 <= view[0] <= 100 * LARGEST):
         return view
     return None
 
