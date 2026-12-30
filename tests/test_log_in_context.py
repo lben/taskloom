@@ -6,11 +6,14 @@ Driven through the real editor (the `win` fixture) and real runs: blocks are cli
 Run now, the menus' entries chosen. What the Log shows is read from its text on screen, line by line (`log_lines`),
 never from what the editor holds. The runs of elsewhere are in tests/test_log_runs_from_elsewhere.py."""
 
+import ctypes
 import datetime as dt
 import os
 import re
 import sys
+import threading
 import time
+from ctypes import wintypes
 from pathlib import Path
 from typing import NamedTuple
 
@@ -19,7 +22,8 @@ import yaml
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QEvent, QObject, QPointF, QProcess, QRectF, QSizeF, Qt, QTimer, Signal  # noqa: E402
+from PySide6.QtCore import (QAbstractNativeEventFilter, QEvent, QObject, QPointF, QProcess, QRectF,  # noqa: E402
+                            QSizeF, Qt, QTimer, Signal)
 from PySide6.QtGui import QContextMenuEvent, QPalette  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QAbstractButton, QApplication  # noqa: E402
@@ -782,9 +786,52 @@ class Turns(QObject):
                 f"{len(parts['precise'])} times")
 
 
+class MouseMoves(QAbstractNativeEventFilter):
+    """On Windows, what you do comes to the editor through the queue that Windows keeps for its thread. Here a mouse
+    move comes into that queue every 50 ms, also while the window is busy; `taken`: when Qt took each from there."""
+    WM_MOUSEMOVE, OURS = 0x0200, 0x7461
+
+    def __init__(self):
+        super().__init__()
+        self.taken = []
+        self.over = threading.Event()
+        self.moving = threading.Thread(target=self.move, args=(threading.get_native_id(),), daemon=True)
+
+    def move(self, thread: int):
+        while not self.over.wait(0.05):
+            ctypes.windll.user32.PostThreadMessageW(thread, self.WM_MOUSEMOVE, self.OURS, 0)
+
+    def nativeEventFilter(self, kind, message):
+        said = wintypes.MSG.from_address(int(message))
+        if (said.message, said.wParam) == (self.WM_MOUSEMOVE, self.OURS):
+            self.taken.append(time.monotonic())
+        return False, 0
+
+    def longest_wait(self, begin: float, end: float) -> float:
+        """How long, from `begin` to `end`, none was taken."""
+        taken = [begin, *(when for when in self.taken if begin < when < end), end]
+        return max(b - a for a, b in zip(taken, taken[1:]))
+
+
+@pytest.fixture
+def mouse():
+    """The mouse moves over the editor all the while (on Windows; None elsewhere, where Qt gives what you do and its
+    timers their turn together)."""
+    if sys.platform != "win32":
+        yield None
+        return
+    moves, app = MouseMoves(), QApplication.instance()
+    app.installNativeEventFilter(moves)
+    moves.moving.start()
+    yield moves
+    moves.over.set()
+    moves.moving.join()
+    app.removeNativeEventFilter(moves)
+
+
 @pytest.mark.invariant("LG-4")
 def test_with_ten_thousand_lines_and_the_find_bar_open_a_new_line_still_comes_at_once(win, qtbot, tmp_path,
-                                                                                      monkeypatch):
+                                                                                      monkeypatch, mouse):
     """A run writes 10,000 lines: all the while the window goes on answering. Then the find bar is open on a word of
     them, and the block writes one line more: it is in the Log within 2 seconds, and the find bar counts it. With the
     block selected, the same."""
@@ -803,9 +850,12 @@ def test_with_ten_thousand_lines_and_the_find_bar_open_a_new_line_still_comes_at
     # The run saves each line to Run history as it comes: on Windows CI 5 ms a line, about a minute for all of them.
     assert eventually(qtbot, lambda: "line 9999" in win.log.text.toPlainText(), timeout=240_000)
     ticking.stop()
-    waited, since = max((b - a, a) for a, b in zip(answered, [*answered[1:], time.monotonic()]))
-    assert waited < 2, (f"the window did not answer for {waited:.1f} s while the lines came. In that time "
-                        f"{turns.between(since, since + waited)}")
+    now = time.monotonic()
+    waited, since = max((b - a, a) for a, b in zip(answered, [*answered[1:], now]))
+    moved = mouse.longest_wait(answered[0], now) if mouse else 0
+    assert max(waited, moved) < 2, (f"the window did not answer a timer for {waited:.1f} s and the mouse for "
+                                    f"{moved:.1f} s while the lines came. In the time of the timer "
+                                    f"{turns.between(since, since + waited)}")
     bar = open_find(win, qtbot, win.log.text)
     bar.type("line")
     assert bar.total() == 10_000
@@ -845,11 +895,13 @@ class ReadAhead(QProcess):
 
 
 @pytest.mark.invariant("LG-4")
-def test_the_window_answers_while_the_log_catches_up_with_the_many_lines_that_were_waiting(win, qtbot, tmp_path,
-                                                                                           monkeypatch):
+@pytest.mark.parametrize("one_loop", [True, False], ids=["in one event loop", "in many short ones"])
+def test_the_window_answers_while_the_log_catches_up_with_the_many_lines_that_were_waiting(
+        win, qtbot, tmp_path, monkeypatch, mouse, one_loop):
     """A run writes 20,000 lines and ends while the window is busy with something else. As the window comes back to
-    them it never stops answering for 1.5 seconds, and when it says that the run has ended the Log has every line, in
-    order."""
+    them it never stops answering for 1.5 seconds, neither the mouse nor its timers, and when it says that the run has
+    ended the Log has every line, in order. So it is in one event loop, as the editor runs, and in loops of 10 ms one
+    after another, as the other tests wait."""
     count = 20_000
     if sys.platform != "win32":  # (on Windows Qt reads a run's output meanwhile, whatever the window does)
         monkeypatch.setattr(runs, "QProcess", ReadAhead)
@@ -875,11 +927,16 @@ def test_the_window_answers_while_the_log_catches_up_with_the_many_lines_that_we
     wait_without_the_editor((tmp_path / "all.txt").exists)  # (timed out: the run waited until the window read it)
     tick()
     ticking.start()
+    if one_loop:
+        qtbot.waitSignal(tab.runs[-1].finished, timeout=60_000, raising=False).wait()
     assert eventually(qtbot, lambda: bool(at_end), timeout=60_000), "the run did not end"
 
     silent, worked, lines, since = max((b[0] - a[0], b[1] - a[1], b[2] - a[2], a[0]) for a, b in zip(ticks, ticks[1:]))
-    assert silent < 1.5, (f"the window did not answer for {silent:.1f} s, of which its thread worked {worked:.1f} s "
-                          f"and wrote {lines:,} lines to the Log. In that time {turns.between(since, since + silent)}")
+    moved = mouse.longest_wait(ticks[0][0], ticks[-1][0]) if mouse else 0
+    assert max(silent, moved) < 1.5, (
+        f"the window did not answer a timer for {silent:.1f} s and the mouse for {moved:.1f} s. In the time of the "
+        f"timer its thread worked {worked:.1f} s and wrote {lines:,} lines to the Log: "
+        f"{turns.between(since, since + silent)}")
     status, said = at_end[0]
     whole = said == [f"line {n}" for n in range(count)]
     assert status == "success" and whole, f"{status}: the Log had {len(said):,} of {count:,} lines, or in another order"
