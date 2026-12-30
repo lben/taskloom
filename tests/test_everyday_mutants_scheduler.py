@@ -117,9 +117,7 @@ def test_a_flow_whose_drive_stops_answering_starts_no_run_is_told_once_and_runs_
     """nightly runs every 60 minutes; its drive answers at 10:00, and it runs. At 11:00 the drive does not answer: no
     run starts at the check that waits for it. It goes on not answering: you are told, once, that the flow cannot be
     read, and why. It answers again: the run for 11:00 starts. (The service gives a drive 5 seconds in a check, and 30
-    until it tells you; here a tenth of one and half of one.)"""
-    monkeypatch.setattr(taskloom.scheduler, "READ_SECONDS", 0.1)
-    monkeypatch.setattr(taskloom.scheduler, "NO_ANSWER_TOLD_SECONDS", 0.5)
+    until it tells you; here, while it does not answer, a tenth of one and half of one.)"""
     drive = Drive(env.root / "network", main_waits=5)
     path = schedule(env.home, drive.folder, {"nightly": flow_yaml(HOURLY)})["nightly"]
     told = []
@@ -128,11 +126,14 @@ def test_a_flow_whose_drive_stops_answering_starts_no_run_is_told_once_and_runs_
         until(lambda: tick(service, clock("10:00:00")), lambda: stands.started and stands.started[0].returncode == 0)
         drive.stop_answering()
         try:
-            tick(service, clock("11:00:00"))
-            assert len(stands.started) == 1, "a run started of a flow that could not be read"
-            until(lambda: tick(service, clock("11:00:00")), lambda: told)
-            tick(service, clock("11:00:00"))
-            assert len(stands.started) == 1, "a run started of a flow that could not be read"
+            with monkeypatch.context() as patch:  # (only now: a pause of a busy machine is no drive that stopped)
+                patch.setattr(taskloom.scheduler, "READ_SECONDS", 0.1)
+                patch.setattr(taskloom.scheduler, "NO_ANSWER_TOLD_SECONDS", 0.5)
+                tick(service, clock("11:00:00"))
+                assert len(stands.started) == 1, "a run started of a flow that could not be read"
+                until(lambda: tick(service, clock("11:00:00")), lambda: told)
+                tick(service, clock("11:00:00"))
+                assert len(stands.started) == 1, "a run started of a flow that could not be read"
         finally:
             drive.answer()
         until(lambda: tick(service, clock("11:00:00")), lambda: len(stands.started) > 1)
@@ -248,17 +249,16 @@ def test_asking_which_flows_have_a_run_going_waits_for_no_drive_if_each_is_liste
 @pytest.mark.invariant("FX-3")
 def test_a_drive_that_does_not_answer_holds_up_which_flows_have_a_run_going_for_half_a_second_at_most(env):
     """nightly's run is going, though it has been taken off the schedule; a scheduled flow, which may be the same one
-    by another path, is on a drive that does not answer. Which flows have a run going is said after half a second."""
+    by another path, is on a drive that answers only about a second after it is asked. Which flows have a run going is
+    said after half a second: before the drive answers."""
     drive = Drive(env.root / "network", main_waits=5)
     path = schedule(env.home, env.root, {"nightly": flow_yaml(HOURLY)})["nightly"]
     record_run(env.home, "nightly", path, "every 60 minutes", os.getpid())
     Home(env.home).set_scheduled(path, False)
     schedule(env.home, drive.folder, {"away": flow_yaml(HOURLY)})
-    with hanging(drive):
-        start = time.monotonic()
+    with drive.connected(), answering_by_itself(drive) as answered:
         assert runs_going(Home(env.home)) == [(str(path), "nightly")]
-        took = time.monotonic() - start
-        assert drive.asked_by(os.getpid()) and took < 1.35, f"it took {took:.2f} s"  # (0.4 s, and a pause of 0.95)
+        assert drive.asked_by(os.getpid()) and not answered.is_set(), "it waited until the drive answered"
 
 
 @contextlib.contextmanager
@@ -270,3 +270,28 @@ def hanging(drive: Drive):
             yield
         finally:
             drive.answer()
+
+
+@contextlib.contextmanager
+def answering_by_itself(drive: Drive):
+    """The drive does not answer until about a second (0.8 s) after this program asks it, then it answers by itself.
+    Gives an event that is set just before it does, for what must come before that. The time is counted in short steps,
+    not read off a clock: a pause of a busy machine holds up the drive too, for one step, and changes no order."""
+    answered, over = threading.Event(), threading.Event()
+
+    def answer_after_steps():
+        steps = 0
+        while steps < 40 and not over.is_set():
+            time.sleep(0.02)
+            steps += drive.asked_by(os.getpid())
+        answered.set()
+        drive.answer()
+
+    drive.stop_answering()
+    thread = threading.Thread(target=answer_after_steps)
+    thread.start()
+    try:
+        yield answered
+    finally:
+        over.set()
+        thread.join()

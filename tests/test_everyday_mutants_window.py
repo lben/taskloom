@@ -24,13 +24,13 @@ from taskloom.flow import load_flow  # noqa: E402
 from taskloom.scheduler import STATE_TABLES, schedule_key  # noqa: E402
 from tests.flow_list import listed, the_row  # noqa: E402
 from tests.hung_drive import Drive  # noqa: E402
-from tests.test_everyday_mutants_scheduler import RIGHT_PATH  # noqa: E402
+from tests.test_everyday_mutants_scheduler import RIGHT_PATH, answering_by_itself  # noqa: E402
 from tests.test_lines import run_elsewhere, tab_icon_is, tooltip_lines, wait_runs  # noqa: E402
 from tests.test_paths_editor_editing import (LEFTOVER, LEFTOVER_EDGES, clean, flow_file, menu, press,  # noqa: E402
                                              saved, when_dialog_shows)
 from tests.test_paths_editor_running import MANUAL, YEARLY, eventually, gated, printing, write_blocks  # noqa: E402
 from tests.test_running_flows_bar import HOURLY, SOON, next_yearly, recorded, scheduled, service_on  # noqa: E402
-from tests.test_scheduled_files_out_of_reach import (WINDOW_WAITS, drive, every, on_the_drive, rows_say,  # noqa: E402
+from tests.test_scheduled_files_out_of_reach import (WINDOW_WAITS, drive, on_the_drive, rows_say,  # noqa: E402
                                                      what_rows_say)
 from tests.test_scheduler_mutants_state import record_run  # noqa: E402
 
@@ -170,30 +170,22 @@ def test_check_flows_says_word_for_word_which_files_it_cannot_read(win, tmp_path
 
 @pytest.mark.invariant("FX-3")
 def test_check_flows_says_what_it_waits_for_and_which_drive_never_answers(win, qtbot, tmp_path, far):
-    """Two scheduled flows are each on a drive that does not answer as you choose Check flows…. Within a second or so
-    the status bar says that it waits for a drive; then the first drive answers, the second does not: the window that
-    opens says that the first flow is OK, and of the second that its drive does not answer. What the status bar said
-    goes by itself."""
+    """Two scheduled flows are each on a drive that does not answer as you choose Check flows…. The first drive answers
+    about a second after it is asked, the second never does. The status bar says that it waits for a drive, and says so
+    before the first one answers. The window that opens says that the first flow is OK, and of the second that its drive
+    does not answer. What the status bar said goes by itself."""
     (nightly,) = on_the_drive(win, far, "nightly")
     bar, told = win.statusBar(), []
     with Drive(tmp_path / "old drive", WINDOW_WAITS).connected() as old:
         (weekly,) = on_the_drive(win, old, "weekly")
-        far.stop_answering()
         old.stop_answering()
-        chosen = time.monotonic()
-
-        def look():
-            if bar.currentMessage() and not told:
-                told.append((bar.currentMessage(), time.monotonic() - chosen))
-                far.answer()
-
         try:
-            with every(20, look):
+            with answering_by_itself(far) as answered:
+                bar.messageChanged.connect(lambda text: told.append((text, answered.is_set())))
                 said = check_flows(win, lambda dialog: press(dialog, "Close"))
         finally:
             old.answer()
-    assert [text for text, _ in told] == [WAITING]
-    assert told[0][1] <= 0.3 + 0.9, f"the status bar said it only after {told[0][1]:.1f} s"
+    assert told[:1] == [(WAITING, False)], "(what the status bar said first, whether the first drive had answered)"
     assert said == (f"{nightly.resolve()}: OK\n"
                     f"{weekly.resolve()}: \n    needs you: cannot be read now: its drive does not answer")
     assert eventually(qtbot, lambda: not bar.currentMessage(), SOON), bar.currentMessage()
