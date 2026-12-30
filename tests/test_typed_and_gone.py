@@ -45,14 +45,16 @@ TOP = {"name": "flow", "description": "same", "calendar": "US", "timezone": "Eur
 PANELS = {"Parameters": "parameters", "Flow settings": "flow_settings"}
 
 
-def opened(win, folder) -> list:
-    """Two flows alike, just opened, the first one's tab in front; no other is open."""
+def opened(win, folder, look: dict | None = None) -> list:
+    """Two flows alike (`look`: the settings of their Table Stylizer), just opened, the first one's tab in front; no
+    other is open."""
     clean(win)
     for tab in win.tabs_list():
         win.close_tab(tab)
     let_go()
     win.show()
-    tabs = [win.open_flow(flow_file(folder / f"{name}.yaml", copy.deepcopy(BLOCKS), EDGES, **copy.deepcopy(TOP)))
+    blocks = {**BLOCKS, "look": {**BLOCKS["look"], "config": look or BLOCKS["look"]["config"]}}
+    tabs = [win.open_flow(flow_file(folder / f"{name}.yaml", copy.deepcopy(blocks), EDGES, **copy.deepcopy(TOP)))
             for name in ("one", "two")]
     show_tab(win, tabs[0])
     win.activateWindow()
@@ -78,7 +80,7 @@ def show(win, tab, place: str):
 def value_for(label: str, field) -> str:
     if adds_a_row(field.widget):
         return "new=1"
-    return {"Timeout": "11m", "Delay": "12m", "Statuses that count as success": "201", "Font:": "Georgia",
+    return {"Timeout": "11m", "Delay": "12m", "Statuses that count as success": "201", "Font:": "Zapfino",
             "Values:": "2", "Values: (2)": "4"}.get(label, three_values(field, None)[0])
 
 

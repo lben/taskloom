@@ -254,6 +254,14 @@ def _fonts(shown: str, chosen) -> QComboBox:
     box.setCurrentIndex(box.findText(shown))
     box.setEditText(shown)
     box.textActivated.connect(lambda name: chosen(name.strip() or None))
+    edit = box.lineEdit()
+
+    def left():
+        """Leaving the box keeps a name typed as Enter does: Qt itself does so only for one of the list."""
+        if edit.text() != shown and box.findText(edit.text()) < 0:
+            edit.returnPressed.emit()
+
+    edit.editingFinished.connect(left)
     return box
 
 
@@ -1993,6 +2001,7 @@ class LookWindow(QDialog):
         self.resize(780, 720)
 
     def _ok(self):
+        self.setFocus()  # (a font being typed is kept as its box is left; on a Mac a button does not take the keyboard)
         if self.editor.importing:  # (OK keeps the look being imported: it waits until it is taken, the window working)
             if self.editor.ok_after:  # (pressed again: the first press waits)
                 return
