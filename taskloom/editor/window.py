@@ -867,7 +867,8 @@ class MainWindow(QMainWindow):
                                 f"{e}.\n\nNothing was saved. File → Save still saves it.")
             return
         name, email = git.identity(path.parent, *self._remembered_identity())
-        dialog = dialogs.CommitDialog(path.name, target, path.parent, name, email, self)
+        last, no_amend = git.last_commit(target)
+        dialog = dialogs.CommitDialog(path.name, target, path.parent, name, email, last, no_amend, self)
         if not dialogs.answered(dialog):
             return
         name, email = dialog.name.text().strip(), dialog.email.text().strip()
@@ -875,15 +876,17 @@ class MainWindow(QMainWindow):
         self.settings.setValue("git/email", email)
         if not self.save(tab, path=path):
             return
+        amend = last if dialog.amend.isChecked() else None
         try:
-            said = git.commit_flow(path, name, email, dialog.message.toPlainText())
+            said = git.commit_flow(path, name, email, dialog.message.toPlainText(), amend)
         except Exception as e:  # e.g. another program holds index.lock, the branch moved, a disk error
             QMessageBox.warning(self, "Saved, not committed", f"{path.name} is saved, but it was not committed: {e}."
                                 "\n\nFix that, then Save & Commit again.")
             return
         self.statusBar().showMessage(said, 15000)
-        if tab in self.histories:  # the new commit on top of its list
-            self.histories[tab].load()
+        for flow, window in self.histories.items():  # the new commit into its list, and any that has the amended one
+            if flow is tab or amend and any(version.id == amend.id for version in window.versions):
+                window.load()
 
     def commit_history(self, tab: FlowTab | None):
         """File → Commit History…: the window of the saved flow's Git history (see commits.py), one per flow; brought

@@ -581,6 +581,17 @@ folder stay as they are. A flow that is the same as in its last commit makes no 
   says so: the flow is saved; Save & Commit again once that is fixed.
 - The name and email are the ones you typed last (kept in `editor.ini`), else `user.name`
   and `user.email` of your Git config.
+- **Amend the last commit** (a box in that window) puts a new commit in the place of the last
+  one: to correct its message, or to add what you forgot. Ticked, Message has that commit's
+  message to edit; unticked, what you had typed is back. The window names the commit and says
+  what changes in it: its message and this flow (added, if that commit does not hold it). The
+  other files in it, the commits before it, its author and author date stay (you are the
+  committer), and files you staged stay staged. A signed commit loses its signature. The box
+  is grey when there is no commit yet, and when the last commit is already pushed: others may
+  have it, so it must not change. Pushed means that it is in a remote branch that this
+  computer knows of (`git branch -r`); Taskloom asks no server. Nothing is committed, and the
+  message says why, when the last commit is another one by the time you press the button, or
+  was pushed meanwhile, or would have no change left (the flow is again as it was before it).
 - **Save as…** gives the copy the original's history up to its last commit. In the same
   repository, one commit *Copy a.yaml to b.yaml (Save as)*: `git log --follow -- b.yaml`
   lists it, then a.yaml's versions (and never a.yaml's later commits). In another folder's
@@ -607,7 +618,7 @@ flow file's bytes it ran, so a run of changes not committed, or one from before 
 is no version's run. **Restore this version** puts that version into the flow's tab as one
 change (Undo takes it back); nothing is written until you save it, and Save & Commit then
 commits it as the newest version, the older ones kept. A Save & Commit adds its commit to the
-open window; closing the flow's tab closes it.
+open window (with Amend, in place of the last one); closing the flow's tab closes it.
 
 **Compare two versions:** in Commit History, right-click a commit → **Show source diff against
 previous version** (the commit before it in the flow's history; greyed out on the oldest one,

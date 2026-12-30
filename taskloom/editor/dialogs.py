@@ -11,7 +11,7 @@ from pathlib import Path
 
 import yaml
 from PySide6.QtCore import QLocale, QProcess, QProcessEnvironment, Qt, QTimer
-
+from PySide6.QtGui import QTextCursor
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
                                QFormLayout, QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QInputDialog, QLabel,
                                QLineEdit, QListWidget, QMenu, QMessageBox, QPlainTextEdit, QPushButton, QRadioButton,
@@ -1195,28 +1195,43 @@ class ReusableBlockDialog(QDialog):
             self.accept()
 
 
+MESSAGE_HEIGHT = 96  # of Save & Commit's Message box, at least
+
+
 class CommitDialog(QDialog):
     """File → Save & Commit…: where the flow file is committed (`target`, a git.Target; `folder`: the flow's), the
     commit message, and the name and email to commit with. Its Save & Commit button needs all three; else the window
-    says what is missing."""
+    says what is missing. Its Amend box is to replace `last`, the branch's last commit (a git.LastCommit; None: there
+    is none), whose message it brings to edit; it is grey for the reason `no_amend`, if there is one."""
 
-    def __init__(self, file_name: str, target, folder: Path, name: str, email: str, parent=None):
+    def __init__(self, file_name: str, target, folder: Path, name: str, email: str, last, no_amend: str, parent=None):
         super().__init__(parent)
+        self.file_name, self.last, self.no_amend = file_name, last, no_amend
         self.setWindowTitle("Save & Commit")
-        self.resize(560, 0)
         layout = QVBoxLayout(self)
         root = html.escape(str(target.root))
         where = (f"a new Git repository in <b>{root}</b> (there is none yet)" if target.new else
                  f"the Git repository in <b>{root}</b>")
-        intro = QLabel(f"Saves <b>{html.escape(file_name)}</b> and commits it, and only it, to {where}, on branch "
-                       f"<b>{html.escape(target.branch)}</b>."
-                       + (" The flow's folder is inside that repository." if target.root != folder else ""))
-        intro.setWordWrap(True)
-        layout.addWidget(intro)
+        self.saves = (f"Saves <b>{html.escape(file_name)}</b> and commits it, and only it, to {where}, on branch "
+                      f"<b>{html.escape(target.branch)}</b>")
+        self.inside = " The flow's folder is inside that repository." if target.root != folder else ""
+        self.intro = QLabel(wordWrap=True)
+        layout.addWidget(self.intro)
         form = QFormLayout()
         self.name, self.email, self.message = QLineEdit(name), QLineEdit(email), QPlainTextEdit()
         form.addRow("Name", self.name)
         form.addRow("Email", self.email)
+        self.amend = QCheckBox("Amend the last commit", enabled=not no_amend)
+        self.amend.toggled.connect(self._amend)
+        self.about = QLabel(wordWrap=True, textFormat=Qt.RichText)  # the last commit, and what Amend changes in it
+        self.about.setStyleSheet("color: palette(placeholder-text); padding-left: 22px;")
+        self.other_message = last.message if last else ""  # the one of the box's other state
+        amend = QVBoxLayout()
+        amend.setSpacing(3)
+        amend.addWidget(self.amend)
+        amend.addWidget(self.about)
+        form.addRow("", amend)
+        self.message.setMinimumHeight(MESSAGE_HEIGHT)
         form.addRow("Message", self.message)
         layout.addLayout(form)
         self.why = QLabel()  # what is missing
@@ -1230,6 +1245,41 @@ class CommitDialog(QDialog):
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         self.message.setFocus()
+        self.resize(560, 0)
+        self._say()
+
+    def _amend(self):
+        """Amend ticked or unticked: the message of its other state into the box (Ctrl+Z there takes that back)."""
+        text, self.other_message = self.other_message, self.message.toPlainText()
+        cursor = self.message.textCursor()
+        cursor.select(QTextCursor.Document)
+        cursor.insertText(text)
+        self.message.setTextCursor(cursor)
+        self._say()
+
+    def _say(self):
+        """What the button does; under the box, which commit is the last one, and why it cannot be amended or, ticked,
+        what changes in it. The window grows where that needs more lines."""
+        lines, last = [], self.last
+        self.intro.setText(f"{self.saves}{', in place of the last commit' if self.amend.isChecked() else ''}."
+                           f"{self.inside}")
+        if last:
+            subject = last.message.partition("\n")[0]
+            subject = subject if len(subject) <= 100 else f"{subject[:99]}…"
+            lines.append(f"<b>{last.id[:7]}</b> {html.escape(subject)} · {last.when}")
+        if self.no_amend:
+            lines.append(html.escape(self.no_amend))
+        elif self.amend.isChecked():
+            flow = html.escape(self.file_name)
+            stay = ("" if not last.others else "; its other file stays as it is" if last.others == 1 else
+                    f"; its {last.others} other files stay as they are")
+            lines.append(f"Only its message and {flow} change{stay}." if last.has_flow else
+                         f"It does not hold {flow}: Amend adds it{stay}.")
+            if last.signed:
+                lines.append("It is signed; the new one will not be.")
+        self.about.setText("<br>".join(lines))
+        lines_need = self.layout().totalHeightForWidth(self.width()) - self.message.sizeHint().height()
+        self.resize(self.width(), max(self.height(), lines_need + MESSAGE_HEIGHT))
 
     def _ok(self):
         named = self.name.text().strip() and self.email.text().strip()
