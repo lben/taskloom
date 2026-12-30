@@ -6,7 +6,8 @@ What a page would fetch is counted by a server of this computer that the page na
 the test: a picture that is all red, a style sheet that makes the text green, and the time each was last read.
 
 What is a page: what an HTML Template and a Table Stylizer give, always; any other text only when it begins, after white
-space, with a doctype or with an HTML tag that is also closed (<b>Late</b> orders is a page, <p> is a tag is text).
+space and comments, with a doctype, with an HTML tag that is also closed (<b>Late</b> orders is a page, <p> is a tag is
+text), or with a tag that HTML never closes (<br>, <img>).
 1 KB is 1,024 bytes, as everywhere in Taskloom (docs/guide.md, Check File)."""
 
 import base64
@@ -199,11 +200,15 @@ def not_as_agreed(win, given: str, words: list[str]) -> str:
 @pytest.mark.invariant("HP-1")
 def test_html_opens_as_a_page_and_source_shows_its_code_exactly_as_the_block_gave_it(win, qtbot, tmp_path):
     """You click a block that gave a whole page (blank lines before it), a piece of one, words after a bold one, a
-    table in capitals, a Table Stylizer's table, an HTML Template's email, or an Inspect that passed one on: Data
-    preview shows it as a page. Source shows its code, which Ctrl+A, Ctrl+C copy to the last character (the Stylizer's
+    table in capitals, a page or a piece with a comment before it, words after a line break or a picture (tags that HTML
+    never closes), a Table Stylizer's table, an HTML Template's email, or an Inspect that passed one on: Data preview
+    shows it as a page. Source shows its code, which Ctrl+A, Ctrl+C copy to the last character (the Stylizer's
     is one line of over 2,000); Page shows the page again."""
     gives = {"whole": WHOLE, "piece": PIECE, "bold": "<b>Late</b> orders", "class": '\n<p class="a">Late</p> orders',
-             "capitals": "<TABLE BORDER=1><TR><TD>North</TD><TD>312</TD></TR></TABLE>"}
+             "capitals": "<TABLE BORDER=1><TR><TD>North</TD><TD>312</TD></TR></TABLE>",
+             "comment": "<!-- The daily mail,\n     sent at 7 -->\n<!DOCTYPE html>\n<html><body>Orders</body></html>",
+             "comment_tag": "<!-- late ones --><p>Late: 3</p>", "break": "<br>Good morning",
+             "image": '<img src="logo.png" alt="Logo"> Orders of today'}
     keep = "\n".join(f"open('{name}.html', 'w', encoding='utf-8', newline='').write(str({name}))"
                      for name in ("styled", "mail"))
     flow = flow_of(tmp_path / "pages.yaml", {
@@ -218,7 +223,8 @@ def test_html_opens_as_a_page_and_source_shows_its_code_exactly_as_the_block_gav
     gives["look"] = PIECE
     assert max(map(len, gives["styled"].split("\n"))) > 2000
     words = {"whole": ["Orders of 28 December", "Paid & sent: 312"], "capitals": ["North", "312"],
-             "bold": ["Late orders"], "class": ["Late", "orders"],
+             "bold": ["Late orders"], "class": ["Late", "orders"], "comment": ["Orders"], "comment_tag": ["Late: 3"],
+             "break": ["Good morning"], "image": ["Orders of today"],
              "piece": ["Good morning,\nthese are the orders: 3 < 4.", "North", "Málaga 🙂"],
              "look": ["Good morning,", "Málaga 🙂"], "styled": ["Region", "South", "312"],
              "mail": ["Orders by region", "South", "312", "Kind regards"]}
@@ -271,9 +277,9 @@ def test_the_error_page_a_web_server_answers_with_opens_as_a_page(win, qtbot, tm
 
 @pytest.mark.invariant("HP-1")
 def test_text_that_only_looks_like_html_shows_as_text_as_before(win, qtbot, tmp_path):
-    """Comparisons, SQL, code, a CSV, JSON, XML, an address in < >, a sentence with one bold word, one that begins with
-    a tag that is not closed, the path of an HTML file, a dictionary and a list that hold HTML: each is text, whole,
-    with no Page and Source."""
+    """Comparisons, SQL, code, a CSV, JSON, XML (also after a comment), an address in < >, a sentence with one
+    bold word, one that begins with a tag that is not closed, the path of an HTML file, a dictionary and a list that
+    hold HTML: each is text, whole, with no Page and Source."""
     page = tmp_path / "report.html"
     page.write_text("<h1>The file's own words</h1>", encoding="utf-8")
     gives = {"compared": "a < b and b > c", "none": "<none>", "sql": "SELECT a FROM t WHERE a<b AND c>d",
@@ -283,6 +289,7 @@ def test_text_that_only_looks_like_html_shows_as_text_as_before(win, qtbot, tmp_
              "table_name": "<table_name> was not found", "class_": "<class 'int'>",
              "xml": '<?xml version="1.0"?>\n<orders><order id="1"/></orders>',
              "xml_bare": '<orders>\n  <order id="1"><title>Pens</title></order>\n</orders>',
+             "xml_comment": '<!-- made at 7 -->\n<orders><order id="1"/></orders>',
              "csv": 'region,note\nNorth,"<b>late</b>"\n', "csv_less": '<10,"<p>few</p>"\n>20,many\n',
              "json": '{"a": "<b>"}', "log": "07:00 <table> not found\n</html>", "path": str(page),
              "nothing": "", "blank": " \n"}
