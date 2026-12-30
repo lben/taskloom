@@ -21,7 +21,7 @@
 # The first run on CI (78.9 %) listed what the tests let through: tests/test_save_as_mutants.py and
 # tests/test_amend_commit_mutants.py were written for those a user would notice; the others are explained here, by kind
 # (kinds: a kind, its why, the mutants it explains).
-# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). About 660 mutants, most with 8 to
+# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). About 700 mutants, most with 8 to
 # 20 seconds of editor tests: about an hour and a half in one job, so 2 parts. To be set again from the first run's
 # minutes.
 parts: 2
@@ -65,15 +65,21 @@ scope:
         - taskloom/editor/git.py _check_still_last
         - taskloom/editor/git.py _amended
       tests:
-        - tests/test_amend_commit.py -k "not before_the_window"
-        - tests/test_amend_commit_mutants.py -k "not narrow and not executable"
+        - tests/test_amend_commit.py -k "not before_the_window and not reflog"
+        - tests/test_amend_commit_mutants.py -k "not narrow and not executable and not reflog"
     # a commit, new or in place of the last one
     - mutate:
         - taskloom/editor/git.py commit_flow
       tests:
         - tests/test_save_and_commit.py -k "creates_a_repository or bigger_repository or nothing_new or index_lock"
-        - tests/test_amend_commit.py -k "not before_the_window and not remote_branch and not grey"
-        - tests/test_amend_commit_mutants.py -k "git_finds or executable"
+        - tests/test_amend_commit.py -k "not before_the_window and not remote_branch and not grey and not reflog"
+        - tests/test_amend_commit_mutants.py -k "git_finds or executable or another_name"
+    # Git's logs of HEAD and of the branch, which git reflog lists
+    - mutate:
+        - taskloom/editor/git.py _log
+      tests:
+        - tests/test_amend_commit.py -k reflog
+        - tests/test_amend_commit_mutants.py -k reflog
     # the Save & Commit window
     - mutate:
         - taskloom/editor/dialogs.py CommitDialog.__init__
@@ -95,9 +101,11 @@ scope:
         - tests/test_save_as.py -k own_file
 not_tested:
   taskloom/editor/git.py _advance: >-
-    The branch moved to its new commit, to which this change added one value: what Git's own log of the branch (git
-    reflog) says of an amend, "commit (amend): ", as Git itself writes it. That log is read by
-    test_git_finds_a_first_commit_one_more_and_an_amend_as_it_would_write_them. That the branch moves is checked by
+    The branch moved to its new commit, to which this change added two things: what Git's own logs (git reflog) say of
+    an amend, "commit (amend): ", as Git itself writes it, and that the move is logged by _log (tested above), not by
+    dulwich. The logs are read by test_git_finds_a_first_commit_one_more_and_an_amend_as_it_would_write_them,
+    test_git_reflog_lists_what_you_commit_and_amend_and_finds_the_commit_that_was_replaced and
+    test_with_the_reflog_turned_on_or_off_each_log_is_written_where_git_writes_it. That the branch moves is checked by
     test_a_mistake_in_the_commit_you_just_made_is_put_right_with_no_git_program, and that it does
     not while another program uses the repository by
     test_an_amend_while_another_program_uses_the_repository_changes_nothing_in_it_and_works_after.
@@ -192,11 +200,24 @@ kinds:
       - taskloom.editor.git.x__in_utf8__mutmut_3
   - kind: Another name of the same branch
     why: >-
-      The branch to move is found from HEAD; its names on the way there are HEAD and its own. Dulwich follows the name
-      it is given to the end before it moves it and writes in its log, so an amend may give either. The first of the
-      two after HEAD is the last one, except where a branch is only a name for another branch: there too the same
-      branch moves.
+      The branch to move is found from HEAD: HEAD is a name of it, and so is a branch that is only another name of that
+      branch. To move a branch that has a commit, as an amend does, dulwich follows the name it is given to the end,
+      moves the branch found there and hands that one's name to the log, so any of its names does the same.
     mutants:
       - taskloom.editor.git.x_commit_flow__mutmut_104
       - taskloom.editor.git.x_commit_flow__mutmut_105
-      - taskloom.editor.git.x_commit_flow__mutmut_143
+  - kind: A setting's name in capitals
+    why: >-
+      The names in a Git config are the same in capitals and in small letters, to Git and to dulwich, which reads
+      core.logAllRefUpdates here.
+    mutants:
+      - taskloom.editor.git.x__log__mutmut_12
+      - taskloom.editor.git.x__log__mutmut_14
+  - kind: Another word for logs that are on
+    why: >-
+      With core.logAllRefUpdates not set, logs are started. The value kept for that is only compared with the five words
+      that turn them off, so nothing, or any other word, does as "true" does.
+    mutants:
+      - taskloom.editor.git.x__log__mutmut_15
+      - taskloom.editor.git.x__log__mutmut_16
+      - taskloom.editor.git.x__log__mutmut_17

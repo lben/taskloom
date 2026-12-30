@@ -59,14 +59,18 @@ AM-2:
     (_check_still_last). _amended makes the new commit with the same commits before it, the same author and author date,
     you as committer, and no signature; only this flow's file differs from the old one's files, and an amend that would
     leave no change is refused. _stage sets only this flow's entry of what is staged. _advance moves the branch only if
-    it is still at the commit named, else puts that entry back. An open Commit History that showed the old commit is
-    read again. No git program is started.
+    it is still at the commit named, else puts that entry back. _log writes the move in Git's logs of the branch and of
+    HEAD (what git reflog lists) in Git's words, so the commit that was replaced can be found, and starts none while
+    core.logAllRefUpdates is off. An open Commit History that showed the old commit is read again. No git program is
+    started.
   not_green: >-
     Tests read the result with the git program: a first commit, a merge, an empty commit, somebody else's commit with
-    other files, changes staged, a branch and a tag at the old commit, a flow that Git holds as executable, Git's log
-    of the branch, another program that commits, undoes its commits, changes the branch or holds the repository
-    meanwhile. The moment between the check and the move of the branch is not hit on purpose in a test of the
-    window. A repository with several working folders, or with submodules, is not tried.
+    other files, changes staged, a branch and a tag at the old commit, a flow that Git holds as executable, a linked
+    worktree, a branch that is another name of a branch, Git's logs of the branch and of HEAD with
+    core.logAllRefUpdates on, off and not set, another program that commits, undoes its commits, changes the branch or
+    holds the repository meanwhile. The moment between the check and the move of the branch is hit on purpose only by a
+    program that checks out another branch, and for a new commit, not an amend. A repository with submodules is not
+    tried.
 AM-3:
   enforced: >-
     last_commit (taskloom/editor/git.py) says why the last commit cannot be amended, and CommitDialog greys the box and

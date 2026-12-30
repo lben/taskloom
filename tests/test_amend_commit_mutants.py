@@ -10,6 +10,7 @@ import os
 import re
 import stat
 
+import dulwich.object_store
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -20,8 +21,8 @@ from PySide6.QtWidgets import QApplication, QLabel  # noqa: E402
 import tests.test_commit_history as commit_history  # noqa: E402
 import tests.test_save_and_commit as save_and_commit_tests  # noqa: E402
 from tests.test_amend_commit import (FIRST, LAST, OTHERS, ROSA, WHEN, a_repository, amend, amend_box,  # noqa: E402
-                                     bare, branch, in_the_window, message, message_of, parents, rewrite_last, says,
-                                     tick)
+                                     bare, branch, in_the_window, logged, message, message_of, parents, rewrite_last,
+                                     says, tick)
 from tests.test_reusable_block import text_box  # noqa: E402
 from tests.test_save_and_commit import (ANA, SETUP, commit, edit, git, head, lines, needs_git, new_repo,  # noqa: E402
                                         one_box, save_and_commit, status, status_bar, write_flow)
@@ -196,6 +197,67 @@ def test_git_finds_a_first_commit_one_more_and_an_amend_as_it_would_write_them(w
     assert zone == dt.datetime.fromtimestamp(int(seconds)).astimezone().strftime("%z")
     assert git(folder, "ls-files", "-s").split()[0] == "100644" and status(folder) == []
     git(folder, "-c", "fsck.badFilemode=error", "fsck", "--strict")  # (it would refuse)
+
+
+@pytest.mark.invariant("AM-2")
+def test_on_a_branch_that_is_another_name_of_a_branch_the_reflog_of_each_name_has_your_commits(win, tmp_path):
+    """The branch checked out, "today", is only another name of the branch "work" (git symbolic-ref), which has no
+    commit yet. You commit the flow and amend that commit: the logs of HEAD (`git reflog`), of "today" and of "work"
+    all have both, as Git writes its own there."""
+    folder = new_repo(tmp_path / "flows")
+    git(folder, "symbolic-ref", "refs/heads/today", "refs/heads/work")
+    git(folder, "symbolic-ref", "HEAD", "refs/heads/today")
+    win.open_flow(write_flow(folder / "report.yaml"))
+
+    save_and_commit(win, **ANA, message="Load")
+    replaced = head(folder)
+    edit(win.current, 100)
+    amend(win, "Load all")
+
+    assert win.message_boxes == [] and message_of(folder, "work") == "Load all"
+    for name in ("HEAD", "refs/heads/today", "refs/heads/work"):
+        assert logged(folder, name) == [(replaced, head(folder), "commit (amend): Load all"),
+                                        ("0" * 40, replaced, "commit (initial): Load")], name
+
+
+@pytest.mark.invariant("AM-2")
+def test_with_the_reflog_turned_off_a_repository_without_logs_gets_none(win, tmp_path):
+    """core.logAllRefUpdates is false, the usual way to turn Git's logs off, and there is none yet. A commit and its
+    amend start none, as Git's own do not."""
+    folder = new_repo(tmp_path / "flows")
+    git(folder, "config", "core.logAllRefUpdates", "false")
+    win.open_flow(write_flow(folder / "report.yaml"))
+
+    save_and_commit(win, **ANA, message="Load")
+    edit(win.current, 100)
+    amend(win, "Load all")
+
+    assert win.message_boxes == [] and message_of(folder) == "Load all"
+    assert logged(folder, "HEAD") is None and logged(folder, f"refs/heads/{branch(folder)}") is None
+
+
+@pytest.mark.invariant("AM-2")
+def test_the_reflog_does_not_list_a_commit_made_on_a_branch_you_have_just_left(win, tmp_path, monkeypatch):
+    """Another program checks out a new branch at the very moment the commit is made, after Taskloom read which branch
+    you are on. The commit goes on the branch that the window named, and is in its log. `git reflog` tells where HEAD
+    has been, and HEAD is on the new branch, which did not move: it does not list the commit."""
+    folder, flow, ids = a_repository(tmp_path / "flows")
+    named, make_tree = branch(folder), dulwich.object_store.commit_tree_changes
+
+    def left_meanwhile(*args):
+        if branch(folder) == named:
+            git(folder, "checkout", "-q", "-b", "other")
+        return make_tree(*args)
+
+    monkeypatch.setattr(dulwich.object_store, "commit_tree_changes", left_meanwhile)
+    edit(win.open_flow(flow), 300)
+
+    save_and_commit(win, **ANA, message="Move the block")
+
+    assert win.message_boxes == [] and branch(folder) == "other" and head(folder) == ids[1]
+    assert message_of(folder, named) == "Move the block"
+    assert logged(folder, f"refs/heads/{named}")[0][2] == "commit: Move the block"
+    assert logged(folder, "HEAD")[0] == (ids[1], ids[1], f"checkout: moving from {named} to other")
 
 
 @pytest.mark.invariant("AM-2")

@@ -22,7 +22,7 @@ import tests.test_save_and_commit as save_and_commit  # noqa: E402
 from tests.test_lines import tooltip_lines  # noqa: E402
 from tests.test_log_runs_from_elsewhere import TWO_LOOKS, going, open_gate, speaks_twice, written  # noqa: E402
 from tests.test_new_blocks import speaks  # noqa: E402
-from tests.test_paths_editor_editing import PYTHON, clean, flow_file, menu  # noqa: E402
+from tests.test_paths_editor_editing import PYTHON, clean, flow_file, menu, type_in  # noqa: E402
 from tests.test_paths_editor_running import (MANUAL, YEARLY, eventually, runs_of, tab_icon_shows,  # noqa: E402
                                              write_blocks)
 from tests.test_save_and_commit import (commit, known_identity, needs_git, new_repo, save_as_copy,  # noqa: E402
@@ -58,18 +58,21 @@ def file_window(win, act) -> dict:
 
 @pytest.mark.invariant("SA-1")
 @pytest.mark.invariant("SA-2")
-@pytest.mark.parametrize("which", ["a flow with a file", "a new flow"])
+@pytest.mark.parametrize("which", ["a flow with a file", "a new flow", "a new flow whose name was emptied"])
 def test_the_file_window_begins_at_the_flows_own_file_or_at_a_new_flows_name(win, tmp_path, monkeypatch, which):
     """File → Save as… opens a file window titled Save flow, in front of the editor, that lists flow files. It is in
     the flow's folder, with the flow's file name in it; for a new flow, in the folder the editor was started in, with
-    the name its tab shows. Cancelled, nothing is saved."""
+    the name its tab shows, or flow.yaml when you emptied its Name (Flow tab). Cancelled, nothing is saved."""
     here = tmp_path / "started here"
     here.mkdir()
     monkeypatch.chdir(here)
     folder, name = here, "untitled.yaml"
-    if which == "a new flow":
+    if which != "a flow with a file":
         menu(win, "New flow").trigger()
         assert win.tabs.tabText(win.tabs.currentIndex()).startswith("untitled")
+        if which == "a new flow whose name was emptied":
+            type_in(win.flow_settings.name, "")
+            name = "flow.yaml"
     else:
         folder, name = tmp_path / "Monthly Reports", "nightly.yaml"
         folder.mkdir()
