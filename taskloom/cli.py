@@ -18,7 +18,7 @@ from pathlib import Path
 
 from . import credentials, relay
 from .config import REVEALED, Home
-from .engine import HIDDEN, Cancelled, finished_text, forms_of, redact, run_flow, secret_forms
+from .engine import HIDDEN, Cancelled, finished_text, forms_of, redact, run_flow, secret_forms, several_lines
 from .flow import LOOP, FlowError, load_flow, needs_a_secret, real_path, validate
 from .launch import ARGS_VARIABLE, frozen, relay_command
 from .registry import discover, for_flow
@@ -872,7 +872,7 @@ class _Hiding:
     def write(self, text: str) -> int:
         with self._lock:
             whole = self._held + text
-            end = relay.ready(whole, [form for form in secret_forms() if "\n" in form])
+            end = relay.ready(whole, several_lines())
             self._held = whole[end:]
             if end:
                 self._stream.write(redact(whole[:end]))

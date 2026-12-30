@@ -26,7 +26,7 @@ from rich.traceback import Traceback
 from .. import params as P, relay
 from ..block import Block, fields, has_placeholders, ports, setting_label
 from ..expr import evaluate, functions
-from ..engine import Failed, SecretStr, _masked, inline, line_names, preview, secret_forms
+from ..engine import Failed, SecretStr, _masked, inline, line_names, preview, several_lines
 from ..flow import (ALL_LINES, AS_FINISHED, AT_MOST, AT_ONCE, EACH_LINE, GIVE_UP_AFTER, IF_ONE_FAILS, INDEX, ITEM, ITEMS,
                     LINE_ORDER, LINES, LINES_RUN, LOOP, MERGER, ONE_AFTER_ANOTHER, PASSES_ON, RESULT, RESULTS,
                     RUNS_AGAIN, SAME_TIME, SPLITTER, TRIES, WAIT, BlockSpec, block_config)
@@ -372,7 +372,7 @@ def _printer(ctx):
             return
         with lock:
             held += sep.join(map(str, values)).rstrip("\n") + "\n"
-            logged = relay.ready(held, [form for form in secret_forms() if "\n" in form])
+            logged = relay.ready(held, several_lines())
             if logged:
                 ctx.log(held[:logged - 1])
                 held = held[logged:]

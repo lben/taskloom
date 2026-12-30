@@ -7,7 +7,9 @@ import contextlib
 import copy
 import datetime as dt
 import decimal
+import functools
 import http.cookiejar
+import itertools
 import json
 import os
 import pickle
@@ -21,7 +23,7 @@ from pathlib import Path
 
 import polars as pl
 
-from . import failkind, rounds
+from . import failkind, relay, rounds
 from . import params as P
 from .block import AFTER, DONE, all_ports, fields, has_done_output, parse_duration, setting_label
 from .flow import (API_REQUEST, AS_FINISHED, AT_ONCE, ERROR_PORT, GIVE_UP_AFTER, IF_ONE_FAILS, INDEX, ITEM, ITEMS, LINES,
@@ -142,43 +144,67 @@ class HiddenStr(SecretStr):
         return str.__new__(cls, value)
 
 
-_forms: tuple = ((0, 0), [])  # secret_forms' last list, and the sizes of REVEALED and HIDDEN it was made for
+_forms: tuple = ((0, 0), [], {}, [])  # the sizes of REVEALED and HIDDEN, and what _seen_forms made for them
 URL_SAFE = "!#$%&'()*+,/:;=?@[]~"  # the characters a web address can hold as they are (or encoded)
+# Each way HTML writes these characters of a text or an attribute (which can hold < and > as they are).
+HTML_WAYS = {"&": ("&amp;",), "<": ("&lt;", "<"), ">": ("&gt;", ">"), '"': ('"', "&quot;", "&#34;"),
+             "'": ("'", "&#x27;", "&#39;", "&apos;"), " ": (" ", "&nbsp;"), "\n": ("\n", "<br>", "\n<br>")}
+
+
+def _in_html(s: str) -> set[str]:
+    """`s` in each form that HTML gives it: each character of HTML_WAYS in one of its ways."""
+    s = s.replace("\r\n", "\n")
+    there = [c for c in HTML_WAYS if c in s]
+    return {s.translate(str.maketrans(dict(zip(there, ways))))
+            for ways in itertools.product(*map(HTML_WAYS.get, there))}
+
+
+@functools.cache
+def _forms_of_one(s: str) -> set[str]:
+    """See forms_of. Kept: secret_forms makes its list again each time a secret is added."""
+    from urllib.parse import quote, quote_plus
+
+    encoded = quote(s, safe=URL_SAFE)
+    return {quote(s, safe=""), quote(s), quote_plus(s), encoded, *_in_html(encoded)}.union(*(
+        (way, repr(way)[1:-1], repr(way + "'\"")[1:-4], json.dumps(way)[1:-1],
+         json.dumps(way, ensure_ascii=False)[1:-1]) for way in {s, *_in_html(s)}))
 
 
 def forms_of(values) -> list[str]:
-    """Each of `values` of 4 characters or more (a shorter one cannot be hidden reliably inside text), also as repr()
-    and JSON write it inside a quoted text (a \\ or quote escaped, ä as \\u00e4) and URL-encoded as a web address
-    holds it (a space as %20 or +, a + or / as it is or encoded); longest first."""
-    import json
-    from urllib.parse import quote, quote_plus
-
-    forms = {form for s in values if len(s) >= 4
-             for form in (s, repr(s)[1:-1], repr(s + "'\"")[1:-4], json.dumps(s)[1:-1],
-                          json.dumps(s, ensure_ascii=False)[1:-1], quote(s, safe=""), quote(s), quote_plus(s),
-                          quote(s, safe=URL_SAFE))}
-    return sorted(forms, key=len, reverse=True)
+    """Each of `values` of 4 characters or more (a shorter one cannot be hidden reliably inside text), also as HTML
+    holds it (< as &lt;), as repr() and JSON write it inside a quoted text (a \\ or quote escaped, ä as \\u00e4) and
+    URL-encoded as a web address holds it (a space as %20 or +, a + or / as it is or encoded); longest first."""
+    return sorted(set().union(*(_forms_of_one(s) for s in values if len(s) >= 4)), key=len, reverse=True)
 
 
-def secret_forms() -> list[str]:
-    """forms_of every secret and HiddenStr seen in this process. Made again only when one was added (both sets only
-    grow): a Loop whose calls each get a new cookie would otherwise make it for every text logged."""
+def _seen_forms() -> tuple:
+    """Of every secret and HiddenStr seen in this process: secret_forms, relay.by_run of them, and several_lines. Made
+    again only when one was added (both sets only grow): a Loop whose calls each get a new cookie would otherwise make
+    them for every text logged."""
     global _forms
     sizes = (len(REVEALED), len(HIDDEN))  # before reading them: one added meanwhile makes it again next time
     if _forms[0] != sizes:
-        _forms = (sizes, forms_of(list(REVEALED | HIDDEN)))
-    return _forms[1]
+        forms = forms_of(list(REVEALED | HIDDEN))
+        _forms = (sizes, forms, relay.by_run(forms), [form for form in forms if "\n" in form])
+    return _forms
+
+
+def secret_forms() -> list[str]:
+    """forms_of every secret and HiddenStr seen in this process."""
+    return _seen_forms()[1]
+
+
+def several_lines() -> list[str]:
+    """Those of secret_forms that have several lines (see relay.ready)."""
+    return _seen_forms()[3]
 
 
 def redact(value):
     """Replace every secret seen in this process, wherever it appears (also inside text that code built
-    from it, like f"user:{password}", and written escaped, as in a list's repr; inside lists, tuples, sets,
+    from it, like f"user:{password}", and written escaped, as in a list's repr or in HTML; inside lists, tuples, sets,
     frozensets and a dict's keys and values), before anything is logged, stored or printed."""
     if isinstance(value, str):
-        for secret in secret_forms():
-            if secret in value:
-                value = value.replace(secret, "***")
-        return value
+        return relay.hide(value, _seen_forms()[2])
     if isinstance(value, dict):
         return {redact(k): redact(v) for k, v in value.items()}
     if isinstance(value, list):

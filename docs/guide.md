@@ -2610,7 +2610,8 @@ one missing.
 
 A value shows as `***` wherever Taskloom shows or keeps what a run did: the Log and run history,
 the results, Data preview and the hovers, the terminal, emails and the scheduler's notices, also
-when a block's code, a library or a program it starts prints it, a value of several lines too.
+when a block's code, a library or a program it starts prints it, a value of several lines too, and
+as HTML holds it (`a&b<c` is `a&amp;b&lt;c` in a page). The next block still gets the value itself.
 Programs on a server can see the command it runs while it runs, so Validate warns about a
 `{{secret:…}}` in the `command` of SSH Command or Start Remote Process and in every other setting
 put onto the server's command line (Start Remote Process's `workdir`, `log_file`, `pid_file` and

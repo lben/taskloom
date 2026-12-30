@@ -19,6 +19,24 @@ TOKEN = 16  # random bytes of the token: 32 hexadecimal digits, so a MARK (them 
 PART = (512 - 2 * (2 * TOKEN + 2) - 1) // 2
 
 
+def by_run(forms) -> dict[str, list[str]]:
+    """`forms` (a secret in each form it can have) by the longest run of letters and digits in each: a text without
+    that run has not the form either. So hide looks for one run a secret, not for each of its forms."""
+    runs = {}
+    for form in forms:
+        run = max("".join(c if c.isalnum() else " " for c in form).split(), key=len, default="")
+        runs.setdefault(run, []).append(form)
+    return runs
+
+
+def hide(text: str, runs: dict[str, list[str]]) -> str:
+    """`text` with each secret form of `runs` (by_run) in it as ***."""
+    found = [form for run, forms in runs.items() if run in text for form in forms]
+    for form in sorted(found, key=len, reverse=True):  # (a longer one holding a shorter one first)
+        text = text.replace(form, "***")
+    return text
+
+
 def ready(data, several, flush: bool = False) -> int:
     """How much of `data` (text, or bytes) can be written on now, its secrets as ***: up to its last line break (all
     of it at a flush), but never into a secret of several lines (one of `several`, of data's type), nor from the line
@@ -43,15 +61,14 @@ def main(encoding: str, token: str) -> int:
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # (Ctrl+C in a terminal reaches it too: the run says what it does)
     mark_bytes = b"\0" + token.encode() + b"\0"
     out = open(1, "wb", buffering=0, closefd=False)  # (a Windows console's takes UTF-8)
-    secrets, several, part, held = [], [], b"", b""  # (several: those of several lines, as bytes: ready)
+    # (secrets: as by_run gives them; several: those of several lines, as bytes: ready)
+    secrets, several, part, held = {}, [], b"", b""
 
     def put(data: bytes):
         nonlocal out
         for coding in dict.fromkeys((encoding, "utf-8")):
             text = data.decode(coding, "surrogateescape")
-            for secret in secrets:
-                text = text.replace(secret, "***")
-            data = text.encode(coding, "surrogateescape")
+            data = hide(text, secrets).encode(coding, "surrogateescape")
         try:
             while out is not None and data:
                 data = data[out.write(data):]
@@ -79,8 +96,8 @@ def main(encoding: str, token: str) -> int:
                 # (and as put reads it in each coding, a character one has not as Python writes it: ż)
                 forms = dict.fromkeys(form.encode(coding, "backslashreplace").decode(coding, "surrogateescape")
                                       for form in forms for coding in (encoding, "utf-8"))
-                secrets += forms
-                secrets.sort(key=len, reverse=True)  # (a longer one holding a shorter one first)
+                for run, ways in by_run(forms).items():
+                    secrets.setdefault(run, []).extend(ways)
                 # (as bytes in each coding put reads, a character one has not as Python writes it)
                 several += [form.encode(coding, "backslashreplace") for form in forms if "\n" in form
                             for coding in {encoding, "utf-8"}]
