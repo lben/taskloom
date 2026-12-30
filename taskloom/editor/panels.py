@@ -1208,7 +1208,7 @@ class PropertiesPanel(QScrollArea):
         mode.addItem("One time", "at")
         mode.setCurrentIndex(1 if at and not (cron or every) else 0)
         self._add_row(form, "when.runs", mode)
-        preview = QLabel()
+        preview = WrongLabel()
         preview.setWordWrap(True)
         preview.setTextInteractionFlags(Qt.TextSelectableByMouse)
 
@@ -1218,9 +1218,11 @@ class PropertiesPanel(QScrollArea):
             try:
                 trigger = Trigger({"schedule": timing})
             except ValueError as e:
+                preview.set_wrong(bool(timing))
                 preview.setText("<span style='color: gray'>Not set yet: choose when it runs.</span>" if not timing
-                                else f"<span style='color: {STATUS_COLORS['failed']}'>{html.escape(str(e))}</span>")
+                                else f"<span>{html.escape(str(e))}</span>")
                 return
+            preview.set_wrong(False)
             if trigger.every:  # not on the clock: its times are known once the scheduler service has seen it
                 n = trigger.timing.text
                 preview.setText(f"<b>Every {html.escape(n.removeprefix('1 '))}</b><br>From when the scheduler "
@@ -2099,6 +2101,15 @@ class ParametersPanel(QWidget):
             button.setToolTip("Off, so that nothing the file holds under params: is lost: see below" if whole else "")
         self._preview()
 
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.PaletteChange:  # (e.g. the theme changed: the Preview's red)
+            self.table.blockSignals(True)
+            for cell in (self.table.item(r, 4) for r in range(self.table.rowCount())):
+                if cell.foreground().color().name() in WRONG:
+                    cell.setForeground(QColor(WRONG[is_dark()]))
+            self.table.blockSignals(False)
+
     def _insert_wrong(self, name, spec):
         """The row of a parameter written wrongly in the flow's file: what is there, not to change here."""
         row = self.table.rowCount()
@@ -2110,7 +2121,7 @@ class ParametersPanel(QWidget):
             item.setToolTip(text)
             self.table.setItem(row, col, item)
         self.table.item(row, 3).setFont(MONO)
-        self.table.item(row, 4).setForeground(QColor(STATUS_COLORS["failed"]))
+        self.table.item(row, 4).setForeground(QColor(WRONG[is_dark()]))
 
     def _insert(self, name, type_, kind, value):
         row = self.table.rowCount()
@@ -2219,7 +2230,7 @@ class ParametersPanel(QWidget):
                 cell.setForeground(QColor(STATUS_COLORS["success"]))
             except Exception as e:
                 cell.setText(str(e))
-                cell.setForeground(QColor(STATUS_COLORS["failed"]))
+                cell.setForeground(QColor(WRONG[is_dark()]))
         self.table.blockSignals(False)
         notes.append(f"Calendar: {cal_name or 'weekends only'}. Business-day functions skip its weekends and holidays.")
         self.note.setText("\n".join(notes))
@@ -2276,7 +2287,7 @@ class FlowSettingsPanel(QWidget):
         self.form.addRow("Time zone", self.timezone)
         self.form.addRow("If a scheduled run starts while the last one is still going", self.overlap)
         layout.addLayout(self.form)
-        self.schedule = QLabel()
+        self.schedule = WrongLabel()
         self.schedule.setWordWrap(True)
         layout.addWidget(self.schedule)
         layout.addStretch()
@@ -2304,8 +2315,9 @@ class FlowSettingsPanel(QWidget):
         now = dt.datetime.now()
         upcoming = [t for t in (tr.next_after(now, start) for tr, start in
                                 zip(triggers, counted_from(self.home, self.doc.path, triggers))) if t]
+        self.schedule.set_wrong(bool(problems))
         if problems:
-            text = "<span style='color:%s'>%s</span>" % (STATUS_COLORS["failed"], html.escape("; ".join(problems)))
+            text = f"<span>{html.escape('; '.join(problems))}</span>"
         elif upcoming:
             text = (f"Next scheduled run: <b>{min(upcoming):%a %Y-%m-%d %H:%M:%S}</b> (when the scheduler is on). "
                     "Change it in the Schedule block.")
@@ -2627,8 +2639,8 @@ class _FoundHeader(QHeaderView):
 
 # --- Log ----------------------------------------------------------------------------
 
-LEVEL_COLORS = {"ERROR": STATUS_COLORS["failed"], "WARNING": STATUS_COLORS["running"],
-                "RETRY": STATUS_COLORS["running"], "DONE": STATUS_COLORS["success"]}
+LEVEL_COLORS = {"WARNING": STATUS_COLORS["running"], "RETRY": STATUS_COLORS["running"],
+                "DONE": STATUS_COLORS["success"]}  # (ERROR: WRONG)
 GREY = "gray"  # the time and the notes: readable on a light and on a dark background
 MARKDOWN = QTextDocument.MarkdownFeature.MarkdownDialectGitHub | QTextDocument.MarkdownFeature.MarkdownNoHTML
 FENCES = MarkdownIt("commonmark", {"html": False})  # finds the ```mermaid code blocks Qt's Markdown would show
@@ -2983,7 +2995,7 @@ class LogPanel(QWidget):
             plain.setFontWeight(QFont.Bold)
         when = e.get("ts", "")[:19].replace("T", " ")
         for text, color in ((when, GREY), (f" [{e['block']}] " if e.get("block") else " ", None),
-                            (level, LEVEL_COLORS.get(level)), (said, None)):
+                            (level, WRONG[is_dark()] if level == "ERROR" else LEVEL_COLORS.get(level)), (said, None)):
             fmt = QTextCharFormat(plain)
             if color:
                 fmt.setForeground(QColor(color))

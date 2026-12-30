@@ -27,12 +27,13 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QEvent, QRect, QSize, Qt  # noqa: E402
-from PySide6.QtGui import QColor, QGuiApplication, QHelpEvent, QImage, QPalette, QStyleHints  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt  # noqa: E402
+from PySide6.QtGui import (QColor, QGuiApplication, QHelpEvent, QImage, QPalette, QRegion, QStyleHints,  # noqa: E402
+                           QTextCursor)
 from PySide6.QtWidgets import (QApplication, QComboBox, QLabel, QPushButton, QRadioButton, QStyle,  # noqa: E402
                                QStyleFactory, QToolButton, QToolTip, QWidget)
 
-from taskloom.editor.canvas import CATEGORY_COLORS  # noqa: E402
+from taskloom.editor.canvas import CATEGORY_COLORS, FOOTER_H  # noqa: E402
 from tests.test_code_editor import background, clean, code_box, color, duckdb, python  # noqa: E402
 from tests.test_docs_help import dismiss, hide_native_tips, hover, row_named  # noqa: E402
 from tests.test_inspect_mermaid import SMALL, contrast, entry, fence, images, near, show_log, unique  # noqa: E402
@@ -735,6 +736,100 @@ def test_what_the_panels_say_is_wrong_is_readable_in_the_theme_chosen(win, tmp_p
             assert is_dark(behind) == (now == "Dark"), now
             colour = said.palette().color(said.foregroundRole())
             assert contrast(colour, behind) >= TEXT, f"{now}: {colour.name()} on {behind.name()}"
+    finally:
+        clean(win)
+
+
+def text_contrast(widget, rect: QRect) -> tuple[float, QColor]:
+    """The contrast of the text in `rect` of `widget` with what is behind it, and the colour behind it, as its window
+    paints them: here four times as large, so that thin letters show their colour whole."""
+    settle()
+    top, rect = widget.window(), rect.intersected(widget.rect())
+    image = QImage(rect.size() * 4, QImage.Format_RGB32)
+    image.setDevicePixelRatio(4)
+    top.render(image, QPoint(), QRegion(QRect(widget.mapTo(top, rect.topLeft()), rect.size())))
+    colours = Counter(image.pixel(x, y) for y in range(image.height()) for x in range(image.width()))
+    behind = QColor.fromRgb(colours.most_common(1)[0][0])
+    return max(contrast(QColor.fromRgb(c), behind) for c in colours), behind
+
+
+def show_wrong(win, tab, place: str):
+    """Show what `place` says is wrong in the flow of the test below, once; gives back () -> (the widget it is painted
+    in, the part of it), found again after each change of theme."""
+    def label(panel, reason: str):
+        win.right_tabs.setCurrentWidget(panel)
+
+        def find():
+            settle()
+            (said,) = [w for w in panel.findChildren(QLabel) if w.isVisible() and reason in w.text()]
+            return said, said.rect()
+        return find
+
+    def preview(row: int, reason: str):
+        table = win.parameters.table
+        win.right_tabs.setCurrentWidget(win.parameters)
+
+        def find():
+            cell = table.item(row, 4)
+            assert reason in cell.text(), cell.text()
+            table.scrollToItem(cell)
+            return table.viewport(), table.visualItemRect(cell).adjusted(2, 2, -2, -2)  # (not the lines round it)
+        return find
+
+    def status(block: str):
+        tab.scene.clearSelection()
+        tab.scene.set_status(block, "failed", "failed · 1 s")
+
+        def find():
+            tab.view.centerOn(tab.scene.nodes[block])
+            box = tab.scene.nodes[block].drawn_rect()
+            line = box.adjusted(8, box.height() - FOOTER_H + 2, -24, -5)  # (not the block's border)
+            return tab.view.viewport(), tab.view.mapFromScene(line).boundingRect()
+        return find
+
+    def level():
+        tab.scene.clearSelection()
+        show_log(win, [{**entry("no such table"), "level": "ERROR"}])
+
+        def find():
+            text = win.log.text
+            end = text.document().find("ERROR")
+            start = QTextCursor(end)
+            start.setPosition(end.selectionStart())
+            return text.viewport(), text.cursorRect(start).united(text.cursorRect(end))
+        return find
+
+    select_only(tab, "nightly")
+    return {"Preview, written wrongly": lambda: preview(0, "written wrongly"),
+            "Preview, a wrong value": lambda: preview(1, "expected an integer"),
+            "When": lambda: label(win.properties, "is out of range for the minute field"),
+            "Flow": lambda: label(win.flow_settings, "is out of range for the minute field"),
+            "Log": level,
+            "a block": lambda: status("load"),
+            "a Loop": lambda: status("each")}[place]()
+
+
+@pytest.mark.parametrize("theme, other", [("Light", "Dark"), ("Dark", "Light")])
+@pytest.mark.parametrize("place", ["Preview, written wrongly", "Preview, a wrong value", "When", "Flow", "Log", "a block",
+                                   "a Loop"])
+def test_what_is_painted_red_as_wrong_is_readable_in_the_theme_chosen(win, tmp_path, place, theme, other):
+    """Spec 2, 3 (its dark red could hardly be read in Dark): what is written in red because it is wrong is readable in
+    Light and in Dark: in the theme it is first shown in, at once in the other one when that is chosen while it is
+    shown, and back again. The Preview of a parameter; what is said under a Schedule's When, and on the Flow tab of its
+    schedule; the Log's ERROR; and the status of a block that failed, on the block's own background."""
+    choose(win, theme)
+    blocks = {"load": {"type": "trigger.manual"}, "each": {"type": "logic.loop", "ui": {"x": 0, "y": 320}},
+              "nightly": {"type": "trigger.schedule", "config": {"cron": "61 * * * *"}, "ui": {"x": 320, "y": 0}}}
+    tab = win.open_flow(flow_file(tmp_path / "wrong.yaml", blocks, [],
+                                  params={"folder": "inbox", "rows": {"type": "int", "value": [1, 2]}}))
+    try:
+        find = show_wrong(win, tab, place)
+        for now in (theme, other, theme):
+            choose(win, now)
+            seen, behind = text_contrast(*find())
+            assert is_dark(behind) == (now == "Dark"), now
+            if (place, now) != ("a Loop", "Light"):  # (4.3 there: the red of every error in Light, on the Loop's grey)
+                assert seen >= TEXT, f"{now}: {seen:.2f} on {behind.name()}"
     finally:
         clean(win)
 

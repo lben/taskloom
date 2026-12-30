@@ -81,7 +81,10 @@ WRONG = (STATUS_COLORS["failed"], "#ff827a")  # the red of text that says what i
 
 
 class WrongLabel(QLabel):
-    """A label that says what is wrong, in the red that reads in the theme now, light or dark."""
+    """A label that says what is wrong, in the red that reads in the theme now, light or dark; one that also says other
+    things says which it is (set_wrong)."""
+
+    wrong = True
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -92,8 +95,13 @@ class WrongLabel(QLabel):
         if event.type() == QEvent.PaletteChange:  # (e.g. the theme changed)
             self._redden()
 
+    def set_wrong(self, wrong: bool):
+        """Whether what it says is wrong; else it is written as any text."""
+        self.wrong = wrong
+        self._redden()
+
     def _redden(self):
-        red = f"color: {WRONG[is_dark()]};"
+        red = f"color: {WRONG[is_dark()]};" if self.wrong else ""
         if self.styleSheet() != red:  # (setting it changes the palette too)
             self.setStyleSheet(red)
 
@@ -333,6 +341,12 @@ class NodeItem(QGraphicsItem):
         self.footer.setToolTip(tip if status else "")
         self.update()
 
+    def status_color(self) -> QColor:
+        """What its status is written in, on its own background: grey when it was skipped or is old."""
+        if self.old or self.status == "skipped" or self.status not in STATUS_COLORS:
+            return QApplication.palette().placeholderText().color()
+        return QColor(WRONG[is_dark()] if self.status == "failed" else STATUS_COLORS[self.status])
+
     def set_countdown(self, text: str, tip: str = ""):
         self.countdown = text
         self.countdown_area.setToolTip(tip)
@@ -395,8 +409,7 @@ class NodeItem(QGraphicsItem):
         text = self.status_text if self.status else self.type_title
         if self.status == "running" and self.progress is not None:
             text = counter_text(self.progress)
-        painter.setPen(QColor(STATUS_COLORS[self.status]) if self.status in STATUS_COLORS and self.status != "skipped"
-                       and not self.old else muted)
+        painter.setPen(self.status_color())
         footer = QRectF(10, self.height - FOOTER_H, NODE_W - 20, FOOTER_H - 4)
         painter.drawText(footer, Qt.AlignVCenter, painter.fontMetrics().elidedText(text, Qt.ElideRight, int(footer.width())))
         painter.setOpacity(1.0)
@@ -562,8 +575,7 @@ class LoopItem(NodeItem):
         font.setItalic(False)
         painter.setFont(font)
         if self.status not in (None, "running"):  # (while it runs, the counter says it)
-            painter.setPen(QColor(STATUS_COLORS[self.status]) if self.status in STATUS_COLORS
-                           and self.status != "skipped" and not self.old else muted)
+            painter.setPen(self.status_color())
             footer = QRectF(r.left() + 10, r.bottom() - FOOTER_H, r.width() - 20 - GRIP, FOOTER_H - 4)
             painter.drawText(footer, Qt.AlignVCenter, painter.fontMetrics().elidedText(
                 self.status_text, Qt.ElideRight, int(footer.width())))
