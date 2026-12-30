@@ -6,7 +6,7 @@ A field is known by where it is: the boxes it is in, each by its title or the la
 all of it where a box always shows the same thing. One that shows now this, now that (Properties: the chosen block) says
 which in its attribute `typing_of`: a value, or a method that gives it (what is new or called anew there: `renamed`); a
 flow in it is the same flow once its file is opened again. A table of a flow's list has `typing_rows`, which gives its
-rows' numbers (document.numbers). A window's own rows are known by their names, those of a table by its cells' texts
+rows' numbers (document.numbers). A window's own rows are known by their names, those of a table by their first text
 (`added` and `removed` tell what its buttons do); a box that is one of several rows has a method `typing_row`: what
 gives the rows' names, which of them it is, and which box of the row. A text that is no password box and still a secret
 says so with `typing_secret = True`. A box whose text does not say all that is set (it shows a number where none is, or
@@ -23,7 +23,7 @@ import itertools
 import sys
 from weakref import WeakKeyDictionary, ref
 
-from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTextBoundaryFinder, QTimer
+from PySide6.QtCore import QEvent, QObject, Qt, QTextBoundaryFinder, QTimer
 from PySide6.QtGui import QKeySequence, QTextCursor
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QApplication, QComboBox, QDockWidget,
                                QDoubleSpinBox, QGraphicsItem, QGraphicsTextItem, QGraphicsView, QInputDialog, QLabel,
@@ -395,7 +395,8 @@ class FieldUndo(QObject):
 
     def rows_are(self, table, was: list, now: list):
         """The rows of a window's table that were called `was` (None: a new one) are called `now`."""
-        self._follow(table.window(), tuple(self._place(self._boxes(table.viewport()))[0]), was, now)
+        window = table.window()
+        self._follow(window, self._place([window])[0][0], was, now)
 
     def _follow(self, window, place: tuple, was: list, now: list):
         """A name that a row had is another row's from now on."""
@@ -627,7 +628,7 @@ class FieldUndo(QObject):
         self._row = None
         if row is not None:
             at, *row = row
-            names[at] = self._in_row(*row, tuple(names[at + 1:]))
+            names[at] = self._in_row(*row, names[-1])
         if isinstance(self.field.edit, QGraphicsItem):
             names.insert(0, self._is(self.field.edit))
         return tuple(names)
@@ -692,20 +693,19 @@ class FieldUndo(QObject):
 
 
 def _cell(table, widget) -> tuple:
-    """A table's cell: the table, what names its rows, which row, and which of the row's cells."""
+    """A table's cell: the table, what names its rows, which row, and which of the row's cells. (The current one: Qt
+    makes it that when the box in it, `widget`, takes the keyboard.)"""
     index = table.currentIndex()
-    if table.indexWidget(index) is not widget:  # (a box that is always there, not one a double-click opens)
-        index = table.indexAt(QPoint(max(widget.x(), 0) + 2, max(widget.y(), 0) + 2))
     return table, lambda: _row_names(table), index.row(), (index.column(), *_called(widget, None))
 
 
 def _row_names(table) -> list[str]:
-    """Each row's name: the text of its first cell that has one."""
+    """Each row's name: the text of its first cell that shows any, maybe an empty one (a box to tick shows none)."""
     if not isinstance(table, QTableWidget):
         return []
     model, columns = table.model(), range(table.columnCount())  # (not table.item: as with layout.itemAt above)
     rows = [[model.index(r, c).data() for c in columns] for r in range(table.rowCount())]
-    return [next((str(text) for text in row if text not in (None, "")), "") for row in rows]
+    return [next(text for text in row if text is not None) for row in rows]
 
 
 def _apart(names: list[str]) -> list[tuple[str, int]]:

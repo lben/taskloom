@@ -31,8 +31,8 @@ from test_save_and_commit import needs_git, new_repo, windows_opened
 from test_stylizer_form_any_number import BASE
 from test_table_stylizer_clicks import bar, click_sample, more, on_text, ran
 from test_table_stylizer_clicks import named as in_more_named
-from test_table_stylizer_editor import (choose, config_of, more_for, one, open_rule, rule_box, run_now, table_code,
-                                        wait_for_grid)
+from test_table_stylizer_editor import (choose, config_of, drag_rule, more_for, one, open_rule, rule_box, run_now,
+                                        table_code, wait_for_grid)
 from test_table_stylizer_editor import flow as stylizer_flow
 from test_table_stylizer_editor import opened as stylizer_opened
 from test_table_stylizer_totals import bar_list, in_form
@@ -382,6 +382,123 @@ def test_a_tables_row_keeps_its_steps_once_the_row_above_it_is_removed(win, colu
     windows_opened(win, lambda: menu(win, "Connections…").trigger(), do)
     win.message_boxes.clear()
     assert seen == [["a2", "a1", "", "", *TYPED, "a3"], ["", "", "b1", "b1"], ["a2", "a1", "", ""]]
+
+
+# --- the rows of a window's table: which is which --------------------------------------------------------------------
+
+def into_cell(window, row: int, column: int):
+    go_into(lambda: [window], next(n for n in fields_in(window) if n.endswith(f"row {row} column {column}")))
+
+
+@UN1
+def test_a_tables_row_keeps_its_steps_once_the_one_above_it_was_not_saved(win):
+    """A connection's extra driver settings: add two rows, the first with only a value, the second with that text as its
+    name, typed in three changes, and as its value. Save: a row without a name is not kept, so the second is the first
+    when the window is opened again. In each of its cells Undo goes back through its own changes, not the other
+    row's."""
+    two_of_them(win)
+    seen = {}
+
+    def fill(window):
+        pick(window, "base")
+        for row, typed in ((1, {2: ["b1", "same"]}), (2, {1: ["a1", "a2", "same"], 2: ["same"]})):
+            click_button(window, "Add setting")
+            for column, texts in typed.items():
+                into_cell(window, row, column)
+                for text in texts:
+                    replace(text)
+        click_button(window, "Save")
+
+    def look_again(window):
+        pick(window, "base")
+        for column in (1, 2):
+            into_cell(window, 1, column)
+            seen[column] = [shown(), *steps(undo, 4)]
+            steps(redo, 4)
+
+    for do in (fill, look_again):
+        windows_opened(win, lambda: menu(win, "Connections…").trigger(), do)
+        win.message_boxes.clear()
+    assert seen == {1: ["same", "a2", "a1", "", ""], 2: ["same", "", "", "", ""]}
+
+
+@UN1
+def test_a_tables_row_keeps_its_steps_once_one_of_the_same_name_above_it_is_removed(win):
+    """A connection's extra driver settings: two rows given the same name by mistake, the first in two changes, the
+    second in three. Remove the first: Undo in the other goes back through its own three."""
+    two_of_them(win)
+    seen = []
+
+    def do(window):
+        pick(window, "base")
+        for row, texts in ((1, ["b1", "same"]), (2, ["a1", "a2", "same"])):
+            click_button(window, "Add setting")
+            into_cell(window, row, 1)
+            for text in texts:
+                replace(text)
+        into_cell(window, 1, 1)
+        click_button(window, "Remove setting")  # (the row you are in)
+        into_cell(window, 1, 1)
+        seen.extend([shown(), *steps(undo, 4)])
+
+    windows_opened(win, lambda: menu(win, "Connections…").trigger(), do)
+    win.message_boxes.clear()
+    assert seen == ["same", "a2", "a1", "", ""]
+
+
+@UN1
+def test_a_tables_row_keeps_its_steps_once_one_of_its_name_in_another_table_is_renamed(win):
+    """Two connections, each with a row of the same name in its table: type the name of one in three changes, then the
+    other's, and give the other another name. Undo in the first still goes back through its three."""
+    two_of_them(win)
+    with open(win.home.root / "connections.yaml", "a", encoding="utf-8") as file:
+        file.write("web: {kind: api, base_url: 'https://api.example'}\n")
+    seen = []
+
+    def do(window):
+        for connection, add, texts in (("base", "Add setting", TYPED), ("web", "Add header", ["a3", "b1"])):
+            pick(window, connection)
+            click_button(window, add)
+            into_cell(window, 1, 1)
+            for text in texts:
+                replace(text)
+                go_into(lambda: [window], next(n for n in fields_in(window) if n.endswith("row 1 column 2")))
+                into_cell(window, 1, 1)
+        pick(window, "base")
+        into_cell(window, 1, 1)
+        seen.extend([shown(), *steps(undo, 4)])
+
+    windows_opened(win, lambda: menu(win, "Connections…").trigger(), do)
+    win.message_boxes.clear()
+    assert seen == [*TYPED[::-1], "", ""]
+
+
+@UN1
+def test_the_other_row_keeps_its_steps_when_a_button_does_not_take_the_keyboard(win):
+    """As on a Mac, where a click on a button leaves the keyboard in the field: two rows of a connection's settings,
+    three changes in the name of the first and two in the second's. Remove the first while you are in it: the other is
+    the first now, and Undo in it goes back through its own two."""
+    two_of_them(win)
+    seen = []
+
+    def do(window):
+        pick(window, "base")
+        for button in window.findChildren(QPushButton):
+            button.setFocusPolicy(Qt.TabFocus)
+        for _ in range(2):
+            click_button(window, "Add setting")
+        for row, texts in ((1, TYPED), (2, ["b1", "b2"])):
+            into_cell(window, row, 1)
+            for text in texts:
+                replace(text)
+        into_cell(window, 1, 1)
+        click_button(window, "Remove setting")
+        into_cell(window, 1, 1)
+        seen.extend([shown(), *steps(undo, 3)])
+
+    windows_opened(win, lambda: menu(win, "Connections…").trigger(), do)
+    win.message_boxes.clear()
+    assert seen == ["b2", "b1", "", ""]
 
 
 # --- one window, one panel, for two flows ----------------------------------------------------------------------------
@@ -1201,6 +1318,49 @@ def test_rows_have_their_own_steps_after_closing_too(win, qtbot, tmp_path, monke
     assert all(len(showed) == 1 for showed in seen["a new one"]), seen["a new one"]
 
 
+@UN1
+@pytest.mark.parametrize("name", [name for name, rows in LISTS.items() if type(rows) is InAWindow])
+def test_a_tables_row_added_after_one_was_cancelled_has_no_steps(win, qtbot, tmp_path, name):
+    """Add a row to a table of a window, type three changes in each of its cells and press Cancel. Open the window and
+    add a row again: it is a new one, with nothing to undo."""
+    rows, seen = LISTS[name], {}
+
+    def cancelled(root):
+        rows.add(root)
+        type_in(rows, root, 0)
+        rows.close(root, save=False)
+
+    def again(root):
+        rows.add(root)
+        seen.update(undone(rows, root, 0))
+
+    for do in (cancelled, again):
+        rows.visit(win, qtbot, tmp_path, do)
+    assert seen and all(len(showed) == 1 for showed in seen.values()), seen
+
+
+@UN1
+def test_the_other_rows_keep_their_steps_once_a_rule_of_the_stylizer_is_moved(win, qtbot, tmp_path):
+    """Add three rules, one right after another, and type in the last, then in the one before it, then in the first:
+    one, two and three changes. Each has its own steps. Drag the first below the second: each still has its own."""
+    rows, seen = LISTS["the Stylizer's rules"], []
+
+    def do(panel):
+        for _ in range(3):
+            rows.add(panel)
+        for nth, times in ((2, 1), (1, 2), (0, 3)):
+            type_in(rows, panel, nth, times)
+        seen.append(their_steps(rows, panel, 3))
+        rows.leave_the_field()
+        drag_rule(win, 0, 1)
+        seen.append(their_steps(rows, panel, 3))
+
+    rows.visit(win, qtbot, tmp_path, do)
+    typed, moved = seen
+    assert [[len(showed) for showed in row] for row in typed] == [[4], [3], [2]], typed
+    assert moved == [typed[1], typed[0], typed[2]]
+
+
 # --- the limits ------------------------------------------------------------------------------------------------------
 
 def paste(text: str):
@@ -1267,11 +1427,11 @@ def letters_after(press, times: int) -> str:
 @UN1
 def test_past_32_mb_the_oldest_steps_go_and_the_newest_stay_right(win):
     """In a window with a line and two long texts. A change that puts 3.2 million characters in place of as many takes
-    6.4 MB: of eight in the first text, those of the last 32 MB stay, four, right to the letter, and Redo brings them
-    again. Type three changes in the line, then paste two such texts in the second: the first text's steps go, as it is
-    the field you left longest ago, not the line's. Paste six more: the line's are gone too, and of the second text's
-    own the newest four stay. A single change larger than all of the 32 MB is taken back all the same, and only the last
-    of two. What is typed after that is taken back as ever."""
+    6.4 MB: of six in the first text, and of eight, those of the last 32 MB stay, four, right to the letter, and Redo
+    brings them again. Type three changes in the line, then paste two such texts in the second: the first text's steps
+    go, as it is the field you left longest ago, not the line's. Paste six more: the line's are gone too, and of the
+    second text's own the newest four stay. A single change larger than all of the 32 MB is taken back all the same, and
+    only the last of two. What is typed after that is taken back as ever."""
     seen = {}
 
     def do(window):
@@ -1281,7 +1441,9 @@ def test_past_32_mb_the_oldest_steps_go_and_the_newest_stay_right(win):
             go_into(lambda: [window], name)
 
         into(first)
-        paste_over("ABCDEFGH")
+        paste_over("ABCDEF")
+        seen["six in the first"] = letters_after(undo, 5), letters_after(redo, 5)
+        paste_over("GH")
         seen["eight in the first"] = letters_after(undo, 5), letters_after(redo, 5)
         into(line)
         for text in TYPED:
@@ -1310,6 +1472,7 @@ def test_past_32_mb_the_oldest_steps_go_and_the_newest_stay_right(win):
 
     WINDOWS["ReusableBlockDialog"](win, do)
     assert seen == {
-        "eight in the first": ("GFEDD", "EFGHH"), "the line": (["a2", "a1"], ["a2", "a3"]), "the first, then": "H",
+        "six in the first": ("EDCBB", "CDEFF"), "eight in the first": ("GFEDD", "EFGHH"),
+        "the line": (["a2", "a1"], ["a2", "a3"]), "the first, then": "H",
         "eight in the second": ("ONMLL", "MNOPP"), "the line, then": ["a3"], "a huge one": ("H", "a"),
         "two huge ones": "aa", "typed since": ["a3", "a3"]}

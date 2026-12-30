@@ -11,8 +11,8 @@ import yaml
 from PySide6.QtCore import QDate, QPointF, Qt, QTimer
 from PySide6.QtGui import QKeySequence
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDateEdit, QInputDialog, QLineEdit, QPlainTextEdit,
-                               QPushButton, QTabWidget)
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDateEdit, QGraphicsTextItem, QInputDialog,
+                               QLineEdit, QPlainTextEdit, QPushButton, QTabWidget, QWidget)
 
 import test_credentials_window as credentials
 import test_field_undo as field_undo
@@ -34,6 +34,7 @@ from test_table_stylizer_editor import choose, config_of, open_rule, rule_box, t
 from test_table_stylizer_editor import flow as stylizer_flow
 from test_table_stylizer_editor import opened as stylizer_opened
 from test_zoom import wheel
+from tests.mouse import double_click_at
 
 git_config, taskloom_home, win = field_undo.git_config, field_undo.taskloom_home, field_undo.win  # (fixtures)
 
@@ -315,6 +316,29 @@ def test_a_word_completed_is_one_step_with_the_letters_typed(win, tmp_path, star
     assert (seen_now(), after(undo, 2), after(redo, 2)) == (completed, [before] * 2, [completed] * 2)
     assert tab.doc.data["calendar"] == "north"
     clean(win)
+
+
+@UN1
+def test_a_word_completed_is_one_step_also_when_another_window_comes_in_front(win, tmp_path):
+    """Flow settings' Calendar completes the "no" you type to north. Go to another window and come back: one Undo gives
+    back what the field held before, and Redo north."""
+    win.home.calendars_dir.mkdir(parents=True, exist_ok=True)
+    (win.home.calendars_dir / "north.yaml").write_text("holidays: []\n")
+    win.open_flow(flow_file(tmp_path / "flow.yaml", {"it": CODE_BLOCK}))
+    show_panel(win, win.flow_settings)
+    go_into(lambda: [win.flow_settings], "Calendar")
+    type_in("no")
+    assert (shown(), here().lineEdit().selectedText()) == ("north", "rth")
+    other = QWidget()
+    try:
+        for window in (other, win):
+            window.show()
+            window.activateWindow()
+            assert QTest.qWaitForWindowActive(window)
+            settle()
+    finally:
+        other.deleteLater()
+    assert (shown(), steps(undo, 2), steps(redo, 2)) == ("north", ["", ""], ["north", "north"])
 
 
 # --- what a key or a button writes over several lines ----------------------------------------------------------------
@@ -1206,3 +1230,31 @@ def test_the_first_sign_of_the_list_is_like_any_other(win, tmp_path):
             assert flow_now(tab) == before
         assert tab.doc.dirty == bool(how)
         clean(win)
+
+
+@UN1
+def test_each_text_on_the_canvas_has_its_own_steps(win, tmp_path):
+    """Two texts on the canvas: double-click one and type three changes, then the other and type one. Undo in the first
+    goes back through its three, and in the other through its one."""
+    tab = win.open_flow(flow_file(tmp_path / "notes.yaml", {"it": CODE_BLOCK}, notes={
+        "one": {"text": "first", "x": 0, "y": 200}, "two": {"text": "second", "x": 0, "y": 400}}))
+    win.resize(1400, 900)
+    settle()
+
+    def write_in(text: str):
+        click_the_canvas(tab)
+        (item,) = [i for i in tab.scene.items() if isinstance(i, QGraphicsTextItem) and i.toPlainText() == text]
+        middle = item.mapToScene(item.boundingRect().center())
+        tab.view.centerOn(middle)
+        settle()
+        double_click_at(tab.view.viewport(), tab.view.mapFromScene(middle))
+        settle()
+
+    for text, typed in (("first", ("a1", "a2", "a3")), ("second", ("b1",))):
+        write_in(text)
+        for new in typed:
+            replace(new)
+    write_in("a3")
+    first = steps(undo, 4)
+    write_in("b1")
+    assert (first, steps(undo, 2)) == (["a2", "a1", "first", "first"], ["second", "second"])

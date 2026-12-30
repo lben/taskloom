@@ -24,11 +24,13 @@
 # through, tests/test_field_undo_mutants.py, test_field_undo_rest.py, test_field_undo_emoji.py and
 # test_field_undo_hidden_column.py were written; those that no user could notice are explained here, by kind (kinds: a
 # kind, its why, the mutants it explains), each read against the code. Any other stays without a reason until a test
-# catches it.
-# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). The first run's 12 parts of 100
-# mutants took 13 to 29 minutes, 5 to 7 of them before the first bug was tried. Now 1,486 mutants count: by the seconds
-# of each group's tests, about 15 minutes a part in 20 parts, to stay under 20 minutes each.
-parts: 20
+# catches it. The second run caught 1,357 of 1,512, 89.7 of 100, and let 39 through that had no reason: for 16 of them
+# there are tests now, or a group runs one that was there; the code of 22 is gone, as it did nothing (17 in the search
+# for a cell's box by its place, _cell) or gave a row of a table another's steps (_row_names); and one has its reason.
+# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). The second run's 20 parts of 76
+# mutants took 16 to 30 minutes, 5 of them before the first bug was tried. Now 1,457 mutants count, in 30 parts, to stay
+# under 20 minutes each.
+parts: 30
 scope:
   mutate:
     # the steps of a field: what is one step, and what each Undo and Redo puts back
@@ -145,6 +147,7 @@ scope:
         - &choice tests/test_field_undo.py -k that_a_choice_shows
         - *panels_drawn
         - &most_blocks tests/test_field_undo.py -k "blocks_properties_takes and not api_request"
+        - tests/test_forms_drawn_again.py -k "a_window_drawn and LookWindow"
     # a field in one of several rows (a table's cell, a card's key): the row it is in, also once another is gone or
     # added
     - mutate:
@@ -598,12 +601,10 @@ kinds:
       - taskloom.editor.field_undo.xǁFieldUndoǁ_add__mutmut_16
   - kind: Another word for the same field
     why: >-
-      It is compared only with itself, and no two fields get the same one: the inner name of a row without any text
-      (_row_names), of the empty last line of a card (typing_row), of a box with no name or by its words without its
-      kind (_called), of Table settings' box (_in_order), and of the editor's window (_place 39).
+      It is compared only with itself, and no two fields get the same one: the inner name of the empty last line of a
+      card (typing_row), of a box with no name or by its words without its kind (_called), of Table settings' box
+      (_in_order), and of the editor's window (_place 39).
     mutants:
-      - taskloom.editor.field_undo.x__row_names__mutmut_12
-      - taskloom.editor.field_undo.x__row_names__mutmut_18
       - taskloom.editor.credentials_window.xǁRowLineǁtyping_row__mutmut_3
       - taskloom.editor.credentials_window.xǁRowLineǁtyping_row__mutmut_8
       - taskloom.editor.field_undo.x__called__mutmut_19
@@ -620,7 +621,7 @@ kinds:
       - taskloom.editor.field_undo.xǁFieldUndoǁ_place__mutmut_36
       - taskloom.editor.field_undo.xǁFieldUndoǁ_place__mutmut_50
       - taskloom.editor.field_undo.xǁFieldUndoǁ_place__mutmut_58
-      - taskloom.editor.field_undo.xǁFieldUndoǁ_where__mutmut_19
+      - taskloom.editor.field_undo.xǁFieldUndoǁ_where__mutmut_18
   - kind: A row that is always there
     why: >-
       Of a flow's table only how many rows it has is asked, the same either way, and the row asked for is one of them
@@ -629,14 +630,6 @@ kinds:
       - taskloom.editor.field_undo.xǁFieldUndoǁ_in_row__mutmut_12
       - taskloom.editor.field_undo.xǁFieldUndoǁ_in_row__mutmut_18
       - taskloom.editor.field_undo.xǁFieldUndoǁ_row_left__mutmut_21
-  - kind: A pixel further
-    why: >-
-      The point asked for is one pixel on and still in the same cell (_cell).
-    mutants:
-      - taskloom.editor.field_undo.x__cell__mutmut_15
-      - taskloom.editor.field_undo.x__cell__mutmut_16
-      - taskloom.editor.field_undo.x__cell__mutmut_22
-      - taskloom.editor.field_undo.x__cell__mutmut_23
   - kind: A box Qt has taken away
     why: >-
       The keyboard leaves a box, and a window's list, while it is still there, before Qt deletes it, and one that Qt is
@@ -677,14 +670,16 @@ kinds:
     why: >-
       With nothing left to tell, a number's box is only asked for its number, as Qt does on Enter and on leaving; the
       one box with a word for 0 is read when OK is pressed (_Line.tell); a place after the end selects nothing, and the
-      whole text is compared all the same (_Page.difference); a text on the canvas that is not being written in cannot
-      have the keyboard (_takes_typing); Qt says that a shortcut may come before each key, so one of the two is enough,
-      and any event before the menu sets the same timer, which does nothing while no menu is open (eventFilter 27 and
-      51); and Qt always says whether a menu's line is ticked (_menu).
+      whole text is compared all the same, which for a change that ends where the text ends gives the same step
+      (_Page.difference); a text on the canvas that is not being written in cannot have the keyboard (_takes_typing); Qt
+      says that a shortcut may come before each key, so one of the two is enough, and any event before the menu sets the
+      same timer, which does nothing while no menu is open (eventFilter 27 and 51); and Qt always says whether a menu's
+      line is ticked (_menu).
     mutants:
       - taskloom.editor.field_undo.xǁ_Lineǁtell__mutmut_3
       - taskloom.editor.field_undo.xǁ_Lineǁtell__mutmut_8
       - taskloom.editor.field_undo.xǁ_Pageǁdifference__mutmut_8
+      - taskloom.editor.field_undo.xǁ_Pageǁdifference__mutmut_9
       - taskloom.editor.field_undo.x__takes_typing__mutmut_5
       - taskloom.editor.field_undo.xǁFieldUndoǁeventFilter__mutmut_27
       - taskloom.editor.field_undo.xǁFieldUndoǁeventFilter__mutmut_51
