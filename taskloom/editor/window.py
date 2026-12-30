@@ -1910,6 +1910,8 @@ class MainWindow(QMainWindow):
             self._run_begun(tab, e["run_id"])
         if (line := event_line(e)) is not None:
             self._log(tab, line, run)
+        if kind == "log":  # (a line changes nothing on the canvas or the tab: many come at once)
+            return
         block = tab.doc.block_kept_by(run.ids.get(e["block"], e["block"])) if e.get("block") else None
         if run is not tab.shown_run or block is not None and self._taken_since(tab, block, run.run_id):
             return

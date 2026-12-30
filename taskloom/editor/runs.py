@@ -18,7 +18,10 @@ from ..history import History
 from ..launch import ARGS_VARIABLE, not_started, runner_command
 
 KILL_AFTER_MS = 6000  # after asking a run to stop, kill it if it is still going
-TELL_SECONDS = 0.05  # the lines of a run told at a time: then the window answers before the next
+TELL_SECONDS = 0.1  # the lines of a run told at a time: then the window answers before the next
+# How long it then has for everything else. Over 20: Qt on Windows takes a shorter timer before what you do and before
+# the other timers, which could then wait until the last line is told.
+PAUSE_MS = 25
 
 
 def on_not_started(proc: QProcess, then):
@@ -55,7 +58,7 @@ class RunProcess(QObject):
         # The lines read and not told yet (of stderr: with their level, as text). Many can come at once: on Windows Qt
         # reads what a run prints as fast as it comes, also while the window is busy.
         self._waiting: deque[bytes | tuple[str, str]] = deque()
-        self._telling = QTimer(self, singleShot=True, interval=0)
+        self._telling = QTimer(self, singleShot=True, interval=PAUSE_MS)
         self._telling.timeout.connect(self._tell)
         self._exit_code: int | None = None  # of its process, once it has ended, until its last line is told
         self.proc = QProcess(self)
