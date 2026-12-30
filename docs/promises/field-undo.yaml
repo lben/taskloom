@@ -16,8 +16,9 @@ proofs: [test_proof_field_undo]
 rows:
   UN-1: >-
     In every text field of the window and its dialogs, Ctrl+Z undoes and Ctrl+Y or Ctrl+Shift+Z redoes your typing,
-    step by step, until Taskloom itself is closed: also after going to another field, block, tab or window, and after
-    closing the flow or the dialog and opening it again. A change made to the same value from elsewhere (the canvas,
-    an Undo there) is one more step. One test walks every text field.
+    step by step, until Taskloom itself is closed (up to 1,000 steps a field and 32 MB in all; the oldest go first):
+    also after going to another field, block, tab or window, and after closing the flow or the dialog and opening it
+    again. A change made to the same value from elsewhere (the canvas, an Undo there) is one more step. One test walks
+    every text field.
   UN-2: >-
     The one exception: a password's typing is forgotten once you leave its field, so that no password stays in memory.

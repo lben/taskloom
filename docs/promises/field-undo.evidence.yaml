@@ -8,18 +8,23 @@ UN-1:
     another are one; a paste, or what a button or a list wrote, is one alone; and where the field holds another text
     than when you left it, that change is one more. A field is known by the boxes it is in and by the flow, block or
     connection they show (FieldUndo._where), so its steps are there when it is shown again, until Taskloom is closed.
-    Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z in a field come there first (FieldUndo.eventFilter), and the text is put back as if
-    typed, so the flow holds what the field shows.
+    Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z in a field come there first (FieldUndo.eventFilter), Undo and Redo of its
+    right-click menu do the same (_menu), and the text is put back as if typed, so the flow holds what the field shows.
+    A card or a connection that is renamed takes its steps along (renamed). Past 1,000 steps in a field or 32 MB in all
+    the oldest go (STEPS, ROOM and _make_room).
   not_green: >-
     A test types in every text field it finds, goes away, comes back, and undoes and redoes: in the Properties of every
     block with each choice that shows other fields, the panels, the twelve windows that have a field, and the Table
-    Stylizer's form. That form is not opened with a currency, a date or a format of your own, a condition in SQL or a
-    totals cell, so their boxes are not in the walk. Undo and Redo of a field's right-click menu, the fields of a card
-    or a connection after Rename…, and one window opened for two flows (as Save & Commit…) are tried by no test. The
-    steps have a limit that the row does not name and no test reaches: 1,000 for a field and 32 MB for all, the oldest
-    go first (STEPS and ROOM). Mutation testing leaves out FieldUndo._moved, FieldUndo._writes and
-    ConnectionsDialog._rename: Qt gives them a value they do not take, which the wrapper of the planted bugs would pass
-    on.
+    Stylizer's form. Other tests try the Stylizer's boxes for a currency, a date and a format of your own, a condition
+    in SQL and the totals; the right-click menu of a code, a line of text and a number; a card and a connection renamed
+    twice; six windows and three panels that show now one flow, now another; and both limits. The menu is tried without
+    a screen, where a menu would take the keyboard from the field: the test keeps it there, as a computer does.
+    Connections and Settings belong to no flow, so a step of theirs is there whichever flow is in front: no test says
+    so. Known, and not as the row says: the right-click menu of a code you just typed in closes at once, as the code is
+    saved and Properties drawn again; and a new connection with the old name of a renamed one gets the steps of that
+    one's fields. A number typed otherwise than its box writes it (70 for 70.00) can count as two steps. Mutation
+    testing leaves out FieldUndo._moved, FieldUndo._writes and ConnectionsDialog._rename: Qt gives them a value they do
+    not take, which the wrapper of the planted bugs would pass on.
 UN-2:
   enforced: >-
     For a box that hides its text, or says it holds a secret (typing_secret: a card's value and a server's key, also
@@ -28,8 +33,8 @@ UN-2:
   not_green: >-
     A test types three passwords, one over the other, in four windows: a database connection's, a card's value, a new
     server key's and a question's. After leaving the field, Undo and Redo do nothing, and the two typed over are in no
-    text that Python holds; once the window is closed, nor is the last. Qt's own memory is not looked into. A password
-    typed while the eye shows it is not tried.
+    text that Python holds; once the window is closed, nor is the last. Undo of the field's right-click menu is tried in
+    a connection's. Qt's own memory is not looked into. A password typed while the eye shows it is not tried.
 
 # The checker of this feature: mutation testing of the functions the change touched, which are the scope in
 # field-undo.mutants.yaml. CI runs it in the checkers-features job (.github/workflows/build.yml).
