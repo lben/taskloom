@@ -3,7 +3,9 @@ secret's value never shows, whatever its shape and however the code prints it; t
 and code that ends its Python process says so. Through the real `taskloom run`, with Run history read as the editor
 reads it. Your environment is the Python that runs these tests: nothing is installed."""
 
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -131,6 +133,90 @@ def test_the_last_line_is_in_the_log_also_when_a_program_the_code_started_goes_o
 
     assert_succeeded(mine, result, run_id, status)
     assert logs(mine, run_id, "leaves") == ["line 0"]
+
+
+GOES_ON = """
+import os, time
+open({begun!r}, "w").close()
+while not os.path.exists({done!r}):
+    time.sleep(0.05)
+"""
+SLOW_MACHINE = """
+import sys, threading
+wait, join = threading.Event.wait, threading.Thread.join
+threading.Event.wait = lambda self, seconds=None: wait(self, seconds and seconds * 4)
+threading.Thread.join = lambda self, seconds=None: join(self, seconds and seconds * 4)
+from taskloom.cli import main
+sys.exit(main())
+"""
+
+
+@pytest.mark.invariant("FX-2")
+def test_the_last_line_is_in_the_log_also_when_you_stop_a_run_whose_code_started_a_program_that_goes_on(mine):
+    """Code that uses a secret which begins with an empty line (so any line's end may begin it) prints a line, starts a
+    program that goes on by itself, and goes on too. You press Stop: the run ends stopped, and the line is in the Log.
+    (Every wait of the run is four times as long, so that a machine that pauses for a second or two changes
+    nothing.)"""
+    mine.set_secret("BLANK.key", SHAPES["begins_with_an_empty_line"])
+    begun, done = mine.root / "begun", mine.root / "done"
+    code = 'key = secret("BLANK.key")' + STARTS_A_PROGRAM.format(
+        program=PROGRAM.format(done=str(done))) + GOES_ON.format(begun=str(begun), done=str(done))
+    flow = write_flow(mine, {"leaves": python(code, (), (), environment=True)})
+    with subprocess.Popen([sys.executable, "-c", SLOW_MACHINE, "run", str(flow), "--interactive"], env=mine.env,
+                          cwd=mine.root, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL) as running:
+        try:
+            until = time.monotonic() + 90
+            while not begun.exists() and running.poll() is None and time.monotonic() < until:
+                time.sleep(0.05)
+            running.stdin.write(b'{"cancel": true}\n')  # (what the editor's Stop sends)
+            running.stdin.flush()
+            running.wait(90)
+        finally:
+            done.write_text("")
+
+    run_id, status = mine.last_run()
+    assert begun.exists() and status == "cancelled", report(mine, run_id)
+    assert logs(mine, run_id, "leaves") == ["line 0"]
+
+
+@pytest.mark.invariant("FX-2")
+def test_what_a_printed_line_ends_with_is_in_the_log_as_it_was_printed(mine):
+    """Code prints a size that ends in XX, a line that ends in two spaces and one that ends in a tab. In Taskloom's own
+    Python and in your environment the Log has the three as they were printed."""
+    printed = ["size XX", "two spaces  ", "a tab\t"]
+
+    result, run_id, status = run(mine, in_both(mine, "\n".join(f"print({line!r})" for line in printed)))
+
+    assert_succeeded(mine, result, run_id, status)
+    assert {block: logs(mine, run_id, block) for block in BOTH} == dict.fromkeys(BOTH, printed)
+
+
+PRINTS_ELSEWHERE = """
+import os
+
+class Collected:
+    said = ""
+    def write(self, text):
+        self.said += text
+
+collected, name = Collected(), f"notes-{os.getpid()}.txt"
+print("one", "two", sep=", ", file=collected)
+with open(name, "w") as notes:
+    print("noted", file=notes, flush=True)
+    with open(name) as so_far:
+        print([collected.said, so_far.read()])
+"""
+
+
+@pytest.mark.invariant("FX-2")
+def test_print_into_a_file_or_an_object_of_yours_does_what_python_s_own_print_does(mine):
+    """Code prints into an object of its own that can only take text, and into a file it opened, with flush=True: the
+    text is in the file at once, before the file is closed. The same in Taskloom's own Python and in your environment;
+    the Log has only what was printed to it."""
+    result, run_id, status = run(mine, in_both(mine, PRINTS_ELSEWHERE))
+
+    assert_succeeded(mine, result, run_id, status)
+    assert said_by_both(mine, run_id) == dict.fromkeys(BOTH, ["['one, two\\n', 'noted\\n']"])
 
 
 @pytest.mark.invariant("FX-2")

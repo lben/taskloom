@@ -551,6 +551,18 @@ kinds:
       the code left running holds its output open. What the code printed is in the Log as it comes, or right after.
     mutants:
       - taskloom.pyenv.x__run_helper__mutmut_86
+  - kind: Another name for a file of Taskloom's own
+    why: >-
+      In run_code, the folder env in the run's own folder and the two files in it, helper.py and result.pickle, by
+      another name: Taskloom writes, runs, reads and deletes them by the name it gave them, and nothing else looks for
+      them. A table your code passes on is kept in that folder, and is told and read by its whole path.
+    mutants:
+      - taskloom.pyenv.x_run_code__mutmut_13
+      - taskloom.pyenv.x_run_code__mutmut_14
+      - taskloom.pyenv.x_run_code__mutmut_19
+      - taskloom.pyenv.x_run_code__mutmut_20
+      - taskloom.pyenv.x_run_code__mutmut_22
+      - taskloom.pyenv.x_run_code__mutmut_23
   - kind: A file that is there, as it was just looked for
     why: >-
       run_code, result_file.unlink(missing_ok=True) with None or False: it says what to do about a missing file, and

@@ -8,9 +8,11 @@ editor and no test noticed."""
 
 import contextlib
 import datetime as dt
+import itertools
 import os
 import sqlite3
 import time
+import types
 from pathlib import Path
 
 import pytest
@@ -20,6 +22,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QLabel, QMessageBox  # noqa: E402
 
+from taskloom.editor import window  # noqa: E402
 from taskloom.flow import load_flow  # noqa: E402
 from taskloom.scheduler import STATE_TABLES, schedule_key  # noqa: E402
 from tests.flow_list import listed, the_row  # noqa: E402
@@ -189,6 +192,22 @@ def test_check_flows_says_what_it_waits_for_and_which_drive_never_answers(win, q
     assert said == (f"{nightly.resolve()}: OK\n"
                     f"{weekly.resolve()}: \n    needs you: cannot be read now: its drive does not answer")
     assert eventually(qtbot, lambda: not bar.currentMessage(), SOON), bar.currentMessage()
+
+
+@pytest.mark.invariant("FX-3")
+def test_check_flows_waits_3_seconds_for_a_drive_that_does_not_answer(win, far, monkeypatch):
+    """A scheduled flow is on a drive that does not answer. You choose Check flows…: its window opens 3 seconds later,
+    and says so of that flow. (The seconds are those of a clock that goes on a quarter of a second each time the editor
+    looks at it, so a machine that pauses changes nothing.)"""
+    (nightly,) = on_the_drive(win, far, "nightly")
+    looks, clock = [], itertools.count(0, 0.25)
+    monkeypatch.setattr(window, "time", types.SimpleNamespace(
+        **{**vars(time), "monotonic": lambda: looks.append(next(clock)) or looks[-1]}))
+    far.stop_answering()
+    said = check_flows(win, lambda dialog: press(dialog, "Close"))
+    far.answer()
+    assert said == f"{nightly.resolve()}: \n    needs you: cannot be read now: its drive does not answer"
+    assert looks[-1] - looks[0] == 3
 
 
 @pytest.mark.invariant("FX-3")

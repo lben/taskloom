@@ -707,6 +707,35 @@ def test_a_start_after_an_update_waits_for_no_drive_and_removes_no_version_that_
     assert versions(taskloom) == sorted(["0.38.0", YOURS, BY_A_LINK, __version__])
 
 
+SLOW = 5  # times: how much slower than time itself the clock of the next test's start goes
+SLOW_CLOCK = f"""
+import time, types
+import taskloom.scheduler
+
+taskloom.scheduler.time = types.ModuleType("time")
+vars(taskloom.scheduler.time).update(vars(time), monotonic=lambda: time.monotonic() / {SLOW})
+"""
+
+
+@pytest.mark.invariant("FX-3")
+def test_a_start_after_an_update_waits_half_a_second_at_most_for_a_drive_that_does_not_answer(env, drive, monkeypatch):
+    """Taskloom was updated, and a scheduled flow is on a drive that does not answer: a start waits for it for half a
+    second at most, then goes on, and keeps the older versions. (Its clock goes five times slower than time, and so its
+    half second is two and a half: a longer wait is seen on a machine that pauses for a second or two, too.)"""
+    taskloom = just_updated(env, monkeypatch)
+    Home(env.home).set_scheduled(drive.folder / "nightly.yaml", True)
+    monkeypatch.setattr(sys.modules[__name__], "DRIVE_THERE", DRIVE_THERE + SLOW_CLOCK)
+    drive.stop_answering()
+    took, _ = a_start(taskloom, drive)
+    asked, kept = drive.asked_by(int(taskloom.pid_file.read_text(encoding="utf-8"))), versions(taskloom)
+    drive.answer()
+    usual, _ = a_start(taskloom, drive)
+
+    assert kept == sorted(["0.38.0", YOURS, BY_A_LINK, __version__])
+    at_most = usual + SLOW * 0.5 + 2
+    assert asked and took <= at_most, f"it took {took:.1f} s, and {usual:.1f} s with a drive that answers"
+
+
 @pytest.mark.invariant("FX-4")
 @pytest.mark.parametrize("wrong", ["a NUL character", "too long"])
 def test_a_start_after_an_update_sees_to_the_older_versions_with_an_impossible_path_scheduled(

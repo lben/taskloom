@@ -160,3 +160,28 @@ def test_ctrl_z_in_a_rules_box_takes_its_number_back_in_the_flow_too(win, tmp_pa
     (box,) = number_boxes(rule_box(win))
     assert (box.text(), config_of(tab)["rules"][0]["a"]) == ("5", 5)
     clean(win)
+
+
+@pytest.mark.invariant("FX-5")
+@pytest.mark.parametrize("kind, end", [("above", "a"), ("between", "b")])
+def test_ctrl_z_in_a_rules_box_puts_back_what_the_file_held_not_what_the_box_says_of_it(win, tmp_path, kind, end):
+    """The file has a rule's number in quotes, "80", so as a text. You type 90 over it and press Enter; Ctrl+Z in the
+    box and Enter: the flow has the text again, as it was written, and not the number 80. The same for the second number
+    of a rule for those between two."""
+    rule = {"columns": ["n"], "kind": kind, "a": 5, end: "80"}
+    tab = opened(win, flow(tmp_path / "flow.yaml", DATA, {"rules": [rule]}))
+    box = number_boxes(open_rule(win, 0))[-1]
+    assert box.text() == "80"
+    win.activateWindow()
+    QTest.mouseClick(box, Qt.LeftButton)
+    box.selectAll()
+    QTest.keyClicks(box, "90")
+    QTest.keyClick(box, Qt.Key_Return)
+    settle()
+    assert config_of(tab)["rules"][0][end] == 90
+    QTest.keySequence(QApplication.focusWidget(), QKeySequence(QKeySequence.Undo))
+    settle()
+    QTest.keyClick(QApplication.focusWidget(), Qt.Key_Return)
+    settle()
+    assert (number_boxes(rule_box(win))[-1].text(), config_of(tab)["rules"]) == ("80", [rule])
+    clean(win)

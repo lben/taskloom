@@ -175,6 +175,96 @@ def test_after_a_merger_that_runs_the_blocks_after_it_once_per_line_it_says_to_r
     assert received(env, 2, "report.json") == [5, 11]
 
 
+RAN = "with open('ran.txt', 'a') as file:\n    file.write(f'{input} ')\n"  # (one more word in ran.txt)
+UNTIL_FIXED = "import os\nif input == {} and not os.path.exists('fixed.txt'):\n    raise ValueError('not yet')\n"
+
+
+def ran_since(env) -> list[str]:
+    """What the blocks that note it (RAN) have run for since this was last asked, in any order."""
+    noted = env.root / "ran.txt"
+    ran = sorted(noted.read_text(encoding="utf-8").split())
+    noted.unlink()
+    return ran
+
+
+ONCE_THE_THIRD_HAS_BEGUN = ("import os, time\nif input == 3:\n    open('third.txt', 'w').close()\n"
+                            "while not os.path.exists('third.txt'):\n    time.sleep(0.02)\n")
+
+
+@pytest.mark.invariant("FX-9")
+def test_after_a_loop_whose_item_failed_it_says_to_run_from_the_loop_which_keeps_the_other_items(env):
+    """A Loop, per_region, runs its three items at the same time; the second fails, so the Loop does. You run only
+    report, after it: refused. What the first and the third gave is all that report needs of them, so it says to run
+    from per_region, and not all its items again. Doing so, once the second can work, runs that one alone and gives
+    report all three."""
+    blocks = {
+        "manual": MANUAL, "regions": python("output = [1, 2, 3]", ()),
+        "per_region": {"type": "logic.loop", "config": {"at_the_same_time": 3}},
+        "fetch": {**python(RAN + ONCE_THE_THIRD_HAS_BEGUN + UNTIL_FIXED.format(2) + "output = input * 10"),
+                  "inside": "per_region"},
+        "report": python("import json\njson.dump(input, open('report.json', 'w'))", outputs=()),
+    }
+    edges = ["manual.start -> regions.after", "regions.output -> per_region.items", "per_region.item -> fetch.input",
+             "fetch.output -> per_region.result", "per_region.results -> report.input"]
+    first_run(env, blocks, edges, ends="failed")
+    assert ran_since(env) == ["1", "2", "3"]
+    flow = env.root / "flow.yaml"
+
+    assert refused(env, flow, "report") == (
+        f"report would not run: per_region, before it, failed: {run_from('per_region')}")
+    (env.root / "fixed.txt").touch()
+    from_there(env, flow, "per_region")
+    assert (ran_since(env), received(env, 2, "report.json")) == (["2"], [10, 20, 30])
+
+
+@pytest.mark.invariant("FX-9")
+def test_after_a_merger_whose_run_failed_it_says_to_run_from_the_merger_which_keeps_the_other_runs(env):
+    """A Merger, merge, passes on each line as it finishes: check, then clean, run once for sales and once for costs,
+    where clean fails. You run only gather, the Merger after them that waits for all lines: refused. What sales' run
+    gave is all that gather needs of it, so it says to run from merge. Doing so, once clean can work, does not run
+    sales' line again and gives gather both."""
+    blocks = {
+        **SALES, "costs": python("output = 4", ()), "merge": merger(EACH),
+        "check": python("output = input"), "clean": python(RAN + UNTIL_FIXED.format(4) + "output = input + 1"),
+        "gather": merger(ALL),
+        "report": python("import json\njson.dump(sorted(input.values()), open('report.json', 'w'))", outputs=()),
+    }
+    edges = [*AFTER_MANUAL, "sales.output -> costs.after", "sales.output -> merge.lines", "costs.output -> merge.lines",
+             "merge.value -> check.input", "check.output -> clean.input", "clean.output -> gather.lines",
+             "gather.value -> report.input"]
+    first_run(env, blocks, edges, ends="failed")
+    assert ran_since(env) == ["10", "4"]
+    flow = env.root / "flow.yaml"
+
+    assert refused(env, flow, "gather").endswith(f": {run_from('merge')}")
+    (env.root / "fixed.txt").touch()
+    from_there(env, flow, "merge")
+    assert (ran_since(env), received(env, 2, "report.json")) == (["4"], [5, 11])
+
+
+@pytest.mark.invariant("FX-9")
+def test_when_running_from_the_nearest_block_would_be_refused_it_looks_further_back(env):
+    """clean and connect both come after sales. clean failed; connect gives a connection, which cannot be kept with the
+    run. After them come report, which needs clean, and archive, which needs both. You mend clean and run only report.
+    Running from clean, the nearest, runs archive too, and would be refused for want of the connection: it says to run
+    from sales. Doing so gives report its input, and archive runs."""
+    blocks = {
+        **SALES, "clean": python("output = input.no_such_thing"),
+        "connect": python("import threading\noutput = threading.Lock()"),
+        "report": python("import json\njson.dump(input, open('report.json', 'w'))", outputs=()),
+        "archive": python("print(type(connection))", ("input", "connection"), ()),
+    }
+    edges = [*AFTER_MANUAL, "sales.output -> clean.input", "sales.output -> connect.input",
+             "clean.output -> report.input", "clean.output -> archive.input", "connect.output -> archive.connection"]
+    first_run(env, blocks, edges, ends="failed")
+    flow = write_flow(env, {**blocks, "clean": python("output = input + 1")}, edges)
+
+    assert refused(env, flow, "report") == f"report would not run: clean, before it, failed: {run_from('sales')}"
+    from_there(env, flow, "sales")
+    assert received(env, 2, "report.json") == 11
+    assert env.block_status(2)["archive"] == "success", report(env, 2)
+
+
 # --- which of the blocks connected into it a refused block still needs ----------------------------------------------
 
 # Run #1: broken failed and its error went to note; connect gave a connection, which is not kept; check gave only its

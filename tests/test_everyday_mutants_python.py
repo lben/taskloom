@@ -181,6 +181,48 @@ def test_a_loop_whose_short_code_runs_for_each_item_goes_to_the_next_item_as_soo
     assert min(took) < 1.0, f"seconds from one item to the next: {took}"
 
 
+FAILS_TWICE = """
+with open("tried.txt", "a+") as tried:
+    tried.write(f"{input} ")
+    tried.seek(0)
+    if tried.read().count("1") < 3 and input == 1:
+        raise ConnectionError("the server is away")
+output = input * 10
+"""
+
+
+def test_an_item_whose_code_failed_is_tried_again_after_the_others_in_your_environment_too(mine):
+    """A Loop tries a failed item again after the others. The code inside runs in your Python environment, with a Retry
+    of two attempts; for the first item both fail, as a server is away. After the second item it is tried again, and
+    works: the run ends well, with both results."""
+    flow = write_flow(mine, {
+        "items": python("output = [1, 2]", ()),
+        "each": {"type": "logic.loop", "config": {"if_one_fails": "try it again after the others", "wait": "0"}},
+        "job": {**python(FAILS_TWICE, environment=True), "inside": "each",
+                "retry": {"policy": "fixed", "delay": 0, "max_attempts": 2}},
+        "total": python("print(input)", outputs=()),
+    }, ["items.output -> each.items", "each.item -> job.input", "job.output -> each.result",
+        "each.results -> total.input"])
+
+    result, run_id, status = run(mine, flow)
+
+    assert_succeeded(mine, result, run_id, status)
+    tried = (mine.root / "tried.txt").read_text(encoding="utf-8")
+    assert (tried, logs(mine, run_id, "total")) == ("1 1 2 1 ", ["[10, 20]"])
+
+
+@pytest.mark.invariant("FX-2")
+def test_code_runs_in_your_environment_on_a_computer_whose_own_letters_are_not_utf_8(mine):
+    """A computer writes text files in an alphabet of its own unless told otherwise, as Windows does, and here as Linux
+    does without a language: plain English letters only. Code in your Python environment runs there as anywhere."""
+    mine.env |= {"LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
+
+    result, run_id, status = run(mine, write_flow(mine, {"talk": python("print('ran')", (), (), environment=True)}))
+
+    assert_succeeded(mine, result, run_id, status)
+    assert logs(mine, run_id, "talk") == ["ran"]
+
+
 # --- what it gives back ---------------------------------------------------------------------------------------------
 
 PIN = "ß7ñ"  # (shorter than 4 characters: nothing hides it inside a text)
