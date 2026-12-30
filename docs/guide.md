@@ -1642,7 +1642,9 @@ that is not `#rrggbb` (`red`, `#fff`), a size outside its range, a font name wit
 but letters, digits, spaces and hyphens (or `system-ui`), a choice that is not offered. Text
 is never refused: cell values, column names, header texts, currency symbols and the
 empty-table text always show as typed, so a `<b>` or a script in them shows as typed and
-does nothing.
+does nothing. Properties opens whatever number the file holds: a box that cannot show it says
+what the file has, e.g. `2147483648: not 6 to 72` for a size or `true: not 0 to 50` for a
+padding, and the file keeps it as written until you type another number there.
 
 **Rules.** The **Rules** list styles cells by their values: **Add rule…** adds one on the
 column selected in Columns (or right-click the sample: Add a rule for this column…), and a
@@ -1678,7 +1680,8 @@ changes; drag a rule by its ⋮⋮ in the list to put them in order.
 (`kind: colour_scale`): in place of a condition and a style, the rule fills each cell of its
 one column with a colour blended by the cell's number, as Excel's colour scales do.
 **Colours:** 2 or 3, at first Excel's Soft red, Soft yellow and Soft green (`#f8696b`,
-`#ffeb84`, `#63be7b`);
+`#ffeb84`, `#63be7b`; **Back to Taskloom's own look** on a colour's button puts that place's
+back);
 **Lowest:**, **Middle:** (with 3 colours) and **Highest:** are each the lowest value, the
 median or the highest value of the column, or a number you type (`low`, `mid`, `high`).
 **Reads:** says `Success %: colour scale, Soft red → Soft yellow → Soft green`, and the list

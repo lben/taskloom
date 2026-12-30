@@ -52,7 +52,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QComboBox  # noqa: E402
 
-from tests.table_stylizer_output import python_table, styled, stylizer  # noqa: E402
+from tests.table_stylizer_output import python_table, styled, stylizer, stylizer_flow  # noqa: E402
 from tests.test_paths_editor_editing import clean, menu, settle  # noqa: E402
 from tests.test_table_stylizer_editor import (choose, flow, one, open_rule, opened, row, rule_box,  # noqa: E402
                                               table_code)
@@ -198,6 +198,59 @@ def test_a_scale_from_the_data_takes_its_ends_from_the_finite_numbers_and_puts_n
     texts = [cell.text for cell in got.column("n")]
     assert fills_of(got.column("n")) == expected, (
         f"the fills of n {texts}: {fills_of(got.column('n'))}, not {expected}")
+
+
+# --- a whole number past every float, written by hand (FX-5) ---------------------------------------------------------
+
+BIG = 10 ** 400  # (a whole number of 401 digits: Python cannot make it a float)
+REFUSED = {  # id: (a setting written by hand as BIG, what the refusal says of it)
+    "a letter spacing": ({"table": {"letter_spacing": BIG}}, r"Table: letter_spacing: 10{400} is not a number from 0"),
+    "a percentile": ({"totals_rows": [{"n": {"metric": "percentile", "p": BIG}}]},
+                     r"Totals rows: row 1, n: p: 10{400} is not a number from 0 to 100"),
+}
+STYLED = {  # id: (a rule holding BIG, the rows of n, 50, -20 and an empty cell, it fills)
+    "above": ({"kind": "above", "a": BIG}, []),
+    "below": ({"kind": "below", "a": BIG}, [0, 1]),
+    "between": ({"kind": "between", "a": -BIG, "b": BIG}, [0, 1]),
+    "equal to": ({"kind": "equal_to", "a": BIG}, []),
+    "is one of": ({"kind": "is_one_of", "values": [BIG, 50]}, [0]),
+}
+
+
+@pytest.mark.parametrize("case", list(REFUSED))
+def test_a_run_with_a_number_of_401_digits_where_it_is_too_large_is_refused_naming_the_setting(env, smtp, case):
+    """A letter spacing or a percentile of 10^400: `taskloom validate` and `taskloom run` refuse it in plain words,
+    naming the setting, and no email goes out (it ended both with Python's own OverflowError)."""
+    config, says = REFUSED[case]
+    path = stylizer_flow(env, floats(1, 2), config)
+
+    for command in ("validate", "run"):
+        done = env.taskloom(command, path)
+        said = done.stdout + done.stderr
+        assert done.returncode != 0 and re.search(says, said), f"{command}: {said[-1500:]}"
+        assert not re.search("OverflowError|Traceback", said), f"{command}: {said[-1500:]}"
+    assert smtp.messages == []
+
+
+@pytest.mark.parametrize("case", list(STYLED))
+def test_a_rule_holding_a_number_of_401_digits_fills_the_cells_that_meet_it(env, smtp, case):
+    """A rule may hold any number: with 10^400 (and -10^400) the run succeeds and fills exactly the cells of n (50,
+    -20, an empty cell) that meet the rule."""
+    rule, expected = STYLED[case]
+
+    got = styled(env, smtp, floats(50, -20, None), {**NO_STRIPES, "rules": [{"columns": ["n"], "fill": HIGH, **rule}]})
+
+    assert [i for i, fill in enumerate(fills_of(got.column("n"))) if fill == HIGH] == expected
+
+
+def test_a_colour_scale_typed_from_minus_to_plus_a_number_of_401_digits_blends_between_them(env, smtp):
+    """A scale typed from -10^400 to 10^400, red to green: 50 and -20 are at its middle, so each takes the blend
+    halfway; the empty cell none."""
+    rule = {"columns": ["n"], "kind": "colour_scale", "colours": [R, G], "low": -BIG, "high": BIG}
+
+    got = styled(env, smtp, floats(50, -20, None), {**NO_STRIPES, "rules": [rule]})
+
+    assert fills_of(got.column("n")) == ["#ae9473", "#ae9473", None]
 
 
 # --- a scale typed by hand with a setting it does not use (Validate) -------------------------------------------------

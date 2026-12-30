@@ -156,9 +156,10 @@ def test_more_shows_the_columns_font_and_letter_spacing_and_a_spacing_typed_is_o
 @pytest.mark.invariant("TS-13")
 def test_more_and_the_bar_read_a_value_validate_refuses_as_unset(win, qtbot, tmp_path):
     """Written by hand, refused by Validate: the table's width 300 (fit or full only), details' letter spacing "x"
-    and rows' decimals "x". More…, opened from the Columns list, raises nothing: details' Letter spacing shows what
-    check's (unset) shows; check's column Width shows "auto" (the table's width is no column's), and so does the cell
-    Width with the scope The whole table; rows' decimals read as unset (2), so the bar's .0→.00 writes 3."""
+    and rows' decimals "x". More…, opened from the Columns list, raises nothing: details' Letter spacing names the "x"
+    the file holds, check's (unset) shows 0 px; check's column Width shows "auto" (the table's width is no column's),
+    and so does the cell Width with the scope The whole table; rows' decimals read as unset (2), so the bar's .0→.00
+    writes 3."""
     config = {"table": {"width": 300}, "columns": {"details": {"letter_spacing": "x"},
                                                    "rows": {"number": {"format": "number", "decimals": "x"}}}}
     tab = opened(win, flow(tmp_path / "flow.yaml", DATA, config, after_checks=True))
@@ -167,7 +168,8 @@ def test_more_and_the_bar_read_a_value_validate_refuses_as_unset(win, qtbot, tmp
     refused = in_more(win, "Letter spacing:", QDoubleSpinBox).text()
     more_for(win, "check", "check")
     unset = in_more(win, "Letter spacing:", QDoubleSpinBox).text()
-    assert refused == unset, f"details' letter spacing 'x' shows {refused!r}; unset, check's shows {unset!r}"
+    assert (refused, unset) == ("x: not 0 to 20", "0.0 px"), (
+        f"details' letter spacing 'x' shows {refused!r}; unset, check's shows {unset!r}")
 
     def cell_width():
         return one([w for w in fields(more(win), "Width:") if isinstance(w, QSpinBox)], QSpinBox)

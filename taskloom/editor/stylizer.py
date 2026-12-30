@@ -16,6 +16,7 @@ import threading
 from pathlib import Path
 
 import polars as pl
+import yaml
 from PySide6.QtCore import QEvent, QEventLoop, QPointF, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import (QColor, QFont, QIcon, QLinearGradient, QPainter, QPalette, QPen, QPixmap, QTextOption,
                            QTextTable)
@@ -199,12 +200,50 @@ def _combo(choices: dict, current, chosen) -> QComboBox:
     return box
 
 
-def _spin(value: int, low: int, high: int, chosen, suffix: str = " px") -> QSpinBox:
-    box = QSpinBox(minimum=low, maximum=high, suffix=suffix, keyboardTracking=False)
-    if type(value) is float and low <= value <= high and value.is_integer():  # (7.0, written by hand: 7)
-        value = int(value)
-    box.setValue(value if type(value) is int else low)  # (another type: as unset)
-    box.valueChanged.connect(chosen)  # (typed: on Enter or leaving the box; the arrows: each step)
+def _written(value) -> str:
+    """A setting's value as the flow file has it: true, a number's every digit, a text (quoted where it must)."""
+    return yaml.safe_dump(value, default_flow_style=True, allow_unicode=True, width=math.inf).removesuffix(
+        "\n").removesuffix("\n...")
+
+
+def _short(value) -> str:
+    """_written, a long value cut to its start and its length: 1000000000… (401 digits)."""
+    text = _written(value)
+    of = "digits" if type(value) is int else "characters"
+    return text if len(text) <= 24 else f"{text[:11]}… ({len(text.lstrip('-'))} {of})"
+
+
+def _spin(value, low: int, high: int, chosen, suffix: str = " px", decimals: int = 0,
+          unset: str = "") -> QSpinBox | QDoubleSpinBox:
+    """The box of a setting's number, from `low` to `high`; chosen(the number typed). None shows as `unset`, one step
+    under `low`; back there, chosen(None). Any other value the box cannot hold (2147483648, true, 7.5: written in the
+    file by hand) it names as the file has it, until a number is typed (FX-5)."""
+    within = type(value) in (int, float) and low <= value <= high
+    held = within and round(value, decimals) == value  # (7.0, written by hand: 7)
+    said = "" if held else unset if value is None and unset else _short(value) + (
+        "" if within else f": not {low} to {high:,}")
+    least = low - bool(said or unset)
+    box = (QDoubleSpinBox if decimals else QSpinBox)(minimum=least, maximum=high, suffix=suffix, keyboardTracking=False,
+                                                     specialValueText=said or unset)
+    if decimals:
+        box.setDecimals(decimals)
+    box.setValue(least if not held else value if decimals else int(value))
+    # (typed: on Enter or leaving the box; the arrows: each step)
+    box.valueChanged.connect(lambda n: chosen(n if n >= low else None))
+    return box
+
+
+def _text_box(shown: str, typed, **settings) -> QLineEdit:
+    """A box showing `shown`; typed(its text) on Enter or leaving it, only if another text was typed."""
+    box, last = QLineEdit(shown, **settings), [shown]
+    box.setCursorPosition(0)  # (a long number shows its start)
+
+    def finished():
+        if box.text() != last[0]:
+            last[0] = box.text()
+            typed(last[0])
+
+    box.editingFinished.connect(finished)
     return box
 
 
@@ -253,7 +292,7 @@ def _typed(text: str):
             value = kind(text)
         except ValueError:
             continue
-        return value if math.isfinite(value) else text
+        return value if block._is_number(value) else text
     return text
 
 
@@ -273,11 +312,25 @@ def _total_cell(text: str, names: dict) -> dict | None:
 
 # --- rules in words ---------------------------------------------------------------------------------------------------
 
+def _in_box(value) -> str:
+    """A rule's value in the box it is typed in: a text as it is, another value as the file has it."""
+    return value if isinstance(value, str) else _written(value)
+
+
+def _rule_values(rule: dict) -> list:
+    """The values of an "is one of" rule (one written by hand with no list: it alone)."""
+    values = rule.get("values")
+    return values if isinstance(values, list) else [] if values is None else [values]
+
+
 def value_text(value, column: dict) -> str:
     """A rule's value as its column shows it (95 on a Number column of 2 decimals reads 95.00), or as typed when the
-    format would hide some of its digits (79.995 never reads 80.00) or Validate refuses the column's settings."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        return "…" if value is None else str(value)
+    format would hide some of its digits (79.995 never reads 80.00) or Validate refuses the column's settings; a number
+    of hundreds of digits by its first ones."""
+    if value is None or isinstance(value, str):
+        return "…" if value is None else value
+    if not block._is_number(value) or len(_written(value)) > 24:
+        return _short(value)
     shown = not block._map_problems(column, block._COLUMN) and shown_number(value, column) == decimal.Decimal(
         repr(value))
     return cell_text(value, column) if shown else repr(value)
@@ -302,7 +355,7 @@ def sentence(rule: dict, columns: dict) -> str:
     if kind in ("is_empty", "is_not_empty"):
         return f"{col} {KINDS[kind].lower()}"
     if kind == "is_one_of":
-        return f"{col} is one of {', '.join(value_text(v, first) for v in rule.get('values') or [])}"
+        return f"{col} is one of {', '.join(value_text(v, first) for v in _rule_values(rule))}"
     if kind == block.SCALE:
         return f"{col}: colour scale, " + " → ".join(SCALE_NAMES.get(c.lower(), c) for c in rule.get("colours") or [])
     return f"{col}: {rule.get('sql', '')}"
@@ -325,7 +378,7 @@ def format_summary(number: dict) -> str:
     """A column's number format in words, as the Format row names it: Number, 2 decimals, rounded."""
     form, ends = number.get("format"), "cut" if number.get("rounding") == "cut" else "rounded"
     decimals = number.get("decimals", 2)
-    places = f"{decimals} decimal{'s' * (decimals != 1)}, {ends}"
+    places = f"{_short(decimals)} decimal{'s' * (decimals != 1)}, {ends}"
     if form in ("number", "percent"):
         return f"{FORMATS[form]}, {places}"
     if form == "currency":
@@ -351,7 +404,8 @@ def _of_kind(rule: dict, kind: str) -> dict:
 
 
 def check_table_lines(rule: dict) -> list[str]:
-    """The Check Table line the rule runs on each of its columns ([]: it lacks a value)."""
+    """The Check Table line the rule runs on each of its columns ([]: it lacks a value, or has one Validate refuses)."""
+    rule = {k: v for k, v in rule.items() if k in block._RULE and block._RULE[k](v) is None}
     try:
         return [block._LINES[rule["kind"]][0](_q(c), rule) for c in rule["columns"]]
     except (KeyError, TypeError, AttributeError):  # (a value of another type)
@@ -514,16 +568,20 @@ def _texts(value) -> bool:
     return isinstance(value, list) and all(isinstance(v, str) for v in value)
 
 
+_RULE_LISTS = {"columns": _texts, "colours": lambda v: block._scale_colours(v) is None}  # a rule's: the shape of each
+
+
 def _maps_in(key: str, value):
     """A setting less the maps and lists in it written as something else: a look's border, a column (named by a
-    text), its number format, a rule, a rule's value Validate refuses (is one of's values 5, columns "x"), the order."""
+    text), its number format, a rule, a rule's columns or colours (columns "x"), the order. A rule's other values stay,
+    so that a change writes back what the file has."""
     if key in block._LEVELS:
         return {k: v for k, v in value.items() if k != "border" or isinstance(v, dict)}
     if key == "columns":
         return {name: {k: v for k, v in column.items() if k != "number" or isinstance(v, dict)}
                 if isinstance(column, dict) else {} for name, column in value.items() if isinstance(name, str)}
     if key == "rules":
-        return [{k: v for k, v in rule.items() if k not in block._RULE or block._RULE[k](v) is None}
+        return [{k: v for k, v in rule.items() if k not in _RULE_LISTS or _RULE_LISTS[k](v)}
                 if isinstance(rule, dict) else {} for rule in value]
     if key == "totals_rows":
         return [{n: c for n, c in row.items() if isinstance(n, str) and isinstance(c, dict)}
@@ -978,18 +1036,16 @@ class StylizerEditor(QWidget):
         px = [self._look("table", f"padding_{side}") for side in SIDES]
         marks = [(n, type(n) is bool) for n in px]  # (true and false are no numbers, though Python counts them 1 and 0)
         same = marks.count(marks[0]) == len(marks)
-        box = _spin(px[0] if same else -1, 0 if same else -1, 50, self._set_padding)
-        if not same:
-            box.setSpecialValueText("mixed")
+        box = _spin(px[0] if same else None, 0, 50, self._set_padding, unset="" if same else "mixed")
         said = QLabel("every side" if same else "The sides differ: " + ", ".join(
-            f"{side} {n} px" for side, n in zip(SIDES, px)) + ". A number typed here sets all four.",
+            f"{side} {_short(n)} px" for side, n in zip(SIDES, px)) + ". A number typed here sets all four.",
             wordWrap=True, textFormat=Qt.PlainText)
         line = _line(box, said)
         line.layout().setStretchFactor(said, 1)
         return line
 
-    def _set_padding(self, px: int):
-        if px >= 0:  # (-1: "mixed", nothing typed)
+    def _set_padding(self, px: int | None):
+        if px is not None:  # (None: "mixed", nothing typed)
             self.change("table", lambda t: t.update({f"padding_{side}": px for side in SIDES}))
 
     def _cell_space(self) -> QSpinBox:
@@ -1019,7 +1075,7 @@ class StylizerEditor(QWidget):
                  QTableWidgetItem(next((t for k, t in FORMATS.items() if k == column.get("number", {}).get(
                      "format")), "")),
                  QTableWidgetItem("one line" if column.get("wrap") == "one_line" else "wrap"),
-                 QTableWidgetItem(f"{column['width']} px" if "width" in column else "auto")]
+                 QTableWidgetItem(f"{_short(column['width'])} px" if "width" in column else "auto")]
         for i, item in enumerate(items):
             item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable | (Qt.ItemIsEditable if i == 2 else Qt.NoItemFlags))
         return items
@@ -1121,14 +1177,8 @@ class StylizerEditor(QWidget):
         italic.toggled.connect(style("italic"))
         form.addRow("Style:", _line(italic))
         form.addRow("Case:", _combo(CASES, self._now("case"), style("case")))
-        spacing = QDoubleSpinBox(minimum=0, maximum=20, decimals=1, suffix=" px", keyboardTracking=False)
-        spacing.setValue(self._now("letter_spacing") if block._is_number(self._now("letter_spacing")) else 0)
-        spacing.valueChanged.connect(style("letter_spacing"))
-        form.addRow("Letter spacing:", spacing)
-        height = _spin(self._now("line_height") or 7, 7, 100, lambda v: self._style({"line_height": v if v > 7
-                                                                                     else None}))
-        height.setSpecialValueText("normal")
-        form.addRow("Line height:", height)
+        form.addRow("Letter spacing:", _spin(self._now("letter_spacing"), 0, 20, style("letter_spacing"), decimals=1))
+        form.addRow("Line height:", _spin(self._now("line_height"), 8, 100, style("line_height"), unset="normal"))
 
     def _cell_rows(self, form: QFormLayout, scope: str):
         style = lambda key: lambda v: self._style({key: v})  # noqa: E731
@@ -1150,9 +1200,7 @@ class StylizerEditor(QWidget):
         if scope == "table":
             form.addRow("", _line("Space between cells", self._cell_space()))
         if self.has_columns:
-            width = _spin((self._now("width") if columns else None) or 0, 0, 2000,
-                          lambda v: self._style({"width": v or None}))
-            width.setSpecialValueText("auto")
+            width = _spin(self._now("width") if columns else None, 1, 2000, style("width"), unset="auto")
             width.setEnabled(columns)
             form.addRow("Width:", width)
 
@@ -1431,11 +1479,10 @@ class StylizerEditor(QWidget):
         cell = self.settings["totals_rows"][k - 1].get(name, {})
         box = QComboBox(editable=True)  # (a typed text, then Enter: added at the bottom and activated)
         box.addItems([NOTHING, *names.values()])
-        p = cell.get("p", PERCENTILE)
-        box.setCurrentText(f"Percentile {p:g}" if cell.get("metric") == "percentile" and block._is_number(p) else
-                           names.get(cell.get("metric")) or str(cell.get("text", NOTHING)))
+        percentile = f"Percentile {_short(cell.get('p', PERCENTILE))}" if cell.get("metric") == "percentile" else None
+        box.setCurrentText(percentile or names.get(cell.get("metric")) or str(cell.get("text", NOTHING)))
         box.setAccessibleName(f"Totals row {k}, {self._header(name)}")
-        box.textActivated.connect(lambda text: self._set_total(k, name, _total_cell(text, names)))
+        box.textActivated.connect(lambda text: text == percentile or self._set_total(k, name, _total_cell(text, names)))
         return box
 
     def _total_bar(self, k: int, name: str) -> QWidget:
@@ -1443,11 +1490,9 @@ class StylizerEditor(QWidget):
         widgets = [QLabel(f"Totals row {k}, {self._header(name)}:", textFormat=Qt.PlainText), self._total_list(k, name)]
         cell = self.settings["totals_rows"][k - 1].get(name, {})
         if cell.get("metric") == "percentile":
-            p = QDoubleSpinBox(minimum=0, maximum=100, decimals=2, keyboardTracking=False, accessibleName="Percentile")
-            p.setValue(cell["p"] if block._is_number(cell.get("p")) else PERCENTILE)
-            p.valueChanged.connect(lambda v: self._set_total(k, name, {"metric": "percentile",
-                                                                       "p": int(v) if v.is_integer() else v}))
-            widgets.append(p)
+            widgets.append(_spin(cell.get("p", PERCENTILE), 0, 100, lambda p: self._set_total(
+                k, name, {"metric": "percentile", "p": int(p) if p.is_integer() else p}), "", decimals=2))
+            widgets[-1].setAccessibleName("Percentile")
         return _line(*widgets)
 
     def _set_total(self, k: int, name: str, cell: dict | None):
@@ -1490,7 +1535,8 @@ class StylizerEditor(QWidget):
         """A colour scale's lowest, (middle,) highest as the email's, of the rows the table shows, each with its text in
         the column's format; [] before a run, on a column of no numbers, or while Validate refuses the settings."""
         name = (rule.get("columns") or [None])[0]
-        if self.shown is None or self.kinds.get(name) != "number" or "colours" not in rule or _refused(self.settings):
+        if (self.shown is None or self.kinds.get(name) != "number" or "colours" not in rule
+                or block._map_problems(rule, block._RULE) or _refused(self.settings)):
             return []
         table, first = Table(Path(self.shown)), self.settings["first_rows"]
         points = block.scale_ends(table.scan().head(first) if first else table.scan(), rule, self.settings["columns"])
@@ -1537,14 +1583,17 @@ class StylizerEditor(QWidget):
     def _rows_box(self) -> QGroupBox:
         box = QGroupBox("Rows")
         form = QFormLayout(box)
-        first = self.settings["first_rows"]  # (as written, when Validate refuses it: -3 shows 1)
-        first = first if type(first) is int else None  # (a value of another type shows as unset)
-        count = _spin(first if isinstance(first, int) else 500, 1, 10_000_000,
-                      lambda n: self._set_rows("first_rows", n), "")
+        written = self.settings["first_rows"]
+        first = written if type(written) is int else None  # (a value of another type: as unset, and named beside)
+        count = _spin(500 if first is None else first, 1, 10_000_000, lambda n: self._set_rows("first_rows", n), "")
         count.setEnabled(first is not None)
         choice = _combo({False: "All rows", True: "Only the first"}, first is not None,
-                        lambda cut: self._set_rows("first_rows", count.value() if cut else None))
-        form.addRow("Rows:", _line(choice, count, "rows"))
+                        lambda cut: self._set_rows("first_rows", (500 if first is None else first) if cut else None))
+        said = QLabel("rows" if first is written else f"rows (the file has {_short(written)}: not a number)",
+                      wordWrap=True, textFormat=Qt.PlainText)
+        line = _line(choice, count, said)
+        line.layout().setStretchFactor(said, 1)
+        form.addRow("Rows:", line)
         empty = QLineEdit(self.settings["empty_text"])
         empty.editingFinished.connect(lambda: self._set_rows("empty_text", empty.text() or None))
         form.addRow("If the table is empty, show:", _line(empty, "shown under the header"))
@@ -1582,8 +1631,7 @@ class RuleEditor(QGroupBox):
         form.addRow("Reads:", QLabel(f"<b>{html.escape(sentence(self.rule, columns))}</b>", wordWrap=True))
         lines = check_table_lines(self.rule)
         if self.rule.get("kind") == "sql":
-            condition = QLineEdit(str(self.rule.get("sql", "")))
-            condition.editingFinished.connect(lambda: self.put("sql", condition.text().strip() or None))
+            condition = _text_box(_in_box(self.rule.get("sql", "")), lambda text: self.put("sql", text.strip() or None))
             form.addRow("Condition:", condition)
             form.addRow("", _muted("A line of SQL, as Check Table's: the rule styles the cells (or rows) where it is "
                                    "true. Pick another kind to go back to picking."))
@@ -1637,7 +1685,7 @@ class RuleEditor(QGroupBox):
         """A colour scale's rows (the mockup's picture 16): 2 or 3 colours, each at the column's lowest, median or
         highest number as shown, or at a number typed; the sentence; the colours as a strip; what it does."""
         rule, columns = self.rule, self.editor.settings["columns"]
-        colours = rule.get("colours") or list(block.EXCEL_SCALE)
+        colours, own = rule.get("colours") or list(block.EXCEL_SCALE), dict(zip(block.SCALE_PLACES, block.EXCEL_SCALE))
         two, three = QRadioButton("2", checked=len(colours) == 2), QRadioButton("3", checked=len(colours) == 3)
         two.toggled.connect(lambda on: self._colours([colours[0], colours[-1]] if on else
                                                      [colours[0], block.EXCEL_SCALE[1], colours[-1]]))
@@ -1646,13 +1694,13 @@ class RuleEditor(QGroupBox):
         for j, key in enumerate(block.scale_places({"colours": colours})):
             label, auto, _ = PLACES[key]
             typed, data, colour = rule.get(key), points[j] if points else None, colours[j]
-            pick = colour_button(SCALE_NAMES.get(colour.lower(), colour), colour, lambda c, j=j: c and self._colours(
-                [*colours[:j], c, *colours[j + 1:]]), name=f"{label.removesuffix(':')} colour", none=colour)
+            pick = colour_button(SCALE_NAMES.get(colour.lower(), colour), colour, lambda c, j=j, key=key: self._colours(
+                [*colours[:j], c or own[key], *colours[j + 1:]]), name=f"{label.removesuffix(':')} colour", none=colour)
             start = (int(data[0]) if data[0] == data[0].to_integral_value() else float(data[0])) if data else 0
             at = _combo({False: auto, True: TYPED}, typed is not None,
                         lambda on, key=key, start=start: self.put(key, start if on else None))
-            box = QLineEdit(str(typed) if typed is not None else data[1] if data else "", enabled=typed is not None)
-            box.editingFinished.connect(lambda key=key, box=box: self._typed_value(key, box.text()))
+            box = _text_box(_in_box(typed) if typed is not None else data[1] if data else "",
+                            lambda text, key=key: self._typed_value(key, text), enabled=typed is not None)
             form.addRow(label, _line(pick, at, box))
         form.addRow("Reads:", QLabel(f"<b>{html.escape(sentence(rule, columns))}</b>", wordWrap=True))
         strip = QLabel()
@@ -1674,9 +1722,10 @@ class RuleEditor(QGroupBox):
     def _values(self, form: QFormLayout):
         kind = self.rule.get("kind")
         if kind == "is_one_of":
-            box = QLineEdit(", ".join(str(v) for v in self.rule.get("values") or []), placeholderText="a, b, c")
-            box.editingFinished.connect(lambda: self.put("values", [_typed(v) for v in box.text().split(",")]))
-            form.addRow("Values:", box)
+            values = _rule_values(self.rule)
+            held = {_in_box(v): v for v in values}  # (one not typed again stays as the file has it)
+            form.addRow("Values:", _text_box(", ".join(map(_in_box, values)), lambda text: self.put(
+                "values", [held.get(v.strip(), _typed(v)) for v in text.split(",")]), placeholderText="a, b, c"))
         elif kind in ("above", "below", "equal_to"):
             form.addRow("Value:", _line(*self._end("a", kind != "equal_to")))
         elif kind == "between":
@@ -1684,9 +1733,8 @@ class RuleEditor(QGroupBox):
 
     def _end(self, key: str, ticked: bool) -> list[QWidget]:
         value = self.rule.get(key)
-        box = QLineEdit("" if value is None else str(value))
-        box.editingFinished.connect(lambda: self._typed_value(key, box.text()))
-        return [box, _tick("included", self.rule.get(f"{key}_in", False), lambda on: self.put(f"{key}_in", on or None))
+        box = _text_box("" if value is None else _in_box(value), lambda text: self._typed_value(key, text))
+        return [box, _tick("included", bool(self.rule.get(f"{key}_in")), lambda on: self.put(f"{key}_in", on or None))
                 ] if ticked else [box]
 
     def _typed_value(self, key: str, text: str):

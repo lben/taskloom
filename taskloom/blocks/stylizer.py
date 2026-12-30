@@ -66,7 +66,7 @@ def _text(v):
 
 
 def _is_number(v) -> bool:
-    return type(v) in (int, float) and math.isfinite(v)
+    return type(v) is int or type(v) is float and math.isfinite(v)  # (math.isfinite fails on an int past any float)
 
 
 def _colour(v):
