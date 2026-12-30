@@ -12,8 +12,9 @@ RH-1:
     item's (_tell_items), and Run history says so (_last_to_end, taskloom/editor/panels.py).
   not_green: >-
     One test walks every block type; some there need a server that is down, and show only what came in. A run in a
-    terminal and one of the scheduler service are tried once each. A block whose process ends abruptly (killed, or out
-    of memory) says what had come into it by then: no test reads it in Run history.
+    terminal and one of the scheduler service are tried once each. A block whose process ends abruptly says what had
+    come into it by then: a test kills one run and has a block crash another; running out of memory is not tried. No
+    test reads the row of a Merger some of whose lines failed for good.
 RH-2:
   enforced: >-
     The text of each value goes whole through the same redact as the Log's (preview, taskloom/engine.py), which puts
@@ -53,8 +54,9 @@ HP-2:
   not_green: >-
     A test shows a page that names a resource of each kind on a web server of its own, in a file and on a share, and
     finds that none was asked for. On Windows the time a file was last read does not tell, so there only the server and
-    the share are looked at; the share is this computer's own there, and is not there elsewhere. That copying from a
-    page takes the words only (Qt would open its pictures' files for more) has no test.
+    the share are looked at; the share is this computer's own there, and is not there elsewhere. A test copies from a
+    page with Ctrl+C and with the menu, and finds the words only; that no picture's file is read for it (Qt would open
+    them for more) is looked at only where that time tells.
 
 # The checker of this feature: mutation testing of the functions the change touched, which are the scope in
 # run-values.mutants.yaml. CI runs it in the checkers-features job (.github/workflows/build.yml).

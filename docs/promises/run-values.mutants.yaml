@@ -18,10 +18,8 @@
 # test_with_10_000_runs_run_history_opens_for_a_block_as_quickly_as_before,
 # test_with_a_page_of_5_mb_the_editor_keeps_answering and
 # test_runs_of_a_terminal_and_of_the_scheduler_service_say_the_same_as_yours.
-# What a copy from a page puts on the clipboard (PreviewPage.createMimeDataFromSelection: its words only) has no test
-# yet: the bugs planted there are let through.
-# The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants it explains) or
-# one by one, once a run on CI has listed them.
+# The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants it explains). Only
+# those no user could notice are: the others stay without a reason until a test catches them.
 # parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). About 710
 # mutants, most with 20 to 100 seconds of editor tests, many of which start a run: about 180 a part, so one to one and
 # a half hours each in 4 parts. To be set again from the first run's minutes.
@@ -46,6 +44,9 @@ scope:
         - tests/test_panels_in_context_window_mutants.py -k output_you_chose
         - tests/test_data_preview_html.py -k "source_once_picked or html_template_gives or looks_like_html"
         - tests/test_panels_in_context.py -k "preview_empties or run_before_out or no_place_of"
+        - tests/test_run_values_mutants_preview.py -k "list_of_outputs or line_of_thousands or its_size_in_kb or
+          says_old"
+        - tests/test_run_values_mutants_page.py -k scrolled_to
     # a click on a run's row, and the block whose outputs Data preview shows
     - mutate:
         - taskloom/editor/window.py MainWindow._connect_history
@@ -59,6 +60,7 @@ scope:
         - tests/test_panels_in_context_window_mutants.py -k "data_preview and not refused"
         - tests/test_panels_in_context.py -k "no_place_of or earlier_run_open or back_from_an_older or back_on_a or
           opened_from_a_blocks or preview_empties"
+        - tests/test_run_values_mutants_preview.py -k "says_old or canvas or did_not_run or needs_you"
     # what came in and what went out: told by the run, stored in the history, read for Run history
     - mutate:
         - taskloom/engine.py _hole_lines
@@ -75,6 +77,7 @@ scope:
         - tests/test_panels_in_context.py -k "lists_the_selected or earlier_run_open"
         - tests/test_run_history_values.py -k secret_is_neither
         - tests/test_run_history_values.py -k every_type_of_block
+        - tests/test_run_values_mutants_history.py
     # which text is a page, and the page as it is drawn
     - mutate:
         - taskloom/editor/page.py is_page
@@ -96,6 +99,8 @@ scope:
         - tests/test_data_preview_html.py -k "dark_theme or page_zooms or find_finds or password_in_the_html"
         - tests/test_table_stylizer_fixes.py -k "sample or one_line"
         - tests/test_table_stylizer_sample.py
+        - tests/test_data_preview_html.py -k copying_from
+        - tests/test_run_values_mutants_page.py
     # counted, not run: not_tested
     - mutate:
         - taskloom/editor/panels.py PreviewPanel.__init__
@@ -187,8 +192,8 @@ not_tested:
     test_every_type_of_block_says_what_came_into_each_hole_and_what_went_out_of_each. The rest is as
     reliable-io.mutants.yaml tests it.
   taskloom/engine.py _Runner._run_gone: >-
-    The change touched three lines: a block whose process ended abruptly says what had come into it. No test of Run
-    history ends one so. The rest is as reliable-io.mutants.yaml tests it.
+    The change touched three lines: a Merger that joins lines of which some failed for good says what came into it. No
+    test of Run history has such a Merger. The rest is as reliable-io.mutants.yaml tests it.
   taskloom/engine.py _Runner._tell_items: >-
     The change touched three lines: a block in a Loop has the inputs and outputs of the last item to end, checked by
     test_a_block_in_a_loop_shows_the_last_item_to_end_and_says_so. The rest is as outcomes.mutants.yaml tests it.
@@ -205,7 +210,8 @@ not_tested:
     test_a_run_of_an_older_taskloom_says_not_kept_for_its_inputs_and_shows_its_outputs.
   taskloom/history.py History.__call__: >-
     The change stores what came in and what went out as a block starts and ends, checked by
-    test_a_table_a_text_a_number_a_dictionary_and_nothing_have_a_line_each.
+    test_a_table_a_text_a_number_a_dictionary_and_nothing_have_a_line_each, and for a block that started and did not
+    end by test_a_block_whose_process_died_shows_what_had_come_into_it.
   taskloom/editor/stylizer.py Sample.__init__: >-
     The change moved six lines to Page.__init__ (tested here). The rest is as table-stylizer.mutants.yaml tests it.
   taskloom/editor/stylizer.py Sample.show_page: >-
@@ -214,3 +220,103 @@ not_tested:
   taskloom/report.py email_document: >-
     The change touched two lines: the body's look has a name, BASE_STYLE, which the page of a piece of HTML uses too;
     what an email looks like is as before, and is checked by the tests that table-styles.mutants.yaml runs.
+kinds:
+  - kind: The same colour, width or encoding written another way
+    why: >-
+      Qt and Python read colour names, the words of a style sheet and the name of an encoding in either letter
+      case, and a pen made without a width is one point wide: the same points are drawn (each drawn beside the
+      real one, and beside one with the rule taken out, which differs).
+    mutants:
+      - taskloom.editor.page.x__as_an_email__mutmut_11
+      - taskloom.editor.page.x__as_an_email__mutmut_19
+      - taskloom.editor.page.x__as_qt_reads__mutmut_11
+      - taskloom.editor.page.x__as_qt_reads__mutmut_37
+      - taskloom.editor.page.xǁPageǁ__init____mutmut_11
+      - taskloom.editor.page.xǁPageǁ__init____mutmut_24
+      - taskloom.editor.page.xǁ_PicturesǁdrawObject__mutmut_25
+      - taskloom.editor.page.xǁ_PicturesǁdrawObject__mutmut_28
+      - taskloom.editor.page.xǁ_PicturesǁdrawObject__mutmut_33
+      - taskloom.editor.page.xǁ_PicturesǁdrawObject__mutmut_52
+  - kind: How the words of a grey box are measured
+    why: >-
+      Whether the words fit their box is the same question measured from its middle or from its top left corner:
+      the answers are the same for the three texts in every box up to 420 by 140 points, in three sizes of the
+      letters.
+    mutants:
+      - taskloom.editor.page.xǁ_PicturesǁdrawObject__mutmut_60
+  - kind: What nobody can see or press
+    why: >-
+      The document and the pictures' drawing are kept by the page itself, with a parent or without; the undo
+      steps that would be kept cannot be taken back, for the page cannot be edited; the name its zoom is kept
+      under in editor.ini is only read back by that name; the page's text before the first one is set to none as
+      Data preview is made; and what is given for a style sheet or a picture, "XXXX" as "", is neither a rule
+      nor a picture.
+    mutants:
+      - taskloom.editor.page.xǁPageǁ__init____mutmut_2
+      - taskloom.editor.page.xǁPageǁ__init____mutmut_4
+      - taskloom.editor.page.xǁPageǁ__init____mutmut_13
+      - taskloom.editor.page.xǁPreviewPageǁ__init____mutmut_7
+      - taskloom.editor.page.xǁPreviewPageǁ__init____mutmut_8
+      - taskloom.editor.page.xǁPreviewPageǁ__init____mutmut_9
+      - taskloom.editor.page.xǁPreviewPageǁ__init____mutmut_10
+      - taskloom.editor.page.xǁ_DocumentǁloadResource__mutmut_1
+  - kind: One point more of white around the page
+    why: >-
+      21 points instead of 20 on each side: nobody could tell.
+    mutants:
+      - taskloom.editor.page.xǁPreviewPageǁ__init____mutmut_2
+  - kind: A default that no call leaves to it, or whose text is hidden
+    why: >-
+      Only the calls that show no block, or no earlier run, leave out back and html: the button of back is
+      hidden then, and html is read only for an output there is.
+    mutants:
+      - taskloom.editor.panels.xǁPreviewPanelǁ_show_run__mutmut_1
+      - taskloom.editor.panels.xǁPreviewPanelǁshow_outputs__mutmut_2
+      - taskloom.editor.panels.xǁPreviewPanelǁshow_outputs__mutmut_3
+  - kind: None for False
+    why: >-
+      fold is only read as true or false, where None is false.
+    mutants:
+      - taskloom.editor.panels.xǁPreviewPanelǁ_load__mutmut_30
+      - taskloom.editor.panels.xǁPreviewPanelǁshow_outputs__mutmut_61
+  - kind: An error's line of over 2,000 characters
+    why: >-
+      Why a table cannot be shown is folded only where one of its lines is over 2,000 characters: it names the
+      table's file, whose path is never that long.
+    mutants:
+      - taskloom.editor.panels.xǁPreviewPanelǁ_load__mutmut_33
+  - kind: The same shown twice, or while it is hidden
+    why: >-
+      With its signals on, the list of outputs shows the first output as it is filled, just before show_outputs
+      shows that same one; and the page's text while a table or a text is on screen is seen by nobody, for the
+      next page replaces it.
+    mutants:
+      - taskloom.editor.panels.xǁPreviewPanelǁshow_outputs__mutmut_39
+      - taskloom.editor.panels.xǁPreviewPanelǁ_put__mutmut_6
+  - kind: A duration that nothing reads
+    why: >-
+      Nothing reads the duration of a block_finished event: Run history and the Log count a block's time from
+      when it began and finished.
+    mutants:
+      - taskloom.engine.xǁ_Runnerǁ_succeeded__mutmut_17
+      - taskloom.engine.xǁ_Runnerǁ_succeeded__mutmut_18
+      - taskloom.engine.xǁ_Runnerǁ_succeeded__mutmut_20
+      - taskloom.engine.xǁ_Runnerǁ_succeeded__mutmut_21
+      - taskloom.engine.xǁ_Runnerǁ_succeeded__mutmut_22
+      - taskloom.engine.xǁ_Runnerǁ_succeeded__mutmut_23
+      - taskloom.engine.xǁ_Runnerǁ_succeeded__mutmut_24
+  - kind: A value's text made again
+    why: >-
+      The text of each output is given only so that it is not made twice: made again, it is the same. Of a
+      Loop's results, always a list, and of a Merger's value, always a dictionary, the line is that text.
+    mutants:
+      - taskloom.engine.x__hole_lines__mutmut_4
+      - taskloom.engine.xǁ_Runnerǁ_succeeded__mutmut_42
+      - taskloom.engine.xǁ_Runnerǁ_succeeded__mutmut_43
+      - taskloom.engine.xǁ_Runnerǁ_succeeded__mutmut_44
+  - kind: SQL in another letter case
+    why: >-
+      SQLite reads keywords, table and column names in any letter case: the same rows come back.
+    mutants:
+      - taskloom.history.xǁHistoryǁblock_runs__mutmut_29
+      - taskloom.history.xǁHistoryǁblock_runs__mutmut_30
