@@ -246,6 +246,8 @@ scope:
         - tests/test_group_resume.py -k line_tried_again
         - tests/test_outcomes_reliable_io_mutants.py -k joining_lines
         - tests/test_run_values_mutants_history.py -k one_of_whose_lines_failed
+        - tests/test_run_records_whole.py -k "asks_before_it_sends_again or cannot_be_read"
+        - tests/test_outcomes_hand_mutants.py -k inner_send_of_an_item_that_worked
     # A Merger's each-line runs (RL-1 to RL-4, RL-18).
     - mutate:
         - taskloom/engine.py _Runner._run_per_line
