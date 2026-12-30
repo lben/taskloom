@@ -12,6 +12,7 @@ import re
 import sys
 import uuid
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -211,6 +212,7 @@ class Flow:
     blocks: dict[str, BlockSpec]
     edges: list[Edge]
     version: str | None = None  # the Git blob id of the bytes it was loaded from (load_flow)
+    text: str = ""  # what those bytes say, for the lines its problems are on
     sessions: dict = field(default_factory=dict)  # each Session: the Loop it is inside (None: in none)
     local_blocks: dict = field(default_factory=dict)  # its Local blocks' definitions, by name (registry.for_flow)
 
@@ -236,6 +238,68 @@ class _FlowLoader(yaml.SafeLoader):
                         None, None, f"'{key}' is written twice, on lines {lines[key]} and {line}")
                 lines[key] = line
         return super().construct_mapping(node, deep)
+
+
+WHOLE = ()  # what is wrong with `params:` itself, among its parameters' names (a name in a file is never this)
+
+
+@lru_cache(maxsize=1)
+def _params_in(text: str) -> dict:
+    """Where the flow file holding `text` has its parameters: {name: (the line it is on, what is after it)}, and
+    `params:` itself as WHOLE."""
+    loader = _FlowLoader(text)
+    try:
+        top = loader.get_single_node()
+        for key, value in top.value if isinstance(top, yaml.MappingNode) else ():
+            if key.value == "params":
+                line, held = key.start_mark.line + 1, loader.construct_object(value, deep=True)
+                lines = {loader.construct_object(name, deep=True): name.start_mark.line + 1
+                         for name, _ in value.value} if isinstance(held, dict) else {}
+                return {WHOLE: (line, held)} | {name: (lines.get(name, line), spec) for name, spec in (
+                    held.items() if isinstance(held, dict) else ())}
+        return {}
+    finally:
+        loader.dispose()
+
+
+def param_line(written, name, text: str) -> int | None:
+    """The line of the flow file holding `text` that the parameter `name` of `written` is on (WHOLE: `params:` itself).
+    None when that file holds something else there (a change not saved yet)."""
+    line, held = _params_in(text).get(name, (None, None))
+    return line if repr(held) == repr(written if name == WHOLE else written[name]) else None
+
+
+def _param_problem(why: str, written, name, text: str) -> str:
+    """`why` the parameter `name` of `written` is wrong, with the line of the file it is on and how to write it."""
+    line = param_line(written, name, text)
+    how = "\n" + P.example_of_all(written) if name == WHOLE else " " + P.example(
+        name, written[name], {P.SECRET, *written} - ({name} - {P.SECRET}))
+    return f"{why}. {f'It is on line {line} of the file. ' if line else ''}Write it like this:{how}"
+
+
+def read_params(written, text: str = "") -> tuple[dict, dict]:
+    """What a flow holds under `params:` (`written`): ({name: how its value is made} of the parameters written right,
+    {name: what is wrong} of the others, or of `params:` itself as WHOLE), each with its line in the flow file holding
+    `text` and an example."""
+    if not isinstance(written, dict):
+        return {}, {} if written in (None, []) else {WHOLE: _param_problem(  # (nothing after it: no parameters)
+            "the flow's params: expected a mapping: each name followed by ':' and its value", written, WHOLE, text)}
+    wrong = {name: "not a valid name" if not isinstance(name, str) or not IDENTIFIER.match(name)
+             else P.wrong_spec(spec) for name, spec in written.items()}
+    return ({name: spec for name, spec in written.items() if not wrong[name]},
+            {name: _param_problem(f"params.{name}: {why}", written, name, text) for name, why in wrong.items() if why})
+
+
+def check_params(params: dict, funcs: dict, text: str = ""):
+    """Raises P.ParamError, with its line in the flow file holding `text` and an example, for the first of `params` (all
+    written right) whose value cannot be worked out, or that is named as credentials are."""
+    try:
+        if P.SECRET in params:
+            raise P.ParamError(P.SECRET, f"params.{P.SECRET}: a flow parameter cannot be named {P.SECRET}: "
+                                         "{{secret:CARD.key}} is always a credential; rename the parameter")
+        P.resolve(params, {}, funcs)
+    except P.ParamError as e:
+        raise P.ParamError(e.name, _param_problem(str(e), params, e.name, text)) from None
 
 
 def read_flow_file(path: Path):
@@ -289,13 +353,14 @@ def load_flow(path) -> Flow:
         data = flow_file_data(raw)
     except (OSError, ValueError) as e:
         raise FlowError([f"cannot read {path}: {e}"]) from None
-    flow = flow_from_data(data, path)
+    flow = flow_from_data(data, path, raw.decode("utf-8"))
     flow.version = version_id(raw)
     return flow
 
 
-def flow_from_data(data, path: Path) -> Flow:
-    """A flow from what its file holds (`path`: where it is, for its default name)."""
+def flow_from_data(data, path: Path, text: str = "") -> Flow:
+    """A flow from what its file holds (`path`: where it is, for its default name; `text`: the file's, for the lines its
+    problems are on)."""
     if not isinstance(data, dict):
         raise FlowError([f"{path}: expected a mapping at the top level"])
     errors = []
@@ -307,16 +372,8 @@ def flow_from_data(data, path: Path) -> Flow:
     errors += [f"unknown top-level key '{k}'" for k in data if k not in FLOW_KEYS]
 
     local_blocks = dict(_mapping(data.get("local_blocks"), "the flow's local_blocks", errors))  # (validate checks each)
-    flow_params = {}
-    for name, spec in _mapping(data.get("params"), "the flow's params", errors).items():
-        if not IDENTIFIER.match(str(name)):
-            errors.append(f"params.{name}: not a valid name")
-        elif not isinstance(spec, dict) or spec.get("type") not in P.TYPES:
-            errors.append(f"params.{name}: needs a type, one of {', '.join(P.TYPES)}")
-        elif set(spec) - {"type", "value", "expr"} or ("value" in spec) == ("expr" in spec):
-            errors.append(f"params.{name}: needs exactly one of 'value' or 'expr' (and only type/value/expr)")
-        else:
-            flow_params[name] = spec
+    flow_params, wrong = read_params(data.get("params"), text)
+    errors += wrong.values()
 
     blocks, listed = {}, _mapping(data.get("blocks"), "the flow's blocks", errors)
     ids = result_ids(listed)
@@ -381,18 +438,18 @@ def flow_from_data(data, path: Path) -> Flow:
         errors.append(f"overlap must be one of {', '.join(OVERLAP_POLICIES)}")
 
     edges = []
-    for text in data.get("edges") or []:
-        match = _EDGE.match(str(text))
+    for edge in data.get("edges") or []:
+        match = _EDGE.match(str(edge))
         if match:
             edges.append(Edge(*match.groups()))
         else:
-            errors.append(f"cannot read {text!r} in edges (expected 'block.port -> block.port', e.g. load.rows -> "
+            errors.append(f"cannot read {edge!r} in edges (expected 'block.port -> block.port', e.g. load.rows -> "
                           "report.table)")
 
     if errors:
         raise FlowError(errors)
     return Flow(
-        name=str(data.get("name") or path.stem), path=path, params=flow_params,
+        name=str(data.get("name") or path.stem), path=path, params=flow_params, text=text,
         calendar=data.get("calendar"), timezone=data.get("timezone"),
         triggers=triggers, overlap=overlap, notify=notify, blocks=blocks, edges=edges, sessions=sessions,
         local_blocks=local_blocks,
@@ -653,7 +710,7 @@ def keep_source_names(data: dict, registry, moved: dict | None = None, within: s
     {"block.port": its new "block.port"}, in the blocks `within`, or all), the names of outputs no longer connected
     there go, and an output connected there without one gets its default (fields.SourceNames.in_effect)."""
     edges = [m.groups() for text in data.get("edges") or [] if (m := _EDGE.match(str(text)))]
-    params = data.get("params") or {}
+    params = data["params"] if isinstance(data.get("params"), dict) else {}  # (else: written wrong by hand)
     for block_id, spec in (data.get("blocks") or {}).items():
         cls = registry.get(spec.get("type")) if isinstance(spec, dict) else None
         for key, f in (cls.config.items() if cls else ()):
@@ -780,13 +837,10 @@ def validate(flow: Flow, registry, home, part: set[str] | None = None,
         calendar_name = flow.calendar or home.settings()["calendar"]
         if calendar_name:
             warnings += load_calendar(calendar_name, home.calendars_dir).warnings_for_year(now.year)
-        P.resolve(flow.params, {}, funcs)
+        check_params(flow.params, funcs, flow.text)
         keep_runs_for(home.settings())  # used as a run ends: a mistake there is refused before it starts
     except Exception as e:
         errors.append(str(e))
-    if P.SECRET in flow.params:
-        errors.append(f"params.{P.SECRET}: a flow parameter cannot be named {P.SECRET}: {{{{secret:CARD.key}}}} is "
-                      "always a credential; rename the parameter")
 
     # A problem in a Local block's definition is said once, naming its copies (then not checked one by one).
     for type_id, problem in registry.problems.items():

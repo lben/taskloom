@@ -14,8 +14,8 @@ from PySide6.QtCore import QObject, Signal
 from ..block import IDENTIFIER
 from ..blocks.logic import PythonCode
 from ..engine import lines as start_lines
-from ..flow import (_EDGE, ONE_AFTER_ANOTHER, FlowError, flow_from_data, keep_source_names, lines_run, new_id,
-                    per_line, read_flow_file, result_ids, splitter_lines)
+from ..flow import (_EDGE, ONE_AFTER_ANOTHER, FlowError, flow_file_data, flow_from_data, keep_source_names, lines_run,
+                    new_id, per_line, result_ids, splitter_lines)
 from ..registry import LOCAL, for_flow
 
 UNDO_LIMIT = 200
@@ -102,6 +102,7 @@ class FlowDocument(QObject):
         self.data = data if data is not None else new_flow_data()
         self._fill_in_lists()
         self.path = path
+        self.text = ""  # what its file says, as last loaded or saved: for the lines its problems are on
         self.dirty = False
         self.renamed: dict[str, str] = {}  # old block name -> new, until the canvas has followed it
         # The blocks folder's block types (registry.discover), once a tab shows the flow: then `registry` holds them and
@@ -114,8 +115,11 @@ class FlowDocument(QObject):
         self._redo: list[dict] = []
 
     def _fill_in_lists(self):
-        """`params:`, `blocks:` or `edges:` with nothing after it (YAML reads None): none, as the runner reads it."""
-        for key, empty in (("params", {}), ("blocks", {}), ("edges", [])):
+        """`params:`, `blocks:` or `edges:` with nothing after it (YAML reads None): none, as the runner reads it.
+        Anything else written under `params:` stays, for the Parameters panel to say what is wrong with it."""
+        if self.data.get("params") in (None, []):
+            self.data["params"] = {}
+        for key, empty in (("blocks", {}), ("edges", [])):
             self.data[key] = self.data.get(key) or empty
         # Of blocks with one id in the file (written by hand), all but the first get their own (see result_ids): saved
         # with the next change.
@@ -141,18 +145,23 @@ class FlowDocument(QObject):
 
     @classmethod
     def load(cls, path: Path) -> "FlowDocument":
-        data = read_flow_file(Path(path)) or {}
+        raw = Path(path).read_bytes()
+        data = flow_file_data(raw) or {}
         if not isinstance(data, dict):
             raise ValueError(f"{path}: not a flow file")
-        return cls(data, Path(path))
+        doc = cls(data, Path(path))
+        doc.text = raw.decode("utf-8")
+        return doc
 
     def save(self, path: Path | None = None):
         path = Path(path or self.path)
         data = self.data
         if path != self.path and data.get("name") == DEFAULT_NAME:  # saved as a file (first time, Save as): its name
             data = {**data, "name": path.stem}
-        path.write_text(flow_text(data), encoding="utf-8", newline="\n")
-        self.data, self.path = data, path  # only once written: a file that cannot be written leaves the flow as it was
+        text = flow_text(data)
+        path.write_text(text, encoding="utf-8", newline="\n")
+        # Only once written: a file that cannot be written leaves the flow as it was.
+        self.data, self.path, self.text = data, path, text
         self.dirty = False
         self.changed.emit()
 
@@ -183,6 +192,11 @@ class FlowDocument(QObject):
         if self._registry is None or self._registry[:2] != (local, known):
             self._registry = copy.deepcopy(local), dict(known), for_flow(self.block_types, local)
         return self._registry[2]
+
+    @property
+    def params(self) -> dict:
+        """The flow's parameters, by name (none, when what its file holds under `params:` is no names)."""
+        return self.data["params"] if isinstance(self.data["params"], dict) else {}
 
     @property
     def title(self) -> str:

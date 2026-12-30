@@ -43,8 +43,8 @@ from ..blocks.servers import REQUEST, connection_note, from_curl, shown_url, url
 from ..calendars import load_calendar
 from ..config import SECRET_PREFIX, kept_runs
 from ..expr import functions
-from ..flow import (API_REQUEST, GIVE_UP_AFTER, LOOP, MERGER, SESSION, TRIES, WAIT, BlockSpec, Retry, block_config,
-                    parse_duration, schedules_of)
+from ..flow import (API_REQUEST, GIVE_UP_AFTER, LOOP, MERGER, SESSION, TRIES, WAIT, WHOLE, BlockSpec, Retry,
+                    block_config, check_params, param_line, parse_duration, read_params, schedules_of)
 from ..registry import LOCAL
 from ..report import MAX_IMAGE_WIDTH
 from ..rounds import worst_case
@@ -1437,7 +1437,7 @@ class PropertiesPanel(QScrollArea):
         form = QFormLayout(box)
         form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
         sources = self._sources().get(f.port, [])
-        names = f.in_effect(value if isinstance(value, dict) else {}, sources, self.doc.data["params"])
+        names = f.in_effect(value if isinstance(value, dict) else {}, sources, self.doc.params)
         for source in sources:
             edit = QLineEdit(str(names[source]))  # (a name written wrong by hand: Properties says so)
             edit.editingFinished.connect(lambda source=source, edit=edit: self._set_source_name(key, f, source, edit))
@@ -1457,7 +1457,7 @@ class PropertiesPanel(QScrollArea):
         """The name typed in the Inputs row of `source`; left empty: its default again (as if it had none)."""
         if self.doc is None or self.block_id not in self.doc.blocks:
             return
-        sources, params = self._sources().get(f.port, []), self.doc.data["params"]
+        sources, params = self._sources().get(f.port, []), self.doc.params
         if source not in sources:
             return  # its line was removed while the row was being edited
         stored = (self.doc.blocks[self.block_id].get("config") or {}).get(key)
@@ -1959,7 +1959,7 @@ class PropertiesPanel(QScrollArea):
             self.error.show()
             return
         supplied = {**{hole: ["typed value"] for hole in spec.get("inputs") or {}}, **self._sources()}  # (as Validate)
-        problems = cls.problems(config, supplied, set(self.doc.data["params"]))
+        problems = cls.problems(config, supplied, set(self.doc.params))
         loops = [c for c in self.doc.containers(self.block_id) if self.doc.blocks[c].get("type") == LOOP]
         if loops:
             problems = [*problems, *cls.loop_problems(config, loops[0])]
@@ -1969,14 +1969,22 @@ class PropertiesPanel(QScrollArea):
 
 # --- Parameters -------------------------------------------------------------------
 
+def _param_row(name, spec) -> tuple[str, str, str, str]:
+    """A parameter written right in the flow, as its row of the Parameters panel has it."""
+    return (str(name), spec.get("type", "text"), "expression" if "expr" in spec else "value",
+            _to_text(spec.get("expr", spec.get("value"))))
+
+
 class ParametersPanel(QWidget):
-    """The flow's parameters with a live preview of their values on a chosen day."""
+    """The flow's parameters with a live preview of their values on a chosen day. What its file holds for one written
+    wrongly is shown as it is and kept, with why it is wrong, on which line, and how to write it."""
 
     COLUMNS = ["Name", "Type", "Kind", "Value", "Preview"]
 
     def __init__(self, home):
         super().__init__()
         self.home, self.doc, self._committing = home, None, False
+        self._written: list[tuple] = []  # each row's (name, spec) as the flow holds it
         layout = QVBoxLayout(self)
         top = QHBoxLayout()
         top.addWidget(QLabel("Preview as of"))
@@ -1984,7 +1992,7 @@ class ParametersPanel(QWidget):
         self.as_of.setDisplayFormat("ddd yyyy-MM-dd")
         top.addWidget(self.as_of)
         top.addStretch()
-        add, remove = QPushButton("Add"), QPushButton("Remove")
+        self.add_button, self.remove_button = add, remove = QPushButton("Add"), QPushButton("Remove")
         top.addWidget(add)
         top.addWidget(remove)
         layout.addLayout(top)
@@ -1996,6 +2004,11 @@ class ParametersPanel(QWidget):
         header.setSectionResizeMode(3, QHeaderView.Stretch)
         self.table.verticalHeader().hide()
         layout.addWidget(self.table)
+        self.error = QLabel(textFormat=Qt.PlainText)  # (to copy its example from)
+        self.error.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.error.setWordWrap(True)
+        self.error.setStyleSheet(f"color: {STATUS_COLORS['failed']};")
+        layout.addWidget(self.error)
         self.note = QLabel()
         self.note.setWordWrap(True)
         self.note.setStyleSheet("color: palette(placeholder-text);")
@@ -2016,11 +2029,31 @@ class ParametersPanel(QWidget):
     def refresh(self):
         self.table.blockSignals(True)
         self.table.setRowCount(0)
-        for name, spec in (self.doc.data.get("params") or {}).items() if self.doc else []:
-            kind = "expression" if "expr" in spec else "value"
-            self._insert(name, spec.get("type", "text"), kind, _to_text(spec.get("expr", spec.get("value"))))
+        self._written = list(self.doc.params.items()) if self.doc else []
+        for name, spec in self._written:
+            if P.wrong_spec(spec):
+                self._insert_wrong(name, spec)
+            else:
+                self._insert(*_param_row(name, spec))
         self.table.blockSignals(False)
+        whole = self.doc is not None and self.doc.params is not self.doc.data["params"]
+        for button in (self.add_button, self.remove_button):
+            button.setEnabled(not whole)
+            button.setToolTip("Off, so that nothing the file holds under params: is lost: see below" if whole else "")
         self._preview()
+
+    def _insert_wrong(self, name, spec):
+        """The row of a parameter written wrongly in the flow's file: what is there, not to change here."""
+        row = self.table.rowCount()
+        self.table.insertRow(row)
+        held = "" if spec is None else P.written(spec)
+        for col, text in enumerate((str(name), "", "", held, "written wrongly: see below")):
+            item = QTableWidgetItem(text)
+            item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsSelectable)
+            item.setToolTip(text)
+            self.table.setItem(row, col, item)
+        self.table.item(row, 3).setFont(MONO)
+        self.table.item(row, 4).setForeground(QColor(STATUS_COLORS["failed"]))
 
     def _insert(self, name, type_, kind, value):
         row = self.table.rowCount()
@@ -2050,8 +2083,9 @@ class ParametersPanel(QWidget):
         n = 1
         while f"param{n}" in names:
             n += 1
+        self._written.append((f"param{n}", {"type": "text", "value": ""}))
         self.table.blockSignals(True)
-        self._insert(f"param{n}", "text", "value", "")
+        self._insert(*_param_row(*self._written[-1]))
         self.table.blockSignals(False)
         self._commit()
 
@@ -2059,29 +2093,37 @@ class ParametersPanel(QWidget):
         row = self.table.currentRow()
         if row >= 0:
             self.table.removeRow(row)
+            del self._written[row]
             self._commit()
 
-    def _rows(self):
-        for r in range(self.table.rowCount()):
-            yield (self.table.item(r, 0).text().strip(), self.table.cellWidget(r, 1).currentText(),
-                   self.table.cellWidget(r, 2).currentText(), self.table.item(r, 3).text())
+    def _row(self, r: int) -> tuple[str, str, str, str]:
+        """Row `r` as _param_row; one written wrongly: its name and what is there, with no type or kind."""
+        boxes = [self.table.cellWidget(r, col) for col in (1, 2)]
+        return (self.table.item(r, 0).text().strip(), *(box.currentText() if box else "" for box in boxes),
+                self.table.item(r, 3).text())
 
     def _commit(self):
         if self.doc is None:
             return
         # A name that is not allowed is kept, flagged (as the runner flags it), for you to put right. The name of
         # another parameter is refused: the one renamed keeps its name (the rows are the flow's params, in order).
-        before, params, problems = list(self.doc.data["params"]), {}, []
-        rows = list(self._rows())
+        # A row left as it was keeps what the flow holds for it as it is written there, right or wrong.
+        params, problems = {}, []
+        rows = [self._row(r) for r in range(self.table.rowCount())]
         names = [name for name, *_ in rows]
         for r, (name, type_, kind, value) in enumerate(rows):
-            if names.count(name) > 1 and r < len(before) and name != before[r]:
+            before, spec = self._written[r]
+            if names.count(name) > 1 and name != str(before):
                 problems.append(f"'{name}' is the name of another parameter")
-                name = names[r] = before[r]
+                name = names[r] = str(before)
                 self.table.blockSignals(True)
                 self.table.item(r, 0).setText(name)
                 self.table.blockSignals(False)
-            params[name] = {"type": type_, ("expr" if kind == "expression" else "value"): value}
+            if P.wrong_spec(spec) or (name, type_, kind, value) == _param_row(before, spec):
+                params[before] = spec
+            else:
+                params[name] = {"type": type_, ("expr" if kind == "expression" else "value"): value}
+        self._written = list(params.items())
         self._committing = True
         try:
             self.doc.set_params(params)
@@ -2092,23 +2134,27 @@ class ParametersPanel(QWidget):
     def _preview(self, problems=()):
         if self.doc is None:
             self.note.setText("")
+            self._show_wrong([])
             return
         day = self.as_of.date().toPython()
         now = dt.datetime.combine(day, dt.datetime.now().time())
         cal_name = self.doc.data.get("calendar") or self._setting("calendar")
         values, notes = {}, [*problems, *(f"'{name}' is not a valid, unique name (letters, digits and _)"
-                                          for name, *_ in self._rows() if not IDENTIFIER.match(name))]
+                                          for name, _ in self._written if not IDENTIFIER.match(str(name)))]
         try:
             calendar = load_calendar(cal_name, self.home.calendars_dir)
             funcs = functions(now, calendar, lambda n: load_calendar(n, self.home.calendars_dir))
         except Exception as e:
-            funcs, notes = {}, notes + [f"calendar: {e}"]
+            funcs, notes = None, notes + [f"calendar: {e}"]
+        self._show_wrong(self._written_wrongly(funcs))
         self.table.blockSignals(True)
-        for r, (name, type_, kind, value) in enumerate(self._rows()):
+        for r, (name, spec) in enumerate(self._written):
+            if P.wrong_spec(spec):
+                continue  # (its row says so)
             cell = self.table.item(r, 4)
             try:
-                raw = P.evaluate(value, {**funcs, **values}) if kind == "expression" else value
-                values[name] = P.coerce(type_, raw)
+                raw = P.evaluate(spec["expr"], {**(funcs or {}), **values}) if "expr" in spec else spec["value"]
+                values[name] = P.coerce(spec["type"], raw)
                 text = _to_text(values[name])
                 if isinstance(values[name], dt.date):
                     text += values[name].strftime(" (%a)")
@@ -2120,6 +2166,26 @@ class ParametersPanel(QWidget):
         self.table.blockSignals(False)
         notes.append(f"Calendar: {cal_name or 'weekends only'}. Business-day functions skip its weekends and holidays.")
         self.note.setText("\n".join(notes))
+
+    def _written_wrongly(self, funcs: dict | None) -> list[str]:
+        """What is written wrongly under the file's `params:`, as Validate says it. Of what is typed here, the note and
+        the previews say what is wrong. `funcs`: what its expressions can use (None: the calendar cannot be read)."""
+        written, text = self.doc.data["params"], self.doc.text
+        right, wrong = read_params(written, text)
+        if WHOLE in wrong:
+            return [f"{wrong[WHOLE]}\n\nAdd and Remove are off, so that nothing the file holds there is lost: correct "
+                    "the file, then close this flow and open it again."]
+        found = [why for name, why in wrong.items() if P.wrong_spec(written[name]) or param_line(written, name, text)]
+        try:
+            if not wrong and funcs is not None:
+                check_params(right, funcs, text)
+        except P.ParamError as e:
+            found += [str(e)] if param_line(written, e.name, text) else []
+        return found
+
+    def _show_wrong(self, problems: list[str]):
+        self.error.setText("\n".join(problems))
+        self.error.setVisible(bool(problems))
 
     def _setting(self, key):
         try:

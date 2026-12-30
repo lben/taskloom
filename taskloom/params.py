@@ -6,9 +6,87 @@ import datetime as dt
 import decimal
 import re
 
+import yaml
+
 from .expr import evaluate
 
 TYPES = ("text", "int", "float", "bool", "date", "datetime", "list")
+# A value of each type, for an example of how to write a parameter.
+EXAMPLES = {"text": "some text", "int": 5, "float": 0.5, "bool": True, "date": dt.date(2026, 1, 31),
+            "datetime": dt.datetime(2026, 1, 31, 8, 30), "list": ["north", "south"]}
+
+
+class ParamError(ValueError):
+    """The value of the parameter `name` cannot be worked out."""
+
+    def __init__(self, name, why: str):
+        super().__init__(why)
+        self.name = name
+
+
+def wrong_spec(spec) -> str:
+    """What is wrong with what the flow file holds after a parameter's name ("": nothing)."""
+    if not isinstance(spec, dict) or spec.get("type") not in TYPES:
+        return f"needs a type, one of {', '.join(TYPES)}"
+    if set(spec) - {"type", "value", "expr"} or ("value" in spec) == ("expr" in spec):
+        return "needs exactly one of 'value' or 'expr' (and only type/value/expr)"
+    return ""
+
+
+def written(value) -> str:
+    """`value` as a flow file can hold it after a name: on one line, unless a text in it has several."""
+    return yaml.safe_dump(value, default_flow_style=True, sort_keys=False, allow_unicode=True,
+                          width=float("inf")).removesuffix("...\n").strip()
+
+
+def example(name, spec, taken) -> str:
+    """How to write a parameter in the flow file, on one line, made of what is written there (`spec` after `name`): its
+    name (another one when it is no name, or in `taken`), and its type and value where they are right."""
+    name = re.sub(r"[^A-Za-z0-9_]+|^(?=\d)", "_", str(name)) or "name"
+    while name in taken:
+        name += "_1"
+
+    def line(**right) -> str:
+        return f"{name}: {written(right)}"
+
+    given = spec if isinstance(spec, dict) else {"value": spec}
+    type_, value = given.get("type"), given.get("value")
+    if type_ not in TYPES:  # by its value (True is an int too, and a date and time a date: those first)
+        type_ = "date" if "expr" in given else next(
+            (t for t in ("bool", "int", "float", "datetime", "date", "list") if isinstance(value, type(EXAMPLES[t]))),
+            "text")
+    if value is None:
+        return line(type=type_, expr="today()") if "expr" in given and type_ in ("date", "datetime") else (
+            line(type=type_, value=EXAMPLES[type_]))
+    try:
+        coerce(type_, value)
+        with_value = line(type=type_, value=value)
+    except Exception:
+        with_value = ""
+    short = with_value.count("{") == 1 and len(with_value) <= 100 and "\n" not in with_value
+    return with_value if short else line(type=type_, value=EXAMPLES[type_])
+
+
+def example_of_all(held) -> str:
+    """How to write `params:` in the flow file, made of the names in what it holds there (a list or a text)."""
+    found = {}
+    if isinstance(held, str):
+        words = held.split()
+        held = words if all(re.fullmatch(r"[A-Za-z_]\w*([:=]\S+)?", word) for word in words) else [held]
+    for item in held if isinstance(held, list) else []:
+        if isinstance(item, dict):  # - rows: 5, or - {name: rows, type: int, value: 5}
+            found |= {item["name"]: {k: v for k, v in item.items() if k != "name"}} if isinstance(
+                item.get("name"), str) else item
+        elif m := re.match(r"\s*([A-Za-z_]\w*)\s*(?:[:=]\s*(.*))?", str(item)):  # - rows, rows:5, rows = 5
+            try:
+                found[m[1]] = yaml.safe_load(m[2] or "")
+            except yaml.YAMLError:
+                found[m[1]] = m[2]
+    lines, taken = ["params:"], {SECRET}
+    for name, spec in list((found or {"day": {"type": "date", "expr": "today()"}}).items())[:3]:
+        lines.append(example(name, spec, taken))
+        taken.add(lines[-1].partition(":")[0])
+    return "\n  ".join(lines)
 
 
 def coerce(type_: str, value):
@@ -18,10 +96,12 @@ def coerce(type_: str, value):
     if type_ == "text":
         return str(value)
     if type_ == "int":
-        if isinstance(value, bool) or isinstance(value, float) and not value.is_integer():
+        if isinstance(value, (bool, list, dict)) or isinstance(value, float) and not value.is_integer():
             raise ValueError(f"expected an integer, got {value!r}")
         return int(value)
     if type_ == "float":
+        if isinstance(value, (list, dict)):
+            raise ValueError(f"expected a number, got {value!r}")
         return float(value)
     if type_ == "bool":
         if isinstance(value, bool):
@@ -55,7 +135,7 @@ def resolve(specs: dict, overrides: dict, funcs: dict) -> dict:
     """Compute parameter values in declaration order.
 
     An overridden parameter takes the given value; later expressions see it, so
-    `day_key` follows an overridden `day`.
+    `day_key` follows an overridden `day`. Raises ParamError for the first whose value cannot be worked out.
     """
     unknown = set(overrides) - set(specs)
     if unknown:
@@ -71,7 +151,7 @@ def resolve(specs: dict, overrides: dict, funcs: dict) -> dict:
                 raw = spec.get("value")
             values[name] = coerce(spec["type"], raw)
         except Exception as e:
-            raise ValueError(f"parameter '{name}': {e}") from None
+            raise ParamError(name, f"parameter '{name}': {e}") from None
     return values
 
 

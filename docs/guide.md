@@ -667,6 +667,11 @@ edges:
   - q.result -> save.table
 ```
 
+- Each parameter has a type (text, int, float, bool, date, datetime or list) and either a
+  `value` or an `expr`. One written otherwise (`day: 5`, a list under `params:`) is an error in
+  Validate and on the Parameters tab: it names the line of the file and shows how to write it, with
+  your own names. The editor never changes or drops what the file holds there; correct it in the file,
+  then close the flow and open it again. `params:` with nothing after it is no parameters.
 - `:name` in SQL binds a parameter with its type (a `list` as its items, for
   `where region in (:regions)`); `{{name:format}}` fills text.
 - `{{name}}` placeholders work in every setting you type a value into, in every block: text,
