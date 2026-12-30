@@ -386,7 +386,7 @@ class Scheduler:
         if path not in self._files.known:
             self._files.read([path], READ_SECONDS)
         waited, file = self._files.unanswered(path), self._files.known.get(path)
-        if file is None or waited > READ_SECONDS:
+        if file is None or waited >= READ_SECONDS:  # (to the very count, by a coarse clock)
             if waited < NO_ANSWER_TOLD_SECONDS:  # (e.g. a drive that slept)
                 return None
             file = FlowFile(path, unread=NO_ANSWER)

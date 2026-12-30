@@ -12,6 +12,7 @@ import contextlib
 import datetime as dt
 import html
 import itertools
+import math
 import os
 import re
 import subprocess
@@ -42,11 +43,15 @@ from tests.test_paths_editor_running import (MANUAL, YEARLY, eventually, gated, 
 from tests.test_running_flows_bar import (SOON, STARTED, let_go, next_yearly, recorded, says, scheduled,  # noqa: E402
                                           service_on)
 from tests.test_running_flows_mutants_button import AT_NIGHT, messages  # noqa: E402
-from tests.test_scheduler_at_its_time import began_within_5_seconds  # noqa: E402
+from tests.test_scheduler_at_its_time import began_within_5_seconds, clock  # noqa: E402
 from tests.test_scheduler_mistakes_and_counts import headless, printed, told  # noqa: E402
-from tests.test_scheduler_new_promises import (HOURLY, end_runs, ended, flow_yaml, history,  # noqa: E402
-                                               hold_until, schedule, statuses, wait_until, write)
+from tests.test_scheduler_mutants_state import fake_runs  # noqa: E402
+from tests.test_scheduler_new_promises import (HOURLY, begins, clock_shows, end_runs, ended,  # noqa: E402
+                                               flow_yaml, history, hold_until, schedule, statuses, utc,
+                                               wait_until, write)
 from tests.test_scheduler_start_at import stop_service  # noqa: E402
+
+assert fake_runs  # (a fixture a test here uses)
 
 ANSWERS = 0.5 + 0.9  # s: the promise's half second, and what a busy Windows runner pauses
 WINDOW_WAITS = 4  # s: how long the window's thread waits for the drive in all; well over ANSWERS
@@ -320,6 +325,47 @@ from tests.hung_drive import Drive
 with Drive(Path({folder!r})).connected():
     sys.exit(main([*sys.argv[1:], "--headless"]))
 """  # `taskloom ...` as a program that sees the drive, all of it waiting for as long as the drive hangs
+
+
+def counts_in_64ths():
+    """The time.monotonic() of a clock that counts in 1/64 s, as Windows' does. It never counts on between two looks
+    less than a count apart, so a wait of so many counts is that many to the very count, also if it ends a little
+    late."""
+    looked, shows = time.monotonic(), 0.0
+
+    def monotonic() -> float:
+        nonlocal looked, shows
+        now = time.monotonic()
+        looked, shows = now, shows + math.floor((now - looked) * 64) / 64
+        return shows
+    return monotonic
+
+
+@pytest.mark.invariant("FX-3")
+def test_a_check_that_has_just_waited_for_a_drive_starts_no_run_also_by_a_clock_that_counts_in_64ths_of_a_second(
+        env, request, monkeypatch, drive):
+    """nightly runs every 60 minutes, and this PC's clock counts in 1/64 s, as Windows' does. Each hour from 11:00 to
+    15:00 the drive has just stopped answering: the check waits for it as long as it may, to the very count, and no run
+    starts. The drive answers again: the run for that hour starts, once. (Stand-ins for the runs' processes. The service
+    gives a drive 5 seconds in a check; here 8/64 of one. Five hours: a busy PC may end a wait a whole count late.)"""
+    monkeypatch.setattr("taskloom.scheduler.READ_SECONDS", 8 / 64)
+    monkeypatch.setattr("taskloom.scheduler.time",
+                        types.SimpleNamespace(**{**vars(time), "monotonic": counts_in_64ths()}))
+    schedule(env.home, drive.folder, {"nightly": flow_yaml(HOURLY)})
+    runs = request.getfixturevalue(fake_runs.__name__)
+    service, hours = runs.service(env.home), [clock(f"{hour}:00:00") for hour in range(10, 16)]
+
+    def check(hour) -> list[str]:
+        with clock_shows(hour):
+            service.tick(hour)
+        return begins(runs.started)
+
+    for n, hour in enumerate(hours):
+        if n:
+            drive.stop_answering()
+            assert check(hour) == utc(hours[:n]), f"{hour:%H:%M}: a run started of a flow whose drive does not answer"
+            drive.answer()
+        assert wait_until(lambda: check(hour) == utc(hours[:n + 1]) and runs.started[-1].returncode == 0, 20)
 
 
 @pytest.mark.invariant("FX-3")
