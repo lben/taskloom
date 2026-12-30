@@ -36,11 +36,10 @@
 # service in a process of its own stay, last: nothing else sees the service start the flows listed after one it cannot
 # read (with one of its three paths), go on while a scheduled file hangs, or keep a waiting run while its flow's file
 # has a mistake.
-# The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants it explains) or
-# one by one, once a run on CI has listed them.
-# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). About 2,150 mutants, most with 12 to
-# 28 seconds of editor and service tests: about 270 a part, so one to two hours each in 8 parts. To be set again from
-# the first run's minutes.
+# The first run on CI missed 609 mutants. tests/test_everyday_mutants_*.py were written for those a user would notice;
+# the others are explained here, by kind (kinds: a kind, its why, the mutants it explains).
+# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). The first run's parts, about 270
+# mutants each, took 45 to 66 minutes.
 parts: 8
 scope:
   mutate:
@@ -50,10 +49,22 @@ scope:
         - taskloom/pyenv.py _run_helper
         - taskloom/pyenv.py run_code
       tests:
+        - tests/test_everyday_mutants_python.py
+        - tests/test_own_python.py
+        - tests/test_pyenv_tables_pandas.py -k a_polars_dataframe_you_set
+        - tests/test_python_default_output.py -k "(code_created or no_variables or be_passed) and not taskloom_python"
+        - tests/test_api_session.py -k "gets_the_cookie and your"
         - tests/test_printed_lines_kept.py -k "cannot_be_stored or loop_printing or two_runs or whatever_prints_beside"
         - tests/test_paths_logic.py -k "in_your_environment or your_environment_prints"
         - tests/test_credentials_review.py -k "line_at_a_time or flush_after"
         - tests/test_printed_lines_kept.py -k "killed_while or stopped_while or ends_right_after or 30000"
+    # print() of a Python Code block, in Taskloom's own Python and in yours
+    - mutate:
+        - taskloom/blocks/logic.py _printer
+      tests:
+        - tests/test_paths_logic.py -k print_goes_to_the_log
+        - tests/test_credentials_print.py -k "its_sep_and_end or printed_text_exactly or a_thread_that_prints"
+        - tests/test_own_python.py
     # what the editor reads from a run's process: its lines told to the Log a portion at a time, and how the run ended
     - mutate:
         - taskloom/editor/runs.py RunProcess._send
@@ -83,6 +94,7 @@ scope:
         - taskloom/editor/stylizer.py StylizerEditor._set_padding
         - taskloom/editor/stylizer.py RuleEditor._end
       tests:
+        - tests/test_everyday_mutants_stylizer.py
         - tests/test_table_stylizer_mut_h.py -k "columns_list or table_settings or letter_spacing or the_bar"
         - tests/test_table_stylizer_odd_numbers.py
         - tests/test_table_stylizer_editor.py -k "table_settings or sentence or edit_sql"
@@ -100,6 +112,7 @@ scope:
         - taskloom/editor/running_flows.py _away
         - taskloom/editor/running_flows.py _upcoming
       tests:
+        - tests/test_everyday_mutants_window.py -k rows
         - tests/test_running_flows_mutants_waits.py -k "service_saved or soonest_first or file_breaks"
         - tests/test_scheduled_files_out_of_reach.py -k the_list_says
         - tests/test_running_flows_bar.py -k "holds_a_nul or waits_in_grey or wait_for_a_time or has_a_mistake"
@@ -113,11 +126,14 @@ scope:
         - taskloom/scheduler.py FlowReader._ask
         - taskloom/scheduler.py FlowReader.unanswered
       tests:
+        - tests/test_everyday_mutants_scheduler.py
+        - tests/test_everyday_mutants_window.py -k "say_which_path or unsaved_changes"
         - tests/test_scheduler_mutants_state.py tests/test_scheduler_mutants_times.py
         - tests/test_scheduled_files_out_of_reach.py -k "impossible_path_cannot or you_check"
         - tests/test_running_flows_mutants_waits.py -k "service_saved or soonest_first or file_breaks"
         - tests/test_running_flows_bar.py -k "holds_a_nul or has_a_mistake or file_is_gone or file_cannot_be_read"
         - tests/test_running_flows_mutants_button.py -k "drive or files_answer"
+        - tests/test_scheduled_files_out_of_reach.py -k you_close_the_editor
     # Check flows
     - mutate:
         - taskloom/editor/running_flows.py check_flow
@@ -126,7 +142,8 @@ scope:
         - taskloom/editor/window.py MainWindow._flow_reports
         - taskloom/editor/window.py MainWindow._wait_for
       tests:
-        - tests/test_paths_editor_editing.py -k check_flows
+        - tests/test_everyday_mutants_window.py -k check_flows
+        - tests/test_paths_editor_editing.py -k "check_flows or first_start_of_a_new_version"
         - tests/test_editor.py -k check_flows
         - tests/test_paths_flow_format.py -k fixed_by_check_flows
         - tests/test_scheduled_files_out_of_reach.py -k "check_flows_says or you_check"
@@ -139,6 +156,8 @@ scope:
         - taskloom/scheduler.py _as_listed
         - taskloom/scheduler.py runs_going
       tests:
+        - tests/test_everyday_mutants_scheduler.py
+        - tests/test_scheduled_files_out_of_reach.py -k 64ths
         - tests/test_scheduler_mutants_state.py tests/test_scheduler_mutants_times.py
         - tests/test_scheduler_mutants_starts.py tests/test_scheduler_mutants_final.py
         - tests/test_scheduler_mutants_ends.py
@@ -151,12 +170,14 @@ scope:
         - taskloom/update.py _place
         - taskloom/update.py _yours
       tests:
+        - tests/test_everyday_mutants_engine.py -k written_inside_it
         - tests/test_scheduled_files_out_of_reach.py -k a_start_after_an_update
         - tests/test_updates.py -k u10_
     # a tab's icon while a run of its flow goes
     - mutate:
         - taskloom/editor/window.py FlowTab.list_status
       tests:
+        - tests/test_everyday_mutants_window.py -k flows_tab
         - tests/test_everyday_fixes.py -k "started_in_this_window or opened_while_it_runs"
         - tests/test_lines.py -k "latest_result_is_on or blocks_done_while"
         - tests/test_editor.py -k last_result_and_next_run
@@ -165,8 +186,11 @@ scope:
     - mutate:
         - taskloom/engine.py _Now.lacking
         - taskloom/engine.py _run_first
+        - taskloom/engine.py _keeps_too_little
       tests:
+        - tests/test_everyday_mutants_engine.py -k "not written_inside_it"
         - tests/test_everyday_fixes.py -k "an_if_left_out or after_a_loop or several_inputs or refusal_names"
+        - tests/test_everyday_fixes.py -k added_to_the_runs_of_a_merger
         - tests/test_engine.py -k "out_of_date_block_is or never_attempted"
         - tests/test_rerun_mutants.py -k whole_flow_instead
         - tests/test_done_where_needed.py -k refuses
@@ -179,10 +203,13 @@ scope:
         - taskloom/flow.py check_params
         - taskloom/params.py ParamError.__init__
         - taskloom/params.py wrong_spec
+        - taskloom/params.py _ByHand.analyze_scalar
         - taskloom/params.py written
         - taskloom/params.py example
         - taskloom/params.py example_of_all
       tests:
+        - tests/test_everyday_mutants_params_said.py
+        - tests/test_everyday_mutants_params_panel.py -k "written_wrongly_is_a_row or what_you_type"
         - tests/test_everyday_fixes.py -k "parameters_written or parameters_are_written or params_with_nothing"
         - tests/test_paths_editor_editing.py -k "parameter_given_a_name or parameters_added"
         - tests/test_credentials_refs.py -k input_named_secret
@@ -201,6 +228,9 @@ scope:
         - taskloom/editor/document.py FlowDocument._fill_in_lists
         - taskloom/editor/document.py FlowDocument.save
       tests:
+        - tests/test_everyday_mutants_params_panel.py
+        - tests/test_everyday_mutants_params_file.py
+        - tests/test_everyday_mutants_params_said.py -k "no_names_with_values or word_for_word"
         - tests/test_everyday_fixes.py -k "parameters_written or parameters_are_written or params_with_nothing"
         - tests/test_paths_editor_editing.py -k "parameter_given_a_name or parameters_added or undo_and_redo_step_back"
         - tests/test_paths_engine.py -k "parameters_tab or parameter_left_empty"
@@ -218,6 +248,7 @@ scope:
         - taskloom/editor/canvas.py NodeItem.status_color
         - taskloom/editor/panels.py ParametersPanel.changeEvent
       tests:
+        - tests/test_everyday_mutants_params_red.py
         - tests/test_theme.py -k what_the_panels_say_is_wrong
         - tests/test_theme.py -k painted_red_as_wrong
         - tests/test_rerun_old_and_kept.py tests/test_rerun_mutants.py -k drawn_in_grey
@@ -467,3 +498,246 @@ not_tested:
   taskloom/editor/panels.py PropertiesPanel._show_problems: >-
     The stage changed one word: the flow's parameters are read as FlowDocument.params gives them, checked by
     test_a_blocks_properties_work_while_parameters_are_written_wrongly.
+kinds:
+  # what a run prints, and code in your own Python environment
+  - kind: The same encoding, or the same SQL, in other letters
+    why: >-
+      Python finds the codec "UTF-8" as "utf-8" (run_code writes the helper's file with it, History._exec takes out of a
+      text what cannot be stored), and SQLite reads PRAGMA, its names and its values in any case.
+    mutants:
+      - taskloom.pyenv.x_run_code__mutmut_29
+      - taskloom.history.xǁHistoryǁ_exec__mutmut_11
+      - taskloom.history.xǁHistoryǁ_exec__mutmut_15
+      - taskloom.history.xǁHistoryǁ_exec__mutmut_22
+      - taskloom.history.xǁHistoryǁ_exec__mutmut_23
+      - taskloom.history.xǁHistoryǁ_exec__mutmut_30
+      - taskloom.history.xǁHistoryǁ_exec__mutmut_31
+  - kind: Other random bytes
+    why: >-
+      A random key of 33 bytes instead of 32 (run_code), or other bytes around or in the random mark that ends what
+      the code printed (_run_helper): as new and as unguessable, and both processes are given the same one.
+    mutants:
+      - taskloom.pyenv.x_run_code__mutmut_63
+      - taskloom.pyenv.x__run_helper__mutmut_5
+      - taskloom.pyenv.x__run_helper__mutmut_7
+  - kind: Another way to pack what the code is given
+    why: >-
+      _run_helper's pickle.dumps with protocol=4 changed to None, left out or 5: any Python that the environment may
+      have (3.8 or newer) reads 4 and 5, and the same values arrive. The length sent before them, to_bytes(8, "big")
+      with "big" left out: that is its default since Python 3.11, the oldest that Taskloom runs on.
+    mutants:
+      - taskloom.pyenv.x__run_helper__mutmut_11
+      - taskloom.pyenv.x__run_helper__mutmut_13
+      - taskloom.pyenv.x__run_helper__mutmut_18
+      - taskloom.pyenv.x__run_helper__mutmut_74
+  - kind: The default, or what is inherited, is what was asked for
+    why: >-
+      In _run_helper: without cwd=os.getcwd() a process starts in the current folder too; without daemon=True a
+      thread is as the one that starts it, and a block's thread is a daemon.
+    mutants:
+      - taskloom.pyenv.x__run_helper__mutmut_52
+      - taskloom.pyenv.x__run_helper__mutmut_58
+      - taskloom.pyenv.x__run_helper__mutmut_65
+      - taskloom.pyenv.x__run_helper__mutmut_67
+  - kind: "Windows only: no console window"
+    why: >-
+      creationflags=_no_window() left out in _run_helper: it is 0, the default, everywhere but on Windows, and the
+      bugs are planted on Linux.
+    mutants:
+      - taskloom.pyenv.x__run_helper__mutmut_62
+  - kind: A second longer, for a program that goes on
+    why: >-
+      In _run_helper, once the code has ended, reader.join(5) changed to 6: one second more, only when a program that
+      the code left running holds its output open. What the code printed is in the Log as it comes, or right after.
+    mutants:
+      - taskloom.pyenv.x__run_helper__mutmut_86
+  - kind: A file that is there, as it was just looked for
+    why: >-
+      run_code, result_file.unlink(missing_ok=True) with None or False: it says what to do about a missing file, and
+      run_code has just seen the file and read it. One that is there is deleted either way.
+    mutants:
+      - taskloom.pyenv.x_run_code__mutmut_127
+      - taskloom.pyenv.x_run_code__mutmut_128
+  - kind: No parameter is a password
+    why: >-
+      run_code asks which of the flow's parameters are passwords, _secret_values(ctx.params), here of None: none
+      ever is, as parameters come from the flow file and --param as plain values. Only the answer of Ask User and a
+      set-cookie header are made passwords, and these arrive by inputs, which are asked too.
+    mutants:
+      - taskloom.pyenv.x_run_code__mutmut_132
+  # what the editor reads from a run's process
+  - kind: One line more at the very instant
+    why: >-
+      RunProcess._tell goes on while the time is not up, < changed to <=: it differs only when the clock gives the
+      very number at which the time is up, and then one line more is told before the pause.
+    mutants:
+      - taskloom.editor.runs.xǁRunProcessǁ_tell__mutmut_4
+  - kind: Asked only whether it is an event
+    why: >-
+      RunProcess._tell_line, for a line that is not JSON, event = None changed to an empty text: it is only asked
+      whether it is a mapping, and neither is.
+    mutants:
+      - taskloom.editor.runs.xǁRunProcessǁ_tell_line__mutmut_3
+  - kind: A crash that is already recorded, or that has no run
+    why: >-
+      RunProcess._record_crash with "and" changed to "or": History.mark_crashed is then also called for a run that
+      has ended, or with no run's number. It changes only what is still running in Run history, so nothing.
+    mutants:
+      - taskloom.editor.runs.xǁRunProcessǁ_record_crash__mutmut_1
+  # Run only this block, refused
+  - kind: A run's number that nobody reads
+    why: >-
+      _run_first makes _Now without the run's number: it is only in the reasons that _Now.state gives, of which
+      _run_first reads none. What it tells names blocks alone.
+    mutants:
+      - taskloom.engine.x__run_first__mutmut_5
+  - kind: A default that is never used
+    why: >-
+      In _Now.lacking. saved.get(WITHHELD, []): every file that says how a block ended has the list, empty or not,
+      and a block without that file is not "ran" or "failed". getattr(port, "any_of", False): every input is a Port,
+      which has any_of (an input of a block whose type is gone can have one connection only, and is not asked); and
+      None in place of False is no as well.
+    mutants:
+      - taskloom.engine.xǁ_Nowǁlacking__mutmut_16
+      - taskloom.engine.xǁ_Nowǁlacking__mutmut_18
+      - taskloom.engine.xǁ_Nowǁlacking__mutmut_39
+      - taskloom.engine.xǁ_Nowǁlacking__mutmut_42
+      - taskloom.engine.xǁ_Nowǁlacking__mutmut_45
+  # the parameters, and the flow's file
+  - kind: The same encoding, or the same number, in other letters
+    why: >-
+      Python finds the codec "UTF-8" as "utf-8" (FlowDocument.load and save), and float("INF") is float("inf")
+      (written).
+    mutants:
+      - taskloom.editor.document.xǁFlowDocumentǁload__mutmut_17
+      - taskloom.editor.document.xǁFlowDocumentǁsave__mutmut_23
+      - taskloom.params.x_written__mutmut_20
+  - kind: "Windows only: the line ends of a saved flow"
+    why: >-
+      newline="\n" changed to None or left out in FlowDocument.save: a line ends with "\n" all the same off Windows,
+      and the bugs are planted on Linux. On Windows
+      test_a_flow_is_saved_as_utf_8_with_plain_line_ends_whatever_the_computers_own_encoding sees the "\r".
+    mutants:
+      - taskloom.editor.document.xǁFlowDocumentǁsave__mutmut_18
+      - taskloom.editor.document.xǁFlowDocumentǁsave__mutmut_21
+  - kind: None in place of no
+    why: >-
+      dirty (FlowDocument.save), _committing (ParametersPanel._commit), PyYAML's sort_keys (written) and its
+      allow_single_quoted (_ByHand.analyze_scalar) are only asked whether they are so, and None is no as False is. A
+      label given None as its text (ParametersPanel._preview) is empty, as with "".
+    mutants:
+      - taskloom.editor.document.xǁFlowDocumentǁsave__mutmut_26
+      - taskloom.editor.panels.xǁParametersPanelǁ_commit__mutmut_53
+      - taskloom.editor.panels.xǁParametersPanelǁ_preview__mutmut_2
+      - taskloom.params.x_written__mutmut_6
+      - taskloom.params.xǁ_ByHandǁanalyze_scalar__mutmut_8
+  - kind: The table's signals, let through or held a moment longer
+    why: >-
+      ParametersPanel._commit 19: the name put back counts as a change of yours, whose _commit finds the rows as the
+      flow has them and changes nothing; the first one then says its note, last. _commit 27 and refresh 19: the
+      signals are held until _preview, which is called right after, with nothing in between that you could do, and
+      lets them through. With no flow open the next refresh holds them anyway, and its _preview lets them through.
+    mutants:
+      - taskloom.editor.panels.xǁParametersPanelǁ_commit__mutmut_19
+      - taskloom.editor.panels.xǁParametersPanelǁ_commit__mutmut_27
+      - taskloom.editor.panels.xǁParametersPanelǁrefresh__mutmut_19
+  - kind: A value that nothing reads, in the panel
+    why: >-
+      ParametersPanel._row 15: the type and kind of a row written wrongly, which keeps what the file has.
+      _param_row 3, 5, 8, 9: the type of a parameter that has none, which is written wrongly and never gets it.
+      _written_wrongly 30: what was found before, which is nothing whenever the values are looked at.
+    mutants:
+      - taskloom.editor.panels.xǁParametersPanelǁ_row__mutmut_15
+      - taskloom.editor.panels.x__param_row__mutmut_3
+      - taskloom.editor.panels.x__param_row__mutmut_5
+      - taskloom.editor.panels.x__param_row__mutmut_8
+      - taskloom.editor.panels.x__param_row__mutmut_9
+      - taskloom.editor.panels.xǁParametersPanelǁ_written_wrongly__mutmut_30
+  - kind: A value that nothing reads, in what is wrong with a parameter
+    why: >-
+      read_params 1 and check_params 1: the flow's text when none is given; every caller gives it. example 92: the
+      empty text a value begins as, with_value = "" changed to "XXXX": without a "{" in it the example value is
+      taken, as with "". example_of_all 23 and 24: the name left in what is under the name, where only type, value
+      and expr are read. example_of_all 49 to 52: the type of the example day, "date", which is also what is taken
+      without a right one. example_of_all 55 and 56: its expression, of which only that there is one is read; the
+      line always says today().
+    mutants:
+      - taskloom.flow.x_read_params__mutmut_1
+      - taskloom.flow.x_check_params__mutmut_1
+      - taskloom.params.x_example__mutmut_92
+      - taskloom.params.x_example_of_all__mutmut_23
+      - taskloom.params.x_example_of_all__mutmut_24
+      - taskloom.params.x_example_of_all__mutmut_49
+      - taskloom.params.x_example_of_all__mutmut_50
+      - taskloom.params.x_example_of_all__mutmut_51
+      - taskloom.params.x_example_of_all__mutmut_52
+      - taskloom.params.x_example_of_all__mutmut_55
+      - taskloom.params.x_example_of_all__mutmut_56
+  - kind: The same red, or none, by another way
+    why: >-
+      WrongLabel._redden 4: a style sheet that Qt cannot read colours nothing, as none does; Qt says so only where a
+      developer reads. WrongLabel.changeEvent 2: with a new theme every style sheet is set again once its colours are
+      in, so the label is told of its style after its colours, shown or not, and takes its red then.
+    mutants:
+      - taskloom.editor.canvas.xǁWrongLabelǁ_redden__mutmut_4
+      - taskloom.editor.canvas.xǁWrongLabelǁchangeEvent__mutmut_2
+  # the scheduled flows' files, Check flows, and the Table Stylizer's form
+  - kind: A path that nothing reads
+    why: >-
+      read_flow 5 and 54: the path in the answer about a path that no file can have (a null character in it, a name too
+      long), None instead: it is only used to find the runs recorded for that flow, and it can have none.
+      Scheduler._load, FlowFile(path, unread=NO_ANSWER) with None: an answer that says that the drive does not answer is
+      only compared with the one before it, None as well.
+    mutants:
+      - taskloom.scheduler.x_read_flow__mutmut_5
+      - taskloom.scheduler.x_read_flow__mutmut_54
+      - taskloom.scheduler.xǁSchedulerǁ_load__mutmut_14
+  - kind: A default, or a text in place of a missing one, that is never used
+    why: >-
+      FlowReader.read 1 and FlowFiles.read 1: how long to wait when nobody says, and every caller says it. read_flow 70:
+      the text of an error of the system that has no strerror, and each that reading a file gives has one.
+    mutants:
+      - taskloom.scheduler.xǁFlowReaderǁread__mutmut_1
+      - taskloom.scheduler.x_read_flow__mutmut_70
+      - taskloom.editor.running_flows.xǁFlowFilesǁread__mutmut_1
+  - kind: The same number, or None in place of no, to Qt and to Check flows
+    why: >-
+      _spin 56: Qt's box of whole numbers takes 8.0 as 8. MainWindow.check_flows 41: whether a flow has unsaved changes
+      (dirty) is only asked as yes or no, and None is no as False is.
+    mutants:
+      - taskloom.editor.stylizer.x__spin__mutmut_56
+      - taskloom.editor.window.xǁMainWindowǁcheck_flows__mutmut_41
+  - kind: "Windows only: a name of exactly 256 characters"
+    why: >-
+      read_flow, 255 changed to 256: Linux and macOS refuse such a name as too long themselves, and the bugs are planted
+      on Linux. On Windows, which says that there is no such file,
+      test_a_flow_that_cannot_be_read_is_told_word_for_word_with_what_to_do sees it.
+    mutants:
+      - taskloom.scheduler.x_read_flow__mutmut_53
+  - kind: At one very instant only, or a thousandth of a second
+    why: >-
+      Scheduler._load, waited < NO_ANSWER_TOLD_SECONDS, and MainWindow._wait_for 15, < changed to <=, and
+      FlowFiles._late 2, > changed to >=: they differ only when the clock gives the very number at which the time is
+      up. FlowFiles.__init__ 7 and 8, MainWindow._wait_for 30: the files' answers are looked for at once, or every 51
+      thousandths of a second, instead of every 50. MainWindow._wait_for 24: what the status bar says stays 3.001
+      seconds instead of 3.
+    mutants:
+      - taskloom.scheduler.xǁSchedulerǁ_load__mutmut_12
+      - taskloom.editor.running_flows.xǁFlowFilesǁ_late__mutmut_2
+      - taskloom.editor.running_flows.xǁFlowFilesǁ__init____mutmut_7
+      - taskloom.editor.running_flows.xǁFlowFilesǁ__init____mutmut_8
+      - taskloom.editor.window.xǁMainWindowǁ_wait_for__mutmut_15
+      - taskloom.editor.window.xǁMainWindowǁ_wait_for__mutmut_24
+      - taskloom.editor.window.xǁMainWindowǁ_wait_for__mutmut_30
+  - kind: The same rows, drawn once more
+    why: >-
+      FlowFiles.__init__ 2: what the list was last told of the files, None instead of nothing told: the first look finds
+      a difference where there is none and draws the same rows again.
+    mutants:
+      - taskloom.editor.running_flows.xǁFlowFilesǁ__init____mutmut_2
+  - kind: Where the cursor is in a box that you are not in
+    why: >-
+      _text_box 6: the text of a box shows from its start with the cursor before its first character or after it. The
+      cursor itself shows once you are in the box: a click puts it where you click, Tab selects the whole text.
+    mutants:
+      - taskloom.editor.stylizer.x__text_box__mutmut_6
