@@ -378,16 +378,21 @@ def recovered(win, qtbot, folder, text: bytes):
 @pytest.mark.parametrize("comes_in", [restored, fixed, recovered])
 def test_blocks_without_a_place_go_where_opening_the_file_puts_them(win, qtbot, tmp_path, comes_in, given):
     """An older version restored, a flow fixed by Check flows, unsaved changes back after a crash: blocks that have no
-    place there (a flow written by hand) lie where they do when you open a file that says the same, and are saved so;
-    one Undo gives back the flow as it was. With a place for each block, what is saved is that text, byte for byte.
+    place there (a flow written by hand) lie where they do when you open a file that says the same; saved, the flow is
+    the file that opening and saving it gives, byte for byte: that very text, if each block has a place. One Undo gives
+    back the flow as it was.
     Without one it never worked, up to 0.48.0: all those blocks lay on each other at 0,0, and were saved there."""
     text = flow_of(given)
     (tmp_path / "opened.yaml").write_bytes(text)
     opened = win.open_flow(tmp_path / "opened.yaml")
     there = places(opened)
-    assert win.close_tab(opened)
     assert {block: there[block] for block in given} == given
     assert len(set(there.values())) == 4, "two blocks lie on each other in the opened flow"
+    menu(win, "Save").trigger()
+    settle()
+    opened_and_saved = opened.doc.path.read_bytes()
+    assert opened_and_saved == text or given is ONE
+    assert win.close_tab(opened)
 
     window = win
     try:
@@ -396,9 +401,7 @@ def test_blocks_without_a_place_go_where_opening_the_file_puts_them(win, qtbot, 
         window.tabs.setCurrentWidget(tab)
         menu(window, "Save").trigger()
         settle()
-        written = tab.doc.path.read_bytes()
-        assert {b: (s["ui"]["x"], s["ui"]["y"]) for b, s in yaml.safe_load(written)["blocks"].items()} == there
-        assert written == text or given is ONE
+        assert tab.doc.path.read_bytes() == opened_and_saved
         menu(window, "Undo").trigger()
         assert tab.doc.data == before
     finally:

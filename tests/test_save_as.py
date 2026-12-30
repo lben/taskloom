@@ -433,7 +433,8 @@ def test_an_open_commit_history_stays_the_originals_and_the_copy_has_its_own(win
     this version there puts one in the original's tab, not in the copy. Commit History… in the copy's tab opens the
     copy's own window."""
     known_identity(git_config)
-    versions = [commit_history.flow_bytes({"manual": MANUAL, "load": commit_history.python(f"output = {n}", 0)},
+    versions = [commit_history.flow_bytes({"manual": commit_history.MANUAL,
+                                           "load": commit_history.python(f"output = {n}", 0)},
                                           ["manual.start -> load.after"]) for n in (1, 2)]
     folder, when = tmp_path / "flows", commit_history.dates(2)
     ids = commit_history.make_history(folder, [("Load the numbers", {"report.yaml": versions[0]}, when[0]),
