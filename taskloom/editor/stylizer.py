@@ -18,14 +18,12 @@ from pathlib import Path
 import polars as pl
 import yaml
 from PySide6.QtCore import QEvent, QEventLoop, QPointF, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import (QColor, QFont, QIcon, QLinearGradient, QPainter, QPalette, QPen, QPixmap, QTextOption,
-                           QTextTable)
+from PySide6.QtGui import QColor, QFont, QIcon, QLinearGradient, QPainter, QPen, QPixmap, QTextTable
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QApplication, QButtonGroup, QCheckBox, QColorDialog,
                                QComboBox, QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame,
                                QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMenu, QPushButton, QRadioButton, QScrollArea, QSpinBox, QTableWidget,
-                               QTableWidgetItem, QTextBrowser, QTextEdit, QToolButton, QVBoxLayout, QWidget,
-                               QWidgetAction)
+                               QTableWidgetItem, QTextEdit, QToolButton, QVBoxLayout, QWidget, QWidgetAction)
 
 from .. import look_import
 from ..blocks import stylizer as block
@@ -36,6 +34,7 @@ from ..report import (DATE_FORMATS, FONTS, HEADER_BG, INK, LINE, SIDES, STRIPE, 
                       shown_number, styled_table)
 from ..table import Table
 from . import docs
+from .page import Page
 
 SAMPLE_ROWS = 50  # the first rows the sample shows (a run's table may have millions)
 EMAIL_WIDTH = 900  # px: the sample lays the email out as wide as a reading pane, and scrolls sideways
@@ -414,35 +413,17 @@ def check_table_lines(rule: dict) -> list[str]:
 
 # --- the sample -------------------------------------------------------------------------------------------------------
 
-def _as_qt_reads(page: str) -> str:
-    """The email's page written so that Qt draws what email programs do: a cell kept on one line says so in its style
-    (Qt passes over nowrap); and where the line around the table is the table's own (cells apart), a side of a cell with
-    no line has one that does not show, else Qt draws the table's line around that cell too."""
-    page = re.sub(r'(<t[dh] style=")([^>]*?) nowrap="nowrap"', r"\1white-space:nowrap;\2", page)
-    if not re.search(r"<table [^>]*border-spacing:[^>]*;border:", page):
-        return page
-    return re.sub(r"<t[dh] style=[^>]*", lambda tag: re.sub(r"(border-\w+):\s*none", r"\1:1px solid transparent",
-                                                           tag[0]), page)
-
-
-class Sample(QTextBrowser):
-    """The email's page of the first rows, at its real size (px everywhere: Ctrl + does not zoom it), on white in either
-    theme, laid out EMAIL_WIDTH wide; words are not cut, as in a browser. A press on a cell of the Stylizer's table
-    calls picked(its column, the totals row it is in from 1 or None, the event), elsewhere picked(None, None, the
-    event); a right-click on a cell of the header or the body opens menu_for(its column). `at` is where it is
-    scrolled to, kept as Properties is built again."""
+class Sample(Page):
+    """The email's page of the first rows, at its real size (px everywhere: Ctrl + does not zoom it), laid out
+    EMAIL_WIDTH wide. A press on a cell of the Stylizer's table calls picked(its column, the totals row it is in from 1
+    or None, the event), elsewhere picked(None, None, the event); a right-click on a cell of the header or the body
+    opens menu_for(its column). `at` is where it is scrolled to, kept as Properties is built again."""
 
     def __init__(self, at: list[int]):
         super().__init__()
         self.setAccessibleName("Sample")
-        self.setOpenLinks(False)
         self.setLineWrapMode(QTextEdit.FixedPixelWidth)
         self.setLineWrapColumnOrWidth(EMAIL_WIDTH)
-        self.setWordWrapMode(QTextOption.WordWrap)
-        palette = self.palette()
-        palette.setColor(QPalette.Base, QColor("#ffffff"))
-        palette.setColor(QPalette.Text, QColor(INK))
-        self.setPalette(palette)
         self.at, self.rows, self.outline = at, 0, (None, [])  # the body rows shown; (scope, columns) outlined
         self.picked = self.menu_for = None
         for i, bar in enumerate((self.horizontalScrollBar(), self.verticalScrollBar())):  # (your scrolling only, not
@@ -459,7 +440,7 @@ class Sample(QTextBrowser):
         self._go_back()
 
     def show_page(self, page: str):
-        self.setHtml(_as_qt_reads(page))
+        super().show_page(page)
         high = self.document().size().height() + 2 * self.frameWidth() + self.horizontalScrollBar().sizeHint().height()
         self.setFixedHeight(min(math.ceil(high), 460))
         self._go_back()

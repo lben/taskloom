@@ -249,7 +249,8 @@ taskloom editor examples/daily-sales-report.yaml
   5 MB API response down to its closing `}`, to scroll, find in and copy; a line over 2,000
   characters is shown as lines of 2,000, Find still finds a word across such a break and
   Copy gives the line back as one; a table
-  inside a dict or list also on its own, by where it is, e.g. `output.combined`; for a block
+  inside a dict or list also on its own, by where it is, e.g. `output.combined`; HTML as a
+  page, see below; for a block
   that failed, its whole error, in a box that scrolls, to select and copy). It is empty with
   no block or several selected, and from the start of a new run until the selected block has
   a new output, or you select a block again. And
@@ -283,6 +284,17 @@ taskloom editor examples/daily-sales-report.yaml
   (`'O''Brien'`, `DATE '2026-01-16'`, a secret as `<hidden: secret CARD.key>`), to paste into a
   SQL tool and run; several such blocks are listed in the order they ran, and a run in which
   no query ran (or one recorded before runs kept their queries) says so. **Stop** cancels.
+- **HTML shows as a page** in Data preview, on white as in an email, and as its code when you
+  press **Source** (at the right of its name; **Page** goes back). That is what HTML Template
+  and Table Stylizer give, and any other text that begins (comments aside) with
+  `<!doctype html>`, with an HTML tag that is also closed, e.g. `<p>3 orders are late</p>`, or
+  with one that HTML never closes, e.g. `<br>`. Source stays pressed while you
+  look at that same output, also as you run the flow again. A page over 200 KB opens as
+  Source and says so with its size: Page still draws it, which can take several seconds in
+  which Taskloom does not answer. Showing a page never fetches anything from the internet,
+  opens no file and runs no script, and a click on a link opens nothing: a grey box stands
+  where a picture or a chart would be (the email has them). A page has the look that Send
+  Email gives it; an email program or a browser can place things a little differently.
 - **Ctrl+F** (Cmd+F on macOS) in the Log, Data preview, Run history or a code box opens a find
   bar at its bottom (just under a code box) that counts (`3/12`) and highlights the matches of
   what you type, or of the text selected there, and steps through them with Enter and

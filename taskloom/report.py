@@ -118,6 +118,7 @@ TABLE_CSS = (
 BASE_CSS = (f"p{{margin:0 0 10px}}p,h2,li,td,th{{font-family:{FONT}}}"
             f"h2{{font-size:18px;font-weight:bold;color:{INK};margin:0 0 10px}}"
             "ul,ol{margin:0 0 10px 24px;padding:0}li{margin:0 0 4px}li:last-child{margin-bottom:10px}")
+BASE_STYLE = f"font-family:{FONT};font-size:14px;line-height:1.45;color:{INK};"  # its words' own, around it
 
 
 # --- the Table Stylizer's table: every cell styled inline, from a fixed list of properties --------------------------
@@ -482,8 +483,8 @@ def email_document(body: str) -> str:
             f'<meta name="viewport" content="width=device-width, initial-scale=1"><style>{BASE_CSS}</style></head>'
             f'<body style="margin:0;padding:0;background:#ffffff;">'
             '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" '
-            f'{own}><tbody {own}><tr {own}><td align="left" style="padding:16px;font-family:{FONT};font-size:14px;'
-            f'line-height:1.45;color:{INK};" {own}>{body}</td></tr></tbody></table></body></html>')
+            f'{own}><tbody {own}><tr {own}><td align="left" style="padding:16px;{BASE_STYLE}" {own}>{body}</td></tr>'
+            '</tbody></table></body></html>')
     options = {"keep_style_tags": False, "load_remote_stylesheets": False}
     return css_inline.inline(css_inline.inline(body, **options), extra_css=TABLE_CSS, **options)
 

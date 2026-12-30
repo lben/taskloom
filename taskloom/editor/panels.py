@@ -54,6 +54,7 @@ from .canvas import (BLOCK_ICONS, BLOCK_MIME, CATEGORY_COLORS, NOTE_SIZES, NOTE_
                      TEXT_ITEM, USER_COLOR, USER_ICON, WRONG, WrongLabel, block_ports, is_dark, paint_icon,
                      set_typed_value, takes_no_value, typed_text)
 from .log_lines import LINES_AHEAD, LINES_AT_ONCE, about
+from .page import PreviewPage, is_page
 from .stylizer import StylizerEditor
 from .zoom import mark
 
@@ -3137,11 +3138,13 @@ class _TextBox(QPlainTextEdit):
 
 class PreviewPanel(QWidget):
     """What the selected block produced in the run on screen, or in an earlier run you clicked in Run history, which it
-    then names: tables as a grid, anything else as text; or a message of the Log, whole. A failed block's error, and
-    why a table cannot be shown, are text in the box too, never in the label: the window cannot be narrower than a
-    label's text, so a long error there made it wider than the screen."""
+    then names: tables as a grid, HTML as a page or as its code (the switch at the right), anything else as text; or a
+    message of the Log, whole. A failed block's error, and why a table cannot be shown, are text in the box too, never
+    in the label: the window cannot be narrower than a label's text, so a long error there made it wider than the
+    screen."""
 
     PREVIEW_ROWS = 200
+    LARGE_PAGE = 200 * 1024  # bytes: a larger one is drawn only when you press Page (it can take seconds)
     HINT = "Select a block to see what it produced in the last run (run the flow first)."
     leave_run = Signal()  # Back to the latest was pressed
 
@@ -3163,21 +3166,38 @@ class PreviewPanel(QWidget):
             bar.addWidget(widget)
         self._show_run(None)
         bar.addStretch()
+        self.as_page = QToolButton(text="Page", checkable=True, autoRaise=True,
+                                   toolTip="About as an email program or a browser shows it. Nothing is fetched from "
+                                           "the internet, and no file is opened.")
+        self.as_source = QToolButton(text="Source", checkable=True, autoRaise=True, toolTip="Its HTML code")
+        switch = QHBoxLayout()  # (as the Log's: only the pressed one is framed)
+        switch.setSpacing(0)
+        for button in (self.as_page, self.as_source):
+            button.clicked.connect(lambda _=False, button=button: self._pick(button))
+            switch.addWidget(button)
+        bar.addLayout(switch)
         layout.addLayout(bar)
+        self.large = QLabel(wordWrap=True, margin=6)  # why a large page opened as Source
+        layout.addWidget(self.large)
         self.view = QTableView()
         self.view.setFont(MONO)
         mark(self.view, "preview_table")
         self.text = _TextBox()
-        layout.addWidget(self.view)
-        layout.addWidget(self.text)
-        self.text.hide()
+        self.page = PreviewPage()
+        for widget in (self.view, self.text, self.page):
+            layout.addWidget(widget)
         self.find_bar = FindBar(self.view, toggles, headers=True)
         self.text_find_bar = FindBar(self.text, toggles)
-        layout.addWidget(self.find_bar)
-        layout.addWidget(self.text_find_bar)
+        for bar in (self.find_bar, self.text_find_bar, FindBar(self.page, toggles)):
+            layout.addWidget(bar)
+        self._put(self.view)
         self.tables: dict[str, str] = {}
         self.previews: dict[str, str] = {}
         self.block_id, self.old_note = None, ""  # the block shown; " (old)" for the label (see show_outputs)
+        self.run, self.html = None, False  # the run it is of; its output html is a page, whatever it begins with
+        # The output shown: (block, the earlier run it is of, output); and what you picked there: the button, the
+        # result it was picked on (its run and text). Another output opens as _show_html says.
+        self.output, self.picked = (None, None, None), (None, None)
         self.ports.currentTextChanged.connect(self._load)
 
     def _show_run(self, earlier: str | None, back: str = ""):
@@ -3187,12 +3207,26 @@ class PreviewPanel(QWidget):
         for widget in (self.of_run, self.back):
             widget.setVisible(earlier is not None)
 
-    def show_outputs(self, block_id, info: dict | None, old: bool = False, earlier: str | None = None, back: str = ""):
+    def _put(self, view, html: bool = False):
+        """`view` (the grid, the box or the page) in place of the others, with Page and Source if it shows `html`."""
+        for widget in (self.view, self.text, self.page):
+            widget.setVisible(widget is view)
+        if view is not self.page:
+            self.page.show_page("")
+        for button in (self.as_page, self.as_source):
+            button.setVisible(html)
+        self.large.setVisible(False)
+
+    def show_outputs(self, block_id, info: dict | None, old: bool = False, earlier: str | None = None, back: str = "",
+                     html: bool = False):
         """`old`: the result was made before a block before it ran again; the label says so after its name. `earlier`
-        and `back`: see _show_run."""
+        and `back`: see _show_run. `html`: the block is one whose output html is always a page."""
         info = info or {}
         self._show_run(earlier, back)
         self.block_id, self.old_note = block_id, " (old)" if old else ""
+        self.run, self.html = info.get("run_id"), html
+        if block_id is not None and (block_id, earlier) != self.output[:2]:  # (None as a run begins: then the same)
+            self.leave_output((block_id, earlier, None))
         self.tables, self.previews = info.get("tables") or {}, info.get("previews") or {}
         names = list(self.tables) + [p for p in self.previews if p not in self.tables]
         self.ports.blockSignals(True)
@@ -3209,10 +3243,13 @@ class PreviewPanel(QWidget):
             if info.get("error"):
                 self._show_text(info["error"], fold=False)
             else:
-                self.text.hide()
-                self.view.show()
+                self._put(self.view)
             return
         self._load(names[0])
+
+    def leave_output(self, output: tuple = (None, None, None)):
+        """Another `output` comes, or a block of another flow: what you picked on the one before is over."""
+        self.output, self.picked = output, (None, None)
 
     def show_message(self, entry: dict):
         """A message of the Log whole in the box ("show all" under its first lines there), until a block's outputs
@@ -3229,8 +3266,13 @@ class PreviewPanel(QWidget):
     def _load(self, port):
         if not port:
             return
+        if port != self.output[2]:
+            self.leave_output((*self.output[:2], port))
         if port not in self.tables:
-            self._show_text(self.previews[port], fold=True)
+            if self.html and port == "html" or is_page(self.previews[port]):
+                self._show_html()
+            else:
+                self._show_text(self.previews[port], fold=True)
             self.label.setText(f"{self.block_id}.{port}{self.old_note}:")
             return
         try:
@@ -3241,8 +3283,7 @@ class PreviewPanel(QWidget):
             self.label.setText("Cannot preview")
             self._show_text(f"{e}\n(runs are cleaned up as Keep runs or keep_runs_for says)", fold=False)
             return
-        self.text.hide()
-        self.view.show()
+        self._put(self.view)
         self.view.setModel(FrameModel(df))
         self.find_bar.refresh()
         self.label.setText(f"{self.block_id}.{port}{self.old_note}: {total:,} rows × {df.width} columns"
@@ -3251,9 +3292,32 @@ class PreviewPanel(QWidget):
     def _show_text(self, text: str, fold: bool):
         """`text` in the box under the label, in place of the grid: whole, to scroll, select and copy. `fold`: a line
         over FOLD characters as lines of FOLD (an output, a Log message); else as written (an error, a reason)."""
-        self.view.hide()
-        self.text.show()
+        self._put(self.text)
         self.text.show_text(text, fold)
+
+    def _pick(self, button: QToolButton):
+        """Page or Source was pressed."""
+        self.picked = button, (self.run, self.previews[self.output[2]])
+        self._show_html()
+
+    def _show_html(self):
+        """The HTML output as a page, or as its code: as you picked on it, Page on a large one for that result only
+        (the window never draws a large one unasked); else a large one as its code."""
+        text, (button, result) = self.previews[self.output[2]], self.picked
+        size = len(text.encode("utf-8", "surrogatepass"))
+        large = size > self.LARGE_PAGE
+        source = button is self.as_source or large and result != (self.run, text)
+        self.as_page.setChecked(not source)
+        self.as_source.setChecked(source)
+        self._put(self.text if source else self.page, html=True)
+        if not source:
+            self.page.show_page(text)
+            return
+        self.text.show_text(text, fold=True)
+        self.large.setVisible(large)
+        shown = f"{size / 1024:.0f} KB" if size < 1024 * 1024 else f"{size / 1024 / 1024:.1f} MB"
+        self.large.setText(f"This page is large ({shown}), so it opened as Source. Page can take several seconds to "
+                           "draw it, and Taskloom does not answer until then.")
 
 
 # --- Run history --------------------------------------------------------------------

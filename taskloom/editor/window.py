@@ -68,6 +68,7 @@ CLIPBOARD_KEY = "taskloom_blocks"
 FLOW_FILTER = "Taskloom flows (*.yaml *.yml)"
 
 DIED = "the run process stopped unexpectedly"  # the error of the blocks it was running (as History's CRASHED says it)
+GIVE_HTML = ("reports.html_template", "reports.table_stylizer")  # Data preview shows their output as a page, always
 NEEDS_YOU = "needs you"  # a block's status: a try that may already have happened is not run again by itself (RL-15)
 
 
@@ -1023,6 +1024,7 @@ class MainWindow(QMainWindow):
             return
         self.parameters.show_doc(tab.doc)
         self.flow_settings.show_doc(tab.doc)
+        self.preview.leave_output()
         self.log.kept_by = tab.doc.kept_by
         self._on_block_selected(tab, tab.selected)
         notes = tab.scene.selected_note_ids()
@@ -1078,8 +1080,9 @@ class MainWindow(QMainWindow):
     def _preview_block(self, tab: FlowTab, block_id: str | None):
         """Data preview: the block's outputs as the canvas shows them, or in the run you look at (_look_at_run); None:
         nothing."""
+        html = (tab.doc.blocks.get(block_id) or {}).get("type") in GIVE_HTML
         if block_id is None or tab.looked_at in (None, tab.result_run(block_id)):
-            self.preview.show_outputs(block_id, tab.block_info.get(block_id), block_id in tab.scene.old)
+            self.preview.show_outputs(block_id, tab.block_info.get(block_id), block_id in tab.scene.old, html=html)
             return
         with closing(self._history()) as history:
             if history.run(tab.looked_at) is None:  # (removed since, as Keep runs does: as Back to the latest)
@@ -1090,7 +1093,8 @@ class MainWindow(QMainWindow):
             info = next(({**info, "run_id": tab.looked_at, "block": then}
                          for then, info in history.blocks(tab.looked_at).items() if info["id"] == kept_by), None)
         self.preview.show_outputs(block_id, self._needs_you(info) if info else {"status": "did not run"}, earlier=label,
-                                  back=f"Back to the {'latest' if tab.following_latest else 'run on the canvas'}")
+                                  back=f"Back to the {'latest' if tab.following_latest else 'run on the canvas'}",
+                                  html=html)
 
     def _on_block_clicked(self, tab: FlowTab, block_id: str):
         """A click on the block that is already the selected one (the selection does not change): its outputs in
