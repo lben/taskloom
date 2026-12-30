@@ -807,11 +807,12 @@ class FlowDocument(QObject):
 
     def restore(self, data: dict) -> dict:
         """Put back recovered unsaved changes, or a version from the Git history (unsaved until you save), in one
-        step. Returns that step's undo (see in_effect)."""
+        step; blocks without a place get one, as on opening. Returns that step's undo (see in_effect)."""
         self._change()
         undo = self._undo[-1]
         self.data = data
         self._fill_in_lists()
+        self._place_unpositioned()
         self._done()
         return undo
 

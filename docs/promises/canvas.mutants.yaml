@@ -479,9 +479,11 @@ kinds:
       - taskloom.editor.canvas.xǁFlowSceneǁcontextMenuEvent__mutmut_28
   - kind: Every block has a place
     why: >-
-      What a block's x and y are where the flow has none. Opening a flow gives each block that lacks one of them
-      both, and what you add, paste or drag has them, so there is always one to compare with. (A text or a shape
-      can lack one; that is tested by test_a_click_writes_no_place_for_a_text_without_one_and_a_drag_does.)
+      What a block's x and y, or its whole place, are where the flow has none. A block that lacks x or y gets both as
+      its flow opens, and as a version is restored, Check flows fixes the open flow or unsaved changes come back after
+      a crash (tested by test_blocks_without_a_place_go_where_opening_the_file_puts_them); what you add or paste has
+      them. So a block that is moved always has a place to compare with and to change. (A text or a shape can lack
+      one; that is tested by test_a_click_writes_no_place_for_a_text_without_one_and_a_drag_does.)
     mutants:
       - taskloom.editor.canvas.xǁFlowSceneǁ_keep_moved__mutmut_15
       - taskloom.editor.canvas.xǁFlowSceneǁ_keep_moved__mutmut_17
@@ -489,6 +491,8 @@ kinds:
       - taskloom.editor.canvas.xǁFlowSceneǁ_keep_moved__mutmut_22
       - taskloom.editor.canvas.xǁFlowSceneǁ_keep_moved__mutmut_24
       - taskloom.editor.canvas.xǁFlowSceneǁ_keep_moved__mutmut_27
+      - taskloom.editor.document.xǁFlowDocumentǁmove_blocks__mutmut_13
+      - taskloom.editor.document.xǁFlowDocumentǁmove_blocks__mutmut_15
   - kind: Words under the card of the row
     why: >-
       What the button Colour would say by itself of an arrow or a Box without a colour, where the mouse rests on

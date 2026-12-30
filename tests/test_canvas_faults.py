@@ -1,8 +1,12 @@
-"""Four faults of the canvas (docs/promises/canvas.yaml), each seen in the real editor window with mouse and key events:
+"""Five faults of the canvas (docs/promises/canvas.yaml), each seen in the real editor window with mouse and key events:
 the keyboard after a click on a type in the box for a value, the mouse pointer while the canvas is dragged (and the
-wheel with the hand on), a kept zoom at which nothing can be seen, and the two messages of one paste."""
+wheel with the hand on), a kept zoom at which nothing can be seen, the two messages of one paste, and blocks without a
+place that come into an open flow."""
 
+import copy
 import os
+import subprocess
+import sys
 
 import pytest
 import yaml
@@ -17,16 +21,19 @@ from PySide6.QtWidgets import QAbstractSlider, QApplication, QLineEdit, QListWid
 from tests.test_canvas_hand_and_view import (GRABS, AsItWas, assert_view, assert_whole_flow,  # noqa: E402
                                              click_fit, grab_point, hand, large_flow, look_at, near, nightly, on_canvas,
                                              open_wide, pointer, started_again, tab_of, view_of)
+from tests.test_commit_history import dates, flow_bytes, make_history, needs_git, open_history, python  # noqa: E402
 from tests.test_local_blocks import SHOUT  # noqa: E402
-from tests.test_local_blocks_editor import RENAMED, greetings, status_bar  # noqa: E402
+from tests.test_local_blocks_editor import RENAMED, greetings, own_git, status_bar  # noqa: E402
 from tests.test_paste_at_cursor import ctrl_v  # noqa: E402
-from tests.test_paths_editor_editing import menu, saved  # noqa: E402
+from tests.test_paths_editor_editing import clean, menu, saved, when_dialog_shows  # noqa: E402
 from tests.test_shapes import PLAIN, grab, handle  # noqa: E402
 from tests.test_typed_values import typed  # noqa: E402
 from tests.test_typed_values_editor import (TYPE_LIST, VALUE_FIELD, box_for, filter_flow, open_box,  # noqa: E402
                                             open_in, part, settle, zoom)
 from tests.test_zoom import wheel  # noqa: E402
 from tests.test_zoom_panes import closed  # noqa: E402
+
+assert own_git  # (a fixture these tests use)
 
 # --- the box for a value: a click on a type ---------------------------------------------------------------------------
 
@@ -293,3 +300,108 @@ def test_a_paste_says_both_that_a_block_got_a_new_name_and_that_notes_is_wrong(w
     data = saved(target)
     assert data["notes"] == "Ask before you change this"
     assert [spec["type"] for spec in data["blocks"].values()].count("local.shout_2") == 1
+
+
+# --- blocks without a place that come into an open flow ---------------------------------------------------------------
+
+EDGES = ["start.start -> load.after", "load.output -> filter.rows"]
+
+
+def flow_of(places: dict) -> bytes:
+    """A flow's file as Taskloom writes it, those of its four blocks that are in `places` with their place."""
+    blocks = {"start": {"type": "trigger.manual"}, "load": python("output = 1", 0),
+              "filter": python("output = rows", 0, ["rows"]), "alone": python("output = 2", 0)}
+    for block, spec in blocks.items():
+        spec.pop("ui", None)
+        if block in places:
+            spec["ui"] = dict(zip("xy", places[block]))
+    return flow_bytes(blocks, EDGES)
+
+
+def places(tab) -> dict:
+    return {block: (round(node.x()), round(node.y())) for block, node in tab.scene.nodes.items()}
+
+
+ONE, EVERY = {"alone": (40, 500)}, {"start": (0, 0), "load": (-300, 5), "filter": (7, 290), "alone": (333, -90)}
+NOW = flow_of({"start": (-90, 30), "load": (210, 330), "filter": (510, 30), "alone": (210, 630)})  # in the open flow
+
+
+def restored(win, qtbot, folder, text: bytes):
+    """Commit History's "Restore this version", of a version that says `text`; its preview draws the blocks there too.
+    The window, the flow's tab, and what the flow was before."""
+    when = dates(2)
+    ids = make_history(folder / "flows", [("By hand", {"report.yaml": text}, when[0]),
+                                          ("Now", {"report.yaml": NOW}, when[1])])
+    tab = win.open_flow(folder / "flows" / "report.yaml")
+    before, window = copy.deepcopy(tab.doc.data), open_history(win, qtbot, "report.yaml")
+    window.click_card(1)
+    qtbot.waitUntil(lambda: window.selected_id(ids) == ids[0], timeout=3_000)
+    preview = window.drawn()["blocks"]
+    QTest.mouseClick(window.restore, Qt.LeftButton)
+    settle()
+    assert places(tab) == preview
+    return win, tab, before
+
+
+def fixed(win, qtbot, folder, text: bytes):
+    """Check flows, for a file that has one line too many: once that is fixed it says `text`."""
+    flow, data = folder / "report.yaml", yaml.safe_load(text)
+    data["edges"].append("load.gone -> alone.after")
+    flow.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    tab = win.open_flow(flow)
+    before = copy.deepcopy(tab.doc.data)
+    when_dialog_shows(win, lambda dialog: dialog.accept())
+    win.check_flows()
+    settle()
+    assert "Fixed:" in win.message_boxes.pop()[1][1] and flow.read_bytes() == text
+    return win, tab, before
+
+
+def recovered(win, qtbot, folder, text: bytes):
+    """Taskloom started again after a crash that left the unsaved flow `text`, as one just restored was in 0.48.0."""
+    flow = folder / "report.yaml"
+    flow.write_bytes(NOW)
+    before = copy.deepcopy(win.open_flow(flow).doc.data)
+    closed(win)
+    crashed = subprocess.Popen([sys.executable, "-c", ""])
+    crashed.wait()
+    (win.home.root / "recovery" / f"{crashed.pid}-1.yaml").write_text(
+        yaml.safe_dump({"path": str(flow.resolve()), "data": yaml.safe_load(text)}, sort_keys=False), encoding="utf-8")
+    again = started_again(qtbot, win.home.root)
+    assert "report.yaml" in win.message_boxes.pop()[1][1]
+    return again, tab_of(again, flow), before
+
+
+@needs_git
+@pytest.mark.usefixtures(own_git.__name__)
+@pytest.mark.parametrize("given", [ONE, EVERY], ids=["one block's place", "every place"])
+@pytest.mark.parametrize("comes_in", [restored, fixed, recovered])
+def test_blocks_without_a_place_go_where_opening_the_file_puts_them(win, qtbot, tmp_path, comes_in, given):
+    """An older version restored, a flow fixed by Check flows, unsaved changes back after a crash: blocks that have no
+    place there (a flow written by hand) lie where they do when you open a file that says the same, and are saved so;
+    one Undo gives back the flow as it was. With a place for each block, what is saved is that text, byte for byte.
+    Without one it never worked, up to 0.48.0: all those blocks lay on each other at 0,0, and were saved there."""
+    text = flow_of(given)
+    (tmp_path / "opened.yaml").write_bytes(text)
+    opened = win.open_flow(tmp_path / "opened.yaml")
+    there = places(opened)
+    assert win.close_tab(opened)
+    assert {block: there[block] for block in given} == given
+    assert len(set(there.values())) == 4, "two blocks lie on each other in the opened flow"
+
+    window = win
+    try:
+        window, tab, before = comes_in(win, qtbot, tmp_path, text)
+        assert places(tab) == there
+        window.tabs.setCurrentWidget(tab)
+        menu(window, "Save").trigger()
+        settle()
+        written = tab.doc.path.read_bytes()
+        assert {b: (s["ui"]["x"], s["ui"]["y"]) for b, s in yaml.safe_load(written)["blocks"].items()} == there
+        assert written == text or given is ONE
+        menu(window, "Undo").trigger()
+        assert tab.doc.data == before
+    finally:
+        clean(window)
+        if window is not win:
+            closed(window)
