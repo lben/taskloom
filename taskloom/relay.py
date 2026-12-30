@@ -30,10 +30,10 @@ def by_run(forms) -> dict[str, list[str]]:
 
 
 def hide(text: str, runs: dict[str, list[str]]) -> str:
-    """`text` with each secret form of `runs` (by_run) in it as ***."""
+    """`text` with each secret form of `runs` (by_run) in it as ***, the line end at a form's end kept."""
     found = [form for run, forms in runs.items() if run in text for form in forms]
     for form in sorted(found, key=len, reverse=True):  # (a longer one holding a shorter one first)
-        text = text.replace(form, "***")
+        text = text.replace(form, "***\n" if form.endswith("\n") else "***")
     return text
 
 

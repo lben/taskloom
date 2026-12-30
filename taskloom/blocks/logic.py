@@ -183,7 +183,8 @@ class PythonCode(Block):
         if self.config.use_environment:
             from ..pyenv import run_code
 
-            produced, left_out = run_code(ctx, self.config.code, values, self.config.outputs, credentials)
+            produced, left_out = run_code(ctx, self.config.code, values, self.config.outputs, credentials,
+                                          _printer(ctx))
         else:
             produced, left_out = self._run_here(ctx, values, credentials)
         if left_out:  # never dropped silently

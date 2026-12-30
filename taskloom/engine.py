@@ -178,12 +178,21 @@ def _forms_of_one(s: str) -> set[str]:
     return {quote(s, safe=""), quote(s), quote_plus(s)}.union(*map(_quoted, ways))
 
 
+def _as_printed(s: str) -> set[str]:
+    """`s` as it is, and as code prints it: without the line ends at its beginning and end (the Log has none there), so
+    a line at a time (\\r\\n is \\n), and so without the spaces at each line's end."""
+    bare = s.strip("\r\n")
+    lines = bare.splitlines()
+    return {s, bare, "\n".join(lines), "\n".join(line.rstrip() for line in lines)}
+
+
 def forms_of(values) -> list[str]:
-    """Each of `values` of 4 characters or more (a shorter one cannot be hidden reliably inside text), also as HTML
-    holds it (< as &lt;, or &amp;lt; where a page is shown as words), as repr() and JSON write it inside a quoted text
-    (a \\ or quote escaped, ä as \\u00e4; also inside HTML and each other) and URL-encoded as a web address holds it (a
-    space as %20 or +, a + or / as it is or encoded); longest first."""
-    return sorted(set().union(*(_forms_of_one(s) for s in values if len(s) >= 4)), key=len, reverse=True)
+    """Each of `values` of 4 characters or more (a shorter one cannot be hidden reliably inside text), also as code
+    prints it (_as_printed), as HTML holds it (< as &lt;, or &amp;lt; where a page is shown as words), as repr() and
+    JSON write it inside a quoted text (a \\ or quote escaped, ä as \\u00e4; also inside HTML and each other) and
+    URL-encoded as a web address holds it (a space as %20 or +, a + or / as it is or encoded); longest first."""
+    ways = {way for s in values for way in _as_printed(s) if len(way) >= 4}
+    return sorted(set().union(*map(_forms_of_one, ways)), key=len, reverse=True)
 
 
 def _seen_forms() -> tuple:

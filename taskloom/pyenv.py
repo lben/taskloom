@@ -286,42 +286,28 @@ def _portable(value, table_type, secret_type):
     return str(value)
 
 
-def _run_helper(ctx, command: list[str], job: dict) -> tuple[int, list[str]]:
-    """Run the helper on `job`, logging each line it prints as it comes: (its exit code, the lines). It waits for each
-    line to be logged (STORED), and is answered whatever became of the line."""
-    from .engine import Cancelled, secret_forms
+def _run_helper(ctx, command: list[str], job: dict, to_log) -> tuple[int, list[str]]:
+    """Run the helper on `job`, logging each line it prints as it comes, with `to_log` (see run_code): (its exit code,
+    the lines). It waits for each line to be logged (STORED), and is answered whatever became of the line."""
+    from .engine import Cancelled
 
+    printer, printed = to_log
     mark = b"\0" + os.urandom(16).hex().encode() + b"\0\n"  # (no output holds it)
     data = pickle.dumps({**job, "stored": STORED, "mark": mark}, protocol=4)
-    # A secret of several lines that the code prints comes a line at a time: lines that may begin one are held, then
-    # logged together, so that it is hidden whole (ctx.log hides the others).
-    several = {"\n".join(part.rstrip() for part in s.splitlines()) for s in secret_forms() if len(s.splitlines()) > 1}
     lines: list[str] = []
     errors: list[Exception] = []
 
-    def log(held: list[str]):
-        text = "\n".join(held)
-        for secret in several:
-            text = text.replace(secret, "***")
-        ctx.log(text)
-
     def read():
-        held, begun = [], b""  # (begun: a line whose end is still to come)
+        begun = b""  # (a line whose end is still to come)
         for raw in itertools.chain(proc.stdout, [b""]):
             begun += raw.removesuffix(mark)
             if raw.endswith(mark):
                 with contextlib.suppress(OSError):  # (the helper has ended)
                     os.write(proc.stdin.fileno(), b".")
             elif begun:
-                line, begun = begun.decode(errors="replace").rstrip(), b""
+                line, begun = begun.decode(errors="replace").rstrip("\r\n"), b""  # (\r\n: a line's end on Windows)
                 lines.append(line)
-                held.append(line)
-                text = "\n".join(held)
-                if not any(text.endswith(s[:i]) for s in several for i, c in enumerate(s) if c == "\n" and i > 0):
-                    log(held)
-                    held = []
-        if held:
-            log(held)
+                printer(line)
 
     def read_all():
         try:
@@ -343,6 +329,7 @@ def _run_helper(ctx, command: list[str], job: dict) -> tuple[int, list[str]]:
             proc.kill()
             proc.wait()
             reader.join(1)  # what it had printed (not longer: a program the code started may hold the pipe open)
+            printed()
             raise Cancelled()
         ctx._attempt_cancel.wait(0.1)
     if errors:
@@ -351,13 +338,15 @@ def _run_helper(ctx, command: list[str], job: dict) -> tuple[int, list[str]]:
     reader.join(5)
     if errors:
         raise errors[0]
+    printed()
     return proc.returncode, lines
 
 
-def run_code(ctx, code: str, inputs: dict, outputs: list[str], credentials: dict) -> tuple[dict, dict]:
+def run_code(ctx, code: str, inputs: dict, outputs: list[str], credentials: dict, to_log) -> tuple[dict, dict]:
     """Run a Python Code block's code in the environment: (its outputs, {variable left out of output: why}).
-    `credentials`: {CARD.key: its value} for the code's secret()."""
-    from .engine import HIDDEN, Failed, HiddenStr, SecretStr, _map_marks, secret_forms
+    `credentials`: {CARD.key: its value} for the code's secret(). `to_log`: the block's print() and what logs the lines
+    it holds (logic._printer), which hide a secret as in Taskloom's own Python."""
+    from .engine import HIDDEN, Failed, HiddenStr, SecretStr, _map_marks, redact, secret_forms
     from .table import Table
 
     python = env_python(ctx.home)
@@ -375,13 +364,19 @@ def run_code(ctx, code: str, inputs: dict, outputs: list[str], credentials: dict
            "params": _portable(ctx.params, Table, SecretStr),
            "inputs": {k: _portable(v, Table, SecretStr) for k, v in inputs.items()},
            "credentials": credentials, "secrets": secret_forms(), "key": os.urandom(32)}
-    code_ended, lines = _run_helper(ctx, [str(python), "-I", str(helper), str(result_file)], job)
+    code_ended, lines = _run_helper(ctx, [str(python), "-I", str(helper), str(result_file)], job, to_log)
     if code_ended == NO_PANDAS:
         raise RuntimeError("a table among this block's inputs arrives as a pandas DataFrame, which needs pandas "
                            "and pyarrow in your Python environment: install them under Tools → Python environment "
                            "(or taskloom env pip install pandas pyarrow). Your code did not run.")
     if code_ended != 0:
-        raise RuntimeError("the code failed in your Python environment:\n" + "\n".join(lines[-30:]))
+        told = redact("\n".join(lines)).split("\n")  # (hidden, then cut: a cut must not leave part of a password)
+        raise RuntimeError("the code failed in your Python environment:\n" + "\n".join(told[-30:]))
+    if not result_file.exists():
+        raise RuntimeError("the code ended its Python process (with exit code 0) before Taskloom had its outputs, as "
+                           "os._exit(0) does. To end your code early, write sys.exit(), which passes on what it set "
+                           "before, e.g. import sys; output = 42; sys.exit(). If a library ended it, run that part in "
+                           'a process of its own, e.g. subprocess.run([sys.executable, "part.py"])')
     try:
         result = pickle.loads(masked(result_file.read_bytes(), job["key"]))
     finally:
