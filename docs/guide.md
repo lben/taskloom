@@ -71,13 +71,21 @@ taskloom editor examples/daily-sales-report.yaml
 - **Zoom** with the mouse wheel or the control at the top right of the canvas: it shows the
   zoom, and **+** and **−** zoom in and out by the step between them (5% by default, change
   it with its arrows), from 20% to 300%. Or click the zoom, type one (`150` or `150%`) and
-  press Enter.
+  press Enter. **Fit**, right of them, shows the whole flow: at 100%, or smaller where it does
+  not fit.
+- **Move the canvas:** click the **hand** left of the zoom and drag with the left mouse
+  button, from anywhere: the canvas moves and nothing in the flow changes. Click the hand
+  again to select and move blocks as before; it is off when a flow opens. Dragging with the
+  middle mouse button moves the canvas with the hand on or off.
+- **Where you left it:** each flow opens with the zoom and at the place you left it, also after
+  Taskloom is restarted or updated (kept in `editor.ini` for the 200 flows you closed last). A
+  flow you never opened, or whose place shows nothing of it now, opens showing the whole flow.
 - **Zoom a pane:** **Ctrl +** (or Ctrl =) and **Ctrl -** (Cmd on macOS, also with the number
   pad's keys) make the pane under the mouse pointer bigger or smaller, wherever you are
   typing, and **Ctrl 0** puts it back to its normal size: a code box, the Log, Data preview,
   Run history, the Blocks list, the documentation or the canvas (by the zoom's step). Over a
   text pane, Ctrl and the mouse wheel do the same. Each kind of pane keeps its size in
-  `editor.ini`; the canvas keeps its zoom per flow until you close it. Pictures and Mermaid
+  `editor.ini`; the canvas keeps its zoom and place for each flow, too. Pictures and Mermaid
   drawings in the Log keep their size when you zoom it: only its text grows or shrinks.
 - **Copy and paste** (Ctrl+C, Ctrl+V or the Edit menu) the selected blocks and texts, in the
   same flow or into another one, at any zoom: the copies keep their layout and land where you
@@ -100,10 +108,12 @@ taskloom editor examples/daily-sales-report.yaml
 - **A value typed into an input:** an input circle with no line can hold a value of its own.
   Double-click it, or right-click it → **Set value…**: a small box beside it takes the type
   (text, int, float, bool, date, datetime or list, as for flow parameters) and the value.
-  Enter keeps it, Esc leaves everything as it was, and a value that does not fit its type
-  (`1,5` as an int) is not kept: the box says why. A list is its items with commas between
-  them (`a, b`). The block shows the value right of the input's name (shortened with "…"
-  when it does not fit, whole on hover), and Properties shows the same value under
+  Enter keeps it. Esc (wherever you are typing in the window) or a click on the canvas closes
+  the box and leaves everything as it was. A value that does not fit its type (`1,5` as an int)
+  is not kept: the box says why. The box stays beside its input while you zoom or move the
+  canvas or the block, and hides while the input is out of view. A list is its items with
+  commas between them (`a, b`). The block shows the value right of the input's name (shortened
+  with "…" when it does not fit, whole on hover), and Properties shows the same value under
   **Input values**, where you can change it too. Right-click the input → **Clear value**
   removes it; an empty text is a value. Connecting a line to the input removes its value in
   one step, which one Undo takes back. Inputs that take a table, that collect many lines
@@ -329,9 +339,9 @@ taskloom editor examples/daily-sales-report.yaml
   keeps the results; the second is new, and gets an `id` of its own when you save the flow in
   the editor.
 - **Text on the canvas:** drag **Text** (under **Notes** in the blocks tree) onto the
-  canvas, or right-click an empty spot → **Add text here**, for titles and remarks.
-  Double-click it to write in it. When it is selected, drag the square past its corner to
-  make the text bigger or smaller, and the square on its right to change where it wraps.
+  canvas, or right-click an empty spot (also inside a Loop) → **Add text here**, for titles
+  and remarks. Double-click it to write in it. When it is selected, drag the square past its
+  corner to make the text bigger or smaller, and the square on its right to change where it wraps.
   Properties has its style (title, heading, normal, small), bold, italic, underline and
   any font installed on your computer. Text does not run.
 - **Retry after a fix:** right-click the block →
@@ -963,6 +973,8 @@ edges:
   connect them to the blocks inside like any port. What reaches **result** is what the item
   gives back, and **results** is every item's result in the items' order (not the order they
   finished): above, `['NORTH', 'SOUTH', 'EAST']`. Its `done` fires once every item has run.
+- Right-click anywhere inside the box, not on a block, line or text in it, for the Loop's menu;
+  **Add text here** and **Paste** are at its end.
 - **At the same time** (a whole number, 1 or more; 1 as the Loop is added) is how many items
   run at once: the next item starts as soon as one ends, in item order.
 - Blocks outside may connect into blocks inside: the Loop starts once they are done, and each

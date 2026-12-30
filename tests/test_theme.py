@@ -603,11 +603,12 @@ def scheduler_button(win) -> QToolButton:
 
 
 def icons(win, tab) -> dict:
-    """The zoom bar's magnifier (left of its percentage) and the scheduler button's icon: how much each stands out from
-    the bar it is on, and the icon's colours."""
+    """The zoom bar's magnifier (between its hand and its percentage) and the scheduler button's icon: how much each
+    stands out from the bar it is on, and the icon's colours."""
     bar = tab.view.zoom_bar
     inside = bar.contentsRect()  # (not its frame)
-    magnifier = in_place(bar, QRect(inside.left(), inside.top(), bar.percent.x() - inside.left(), inside.height()))
+    left = bar.magnifier.x()
+    magnifier = in_place(bar, QRect(left, inside.top(), bar.percent.x() - left, inside.height()))
     behind = most_common(in_place(scheduler_button(win)))
     icon = win.scheduler_action.icon().pixmap(QSize(20, 20)).toImage()
     return {"magnifier": strongest(magnifier), "scheduler": strongest(icon, behind),

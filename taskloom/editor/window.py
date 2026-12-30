@@ -62,7 +62,7 @@ from .panels import (FindToggles, FlowSettingsPanel, FlowTabsStatus, HistoryPane
 from .running_flows import FlowFiles, FlowsButton, cannot_read, check_flow, flow_rows
 from .runs import RunProcess
 from .safety import CRASH_LOG, Safety
-from .zoom import Zoom, mark
+from .zoom import Zoom, keep_view, kept_view, mark
 
 CLIPBOARD_KEY = "taskloom_blocks"
 FLOW_FILTER = "Taskloom flows (*.yaml *.yml)"
@@ -523,7 +523,6 @@ class MainWindow(QMainWindow):
             self._sized = True
             self.resizeDocks([self.output], [220], Qt.Vertical)
             self.resizeDocks([self.inspector], [470], Qt.Horizontal)
-            QTimer.singleShot(0, self, lambda: self.current and self.current.view.center_on_flow())
             QTimer.singleShot(0, self, self._check_after_update)
             QTimer.singleShot(0, self, self._start_scheduler_if_needed)
 
@@ -679,10 +678,11 @@ class MainWindow(QMainWindow):
     def tabs_list(self) -> list[FlowTab]:
         return [self.tabs.widget(i) for i in range(self.tabs.count())]
 
-    def add_tab(self, doc: FlowDocument, copy: bool = False) -> FlowTab:
-        """A flow in a tab of its own, shown. `copy`: just saved by Save as: it shows nothing of the runs of a flow that
-        its file held before."""
+    def add_tab(self, doc: FlowDocument, copy_of: FlowTab | None = None) -> FlowTab:
+        """A flow in a tab of its own, shown. `copy_of`: just saved by Save as from that tab: it shows as that one does,
+        and nothing of the runs of a flow that its file held before."""
         tab = FlowTab(doc, self.registry)
+        tab.view.opens_at = copy_of.view.left_at() if copy_of is not None else kept_view(self.settings, doc.path)
         tab.scene.block_selected.connect(lambda block_id, chosen, t=tab: self._on_block_selected(t, block_id, chosen))
         tab.scene.block_clicked.connect(lambda block_id, t=tab: self._on_block_clicked(t, block_id))
         tab.scene.block_menu.connect(lambda block_id, pos, hole, t=tab: self._block_menu(t, block_id, pos, hole))
@@ -695,14 +695,13 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(tab, doc.title)
         self._refresh_schedule(tab)
         self._load_last_run(tab)
-        if not copy:
+        if copy_of is None:
             self._take_latest(tab)
         if doc.path is not None and (loaded := self.settings.value(_flow_key("state", doc.path))) is not None:
             self._restore_state(tab, int(loaded))
         self.flow_status.update_tab(tab)
         self.tabs.setCurrentWidget(tab)
         self._look_elsewhere()  # (a run of it may be going: its latest run)
-        QTimer.singleShot(0, tab.view.center_on_flow)
         self._save_session()
         return tab
 
@@ -819,7 +818,7 @@ class MainWindow(QMainWindow):
         except OSError as e:
             self._cannot_save(path, e)
             return False
-        self._sync_schedule(self.add_tab(doc, copy=True))  # (its file may be one that was scheduled until now)
+        self._sync_schedule(self.add_tab(doc, copy_of=tab))  # (its file may be one that was scheduled until now)
         told = [f"{path.name} does not run by itself: {' and '.join(off)}."] if off else []
         told += self._carry_history(tab.doc.path, path)
         if told:
@@ -992,6 +991,8 @@ class MainWindow(QMainWindow):
     def _remove_tab(self, tab: FlowTab):
         if not self._quitting:  # (quitting, a loaded state is kept for the next start: LS-9)
             self._set_state(tab, None)
+        if tab.doc.path is not None and (view := tab.view.left_at()) is not None:
+            keep_view(self.settings, tab.doc.path, view)
         self._close_history(tab)
         tab.autosave.stop()
         self.safety.drop_copy(tab.tab_id)
@@ -1347,9 +1348,12 @@ class MainWindow(QMainWindow):
 
     def _canvas_menu_for(self, tab: FlowTab, at) -> QMenu:
         menu = QMenu(self)
+        self._canvas_items(menu, tab, at)
+        return menu
+
+    def _canvas_items(self, menu: QMenu, tab: FlowTab, at):
         menu.addAction("Add text here", lambda: self.add_text(tab, at))
         menu.addAction("Paste", lambda: self.paste_blocks(at))  # (the canvas right-clicked is the flow on screen)
-        return menu
 
     def add_text(self, tab: FlowTab | None, at=None):
         """Put a text (a title, a remark) on the canvas and select it, to write it in Properties."""
@@ -1366,7 +1370,11 @@ class MainWindow(QMainWindow):
                 self.right_tabs.setCurrentWidget(self.properties)
 
     def _block_menu(self, tab: FlowTab, block_id: str, pos, hole: str = ""):
-        self._block_menu_for(tab, block_id, hole).exec(pos)
+        menu = self._block_menu_for(tab, block_id, hole)
+        if tab.doc.blocks[block_id].get("type") == LOOP:  # (its box is canvas too, for what is inside it)
+            menu.addSeparator()
+            self._canvas_items(menu, tab, tab.view.mapToScene(tab.view.viewport().mapFromGlobal(pos)))
+        menu.exec(pos)
 
     def _block_menu_for(self, tab: FlowTab, block_id: str, hole: str = "") -> QMenu:
         """The block's menu; right-clicked on its input `hole`: first, that hole's typed value."""

@@ -1,8 +1,10 @@
 """Zoom the pane under the mouse pointer (docs/promises/zoom.yaml): Ctrl with +, = or - (main keys and number pad) and
 Ctrl 0, and Ctrl with the mouse wheel over a text pane, wherever the keyboard focus is. A pane is a widget marked with
 `mark`. Each kind of pane's size, in steps of one point from its normal font, is kept in editor.ini and given to a pane
-of that kind when it is first shown. The canvas zooms as its zoom bar's + and − do, per flow, and is not kept."""
+of that kind when it is first shown. The canvas zooms as its zoom bar's + and − do, per flow: its zoom and place in each
+flow are kept in editor.ini too (`keep_view`, `kept_view`)."""
 
+import json
 import math
 
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt
@@ -11,11 +13,38 @@ from PySide6.QtWidgets import QApplication, QPlainTextEdit, QStyle, QTableView, 
 
 SMALLEST, LARGEST = 0.5, 3  # times the normal size (the canvas: 20% to 300%)
 KEYS = {Qt.Key_Plus: 1, Qt.Key_Equal: 1, Qt.Key_Minus: -1, Qt.Key_0: 0}  # (Ctrl = is Ctrl + without Shift)
+VIEWS = 200  # the flows whose canvas's zoom and place are kept: those closed last
 
 
 def mark(widget, kind: str):
     """`widget` is a pane: "canvas", or the name its kind's size is kept under."""
     widget.setProperty("zoom", kind)
+
+
+def _views(settings) -> dict:
+    """The kept views by flow file, the one closed last at the end (none, if editor.ini was changed by hand)."""
+    try:
+        views = json.loads(settings.value("views", "{}"))
+    except (TypeError, ValueError):
+        return {}
+    return views if isinstance(views, dict) else {}
+
+
+def keep_view(settings, path, view: list):
+    """The canvas's zoom in percent and the point in its middle (FlowView.left_at), for when the flow opens again."""
+    views = _views(settings)
+    views.pop(str(path), None)
+    views[str(path)] = view
+    settings.setValue("views", json.dumps(dict(list(views.items())[-VIEWS:])))
+
+
+def kept_view(settings, path) -> list | None:
+    """The view kept for the flow of that file (None: none, or not three numbers a canvas can show)."""
+    view = _views(settings).get(str(path))
+    if (isinstance(view, list) and len(view) == 3 and all(type(n) in (int, float) and abs(n) < 1e6 for n in view)
+            and 0 < view[0] <= 100 * LARGEST):
+        return view
+    return None
 
 
 def _ctrl(event) -> bool:

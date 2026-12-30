@@ -8,9 +8,9 @@ import math
 from functools import cache
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSizeF, Qt, QTimer, Signal
-from PySide6.QtGui import (QColor, QCursor, QFont, QFontMetricsF, QPainter, QPainterPath, QPainterPathStroker, QPen,
-                           QPixmap, QTransform)
+from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, QSizeF, Qt, QTimer, Signal
+from PySide6.QtGui import (QColor, QCursor, QFont, QFontMetricsF, QIcon, QPainter, QPainterPath, QPainterPathStroker,
+                           QPen, QPixmap, QTransform)
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QApplication, QFrame, QGraphicsItem, QGraphicsPathItem, QGraphicsRectItem,
                                QGraphicsScene, QGraphicsTextItem, QGraphicsView, QHBoxLayout, QLabel, QLineEdit,
@@ -42,7 +42,7 @@ CATEGORY_COLORS = {
 USER_COLOR = "#b0563a"
 # Each block's icon: white line drawings (24x24) from icons/: Tabler Icons (MIT, icons/LICENSE-tabler-icons.txt) and
 # our own (duck, polar-bear, move-files, manual-start, inspect, if; and started-*, of the list of flows that run). A
-# second drawing is a badge at its bottom right.
+# second drawing is a badge at its bottom right. (hand-stop: the hand button's.)
 ICONS = Path(__file__).with_name("icons")
 BLOCK_ICONS = {
     "trigger.manual": ("manual-start",), "trigger.schedule": ("calendar-time",),
@@ -1314,7 +1314,11 @@ class FlowScene(QGraphicsScene):
                 event.accept()
                 return
         if not self.items(event.scenePos()):
-            self.canvas_menu.emit(event.scenePos(), event.screenPos())
+            box = self.loop_at(event.scenePos())
+            if box is not None and self.doc.blocks[box]["type"] == LOOP:  # (a Session has no menu of its own)
+                self.block_menu.emit(box, event.screenPos(), "")
+            else:
+                self.canvas_menu.emit(event.scenePos(), event.screenPos())
             event.accept()
             return
         super().contextMenuEvent(event)
@@ -1338,15 +1342,20 @@ class ZoomField(QLineEdit):
 
 
 class ZoomBar(QFrame):
-    """Floats over the top-right corner of a canvas: a magnifier, the zoom (type one there), + and − by the step
-    between them."""
+    """Floats over the top-right corner of a canvas: the hand button (while it is on, the left button drags the canvas),
+    a magnifier, the zoom (type one there), + and − by the step between them, and Fit, which shows the whole flow."""
 
     def __init__(self, view: "FlowView"):
         super().__init__(view)
         self.setFrameShape(QFrame.StyledPanel)
         self.setAutoFillBackground(True)
+        self.hand = QToolButton(checkable=True, autoRaise=True, iconSize=QSize(16, 16),
+                                toolTip="Drag the canvas with the left button")
+        self.hand.toggled.connect(view._show_hand)
+        line = QFrame(frameShape=QFrame.VLine)
+        line.setStyleSheet("color: palette(mid);")
         self.magnifier = QLabel()
-        self._draw_magnifier()
+        self._draw_icons()
         self.percent = ZoomField(alignment=Qt.AlignCenter, toolTip="The zoom: click it, type one (20-300%), Enter")
         self.percent.setFixedWidth(self.percent.fontMetrics().horizontalAdvance("300%") + 16)  # + and − stay put
         self.percent.returnPressed.connect(lambda: self._typed(view))
@@ -1364,31 +1373,44 @@ class ZoomBar(QFrame):
         fusion = QStyleFactory.create("Fusion")
         fusion.setParent(self)  # (it lasts as long as the bar)
         self.step.setStyle(fusion)
+        self.fit = QToolButton(text="Fit", autoRaise=True, toolTip="Show the whole flow")
+        self.fit.clicked.connect(view.center_on_flow)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(6, 2, 2, 2)
+        layout.setContentsMargins(2, 2, 2, 2)
         layout.setSpacing(2)
-        for widget in (self.magnifier, self.percent, self.plus, self.step, self.minus):
+        for widget in (self.hand, line, self.magnifier, self.percent, self.plus, self.step, self.minus, self.fit):
             layout.addWidget(widget)
+        layout.insertSpacing(2, 3)
         self.plus.clicked.connect(lambda: view.zoom_to(view.zoom_percent() + self.step.value()))
         self.minus.clicked.connect(lambda: view.zoom_to(view.zoom_percent() - self.step.value()))
         self.adjustSize()
 
-    def _draw_magnifier(self):
+    def _draw_icons(self):
         """In the palette's text colour: drawn again when the colours change (e.g. the theme)."""
+        color = self.palette().windowText().color()
         magnifier = QPixmap(14, 14)
         magnifier.fill(Qt.transparent)
         p = QPainter(magnifier)
         p.setRenderHint(QPainter.Antialiasing)
-        p.setPen(QPen(self.palette().windowText().color(), 1.6))
+        p.setPen(QPen(color, 1.6))
         p.drawEllipse(QRectF(1.5, 1.5, 8, 8))
         p.drawLine(QPointF(8.5, 8.5), QPointF(12.5, 12.5))
         p.end()
         self.magnifier.setPixmap(magnifier)
+        hand = QPixmap(32, 32)
+        hand.fill(Qt.transparent)
+        p = QPainter(hand)
+        _drawing("hand-stop").render(p)
+        p.setCompositionMode(QPainter.CompositionMode_SourceIn)  # (the drawing is white)
+        p.fillRect(hand.rect(), color)
+        p.end()
+        hand.setDevicePixelRatio(2)
+        self.hand.setIcon(QIcon(hand))
 
     def changeEvent(self, event):
         super().changeEvent(event)
         if event.type() == QEvent.PaletteChange:
-            self._draw_magnifier()
+            self._draw_icons()
 
     def _typed(self, view: "FlowView"):
         """A zoom typed into the percentage (150 or 150%): zoom there (text that is not a number changes nothing)."""
@@ -1403,8 +1425,8 @@ class ZoomBar(QFrame):
 class TypedValueBox(QFrame):
     """The box a double-click on an input hole (or Set value… in its menu) opens over the canvas, beside the hole: the
     value's type (as flow parameters have them) and the value. Enter keeps it (one that does not fit its type: the box
-    says why and stays), Esc closes it, changing nothing. It holds the block's and the hole's names, never the canvas's
-    items (drawn again on every change)."""
+    says why and stays); Esc, wherever the focus is in the window, and a click on the canvas close it, changing nothing.
+    It holds the block's and the hole's names, never the canvas's items (drawn again on every change)."""
 
     def __init__(self, view: "FlowView", block_id: str, hole: str):
         super().__init__(view.viewport())
@@ -1413,6 +1435,7 @@ class TypedValueBox(QFrame):
         self.setFrameShape(QFrame.StyledPanel)
         self.setAutoFillBackground(True)
         self.view, self.block_id, self.hole = view, block_id, hole
+        self._typing = False  # it had the focus when it was hidden
         stored = (view.scene().doc.blocks[block_id].get("inputs") or {}).get(hole)
         stored = stored if isinstance(stored, dict) else {}  # (none, or one written wrong by hand)
         self.field = QLineEdit(typed_text(stored.get("value")), objectName="typedValueField", minimumWidth=170)
@@ -1444,13 +1467,21 @@ class TypedValueBox(QFrame):
 
     def place(self):
         """Beside its hole, wholly in the visible canvas: left of it (as the lines come in), else right of it, level
-        with it; else below or above it."""
+        with it; else below or above it. Hidden while the hole is out of view; closed when the hole is gone."""
         node = self.view.scene().nodes.get(self.block_id)
         port = node.ports.get((self.hole, False)) if node is not None else None
         if port is None:
+            self.view.close_value_box()
             return
         at, canvas = self.view.mapFromScene(port.scenePos()), self.view.viewport().rect()
         gap = math.ceil(PORT_R * self.view.transform().m11()) + 6  # (clear of the hole as it is drawn)
+        if not canvas.intersects(QRect(at.x() - gap, at.y() - gap, 2 * gap, 2 * gap)):
+            if self.isVisible():
+                self._typing = self.isAncestorOf(QApplication.focusWidget())
+                if self._typing:
+                    self.view.setFocus()  # (else Qt gives the focus to the next field, e.g. the zoom)
+                self.hide()
+            return
         w, h = self.width(), self.height()
         level = min(max(at.y() - h // 2, 0), canvas.height() - h)
         across = min(max(at.x() - w // 2, 0), canvas.width() - w)
@@ -1461,6 +1492,10 @@ class TypedValueBox(QFrame):
         else:
             x, y = max(at.x() - gap - w, 0), level
         self.move(x, y)
+        self.show()
+        if self._typing and self.view.hasFocus():  # (back in view: you go on typing)
+            self.field.setFocus()
+        self._typing = False
 
     def keep(self):
         """Enter: the value typed, of the type chosen, kept (unless the hole no longer offers one: the flow changed)."""
@@ -1474,24 +1509,40 @@ class TypedValueBox(QFrame):
                 self.adjustSize()
                 self.place()
                 return
-        self.close()
+        self.view.close_value_box()
+
+    def eventFilter(self, watched, event):
+        """The window's, while the box is open: Esc that nothing in the window used (e.g. the find bar) closes it."""
+        if event.type() == QEvent.KeyPress and event.key() == Qt.Key_Escape:
+            self.view.close_value_box()
+            return True
+        return super().eventFilter(watched, event)
+
+    def mousePressEvent(self, event):
+        event.accept()  # (not a click on the canvas under it)
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key_Escape:
-            self.close()
+            self.view.close_value_box()
         elif event.key() not in (Qt.Key_Return, Qt.Key_Enter):  # (Enter: the value field's, not the canvas's)
             super().keyPressEvent(event)
 
 
 class FlowView(QGraphicsView):
+    """A flow's canvas on screen: its zoom, its place, moving it, and the box for a typed value open over it."""
+
     def __init__(self, scene: FlowScene):
         super().__init__(scene)
+        self.value_box: TypedValueBox | None = None  # the one open
+        self.opens_at: list | None = None  # the zoom and place it was left at (see left_at); None: never opened
+        self._opened = False
         self.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing)
         self.setDragMode(QGraphicsView.RubberBandDrag)
         self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)
         self.setViewportUpdateMode(QGraphicsView.FullViewportUpdate)
         self.setAcceptDrops(True)
-        self._pan_from = None
+        self._click = None  # where a mouse button went down, until the mouse is dragged from there
+        self._pan_from = None  # the button that drags the canvas, where it went down and where the canvas was then
         mark(self, "canvas")
         self.zoom_bar = ZoomBar(self)  # a child of the view, not the scene: not saved, not scrolled with the flow
         self._show_zoom()
@@ -1501,6 +1552,51 @@ class FlowView(QGraphicsView):
         super().resizeEvent(event)
         canvas = self.viewport().geometry()
         self.zoom_bar.move(canvas.right() - 8 - self.zoom_bar.width(), canvas.top() + 8)
+        self._place_value_box()
+
+    def scrollContentsBy(self, dx, dy):
+        super().scrollContentsBy(dx, dy)
+        self._place_value_box()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self._opened:
+            self.open_here()  # (at once: no other place flashes up)
+            QTimer.singleShot(0, self, self._open)
+
+    def _open(self):
+        """The first time it shows, once its window has given it its size (another flow may show by then)."""
+        if self.isVisible() and not self._opened:
+            self.open_here()
+            self._opened = True
+
+    def hideEvent(self, event):
+        super().hideEvent(event)
+        if not event.spontaneous():  # (another flow is shown; not a window made small)
+            self.close_value_box()
+
+    def open_here(self):
+        """At the zoom and place it was left at; the whole flow where nothing of it would be seen there."""
+        self.center_on_flow()
+        if self.opens_at is not None:
+            percent, x, y = self.opens_at
+            self._set_zoom(percent)
+            self.centerOn(QPointF(x, y))
+            shown = self._shown()
+            if not (self.scene().items(shown) or any(isinstance(node, LoopItem) and node.drawn_rect().intersects(shown)
+                                                     for node in self.scene().nodes.values())):
+                self.center_on_flow()
+
+    def left_at(self) -> list | None:
+        """Its zoom in percent and the point of the flow in the middle of it: opened at them, it shows as now."""
+        if not self._opened:
+            return self.opens_at
+        middle = self._shown().center()
+        return [self.zoom_percent(), middle.x(), middle.y()]
+
+    def _shown(self) -> QRectF:
+        """The part of the flow in view."""
+        return self.mapToScene(self.viewport().rect()).boundingRect()
 
     def open_value_box(self, block_id: str, hole: str):
         """The box for the typed value of the input `hole` of the block, beside it, if the hole offers one (see
@@ -1508,70 +1604,117 @@ class FlowView(QGraphicsView):
         scene = self.scene()
         if block_id not in scene.nodes or why_no_value(scene.doc, scene.registry, block_id, hole) is not None:
             return
-        for box in self.viewport().findChildren(TypedValueBox):
-            box.close()
-        box = TypedValueBox(self, block_id, hole)
+        self.close_value_box()
+        self.value_box = box = TypedValueBox(self, block_id, hole)
+        scene.changed.connect(box.place)  # (its block moves, is drawn again or goes)
+        self.window().installEventFilter(box)
         box.place()
-        box.show()
         box.field.setFocus()
+
+    def close_value_box(self):
+        """Close the box for a typed value, if one is open: what is typed in it and not kept is dropped."""
+        box, self.value_box = self.value_box, None
+        if box is not None:
+            self.scene().changed.disconnect(box.place)
+            self.window().removeEventFilter(box)
+            box.close()
+
+    def _place_value_box(self):
+        if self.value_box is not None:
+            self.value_box.place()
 
     def zoom_percent(self) -> float:
         return 100 * self.transform().m11()
 
     def zoom_to(self, percent: float):
-        """Zoom to that percentage (kept to 20-300%, like the mouse wheel) around the middle of the visible canvas."""
-        zoom = min(max(percent, 20), 300) / 100
+        """Zoom to that percentage (kept to 20-300%, like the mouse wheel; a large flow shown whole can be below that)
+        around the middle of the visible canvas."""
+        self._set_zoom(min(max(percent, min(20, self.zoom_percent())), 300))
+
+    def _set_zoom(self, percent: float):
         # Qt keeps the middle as an exact scene point, so clicks in a row do not drift by the whole-pixel scrolling.
         self.setTransformationAnchor(QGraphicsView.AnchorViewCenter)
-        self.setTransform(QTransform.fromScale(zoom, zoom))
+        self.setTransform(QTransform.fromScale(percent / 100, percent / 100))
         self.setTransformationAnchor(QGraphicsView.AnchorUnderMouse)  # the mouse wheel zooms around the mouse
         self._show_zoom()
 
     def _show_zoom(self):
         self.zoom_bar.percent.setText(f"{round(self.zoom_percent())}%")
+        self._place_value_box()
 
     def center_on_flow(self):
-        """Show the whole flow: centred, zoomed out (not below half size) if it does not fit."""
-        nodes = list(self.scene().nodes.values())
-        if not nodes:
+        """Show the whole flow, every item there is: centred, at 100% or, where it does not fit, smaller."""
+        rect = self.scene().itemsBoundingRect()
+        if rect.isEmpty():
+            self._set_zoom(100)
             self.centerOn(QPointF(400, 200))
             return
-        rect = nodes[0].sceneBoundingRect()
-        for node in nodes:
-            rect = rect.united(node.sceneBoundingRect())
         rect = rect.adjusted(-30, -30, 30, 30)
+        self.setSceneRect(self.sceneRect().united(rect))  # (a block can be further out than the canvas scrolls)
         view = self.viewport().rect()
-        scale = min(1.0, view.width() / rect.width(), view.height() / rect.height())
-        self.zoom_to(100 * max(scale, 0.5))
+        self._set_zoom(100 * min(1.0, view.width() / rect.width(), view.height() / rect.height()))
         self.centerOn(rect.center())
 
     def wheelEvent(self, event):
         factor = 1.15 if event.angleDelta().y() > 0 else 1 / 1.15
         zoom = self.transform().m11() * factor
-        if 0.2 <= zoom <= 3:
+        if (zoom <= 3) if factor > 1 else (zoom >= 0.2):
             self.scale(factor, factor)
             self._show_zoom()
 
+    def _start_pan(self, event) -> bool:
+        """The canvas is dragged from here: with the middle button, or the left one while the hand button is on."""
+        buttons = (Qt.MiddleButton, Qt.LeftButton) if self.zoom_bar.hand.isChecked() else (Qt.MiddleButton,)
+        if event.button() not in buttons:
+            return False
+        self._pan_from = (event.button(), event.position(), self.horizontalScrollBar().value(),
+                          self.verticalScrollBar().value())
+        self._show_hand()
+        return True
+
+    def _show_hand(self):
+        """The mouse pointer over the canvas: a closed hand while it is dragged, an open one while the hand button is
+        on."""
+        if self._pan_from is not None or self.zoom_bar.hand.isChecked():
+            self.viewport().setCursor(Qt.OpenHandCursor if self._pan_from is None else Qt.ClosedHandCursor)
+        else:
+            self.viewport().unsetCursor()
+
     def mousePressEvent(self, event):
-        if event.button() == Qt.MiddleButton:
-            self._pan_from = event.position()
-            self.setCursor(Qt.ClosedHandCursor)
-            return
-        super().mousePressEvent(event)
+        self._click = event.position() if event.button() != Qt.RightButton else None
+        if event.button() == Qt.RightButton:
+            self.close_value_box()  # (at once: the menu can open another box before the button is released)
+        if not self._start_pan(event):
+            super().mousePressEvent(event)
+
+    def mouseDoubleClickEvent(self, event):
+        self._click = None  # (its first click closed the box that was open; on a hole it opens one)
+        if not self._start_pan(event):
+            super().mouseDoubleClickEvent(event)
 
     def mouseMoveEvent(self, event):
+        if (self._click is not None
+                and (event.position() - self._click).manhattanLength() >= QApplication.startDragDistance()):
+            self._click = None
         if self._pan_from is not None:
-            delta = event.position() - self._pan_from
-            self._pan_from = event.position()
-            self.horizontalScrollBar().setValue(self.horizontalScrollBar().value() - int(delta.x()))
-            self.verticalScrollBar().setValue(self.verticalScrollBar().value() - int(delta.y()))
+            _, start, across, down = self._pan_from
+            moved = (event.position() - start).toPoint()
+            self.horizontalScrollBar().setValue(across - moved.x())
+            self.verticalScrollBar().setValue(down - moved.y())
             return
+        # With the hand on, the items hear nothing of the mouse (a Loop's corner would show its own pointer); Qt does:
+        # the wheel zooms around where the mouse was last.
+        self.setInteractive(not self.zoom_bar.hand.isChecked())
         super().mouseMoveEvent(event)
+        self.setInteractive(True)
 
     def mouseReleaseEvent(self, event):
-        if event.button() == Qt.MiddleButton and self._pan_from is not None:
+        if self._click is not None:
+            self._click = None
+            self.close_value_box()
+        if self._pan_from is not None and event.button() == self._pan_from[0]:
             self._pan_from = None
-            self.unsetCursor()
+            self._show_hand()
             return
         super().mouseReleaseEvent(event)
 

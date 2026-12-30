@@ -2,8 +2,9 @@
 (main keys and number pad, and Ctrl+Shift+= where + needs Shift) changes the size of the pane under the mouse pointer,
 wherever the keyboard focus is, Ctrl 0 puts it back to its normal size, and Ctrl with the mouse wheel over a text pane
 does the same (ZM-1); over anything else the keys do nothing (ZM-2); each kind of pane keeps its size when the editor
-is closed and opened again, the canvas its zoom per flow until the flow is closed (ZM-3); there is a smallest and a
-largest size (ZM-4); zoom changes only the size (ZM-5); a code box built again has the remembered size (ZM-6).
+is closed and opened again, the canvas its zoom and place for each flow, too (ZM-3; its place:
+test_canvas_hand_and_view.py); there is a smallest and a largest size (ZM-4); zoom changes only the size (ZM-5); a code
+box built again has the remembered size (ZM-6).
 
 The panes: the code boxes (Python, SQL, HTML), the Log, Data preview (its table and its text), Run history, the blocks
 tree, the docs (Help > Documentation) and the canvas. Driven through the real editor window (the `win` fixture, with a
@@ -724,15 +725,14 @@ def test_after_many_steps_ctrl_0_gives_exactly_the_normal_size(win, qtbot, tmp_p
         clean(win)
 
 
-# --- ZM-3: each kind keeps its size when the editor is opened again; the canvas does not ---------------------------
+# --- ZM-3: each kind keeps its size when the editor is opened again, the canvas its zoom in each flow --------------
 
 @pytest.mark.invariant("ZM-3")
 @pytest.mark.parametrize("kind", KINDS)
-def test_each_kind_of_pane_has_its_size_when_the_editor_is_opened_again_the_canvas_does_not(win, qtbot, tmp_path,
-                                                                                             kind):
+def test_each_kind_of_pane_has_its_size_when_the_editor_is_opened_again(win, qtbot, tmp_path, kind):
     """Z8: a pane zoomed in, the editor closed and opened again on the same settings folder: a pane of that kind shows
     at the zoomed size; also when Taskloom is started again (a new process: only what the folder holds carries over).
-    The canvas shows the flow at its normal zoom again."""
+    The canvas shows the flow at the zoom it had."""
     pane = ready(win, tmp_path, kind)
     normal = pane.size()
     try:
@@ -741,17 +741,16 @@ def test_each_kind_of_pane_has_its_size_when_the_editor_is_opened_again_the_canv
         assert bigger(zoomed, normal), f"Ctrl + over the {kind} left it at {zoomed} (normal {normal})"
     finally:
         closed(win)
-    expected, which = (normal, "its normal zoom") if kind == "canvas" else (zoomed, "the size it had")
     again = started_again(qtbot, win.home.root)
     try:
         fit(again)
         make_room(again, kind)
         shown = show_pane(again, tmp_path, kind).size()
-        assert shown == expected, f"the editor opened again: the {kind} shows at {shown}, not at {which} {expected}"
+        assert shown == zoomed, f"the editor opened again: the {kind} shows at {shown}, not at the size it had {zoomed}"
     finally:
         closed(again)
     shown = size_after_a_restart(win.home.root, tmp_path, kind)
-    assert shown == expected, f"Taskloom started again: the {kind} shows at {shown}, not at {which} {expected}"
+    assert shown == zoomed, f"Taskloom started again: the {kind} shows at {shown}, not at the size it had {zoomed}"
 
 
 # --- ZM-6: a code box built again has the remembered size ----------------------------------------------------------
@@ -1455,9 +1454,9 @@ def test_the_plain_wheel_over_the_canvas_zooms_it_as_before(win, qtbot, tmp_path
 
 @pytest.mark.invariant("ZM-1")
 @pytest.mark.invariant("ZM-3")
-def test_ctrl_plus_over_the_canvas_zooms_that_flow_only_until_it_is_closed(win, qtbot, tmp_path):
+def test_ctrl_plus_over_the_canvas_zooms_that_flow_only_and_it_opens_so_again(win, qtbot, tmp_path):
     """Z13: Ctrl + over the canvas of one flow zooms it; another flow's canvas keeps its zoom; back on the first, its
-    zoom is as it was; closed and opened again, the flow shows at its normal zoom, also after the editor is opened
+    zoom is as it was; closed and opened again, each flow shows at the zoom it had, also after the editor is opened
     again."""
     pane = ready(win, tmp_path, "canvas")
     first = win.current
@@ -1482,18 +1481,18 @@ def test_ctrl_plus_over_the_canvas_zooms_that_flow_only_until_it_is_closed(win, 
         assert win.close_tab(first)
         settle()
         reopened = open_zoom_flow(win, tmp_path)
-        assert canvas_pane(reopened).size() == (100,), f"closed and opened again: {canvas_pane(reopened).size()}"
+        assert canvas_pane(reopened).size() == zoomed, f"closed and opened again: {canvas_pane(reopened).size()}"
     finally:
         closed(win)
     again = started_again(qtbot, win.home.root)
     try:
         fit(again)
         make_room(again, "canvas")
-        for path in (zoom_flow(tmp_path), second_flow(tmp_path)):
+        for path, expected in ((zoom_flow(tmp_path), zoomed), (second_flow(tmp_path), other_zoom)):
             tab = again.open_flow(path)
             settle()
             shown = canvas_pane(tab).size()
-            assert shown == (100,), f"{path.name} in the editor opened again: {shown}"
+            assert shown == expected, f"{path.name} in the editor opened again: {shown}, not {expected}"
     finally:
         closed(again)
 

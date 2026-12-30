@@ -82,18 +82,18 @@ def assert_middle_is(view, ref: QPointF):
     assert abs(now.x() - ref.x()) * zoom <= 1 and abs(now.y() - ref.y()) * zoom <= 1, (ref, now)
 
 
-def test_control_shows_magnifier_percent_plus_step_and_minus_from_left_to_right(win):
+def test_control_shows_hand_magnifier_percent_plus_step_minus_and_fit_from_left_to_right(win):
     view = settled(win.new_flow()).view
     bar = view.zoom_bar
     assert isinstance(bar, QWidget) and view.isAncestorOf(bar) and bar.isVisible()
-    parts = (bar.percent, bar.plus, bar.step, bar.minus)
+    parts = (bar.hand, bar.percent, bar.plus, bar.step, bar.minus, bar.fit)
     icons = [w for w in bar.findChildren(QLabel) if not w.pixmap().isNull()]
     icons += [w for w in bar.findChildren(QAbstractButton) if w not in parts and not w.icon().isNull()]
     assert icons, "no magnifier icon"
-    row = [min(icons, key=lambda w: rect_in(w, bar).left()), *parts]
+    row = [bar.hand, min(icons, key=lambda w: rect_in(w, bar).left()), *parts[1:]]
     assert all(w.isVisible() and w.width() > 0 for w in row)
     rects = [rect_in(w, bar) for w in row]
-    assert all(a.right() < b.left() for a, b in zip(rects, rects[1:])), rects  # icon, %, +, step, - in that order
+    assert all(a.right() < b.left() for a, b in zip(rects, rects[1:])), rects  # in that order
 
     assert bar.percent.text() == "100%"
     assert bar.plus.text() == "+" and bar.minus.text() in ("-", "\N{MINUS SIGN}")
@@ -203,7 +203,7 @@ def test_percent_shows_the_zoom_a_wide_flow_opens_with(win, tmp_path):
     """)
     view = settled(win.open_flow(flow)).view
     opened_at = 100 * view.transform().m11()
-    assert 50 < opened_at < 100  # zoomed out (not to the 50% floor) to show the whole flow
+    assert 50 < opened_at < 100  # zoomed out to show the whole flow
     assert_shows(view, opened_at)
     click(view.zoom_bar.plus)
     assert_shows(view, opened_at + 5)
