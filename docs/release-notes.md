@@ -183,6 +183,79 @@ that text, and Validate reads it: if it holds a `{{name}}` that is no input or f
 a `{{` never closed, Validate, and a run of that block, now stop on it where they passed before.
 Correct the name, or put that text inside a note that ends with `-->`.
 
+## 0.47.1
+
+Released on 2026-12-17: the Table Stylizer's import, totals rows and colour scales, and one Table
+look for every table. 0.47.0 was not published (in its last check, a test of the scheduler ran out
+of time on Windows); 0.47.1 differs from it only in that test, and has all of it.
+
+Import look from file… At the top of the Table Stylizer's Table settings, it takes the look of a
+table once from a `.css`, an `.html` (with its own `<style>` and a `.css` its `<link>` names in its
+folder), an `.eml` or an Outlook `.msg`. It sets the whole table, the header row, the body and the
+stripes, and leaves the columns and the rules as they are. A file with several tables asks **Which
+table?**. Under **Not taken** it lists what it left out, each with why; a file with nothing usable
+changes nothing, and it says so. It fetches nothing from the web and reads no file outside the
+picked file's folder. The editor keeps working while it reads, and one Undo takes the import back.
+
+Totals rows. **Add a totals row** puts a row under the table's body, with a metric, a text you type
+or nothing under each column: Sum, Average, Median, Percentile… and more for numbers, Earliest and
+Latest for dates, counts for any column. A metric is worked out from the values as the cells show
+them and covers every row of the table, also with **Only the first** N rows (the note under the
+table then says so).
+
+Colour scales. On a number column, a rule can be a **Colour scale** of 2 or 3 colours: each cell is
+filled with a colour blended by its number, as Excel's colour scales do, between the column's
+lowest and highest numbers or numbers you type.
+
+Table look. Tools → Settings → **Table look** → **Edit…** sets the look of every table Taskloom
+writes on this computer: those of Send Email and HTML Template, of the run notices, and whatever a
+Table Stylizer leaves unset. You style a made-up table, or import a look from a file; until you set
+one, tables look as before. It is kept in `table-look.yaml` in the Taskloom folder: a value
+Taskloom refuses there fails Validate for a flow that may write a table, naming the setting and the
+file. **Send to server…** in the same window copies the look to the servers you tick, and says
+which have a Taskloom too old for it. The guide's "Table Stylizer: a table styled for email" and
+"Table look: one look for every table" tell it all.
+
+Fixed: since 0.43.0, **Send to server…** in Tools → Credentials could say `Socket is closed` when
+Taskloom on the server refused the command at once, as a version too old for it does. Now it says
+what the server answered.
+
+## 0.46.1
+
+Released on 2026-12-12: a new block, the **Table Stylizer** (under Reports), styles a table for an
+email without code. 0.46.0 was not published (in its last check, on Windows, one of the editor's
+Yes/No boxes took longer to show than the check allows); 0.46.1 differs from it only in that check,
+which now times a slow box a second time, and has all of it.
+
+The block takes one table and gives it as HTML, which Send Email and HTML Template show as a table.
+Properties shows a sample: the first 50 rows of the table from the block before, styled as the
+email shows them, changing as soon as you change a setting. Click a cell or a header to select its
+column (Ctrl or Shift for more) and style it from the bar beside it; the bar's **Scope** widens the
+selection to the header row, the body, the stripes or the whole table, and **More…** opens every
+other setting. Each change is one step of Undo.
+
+The look. Font, size, colours, bold, italic, underline, upper or lower case, alignment, padding,
+borders and widths, for the whole table, the header row, the body or a column, and the fill of the
+stripes. Where two settings meet, the narrower one wins; what you leave unset keeps Taskloom's own
+look. Each column also has its header text, a **Show** tick, its place in the order and its number
+format: number, currency, percent, date, or a format of your own written as in Python, with
+Excel's quick buttons for $, %, thousands and decimals.
+
+Rules colour the cells of one or more columns, or the whole row, when a condition holds: Above,
+Below, Between, Equal to, Is empty, Is one of… picked from a list and said as a sentence, or a line
+you write as in Check Table. A rule tests the number the cell shows: 79.9999 shown as 80.00 counts
+as 80. The lower rule wins, and you drag rules into order.
+
+What the email shows. Every row, unless you choose **Only the first** N rows; an empty cell stays
+empty, and a table with no rows shows its header and "no rows", or a text of yours. Text always
+shows as typed, so a `<b>` in a cell does nothing. A setting or a rule naming a column the table
+does not have fails the run, naming it. The styles were checked against published tables of what
+Outlook shows, not in Outlook itself: the guide's "Table Stylizer: a table styled for email" has a
+test flow to send yourself.
+
+Fixed: since 0.5.0, the error line in Properties read its text as HTML, so a `<b>x</b>` in it
+showed as a bold x. Now it shows as written.
+
 ## 0.45.0
 
 How far a failed try got. A block that may change something outside now says how far its failed
