@@ -12,14 +12,14 @@ from PySide6.QtGui import QTextFormat
 from PySide6.QtWidgets import QFileDialog, QLineEdit, QToolButton
 
 from taskloom.config import Home
-from taskloom.editor.canvas import STATUS_COLORS
+from taskloom.editor.canvas import WRONG
 from taskloom.editor.dialogs import RunDialog
 from taskloom.engine import run_flow
 from taskloom.flow import load_flow
 from taskloom.history import History
 from taskloom.registry import discover
 
-RED = STATUS_COLORS["failed"]  # how the Log shows an error
+RED = WRONG[0]  # how the Log shows an error
 
 
 def write_blocks(path: Path, blocks: dict, edges=()) -> Path:

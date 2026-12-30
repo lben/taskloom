@@ -52,7 +52,7 @@ from conftest import REPO  # noqa: E402
 from sshserver import PASSWORD, USER, SSHTestServer  # noqa: E402
 from taskloom import cardfile, credentials  # noqa: E402
 from taskloom.config import Home  # noqa: E402
-from taskloom.editor.canvas import STATUS_COLORS  # noqa: E402
+from taskloom.editor.canvas import STATUS_COLORS, WRONG  # noqa: E402
 from test_credentials_gaps import GUIDE, headings, section  # noqa: E402
 from tests.ports import closed_port, own_port  # noqa: E402
 
@@ -184,9 +184,10 @@ def owner(window):
 
 
 def in_colour(label: QLabel, status: str) -> bool:
-    """The label's words in the colour the editor gives `status` (canvas.STATUS_COLORS: failed is red)."""
+    """The label's words in the colour the editor gives `status` (canvas.STATUS_COLORS; failed: the red of WRONG)."""
     label.ensurePolished()
-    return label.palette().color(QPalette.WindowText).rgb() == QColor(STATUS_COLORS[status]).rgb()
+    colour = WRONG[0] if status == "failed" else STATUS_COLORS[status]
+    return label.palette().color(QPalette.WindowText).rgb() == QColor(colour).rgb()
 
 
 def label_of(window, text: str) -> QLabel:

@@ -828,8 +828,7 @@ def test_what_is_painted_red_as_wrong_is_readable_in_the_theme_chosen(win, tmp_p
             choose(win, now)
             seen, behind = text_contrast(*find())
             assert is_dark(behind) == (now == "Dark"), now
-            if (place, now) != ("a Loop", "Light"):  # (4.3 there: the red of every error in Light, on the Loop's grey)
-                assert seen >= TEXT, f"{now}: {seen:.2f} on {behind.name()}"
+            assert seen >= TEXT, f"{now}: {seen:.2f} on {behind.name()}"
     finally:
         clean(win)
 

@@ -77,7 +77,7 @@ def is_dark() -> bool:
     return QApplication.palette().window().color().lightness() < 128
 
 
-WRONG = (STATUS_COLORS["failed"], "#ff827a")  # the red of text that says what is wrong, on a light and a dark window
+WRONG = ("#b9372a", "#ff827a")  # the red of text that says what is wrong, on a light and a dark window (also on a Loop)
 
 
 class WrongLabel(QLabel):

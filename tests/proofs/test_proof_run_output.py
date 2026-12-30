@@ -15,7 +15,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialogButtonBox, QFileDialog, QFormLayout, QLabel, QLineEdit,
                                QPlainTextEdit, QToolBar, QToolButton)
 
-from taskloom.editor.canvas import STATUS_COLORS
+from taskloom.editor.canvas import WRONG
 from taskloom.report import render_chart
 
 SQL = """\
@@ -32,7 +32,7 @@ BLOCKS = {  # sales reads 15 rows; the flows of the stories connect chart or to_
     "to_excel": {"type": "reports.excel", "ui": {"x": 540, "y": 120}},
 }
 COLUMNS = ["publishing_system_id", "articles", "total_sales"]
-RED = STATUS_COLORS["failed"]  # how the Log shows an error
+RED = WRONG[0]  # how the Log shows an error
 DRIVER = "Picked up JAVA_TOOL_OPTIONS"  # what Java prints as it starts, when that variable is set
 
 
