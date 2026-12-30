@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import copy
 import re
-from collections.abc import MutableMapping
+import reprlib
+from collections.abc import Callable, MutableMapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -51,6 +52,78 @@ class ByBlock(MutableMapping):
 
     def __len__(self):
         return len(self._kept)
+
+
+# --- what is on the canvas beside the blocks: the flow file's `notes`, each a text or a shape (an arrow or a Box) -----
+
+NOTE_SIZES = (6.0, 300.0)  # points: the smallest and largest text
+THICKNESS = (1, 20)  # px, of an arrow's line and a Box's frame
+FAR = 100_000  # px: no text or shape is further out, nor larger (painting a canvas without an end never ends)
+
+
+@dataclass(frozen=True)
+class NoteKey:
+    """A key of a text or a shape in the flow file: what is drawn without it, which values are right, that in words, and
+    one of them as it is written."""
+    default: object
+    right: Callable[[object], bool]
+    what: str
+    example: str
+
+
+def _is_number(value, least: float, most: float) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and least <= value <= most
+
+
+def _pixels(default: int | None, least: int, example: int) -> NoteKey:
+    return NoteKey(default, lambda v: _is_number(v, least, FAR), f"a number of pixels from {least:,} to {FAR:,}",
+                   str(example))
+
+
+_PLACE = {"x": _pixels(0, -FAR, 120), "y": _pixels(0, -FAR, 200)}
+_LOOK = {
+    "color": NoteKey(None, lambda v: isinstance(v, str) and re.fullmatch("#[0-9a-fA-F]{6}", v) is not None,
+                     "a colour: # and six digits or letters a to f, in quotes (without them, # starts a comment)",
+                     "'#ff8c00'"),
+    "thickness": NoteKey(2, lambda v: isinstance(v, int) and _is_number(v, *THICKNESS),
+                         "a whole number of pixels from {} to {}".format(*THICKNESS), "3"),
+    "dashed": NoteKey(False, lambda v: v in (True, False), "true or false", "true"),
+}
+# The keys of each kind that are read this way. An arrow goes from x, y to width px right and height px down of there,
+# where its head is (negative: left, up).
+NOTE_KEYS = {
+    "text": {**_PLACE, "width": _pixels(None, 1, 240),
+             "size": NoteKey(None, lambda v: _is_number(v, *NOTE_SIZES),
+                             "a number of points from {:.0f} to {:.0f}".format(*NOTE_SIZES), "16")},
+    "arrow": {**_PLACE, "width": _pixels(160, -FAR, 200), "height": _pixels(0, -FAR, 120),
+              "heads": NoteKey("one", lambda v: v in ("one", "both", "none"), "one, both or none", "both"), **_LOOK},
+    "box": {**_PLACE, "width": _pixels(240, 0, 240), "height": _pixels(160, 0, 160), **_LOOK},
+}
+
+
+def read_note(note: dict) -> tuple[dict, list[str]]:
+    """A text or a shape as it is drawn: its values, and its `kind` (a key of NOTE_KEYS), a wrong value taken as not
+    there. And what is wrong in the flow file: a line for each such value, with how to write it."""
+    kind, wrong = "text", []
+    if "shape" in note:
+        kind = note["shape"]
+        if kind not in ("arrow", "box"):
+            wrong.append(f"{_written('shape', kind)}. It must be arrow or box; until then a Box is drawn. "
+                         "Write it like shape: box")
+            kind = "box"
+    values = {**note, "kind": kind}
+    for key, about in NOTE_KEYS[kind].items():
+        if key in note and not about.right(note[key]):
+            wrong.append(f"{_written(key, note[key])}. It must be {about.what}; until then this line is not used. "
+                         f"Write it like {key}: {about.example}")
+        if key not in note or not about.right(note[key]):
+            values[key] = about.default
+    return values, wrong
+
+
+def _written(key: str, value) -> str:
+    """What the flow file has there; a long value shortened."""
+    return f"In the flow file, {key} " + ("has nothing after it" if value is None else f"is {reprlib.repr(value)}")
 
 
 DEFAULT_NAME = "untitled"  # a new flow's, until it is saved as a file
@@ -385,56 +458,67 @@ class FlowDocument(QObject):
 
     # --- editing -----------------------------------------------------------------
 
-    # --- text on the canvas ---------------------------------------------------------------
+    # --- texts and shapes on the canvas ---------------------------------------------------
 
     @property
-    def notes(self) -> dict:
-        """Text on the canvas: note id -> {text, x, y, and optionally style, bold, italic, underline, font}."""
-        return self.data.get("notes") or {}
+    def notes(self) -> dict[str, dict]:
+        """The texts and shapes on the canvas, by id: {text, x, y, and optionally width, style, size, bold, italic,
+        underline, font} or {shape, x, y, width, height, and optionally heads, color, thickness, dashed} (see
+        read_note). What is neither in the flow file is left out (see wrong_notes)."""
+        written = self.data.get("notes")
+        return {i: note for i, note in written.items() if isinstance(note, dict)} if isinstance(written, dict) else {}
+
+    @property
+    def takes_notes(self) -> bool:
+        """Whether a text or a shape can be added: not while `notes` has something else in the flow file."""
+        return isinstance(self.data.get("notes") or {}, dict)
+
+    def wrong_notes(self) -> list[str]:
+        """What `notes` has in the flow file that is no text or shape, so is not drawn, and how to write it."""
+        written, shape = self.data.get("notes") or {}, "{shape: box, x: 120, y: 200, width: 240, height: 160}"
+        if not self.takes_notes:
+            return [f"{_written('notes', written)}. No text or shape in it is drawn, and it stays in the file as it is."
+                    f" Give each one a name, like notes: {{note_1: {shape}}}"]
+        return [f"{_written(f'{i} (under notes)', note)}. That is no text or shape, so it is not drawn, and it stays "
+                f"in the file as it is. Write it like {i}: {shape}"
+                for i, note in written.items() if not isinstance(note, dict)]
 
     def new_note_id(self) -> str:
         n = 1
-        while f"note_{n}" in self.notes:
+        while f"note_{n}" in (self.data.get("notes") or {}):
             n += 1
         return f"note_{n}"
 
     def add_note(self, x: float, y: float, text: str = "Text") -> str:
+        return self._add_note({"text": text, "x": round(x), "y": round(y)})
+
+    def add_shape(self, shape: str, x: float, y: float) -> str:
+        """Add an arrow or a Box (`shape`: arrow or box) of the usual size, its middle at x, y."""
+        width, height = (NOTE_KEYS[shape][side].default for side in ("width", "height"))
+        return self._add_note({"shape": shape, "x": round(x - width / 2), "y": round(y - height / 2), "width": width,
+                               "height": height})
+
+    def _add_note(self, note: dict) -> str:
         self._change()
-        notes = self.data["notes"] = self.data.get("notes") or {}  # (`notes:` with nothing after it is None)
         note_id = self.new_note_id()
-        notes[note_id] = {"text": text, "x": round(x), "y": round(y)}
+        self.data["notes"] = {**(self.data.get("notes") or {}), note_id: note}  # (`notes:` with nothing after it: None)
         self._done()
         return note_id
 
     def set_note_value(self, note_id: str, key: str, value):
-        """None, "" or False removes the key (its default applies: normal style, the usual font)."""
-        note = self.notes[note_id]
-        if note.get(key) == value or (value in (None, "", False) and key not in note):
-            return
-        self._change()
-        if value in (None, "", False):
-            note.pop(key, None)
-        else:
-            note[key] = value
-        self._done()
+        self.set_note_values(note_id, {key: value})
 
     def set_note_values(self, note_id: str, values: dict):
-        """Set several values of a text in one step (None, "" or False removes one)."""
+        """Set values of a text or a shape in one step. None, "" or False removes one (its default applies: normal
+        style, the usual font or colour)."""
         note = self.notes[note_id]
-        if all(note.get(k) == v or (v in (None, "", False) and k not in note) for k, v in values.items()):
+        removed = {k for k, v in values.items() if v is None or v is False or v == ""}
+        new = {k: v for k, v in (note | values).items() if k not in removed}
+        if new == note:
             return
         self._change()
-        for key, value in values.items():
-            if value in (None, "", False):
-                note.pop(key, None)
-            else:
-                note[key] = value
-        self._done()
-
-    def move_notes(self, positions: dict):
-        self._change()
-        for note_id, (x, y) in positions.items():
-            self.notes[note_id].update(x=round(x), y=round(y))
+        note.clear()
+        note.update(new)
         self._done()
 
     def new_block_id(self, type_id: str) -> str:
@@ -462,7 +546,8 @@ class FlowDocument(QObject):
         it was inside (copied with it), or in none. Copies of Local blocks come with their definitions (`local_blocks`,
         as copied: see _add_definitions). Returns the new block ids and note ids, and {name: the name it is kept as} of
         the Local blocks pasted under another name."""
-        spots = [(spec.get("ui") or {}) for spec in blocks.values()] + list(notes.values())
+        read = [read_note(note)[0] for note in notes.values()]
+        spots = [(spec.get("ui") or {}) for spec in blocks.values()] + read
         dx, dy = x - min(s.get("x", 0) for s in spots), y - min(s.get("y", 0) for s in spots)
         self._change()
         kept_as = self._add_definitions(blocks, local_blocks or {})
@@ -492,13 +577,11 @@ class FlowDocument(QObject):
                 moved[f"{e[0]}.{e[1]}"] = f"{renamed[e[0]]}.{e[1]}"
         self._keep_names(moved, set(renamed.values()))
         if notes:
-            self.data["notes"] = self.notes  # (a flow without texts has no `notes:`)
+            self.data["notes"] = self.data.get("notes") or {}  # (a flow without texts and shapes has no `notes:`)
         new_notes = []
-        for note in notes.values():
-            note = copy.deepcopy(note)
-            note["x"], note["y"] = round(note.get("x", 0) + dx), round(note.get("y", 0) + dy)
+        for note, at in zip(notes.values(), read):
             note_id = self.new_note_id()
-            self.data["notes"][note_id] = note
+            self.data["notes"][note_id] = {**copy.deepcopy(note), "x": round(at["x"] + dx), "y": round(at["y"] + dy)}
             new_notes.append(note_id)
         self._done()
         return list(renamed.values()), new_notes, kept_as
@@ -519,7 +602,7 @@ class FlowDocument(QObject):
         for block_id in block_ids:
             self.blocks.pop(block_id, None)
         for note_id in notes:
-            self.notes.pop(note_id, None)
+            self.data["notes"].pop(note_id, None)
         if "notes" in self.data and not self.data["notes"]:
             del self.data["notes"]
         gone = set(block_ids)
@@ -554,10 +637,12 @@ class FlowDocument(QObject):
         else:
             self.blocks[block_id].pop("inputs", None)
 
-    def move_blocks(self, positions: dict, inside: dict | None = None):
+    def move_blocks(self, positions: dict, inside: dict | None = None, notes: dict | None = None):
         """Move blocks ({block: (x, y)}) and, in the same step, put some inside a Loop or in none ({block: the Loop,
-        or None})."""
+        or None}) and move texts and shapes (`notes`: {note id: (x, y)})."""
         self._change()
+        for note_id, (x, y) in (notes or {}).items():
+            self.notes[note_id].update(x=round(x), y=round(y))
         for block_id, (x, y) in positions.items():
             self.blocks[block_id].setdefault("ui", {}).update(x=round(x), y=round(y))
         for block_id, loop in (inside or {}).items():

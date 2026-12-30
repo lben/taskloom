@@ -722,7 +722,8 @@ MISTAKES = [  # (the shape, the line as someone writes it, what of it the error 
     ("arrow", "heads: two", "two"), ("arrow", "heads: no", "alse"),  # (YAML reads no as false)
     ("box", "dashed: maybe", "maybe"), ("box", "shape: ellipse", "ellipse"),
     ("text", "x: .inf", "inf"), ("text", "y: left", "left"), ("text", "x: [120, 80]", "120"),
-    ("text", "y: 1" + "0" * 400, "1000"), ("text", "x: 1.0e+30", "1e+30")]
+    ("text", "y: 1" + "0" * 400, "1000"), ("text", "x: 1.0e+30", "1e+30"),
+    ("text", "width: wide", "wide")]
 
 
 @pytest.mark.invariant("DR-1")

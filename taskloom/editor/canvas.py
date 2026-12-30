@@ -22,12 +22,14 @@ from ..blocks.logic import written_seconds
 from ..engine import _label
 from ..flow import (API_REQUEST, ERROR_PORT, INDEX, ITEM, ITEMS, LINES, LOOP, RESULT, RESULTS, SESSION, BlockSpec,
                     block_config, no_value_reason)
-from .document import ByBlock, FlowDocument, edge_text
+from .document import NOTE_SIZES, ByBlock, FlowDocument, edge_text, read_note
 from .zoom import mark
 
 BLOCK_MIME = "application/x-taskloom-block"
-TEXT_ITEM = "canvas.text"  # the Text item of the blocks tree: text on the canvas, not a block that runs
-HANDLE = 10  # the corner you drag to resize a text
+# The Annotations of the blocks tree: a text, an arrow or a Box on the canvas, not blocks that run.
+TEXT_ITEM, ARROW_ITEM, BOX_ITEM = "canvas.text", "canvas.arrow", "canvas.box"
+HANDLE = 10  # the squares you drag to resize a text, an arrow or a Box
+LEAST = 20  # px: an arrow is no shorter, a Box no narrower nor lower, so it can be seen and grabbed
 NODE_W, HEADER_H, ROW_H, FOOTER_H, PORT_R = 184, 28, 22, 22, 5
 COUNTDOWN_H = 18  # the line under a Schedule block saying when it starts the flow next
 # A Loop's box: as it is added; the least it can be resized to; the room it keeps around its blocks (left and right:
@@ -41,8 +43,8 @@ CATEGORY_COLORS = {
 }
 USER_COLOR = "#b0563a"
 # Each block's icon: white line drawings (24x24) from icons/: Tabler Icons (MIT, icons/LICENSE-tabler-icons.txt) and
-# our own (duck, polar-bear, move-files, manual-start, inspect, if; and started-*, of the list of flows that run). A
-# second drawing is a badge at its bottom right. (hand-stop: the hand button's.)
+# our own (duck, polar-bear, move-files, manual-start, inspect, if, arrow, box; and started-*, of the list of flows that
+# run). A second drawing is a badge at its bottom right. (hand-stop: the hand button's.)
 ICONS = Path(__file__).with_name("icons")
 BLOCK_ICONS = {
     "trigger.manual": ("manual-start",), "trigger.schedule": ("calendar-time",),
@@ -62,7 +64,7 @@ BLOCK_ICONS = {
     "email.send": ("mail-forward",),
 }
 USER_ICON = ("puzzle",)  # any block of the User Created group
-TEXT_ICON = ("text-size",)  # Text, in the blocks tree
+TEXT_ICON, ARROW_ICON, BOX_ICON = ("text-size",), ("arrow",), ("box",)  # the Annotations, in the blocks tree
 STATUS_COLORS = {"success": "#1f8a4c", "running": "#b7791f", "failed": "#c0392b",
                  "skipped": "#9aa6b2", "cancelled": "#9aa6b2", "retrying": "#b7791f",
                  "needs you": "#8e44ad"}  # (a try that may already have happened: a purple of its own, RL-15)
@@ -730,16 +732,14 @@ NOTE_STYLES = {"title": 22, "heading": 16, "normal": 11, "small": 9}  # point si
 
 
 def note_font(note: dict) -> QFont:
-    """The font of a text on the canvas: its font (any installed one; else the usual), style and emphasis."""
+    """The font of a text on the canvas (as read_note gives it): its font (any installed one; else the usual), style and
+    emphasis."""
     font = QFont(note["font"]) if note.get("font") else QFont(QApplication.font())
     font.setPointSizeF(float(note.get("size") or NOTE_STYLES.get(note.get("style") or "normal", NOTE_STYLES["normal"])))
     font.setBold(bool(note.get("bold")) or note.get("style") == "title")
     font.setItalic(bool(note.get("italic")))
     font.setUnderline(bool(note.get("underline")))
     return font
-
-
-NOTE_SIZES = (6.0, 300.0)  # points: the smallest and largest text
 
 
 class NoteItem(QGraphicsTextItem):
@@ -750,11 +750,12 @@ class NoteItem(QGraphicsTextItem):
     def __init__(self, note_id: str, note: dict):
         super().__init__(str(note.get("text", "")))
         self.note_id = note_id
+        note, _ = read_note(note)
         self.setFont(note_font(note))
         self.setDefaultTextColor(QApplication.palette().text().color())
-        if note.get("width"):
+        if note["width"]:
             self.setTextWidth(float(note["width"]))  # its lines wrap at this width
-        self.setPos(note.get("x", 0), note.get("y", 0))
+        self.setPos(note["x"], note["y"])
         self.setFlags(QGraphicsItem.ItemIsMovable | QGraphicsItem.ItemIsSelectable)
         self.setAcceptHoverEvents(True)
         self.setZValue(0)
@@ -768,6 +769,10 @@ class NoteItem(QGraphicsTextItem):
 
     def _text_rect(self) -> QRectF:
         return super().boundingRect()
+
+    def drawn_rect(self) -> QRectF:
+        """Where its text is on the canvas (without the room for its grips)."""
+        return self._text_rect().translated(self.pos())
 
     def boundingRect(self) -> QRectF:
         # Room for the grips, just outside the text (so they never overlap, however short the text).
@@ -920,11 +925,155 @@ class NoteItem(QGraphicsTextItem):
         super().mouseReleaseEvent(event)
 
 
+class ShapeItem(QGraphicsItem):
+    """An arrow or a Box on the canvas, to point at something or to go around some blocks: it does not run. Drag an
+    arrow by its line, a Box by its frame (a click inside a Box reaches what is there); when it is selected, drag one of
+    its handles, at the ends of an arrow or the corners of a Box, to change its size (the canvas draws them and takes
+    their drag, see FlowScene). Properties has its look."""
+
+    editing = False  # (as a NoteItem's: nothing is written in it)
+
+    def __init__(self, note_id: str, note: dict):
+        super().__init__()
+        self.note_id = note_id
+        self.look, _ = read_note(note)
+        self.is_box = self.look["kind"] == "box"
+        self.size = self._large_enough(QPointF(self.look["width"], self.look["height"]))  # from its pos()
+        self.setPos(self.look["x"], self.look["y"])
+        self.setFlags(QGraphicsItem.ItemIsMovable | QGraphicsItem.ItemIsSelectable)
+        self.setAcceptHoverEvents(True)
+        # Under what is there: an arrow under the lines (they take the click where they cross), a Box behind everything
+        # (in a Loop: over the Loop's grey, see FlowScene._place_boxes).
+        self.setZValue(-2 if self.is_box else -0.01)
+        self.setToolTip("Box: drag its frame to move it with what is wholly inside. Selected: drag a corner to change "
+                        "its size." if self.is_box else
+                        "Arrow: drag it to move it. Selected: drag one of its ends to where it should be.")
+
+    def _large_enough(self, size: QPointF) -> QPointF:
+        """That size, or the least one there is: its sides (a Box), its length (an arrow)."""
+        if self.is_box:
+            return QPointF(max(size.x(), LEAST), max(size.y(), LEAST))
+        length = math.hypot(size.x(), size.y())
+        return size if length >= LEAST else size * (LEAST / length) if length >= 1 else QPointF(LEAST, 0)
+
+    def _rect(self) -> QRectF:
+        return QRectF(QPointF(0, 0), self.size).normalized()
+
+    def drawn_rect(self) -> QRectF:
+        """Where its line or its frame is on the canvas."""
+        half = self.look["thickness"] / 2
+        return self._rect().translated(self.pos()).adjusted(-half, -half, half, half)
+
+    def _head(self) -> float:
+        """How long an arrow's head is (half as wide to each side of its line); 0 for a Box."""
+        if self.is_box:
+            return 0
+        length = math.hypot(self.size.x(), self.size.y())
+        return min(8 + 2.5 * self.look["thickness"], length / 2 if self.look["heads"] == "both" else length)
+
+    def boundingRect(self) -> QRectF:
+        room = max(HANDLE, self.look["thickness"], self._head()) + 1  # (for its handles and an arrow's heads)
+        return self._rect().adjusted(-room, -room, room, room)
+
+    def handles(self) -> dict[tuple[int, int], QRectF]:
+        """Its handles: just outside each corner of a Box, just past each end of an arrow, by what they pull: (0 its
+        left or 1 its right, 0 its top or 1 its bottom); an arrow's start (0, 0) or its end (1, 1)."""
+        w, h = self.size.x(), self.size.y()
+        square = QRectF(-HANDLE / 2, -HANDLE / 2, HANDLE, HANDLE)
+        if self.is_box:
+            return {(right, bottom): square.translated(w * right + HANDLE * (right - 0.5),
+                                                       h * bottom + HANDLE * (bottom - 0.5))
+                    for right in (0, 1) for bottom in (0, 1)}
+        past = self.size * (HANDLE / 2 / math.hypot(w, h))
+        return {(0, 0): square.translated(-past), (1, 1): square.translated(self.size + past)}
+
+    def handle_at(self, at: QPointF) -> tuple[int, int] | None:
+        """The handle at the canvas's spot `at`, while it is selected."""
+        if not self.isSelected():
+            return None
+        return next((which for which, square in self.handles().items() if square.contains(at - self.pos())), None)
+
+    def pull(self, which: tuple[int, int], first: tuple[QPointF, QPointF], by: QPointF):
+        """Its handle `which` dragged `by` so far from where it was at `first` (its pos() and size then): the opposite
+        corner or end stays where it is."""
+        pos, size = first
+        moved = QPointF(by.x() * (1 if which[0] else -1), by.y() * (1 if which[1] else -1))
+        self.prepareGeometryChange()
+        self.size = self._large_enough(size + moved)
+        self.setPos(pos.x() + (0 if which[0] else size.x() - self.size.x()),
+                    pos.y() + (0 if which[1] else size.y() - self.size.y()))
+        self.update()
+
+    def where(self) -> dict:
+        """Its place and size as the flow file has them (whole numbers)."""
+        end = self.pos() + self.size
+        x, y = round(self.x()), round(self.y())
+        return {"x": x, "y": y, "width": round(end.x()) - x, "height": round(end.y()) - y}
+
+    def _frame(self) -> QPainterPath:
+        """The line of a Box's frame: its corners are round."""
+        path, rect = QPainterPath(), self._rect()
+        radius = min(12 + self.look["thickness"] / 2, rect.width() / 2, rect.height() / 2)
+        path.addRoundedRect(rect, radius, radius)
+        return path
+
+    def shape(self) -> QPainterPath:
+        """What you grab it by: its line or its frame, and its handles while they are shown."""
+        stroker = QPainterPathStroker()
+        stroker.setWidth(max(self.look["thickness"] + 6, 10))
+        line = QPainterPath()
+        if self.is_box:
+            line = self._frame()
+        else:
+            line.lineTo(self.size)
+        path = stroker.createStroke(line)
+        if self.isSelected():
+            for square in self.handles().values():
+                path.addRect(square)
+        return path
+
+    def itemChange(self, change, value):
+        if change == QGraphicsItem.ItemSelectedChange:
+            self.prepareGeometryChange()  # its handles (and what they let you grab) come and go
+        return super().itemChange(change, value)
+
+    def paint(self, painter: QPainter, option, widget=None):
+        color = QColor(self.look["color"]) if self.look["color"] else QApplication.palette().text().color()
+        thickness = self.look["thickness"]
+        painter.setPen(QPen(color, thickness, Qt.DashLine if self.look["dashed"] else Qt.SolidLine, Qt.FlatCap))
+        painter.setBrush(Qt.NoBrush)
+        if self.is_box:
+            painter.drawPath(self._frame())
+            return
+        start, end, head = QPointF(0, 0), self.size, self._head()
+        along = self.size / math.hypot(self.size.x(), self.size.y())
+        side = QPointF(-along.y(), along.x()) * head / 2
+        tips = {"one": [(end, along)], "both": [(end, along), (start, -along)], "none": []}[self.look["heads"]]
+        # The line stops inside the heads: thick, it does not show beside their points.
+        painter.drawLine(start + along * head * 0.9 * (len(tips) == 2), end - along * head * 0.9 * (len(tips) > 0))
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(color)
+        for tip, towards in tips:
+            painter.drawPolygon([tip, tip - towards * head + side, tip - towards * head - side])
+
+    def hoverMoveEvent(self, event):
+        which = self.handle_at(event.scenePos())
+        self.setCursor(Qt.ArrowCursor if which is None else Qt.SizeAllCursor if not self.is_box else
+                       Qt.SizeFDiagCursor if which[0] == which[1] else Qt.SizeBDiagCursor)
+        super().hoverMoveEvent(event)
+
+
+def note_item(note_id: str, note: dict) -> NoteItem | ShapeItem:
+    """A text or a shape of the flow, drawn."""
+    return (ShapeItem if "shape" in note else NoteItem)(note_id, note)
+
+
 class FlowScene(QGraphicsScene):
     # Each with whether it was chosen: False when the canvas is only drawn again after a change to the flow.
     block_selected = Signal(object, bool)  # block id or None
     block_clicked = Signal(str)  # a left click on the block that alone is selected already (no block_selected then)
-    note_selected = Signal(str, bool)  # a text on the canvas, when it alone is selected
+    note_selected = Signal(str, bool)  # a text or a shape on the canvas, when it alone is selected
+    not_added = Signal(str)  # why a text or a shape is not put on the canvas
     block_menu = Signal(str, object, str)  # block id, screen position, the input hole right-clicked ("": none)
     canvas_menu = Signal(object, object)  # scene position, screen position (right-click on empty canvas)
 
@@ -932,7 +1081,7 @@ class FlowScene(QGraphicsScene):
         super().__init__()
         self.doc = doc
         self.nodes: dict[str, NodeItem] = {}
-        self.note_items: dict[str, NoteItem] = {}
+        self.note_items: dict[str, NoteItem | ShapeItem] = {}
         self.countdowns = ByBlock(doc)  # Schedule or Wait block -> (text, tip)
         self.edge_items: list[EdgeItem] = []
         self.statuses = ByBlock(doc)  # block -> (status, text, tip)
@@ -945,6 +1094,10 @@ class FlowScene(QGraphicsScene):
         self.values = ByBlock(doc)  # block -> port -> text, from the run on screen
         self._drag_from: PortItem | None = None
         self._drag_line: QGraphicsPathItem | None = None
+        # A handle of a shape being dragged: the shape, the handle, where it was pressed, its place and size then.
+        self._pulled: tuple[ShapeItem, tuple[int, int], QPointF, tuple[QPointF, QPointF]] | None = None
+        # What a drag takes along with a Box or a Loop: (the item, the one it goes with, how far it is from that)
+        self._along: list[tuple[QGraphicsItem, QGraphicsItem, QPointF]] = []
         self._rebuilding = False
         # Rebuilding deletes every item; never do that while Qt is still delivering a mouse event
         # to one of them (it would use a deleted item and crash). Such rebuilds wait until after.
@@ -974,18 +1127,18 @@ class FlowScene(QGraphicsScene):
         selected_notes = set(self.selected_note_ids())
         # Text being written on the canvas when something else changes the flow: kept, written just after.
         writing = [(i.note_id, i.toPlainText()) for i in self.note_items.values() if i.editing]
-        for item in self.note_items.values():
-            item.setTextInteractionFlags(Qt.NoTextInteraction)  # (no writing on its way out)
         for note_id, text in writing:
+            self.note_items[note_id].setTextInteractionFlags(Qt.NoTextInteraction)  # (no writing on its way out)
             self.write_note_text(note_id, text, now=False)
         self._rebuilding = True
         self.clear()
         self.nodes, self.edge_items, self.note_items = {}, [], {}
+        self._pulled, self._along = None, []
         lines = self.doc.lines(self.registry)
         self.off = ({b for b, spec in self.doc.blocks.items() if spec.get("type") != SESSION}  # (a Session runs in none)
                     - set().union(*lines.values()) if lines else set())
         for note_id, note in self.doc.notes.items():
-            item = NoteItem(note_id, note)
+            item = note_item(note_id, note)
             self.addItem(item)
             self.note_items[note_id] = item
             item.setSelected(note_id in selected_notes)
@@ -999,12 +1152,7 @@ class FlowScene(QGraphicsScene):
             if block_id in self.progress:
                 node.set_progress(self.progress[block_id])
             node.setSelected(block_id in selected)
-        # Each Loop's box round its blocks, the innermost first (a Loop inside it is one of them), drawn over the boxes
-        # around it.
-        loops = [b for b, node in self.nodes.items() if isinstance(node, LoopItem)]
-        for loop in sorted(loops, key=lambda b: len(self.doc.containers(b)), reverse=True):
-            self.nodes[loop].fit([node.drawn_rect() for node in self.inside(loop)])
-            self.nodes[loop].setZValue(-1 + 0.1 * min(len(self.doc.containers(loop)), 9))
+        self._place_boxes()
         numbered = self.doc.numbered_lines(self.registry)
         for src, sp, dst, dp in self.doc.edges():
             a = self.nodes.get(src) and self.nodes[src].ports.get((sp, True))
@@ -1016,6 +1164,21 @@ class FlowScene(QGraphicsScene):
         self._rebuilding = False
         self.refresh_tooltips()
         self._on_selection(chosen=False)
+
+    def _place_boxes(self):
+        """Each Loop's box round its blocks, the innermost first (a Loop inside it is one of them), drawn over the boxes
+        around it. A Box (the shape) wholly inside a Loop's box is drawn over that one's grey, under the Loops in it."""
+        loops = [b for b, node in self.nodes.items() if isinstance(node, LoopItem)]
+        for loop in sorted(loops, key=lambda b: len(self.doc.containers(b)), reverse=True):
+            self.nodes[loop].fit([node.drawn_rect() for node in self.inside(loop)])
+            self.nodes[loop].setZValue(-1 + 0.1 * min(len(self.doc.containers(loop)), 9))
+        for item in self.shape_items():
+            around = [self.nodes[b].zValue() for b in loops if self.nodes[b].drawn_rect().contains(item.drawn_rect())]
+            if item.is_box and around:
+                item.setZValue(max(around) + 0.05)
+
+    def shape_items(self) -> list[ShapeItem]:
+        return [item for item in self.note_items.values() if isinstance(item, ShapeItem)]
 
     # --- values from the run on screen, shown when hovering ----------------------------
 
@@ -1196,9 +1359,13 @@ class FlowScene(QGraphicsScene):
                 item.stop_editing(now=True)
                 return  # (writing it rebuilt the canvas)
 
-    def add_note_at(self, at: QPointF) -> str:
-        """Put a text on the canvas and select it (to write it in Properties, or double-click it)."""
-        note_id = self.doc.add_note(at.x(), at.y())
+    def add_note_at(self, at: QPointF, shape: str | None = None) -> str | None:
+        """Put a text on the canvas (`shape`: an arrow or a box, its middle there) and select it (to write it in
+        Properties, or double-click it). None: not put there, `notes` in the flow file has something else."""
+        if not self.doc.takes_notes:
+            self.not_added.emit(" ".join(self.doc.wrong_notes()))
+            return None
+        note_id = self.doc.add_note(at.x(), at.y()) if shape is None else self.doc.add_shape(shape, at.x(), at.y())
         if note_id in self.note_items:  # (a rebuild during a mouse event happens just after)
             self.clearSelection()
             self.note_items[note_id].setSelected(True)
@@ -1208,7 +1375,7 @@ class FlowScene(QGraphicsScene):
         return note_id
 
     def selected_note_ids(self) -> list[str]:
-        return [i.note_id for i in self.selectedItems() if isinstance(i, NoteItem)]
+        return [i.note_id for i in self.selectedItems() if isinstance(i, (NoteItem, ShapeItem))]
 
     def _on_selection(self, chosen=True):
         if self._rebuilding:
@@ -1251,8 +1418,41 @@ class FlowScene(QGraphicsScene):
                 self._in_mouse_event = False
         return wrapped
 
+    def _goes_along(self) -> list[tuple[QGraphicsItem, QGraphicsItem, QPointF]]:
+        """What the drag that begins now takes along (see _along): with a Box all that is wholly inside it, with a Loop
+        the arrows and Boxes wholly inside it (its blocks move with it anyway: LoopItem.itemChange)."""
+        def with_blocks(item) -> list[QGraphicsItem]:
+            blocks = self.doc.within(item.block_id) if isinstance(item, LoopItem) else ()
+            return [item, *(self.nodes[b] for b in blocks)]
+
+        # (a Loop before the blocks in it: they go with it)
+        items = sorted(self.nodes.values(), key=lambda node: len(self.doc.containers(node.block_id)))
+        items += self.note_items.values()
+        grabbed, along = self.mouseGrabberItem(), []
+        moving = [i for item in items if item.isSelected() or item is grabbed for i in with_blocks(item)]
+        for lead in moving:  # (it grows: a Box inside a Box takes its own along)
+            is_box = isinstance(lead, ShapeItem) and lead.is_box
+            for item in items if is_box else self.shape_items() if isinstance(lead, LoopItem) else ():
+                if item not in moving and lead.drawn_rect().contains(item.drawn_rect()):
+                    along.append((item, lead, item.pos() - lead.pos()))
+                    moving += with_blocks(item)
+        return along
+
+    def _pull_handle(self, event) -> bool:
+        """The left button pressed on a handle of a selected shape: it is dragged from here. A handle is over all else
+        there, as it is drawn (drawForeground)."""
+        for item in self.shape_items() if event.button() == Qt.LeftButton else ():
+            which = item.handle_at(event.scenePos())
+            if which is not None:
+                self._pulled = (item, which, event.scenePos(), (item.pos(), item.size))
+                event.accept()
+                return True
+        return False
+
     @_mouse
     def mousePressEvent(self, event):
+        if self._pull_handle(event):
+            return
         port = self._port_at(event.scenePos()) if event.button() == Qt.LeftButton else None
         if port is not None:
             self._drag_from = port
@@ -1268,6 +1468,7 @@ class FlowScene(QGraphicsScene):
         if (event.button() == Qt.LeftButton and isinstance(node, NodeItem)
                 and selected == [node.block_id] == self.selected_block_ids()):
             self.block_clicked.emit(node.block_id)
+        self._along = self._goes_along()
 
     @_mouse
     def mouseMoveEvent(self, event):
@@ -1276,10 +1477,23 @@ class FlowScene(QGraphicsScene):
             self._drag_line.setPath(_curve(a, b) if self._drag_from.is_output else _curve(b, a))
             event.accept()
             return
+        if self._pulled is not None:
+            item, which, pressed, first = self._pulled
+            item.pull(which, first, event.scenePos() - pressed)
+            event.accept()
+            return
         super().mouseMoveEvent(event)
+        for item, lead, away in self._along:
+            item.setPos(lead.pos() + away)
 
     @_mouse
     def mouseReleaseEvent(self, event):
+        if self._pulled is not None:
+            (item, _, _, first), self._pulled = self._pulled, None
+            if (item.pos(), item.size) != first:
+                self.doc.set_note_values(item.note_id, item.where())
+            event.accept()
+            return
         if self._drag_from is not None:
             start, target = self._drag_from, self._port_at(event.scenePos())
             self.removeItem(self._drag_line)
@@ -1292,28 +1506,31 @@ class FlowScene(QGraphicsScene):
             event.accept()
             return
         super().mouseReleaseEvent(event)
+        self._keep_moved({item for item, _, _ in self._along})
+        self._along = []
+
+    def _keep_moved(self, along: set[QGraphicsItem]):
+        """A drag has ended (`along`: what a Box or a Loop took along): what moved goes into the flow, in one step."""
         moved = {}
         for block_id, node in self.nodes.items():
             ui = self.doc.blocks.get(block_id, {}).get("ui") or {}
             if (round(node.pos().x()), round(node.pos().y())) != (ui.get("x", 0), ui.get("y", 0)):
                 moved[block_id] = (node.pos().x(), node.pos().y())
-        if moved:
-            # A block dragged (not moved with its Loop) is inside the innermost Loop its middle is in, or in none.
-            inside = {}
-            for block_id in moved:
-                node = self.nodes[block_id]
-                if node.isSelected():
-                    loop = self.loop_at(node.drawn_rect().center(), {block_id, *self.doc.within(block_id)})
-                    if loop != self.doc.blocks[block_id].get("inside"):
-                        inside[block_id] = loop
-            self.doc.move_blocks(moved, inside)
+        # A block dragged (not moved with its Loop) is inside the innermost Loop its middle is in, or in none.
+        inside = {}
+        for block_id in moved:
+            node = self.nodes[block_id]
+            if node.isSelected() or node in along:
+                loop = self.loop_at(node.drawn_rect().center(), {block_id, *self.doc.within(block_id)})
+                if loop != self.doc.blocks[block_id].get("inside"):
+                    inside[block_id] = loop
         moved_notes = {}
-        for note_id, item in self.note_items.items():
-            note = self.doc.notes.get(note_id, {})
-            if (round(item.pos().x()), round(item.pos().y())) != (note.get("x", 0), note.get("y", 0)):
-                moved_notes[note_id] = (item.pos().x(), item.pos().y())
-        if moved_notes:
-            self.doc.move_notes(moved_notes)
+        for note_id, note in self.doc.notes.items():
+            item, (was, _) = self.note_items.get(note_id), read_note(note)
+            if item is not None and (round(item.x()), round(item.y())) != (round(was["x"]), round(was["y"])):
+                moved_notes[note_id] = (item.x(), item.y())
+        if moved or moved_notes:
+            self.doc.move_blocks(moved, inside, moved_notes)
 
     @_mouse
     def mouseDoubleClickEvent(self, event):
@@ -1324,7 +1541,10 @@ class FlowScene(QGraphicsScene):
             QTimer.singleShot(0, self, lambda: self.views() and self.views()[0].open_value_box(block_id, hole))
             event.accept()
             return
+        if self._pull_handle(event):  # (pressed again soon after a click there)
+            return
         super().mouseDoubleClickEvent(event)
+        self._along = self._goes_along()  # (it can be dragged from here too)
 
     def contextMenuEvent(self, event):
         for item in self.items(event.scenePos()):
@@ -1350,9 +1570,18 @@ class FlowScene(QGraphicsScene):
         painter.setPen(QPen(pal.mid().color(), 1.4))
         step = 20
         left, top = int(rect.left()) - int(rect.left()) % step, int(rect.top()) - int(rect.top()) % step
-        points = [QPointF(x, y) for x in range(left, int(rect.right()), step) for y in range(top, int(rect.bottom()), step)]
-        if len(points) < 40000:
-            painter.drawPoints(points)
+        across, down = range(left, int(rect.right()), step), range(top, int(rect.bottom()), step)
+        if len(across) * len(down) < 40000:
+            painter.drawPoints([QPointF(x, y) for x in across for y in down])
+
+    def drawForeground(self, painter: QPainter, rect: QRectF):
+        """The handles of the selected arrows and Boxes, over everything: an arrow's is not hidden by the block it
+        points at."""
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QApplication.palette().highlight())
+        for item in self.shape_items():
+            if item.isSelected():
+                painter.drawRects([square.translated(item.pos()) for square in item.handles().values()])
 
 
 class ZoomField(QLineEdit):
@@ -1752,10 +1981,10 @@ class FlowView(QGraphicsView):
         event.acceptProposedAction()
 
     def add_item(self, type_id: str, at: QPointF, dropped: bool = False):
-        """What was dropped from the blocks tree (or double-clicked there): a block, or (the Text item) text on the
+        """What was dropped from the blocks tree (or double-clicked there): a block, or a text, an arrow or a Box on the
         canvas. A block dropped in a Loop's box is inside it."""
-        if type_id == TEXT_ITEM:
-            self.scene().add_note_at(at)
+        if type_id in (TEXT_ITEM, ARROW_ITEM, BOX_ITEM):
+            self.scene().add_note_at(at, {ARROW_ITEM: "arrow", BOX_ITEM: "box"}.get(type_id))
         else:
             cls = self.scene().registry.get(type_id)
             width = LOOP_W if type_id in (LOOP, SESSION) else NODE_W
@@ -1764,29 +1993,32 @@ class FlowView(QGraphicsView):
                                        inside=self.scene().loop_at(at) if dropped else None)
 
     def paste_corner(self, blocks: dict, notes: dict, at: QPointF | None = None) -> tuple[QPointF, bool]:
-        """Where pasted blocks and texts (as copied) put their top-left corner: at `at` (the spot right-clicked), else
-        at the mouse pointer when it is over the canvas, else where the group is in the middle of the visible canvas;
-        then 40 px right and down while a copy would be exactly where a block or text already is (pasted again at the
-        same place), a pasted text under a block or a pasted block wholly over a text (texts are drawn behind
-        blocks): none is hidden. Returns the corner, and whether it was moved for a text (it may then be anywhere)."""
+        """Where pasted blocks, texts and shapes (as copied) put their top-left corner: at `at` (the spot
+        right-clicked), else at the mouse pointer when it is over the canvas, else where the group is in the middle of
+        the visible canvas; then 40 px right and down while a copy would be exactly where a block, text or shape already
+        is (pasted again at the same place), a pasted text under a block or a pasted block wholly over a text (texts are
+        drawn behind blocks): none is hidden. Returns the corner, and whether it was moved for a text (it may then be
+        anywhere)."""
         scene, canvas = self.scene(), self.viewport()
         nodes = [NodeItem(i, spec, scene.registry) for i, spec in blocks.items()]
-        texts = [NoteItem(i, note) for i, note in notes.items()]
-        corner = QPointF(min(item.x() for item in nodes + texts), min(item.y() for item in nodes + texts))
+        drawn = [note_item(i, note) for i, note in notes.items()]
+        texts = [item for item in drawn if isinstance(item, NoteItem)]
+        corner = QPointF(min(item.x() for item in nodes + drawn), min(item.y() for item in nodes + drawn))
         pointer = QCursor.pos()
         if at is None and QApplication.widgetAt(pointer) is canvas:  # (not on a menu, e.g. Edit > Paste, or a panel)
             at = self.mapToScene(canvas.mapFromGlobal(pointer))
         elif at is None:
             group = QRectF()
-            for item in nodes + texts:
+            for item in nodes + drawn:
                 group = group.united(item.sceneBoundingRect())
             at = self.mapToScene(canvas.rect().center()) - (group.center() - corner)
         at = QPointF(round(at.x()), round(at.y()))  # (positions are stored as whole numbers)
-        there_nodes, there_texts = list(scene.nodes.values()), list(scene.note_items.values())
-        taken = {(item.x(), item.y()) for item in there_nodes + there_texts}
+        there_nodes, there_drawn = list(scene.nodes.values()), list(scene.note_items.values())
+        there_texts = [item for item in there_drawn if isinstance(item, NoteItem)]
+        taken = {(item.x(), item.y()) for item in there_nodes + there_drawn}
 
         def repeated(shift: QPointF) -> bool:
-            return any((item.x() + shift.x(), item.y() + shift.y()) in taken for item in nodes + texts)
+            return any((item.x() + shift.x(), item.y() + shift.y()) in taken for item in nodes + drawn)
 
         def covered(shift: QPointF) -> bool:
             return (any(b.sceneBoundingRect().intersects(t.sceneBoundingRect().translated(shift))
