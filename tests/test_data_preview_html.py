@@ -5,10 +5,11 @@ Through real runs in the real editor (Run now, a click on the block on the canva
 What a page would fetch is counted by a server of this computer that the page names; what it would read, by files of
 the test: a picture that is all red, a style sheet that makes the text green, and the time each was last read.
 
-What counts as HTML here: what Taskloom's own HTML blocks give, and a text that starts with a tag of a page or of a
-block of one (after blank lines and a comment). 1 KB is 1,024 bytes, as everywhere in Taskloom (docs/guide.md, Check
-File)."""
+What is a page: what an HTML Template and a Table Stylizer give, always; any other text only when it begins, after white
+space, with a doctype or with an HTML tag that is also closed (<b>Late</b> orders is a page, <p> is a tag is text).
+1 KB is 1,024 bytes, as everywhere in Taskloom (docs/guide.md, Check File)."""
 
+import base64
 import contextlib
 import os
 import re
@@ -30,13 +31,16 @@ from taskloom.config import Home  # noqa: E402
 from tests.table_stylizer_output import python_table, stylizer  # noqa: E402
 from tests.test_api_request import request, serving, success  # noqa: E402
 from tests.test_docs_help import UrlCatcher  # noqa: E402
-from tests.test_lines import click_row  # noqa: E402
+from tests.test_find_bar import check_text, open_find, text_matches  # noqa: E402
 from tests.test_log_in_context import run_now, under  # noqa: E402
 from tests.test_long_output_rest import Heartbeat, arrives, open_from_history, press_show_all  # noqa: E402
 from tests.test_panels_in_context import nothing_in_the_preview, runs_listed, texts  # noqa: E402
 from tests.test_paths_editor_running import MANUAL, eventually, open_the_editor  # noqa: E402
 from tests.test_table_stylizer_sample import picture  # noqa: E402
+from tests.test_run_history_values import BACK, click_run  # noqa: E402
 from tests.test_theme import as_found, choose  # noqa: E402
+from tests.test_zoom_panes import IN, NORMAL, OUT, bigger, fit, pointer_over, text_pane, wheel  # noqa: E402
+from tests.test_zoom_panes import press as press_keys  # noqa: E402
 
 assert as_found  # (a fixture these tests use: each leaves the application's theme as it was)
 
@@ -104,14 +108,14 @@ def look_at(win, qtbot, tab, block: str):
 
 
 def press(win, name: str):
-    """Press Page or Source."""
+    """Press Page, Source or Back to the latest."""
     assert name in buttons(win), f"Data preview has no button {name}, only {list(buttons(win))}"
     QTest.mouseClick(buttons(win)[name], Qt.LeftButton)
     QApplication.processEvents()
 
 
 def copied(win) -> str:
-    """The whole of Data preview's text box, as Ctrl+A and Ctrl+C copy it."""
+    """The whole of Data preview's text box, as Ctrl+A and Ctrl+C copy it (each line ends in \\n there)."""
     box = win.preview.text
     QApplication.clipboard().setText("")
     QTest.mouseClick(box.viewport(), Qt.LeftButton)
@@ -165,7 +169,7 @@ def reading(name: str) -> str:
 
 ORDERS = 'table = pl.DataFrame({"Region": ["North", "South"], "Orders": [312, 204]})'
 WHOLE = """
-<!-- written by a program -->
+ \t
 <!DOCTYPE html>
 <html><head><title>Daily</title><style>h1 { color: #204060; }</style></head>
 <body><h1>Orders of 28 December</h1><p>Paid &amp; sent: <b>312</b></p></body></html>
@@ -194,11 +198,11 @@ def not_as_agreed(win, given: str, words: list[str]) -> str:
 
 @pytest.mark.invariant("HP-1")
 def test_html_opens_as_a_page_and_source_shows_its_code_exactly_as_the_block_gave_it(win, qtbot, tmp_path):
-    """You click a block that gave a whole page (a blank line and a comment before it), a piece of one, a table in
-    capitals, a Table Stylizer's table, an HTML Template's email, or an Inspect that passed one on: Data preview shows
-    it as a page. Source shows its code, which Ctrl+A, Ctrl+C copy to the last character (the Stylizer's is one line of
-    over 2,000); Page shows the page again."""
-    gives = {"whole": WHOLE, "piece": PIECE,
+    """You click a block that gave a whole page (blank lines before it), a piece of one, words after a bold one, a
+    table in capitals, a Table Stylizer's table, an HTML Template's email, or an Inspect that passed one on: Data
+    preview shows it as a page. Source shows its code, which Ctrl+A, Ctrl+C copy to the last character (the Stylizer's
+    is one line of over 2,000); Page shows the page again."""
+    gives = {"whole": WHOLE, "piece": PIECE, "bold": "<b>Late</b> orders", "class": '\n<p class="a">Late</p> orders',
              "capitals": "<TABLE BORDER=1><TR><TD>North</TD><TD>312</TD></TR></TABLE>"}
     keep = "\n".join(f"open('{name}.html', 'w', encoding='utf-8', newline='').write(str({name}))"
                      for name in ("styled", "mail"))
@@ -214,6 +218,7 @@ def test_html_opens_as_a_page_and_source_shows_its_code_exactly_as_the_block_gav
     gives["look"] = PIECE
     assert max(map(len, gives["styled"].split("\n"))) > 2000
     words = {"whole": ["Orders of 28 December", "Paid & sent: 312"], "capitals": ["North", "312"],
+             "bold": ["Late orders"], "class": ["Late", "orders"],
              "piece": ["Good morning,\nthese are the orders: 3 < 4.", "North", "Málaga 🙂"],
              "look": ["Good morning,", "Málaga 🙂"], "styled": ["Region", "South", "312"],
              "mail": ["Orders by region", "South", "312", "Kind regards"]}
@@ -227,17 +232,23 @@ def test_html_opens_as_a_page_and_source_shows_its_code_exactly_as_the_block_gav
 
 
 @pytest.mark.invariant("HP-1")
-@pytest.mark.parametrize("text", ["<b>Daily sales</b><br>Good morning, the figures are below.<br>{{data}}",
-                                  "Good morning, please see the figures below<br>{{data}}<br>thank you"])
-def test_an_html_templates_email_that_starts_with_words_opens_as_a_page(win, qtbot, tmp_path, text):
-    """The two emails that HTML Template's own examples show start with a bold word and with plain words. What the block
-    gives is HTML whatever it starts with: a page."""
-    tab = ran(win, qtbot, flow_of(tmp_path / "email.yaml", {"data": python_table(ORDERS),
-                                                            "mail": template(text, data="data.table")},
-                                  ["data.table -> mail.data"]))
-    look_at(win, qtbot, tab, "mail")
-    assert shows(win) == PAGE
-    assert all(word in reads(win) for word in (re.split("<br>|</?b>", text)[0], "Region", "312")), reads(win)
+def test_what_an_html_template_gives_is_a_page_whatever_it_begins_with(win, qtbot, tmp_path):
+    """The two emails that HTML Template's own examples show start with a bold word and with plain words; one says
+    only words, with no tag; one starts with a tag that is never closed. What the block gives is HTML: a page."""
+    mails = {"bold": "<b>Daily sales</b><br>Good morning, the figures are below.<br>{{data}}",
+             "words": "Good morning, please see the figures below<br>{{data}}<br>thank you",
+             "only_words": "Nothing to report today", "not_closed": "<p> is a tag"}
+    words = {"bold": ["Daily sales", "Region", "312"], "words": ["Good morning, please", "South", "thank you"],
+             "only_words": ["Nothing to report today"], "not_closed": ["is a tag"]}
+    tab = ran(win, qtbot, flow_of(tmp_path / "email.yaml", {
+        "data": python_table(ORDERS),
+        **{name: template(text, **({"data": "data.table"} if "{{data}}" in text else {}))
+           for name, text in mails.items()}}, ["data.table -> bold.data", "data.table -> words.data"]))
+    opened, lacks = {}, {}
+    for block in mails:
+        look_at(win, qtbot, tab, block)
+        opened[block], lacks[block] = shows(win), [word for word in words[block] if word not in reads(win)]
+    assert (opened, lacks) == (dict.fromkeys(mails, PAGE), dict.fromkeys(mails, []))
 
 
 @pytest.mark.invariant("HP-1")
@@ -260,12 +271,14 @@ def test_the_error_page_a_web_server_answers_with_opens_as_a_page(win, qtbot, tm
 
 @pytest.mark.invariant("HP-1")
 def test_text_that_only_looks_like_html_shows_as_text_as_before(win, qtbot, tmp_path):
-    """Comparisons, SQL, code, a CSV, JSON, XML, an address in < >, a sentence with one bold word, the path of an HTML
-    file, a dictionary and a list that hold HTML: each is text, whole, with no Page and Source."""
+    """Comparisons, SQL, code, a CSV, JSON, XML, an address in < >, a sentence with one bold word, one that begins with
+    a tag that is not closed, the path of an HTML file, a dictionary and a list that hold HTML: each is text, whole,
+    with no Page and Source."""
     page = tmp_path / "report.html"
     page.write_text("<h1>The file's own words</h1>", encoding="utf-8")
     gives = {"compared": "a < b and b > c", "none": "<none>", "sql": "SELECT a FROM t WHERE a<b AND c>d",
              "code": "List<int> x = new List<int>();", "bold_word": "Late orders: <b>3</b> of 40",
+             "is_a_tag": "<p> is a tag", "not_found": "<table> not found", "only_closed": "</p> closes <p>",
              "address": "<orders@example.com> wrote: 3 < 4", "p_value": "<p-value> 0.03", "check": "<pre-check> failed",
              "table_name": "<table_name> was not found", "class_": "<class 'int'>",
              "xml": '<?xml version="1.0"?>\n<orders><order id="1"/></orders>',
@@ -319,66 +332,69 @@ def test_after_a_page_a_table_a_file_an_error_and_a_log_message_show_as_before(w
 
 # --- HP-1: Page and Source from one output to the next ----------------------------------------------------------------
 
+def numbered(gives: dict[str, str]) -> dict:
+    """A Python Code block that waits for go.txt, then gives each text of `gives` with the number in n.txt for its #."""
+    return python("import os, time\nwhile not os.path.exists('go.txt'):\n    time.sleep(0.05)\n"
+                  "n = open('n.txt').read()\n"
+                  + "\n".join(f"{name} = {text!r}.replace('#', n)" for name, text in gives.items()), gives=list(gives))
+
+
+def run_numbered(win, qtbot, tab, n: int) -> int:
+    """A run in which numbered's blocks give `n`; its number in Run history."""
+    (tab.doc.path.parent / "n.txt").write_text(str(n))
+    (tab.doc.path.parent / "go.txt").write_text("")
+    return run_now(win, qtbot, tab)
+
+
 @pytest.mark.invariant("HP-1")
-def test_the_switch_always_says_what_is_shown_on_another_output_another_block_and_after_a_new_run(win, qtbot, tmp_path):
-    """With Source, then Page chosen, you go to the block's other outputs, to another block, and run again: each HTML
-    output shows as its own page or its own code, whichever the switch says, never the one before; the output that is
-    not HTML has no switch. As a new run starts, the page of the run before leaves Data preview, and the switch too."""
-    makes = ("n = open('n.txt').read()\nfirst = f'<h1>first {n}</h1>'\nsecond = f'<h1>second {n}</h1>'\n"
-             "note = f'note {n}'")
-    waits = "import os, time\nwhile not os.path.exists('go.txt'):\n    time.sleep(0.05)\n"
+def test_source_once_picked_stays_through_new_runs_and_another_output_or_block_opens_as_a_page(win, qtbot, tmp_path):
+    """You pick Source on a page and run the flow twice: each time the new code is there, still on Source; with Page
+    picked, the next run's page. With Source picked you go to the block's other output, to one that is not HTML (no
+    switch), to another block, and back to each: each opens as a page. As a new run starts, the page of the run before
+    leaves Data preview, and the switch too."""
     tab = win.open_flow(flow_of(tmp_path / "switch.yaml", {
-        "two": python(waits + makes, gives=["first", "second", "note"]),
-        "other": python(waits + "text = f\"<h1>other {open('n.txt').read()}</h1>\"", gives=["text"])}))
+        "two": numbered({"first": "<h1>first #</h1>", "second": "<h1>second #</h1>", "note": "note #"}),
+        "other": numbered({"text": "<h1>other #</h1>"})}))
+    run_numbered(win, qtbot, tab, 1)
+    seen = []
 
-    def run(n: int):
-        (tmp_path / "n.txt").write_text(str(n))
-        (tmp_path / "go.txt").write_text("")
-        run_now(win, qtbot, tab)
+    def go(step, *args):
+        step(*args)
+        seen.append((shows(win), reads(win)))
 
-    def shown() -> str:
-        """The words of the heading on screen, as a page or as the code."""
-        found = re.fullmatch(r"(?:<h1>)?(\w+ \d)(?:</h1>)?", reads(win))
-        assert found and shows(win) == (SOURCE if "<" in reads(win) else PAGE), (shows(win), reads(win))
-        return found[1]
+    to_block, to_output = (lambda name: look_at(win, qtbot, tab, name)), win.preview.ports.setCurrentText
+    for step, to in ((to_block, "two"), (to_output, "second"), (to_output, "note"), (to_output, "first"),
+                     (to_block, "other"), (to_block, "two")):
+        go(step, to)
+        if SOURCE in buttons(win):
+            go(press, win, SOURCE)
+    assert seen == [(PAGE, "first 1"), (SOURCE, "<h1>first 1</h1>"), (PAGE, "second 1"), (SOURCE, "<h1>second 1</h1>"),
+                    (TEXT, "note 1"), (PAGE, "first 1"), (SOURCE, "<h1>first 1</h1>"),
+                    (PAGE, "other 1"), (SOURCE, "<h1>other 1</h1>"), (PAGE, "first 1"), (SOURCE, "<h1>first 1</h1>")]
 
-    run(1)
-    look_at(win, qtbot, tab, "two")
-    assert (shows(win), shown()) == (PAGE, "first 1")
-    for chosen in (SOURCE, PAGE):
-        press(win, chosen)
-        assert (shows(win), shown()) == (chosen, "first 1")
-        win.preview.ports.setCurrentText("second")
-        assert shown() == "second 1"
-        win.preview.ports.setCurrentText("note")
-        assert (shows(win), reads(win)) == (TEXT, "note 1")
-        win.preview.ports.setCurrentText("first")
-        assert shown() == "first 1"
-        press(win, chosen)
-        look_at(win, qtbot, tab, "other")
-        assert shown() == "other 1"
-        look_at(win, qtbot, tab, "two")
-        assert shown() == "first 1"
     look_at(win, qtbot, tab, "other")
-    for n, chosen in ((2, SOURCE), (3, PAGE)):
-        press(win, chosen)
-        run(n)
-        assert shown() == f"other {n}"
+    seen.clear()
+    for n, picked in ((2, SOURCE), (3, None), (4, PAGE), (5, None)):
+        if picked:
+            press(win, picked)
+        go(run_numbered, win, qtbot, tab, n)
+    assert seen == [(SOURCE, "<h1>other 2</h1>"), (SOURCE, "<h1>other 3</h1>"), (PAGE, "other 4"), (PAGE, "other 5")]
 
     (tmp_path / "go.txt").unlink()
     win.run_action.trigger()
     assert eventually(qtbot, lambda: nothing_in_the_preview(win) == ""), nothing_in_the_preview(win)
     left = (page_of(win), list(buttons(win)))
     (tmp_path / "go.txt").write_text("")
-    qtbot.waitUntil(lambda: not tab.running and len(tab.runs) == 4, timeout=30_000)
+    qtbot.waitUntil(lambda: not tab.running and len(tab.runs) == 6, timeout=30_000)
     assert left == (None, [])
-    assert eventually(qtbot, lambda: "other 3" in reads(win)) and shown() == "other 3"
+    assert eventually(qtbot, lambda: reads(win) == "other 5") and shows(win) == PAGE
 
 
 @pytest.mark.invariant("HP-1")
 def test_an_earlier_runs_page_from_run_history_also_after_the_editor_opens_again(win, qtbot, tmp_path):
-    """The flow ran twice. A double-click on the first run in Run history: Data preview shows that run's page, and its
-    code under Source. You close the editor, open it again and double-click the second run: its page."""
+    """The flow ran twice, and you picked Source. A double-click on the first run in Run history: Data preview shows
+    that run's page, and its code under Source. You close the editor, open it again and double-click the second run:
+    its page."""
     flow = flow_of(tmp_path / "again.yaml", {"makes": python("text = f\"<h1>orders {open('n.txt').read()}</h1>\"",
                                                              gives=["text"])})
     tab, runs = win.open_flow(flow), []
@@ -387,6 +403,7 @@ def test_an_earlier_runs_page_from_run_history_also_after_the_editor_opens_again
         runs.append(run_now(win, qtbot, tab))
     look_at(win, qtbot, tab, "makes")
     assert (shows(win), reads(win)) == (PAGE, "orders 2")
+    press(win, SOURCE)
 
     open_from_history(win, qtbot, runs[0])
     look_at(win, qtbot, tab, "makes")
@@ -403,21 +420,25 @@ def test_an_earlier_runs_page_from_run_history_also_after_the_editor_opens_again
 
 
 @pytest.mark.invariant("HP-1")
-def test_one_click_on_an_earlier_run_shows_that_runs_page(win, qtbot, tmp_path):
-    """With the block selected, one click on the first run's row in Run history: Data preview has that run's page, and
-    its code under Source."""
+def test_one_click_on_an_earlier_run_and_back_to_the_latest_each_open_as_a_page(win, qtbot, tmp_path):
+    """With the block selected and Source picked, one click on the first run's row in Run history: Data preview has
+    that run's page, and its code under Source. Back to the latest, pressed there: the last run's page."""
     tab, runs = win.open_flow(flow_of(tmp_path / "row.yaml", {
         "makes": python("text = f\"<h1>orders {open('n.txt').read()}</h1>\"", gives=["text"])})), []
     for n in (1, 2):
         (tmp_path / "n.txt").write_text(str(n))
         runs.append(run_now(win, qtbot, tab))
+    look_at(win, qtbot, tab, "makes")
+    press(win, SOURCE)
     win.bottom_tabs.setCurrentWidget(win.history_panel)
-    under(win, qtbot, tab, "makes")
     assert eventually(qtbot, lambda: set(runs) <= set(runs_listed(win)))
-    click_row(win.history_panel.table, runs_listed(win).index(runs[0]))
+    click_run(win, runs[0])
+    win.bottom_tabs.setCurrentWidget(win.preview)
     assert (shows(win), reads(win)) == (PAGE, "orders 1")
     press(win, SOURCE)
     assert (shows(win), copied(win)) == (SOURCE, "<h1>orders 1</h1>")
+    press(win, BACK)
+    assert (shows(win), reads(win)) == (PAGE, "orders 2")
 
 
 # --- HP-1: a large page -----------------------------------------------------------------------------------------------
@@ -467,21 +488,35 @@ def test_a_page_over_200_kb_opens_as_source_says_why_and_page_still_draws_it(win
 
 
 @pytest.mark.invariant("HP-1")
-def test_a_large_page_you_drew_opens_as_source_again_when_you_come_back(win, qtbot, tmp_path):
+def test_page_picked_on_a_large_page_is_for_that_result_only(win, qtbot, tmp_path):
     """You press Page on a large page and it is drawn; you click another block, a small page, then the first again: it
-    is on Source, with the reason, and the small page had none."""
+    is on Source, with the reason, and the small page had none. You press Page and run the flow again: the new large
+    page opens as Source, with the reason. The next run gives a small page there: a page, and nothing is said."""
     large = page_of_size(210 * KB)
     (tmp_path / "large.html").write_bytes(large.encode())
     tab = ran(win, qtbot, flow_of(tmp_path / "back.yaml", {"large": python(reading("large.html"), gives=["text"]),
                                                            **giving({"small": PIECE})}))
+
+    def on_source_with_the_reason() -> bool:
+        return shows(win) == SOURCE and says_large(says(win), len(large))
+
+    def draw():
+        press(win, PAGE)
+        assert eventually(qtbot, lambda: shows(win) == PAGE, 60_000) and reads(win).endswith("The end")
+
     look_at(win, qtbot, tab, "large")
-    assert shows(win) == SOURCE
-    press(win, PAGE)
-    assert eventually(qtbot, lambda: shows(win) == PAGE, 60_000) and reads(win).endswith("The end")
+    assert on_source_with_the_reason(), (shows(win), says(win))
+    draw()
     look_at(win, qtbot, tab, "small")
     assert shows(win) == PAGE and "is large" not in says(win), says(win)
     look_at(win, qtbot, tab, "large")
-    assert shows(win) == SOURCE and says_large(says(win), len(large)), (shows(win), says(win))
+    assert on_source_with_the_reason(), (shows(win), says(win))
+    draw()
+    run_now(win, qtbot, tab)
+    assert on_source_with_the_reason(), (shows(win), says(win))
+    (tmp_path / "large.html").write_text(PIECE, encoding="utf-8")
+    run_now(win, qtbot, tab)
+    assert shows(win) == PAGE and "is large" not in says(win), (shows(win), says(win))
 
 
 @pytest.mark.invariant("HP-1")
@@ -525,6 +560,80 @@ def test_in_the_dark_theme_the_page_stays_white_with_dark_words(win, qtbot, tmp_
     choose(win, "Light")
     seen["light again"] = colours()
     assert seen == dict.fromkeys(seen, ("#ffffff", True))
+
+
+# --- HP-1: Find and zoom ----------------------------------------------------------------------------------------------
+
+@pytest.mark.invariant("HP-1")
+def test_find_finds_in_the_words_of_the_page_and_in_the_code_under_source(win, qtbot, tmp_path):
+    """Ctrl+F on the page: north, three times in its words, is counted, the first shown and marked, and the down arrow
+    goes to the next, far down the page; words that a tag and an &amp; part in the code are found; class, which is
+    only in the code, is not. On Source, Ctrl+F finds north in the tags too, and class. The page is as it was."""
+    rows = "".join(f"<p>row {n}</p>\n" for n in range(80))
+    code = (f'<h1 class="north">Orders</h1>\n<p>North</p>\n<p>Paid &amp; <b>sent</b>: 312</p>\n{rows}'
+            '<p class="north">North and north</p>\n')
+    tab = ran(win, qtbot, flow_of(tmp_path / "find.yaml", giving({"page": code})))
+    look_at(win, qtbot, tab, "page")
+    assert shows(win) == PAGE
+    page, before = page_of(win), reads(win)
+    bar = open_find(win, qtbot, page)
+    bar.type("north")
+    matches = text_matches(page, "north")
+    assert (bar.count(), len(matches)) == ("1/3", 3)
+    check_text(page, matches, 0)
+    bar.click(bar.down)
+    assert bar.count() == "2/3" and check_text(page, matches, 1) == 1
+    counts = {}
+    for words in ("Paid & sent: 312", "class"):
+        bar.type(words)
+        counts[words] = bar.count()
+    assert counts == {"Paid & sent: 312": "1/1", "class": "0 results"}
+    bar.key(Qt.Key_Escape)
+    assert not bar.shown() and (shows(win), reads(win)) == (PAGE, before)
+
+    press(win, SOURCE)
+    bar = open_find(win, qtbot, win.preview.text)
+    for words, count in (("north", "1/5"), ("class", "1/2"), ("Paid & sent: 312", "0 results")):
+        bar.type(words)
+        assert bar.count() == count, words
+
+
+@pytest.mark.invariant("ZM-1")
+@pytest.mark.invariant("ZM-3")
+def test_the_page_zooms_with_the_keys_and_the_wheel_and_keeps_its_size(win, qtbot, tmp_path):
+    """The pointer over the page: Ctrl + and Ctrl and the wheel make its words bigger, Ctrl - smaller, Ctrl 0 as they
+    were. Made bigger, the page of another block and the next run's are as big, and so it is when the editor is opened
+    again; its words are the same."""
+    flow = flow_of(tmp_path / "zoom.yaml", giving({"page": PIECE, "other": PIECE.replace("Good morning", "Good day")}))
+    fit(win)
+    tab = ran(win, qtbot, flow)
+
+    def size(window, flow_tab, block: str) -> tuple:
+        look_at(window, qtbot, flow_tab, block)
+        assert shows(window) == PAGE
+        return text_pane("page", page_of(window)).size()
+
+    normal, before = size(win, tab, "page"), reads(win)
+    sizes = {}
+    pointer_over(page_of(win), "page")
+    for name, turn in (("Ctrl +", lambda: press_keys(IN, IN)), ("Ctrl -", lambda: press_keys(OUT)),
+                       ("Ctrl 0", lambda: press_keys(NORMAL)), ("the wheel", lambda: wheel(3))):
+        turn()
+        sizes[name] = text_pane("page", page_of(win)).size()
+    assert bigger(sizes["Ctrl +"], sizes["Ctrl -"]) and bigger(sizes["Ctrl -"], normal), (normal, sizes)
+    assert sizes["Ctrl 0"] == normal and bigger(sizes["the wheel"], sizes["Ctrl +"]), (normal, sizes)
+    assert reads(win) == before
+    zoomed = sizes["the wheel"][0]  # (how high its line is: the words of the other page are others)
+    assert size(win, tab, "other")[0] == zoomed
+    runs = [run_now(win, qtbot, tab)]
+    assert text_pane("page", page_of(win)).size()[0] == zoomed
+
+    win.close()
+    again = open_the_editor(qtbot, win.home)
+    fit(again)
+    tab = again.open_flow(flow)
+    open_from_history(again, qtbot, runs[0])
+    assert size(again, tab, "page")[0] == zoomed
 
 
 # --- HP-1: a password in the HTML -------------------------------------------------------------------------------------
@@ -637,8 +746,9 @@ def drawn_words(monkeypatch) -> list[str]:
 @pytest.mark.invariant("HP-2")
 def test_a_grey_box_stands_where_a_picture_would_be_and_nothing_is_fetched_or_read(win, qtbot, tmp_path, monkeypatch):
     r"""Pages that name a picture on a web server, by file://, by its plain path, by its name beside the program's
-    folder, and on a share (\\host\share), and one whose size the page does not give: each has a grey box, of the
-    picture's size where the page gives it. The server gets no request, no picture is read, and none shows."""
+    folder, and on a share (\\host\share), one that holds it written out (data:), and one whose size the page does not
+    give: each has a grey box, of the picture's size where the page gives it. The server gets no request, no picture is
+    read, and none shows."""
     named = Named(tmp_path / "named")
     monkeypatch.chdir(named.folder)
     sized = f'width="{WIDE}" height="{HIGH}"'
@@ -646,7 +756,8 @@ def test_a_grey_box_stands_where_a_picture_would_be_and_nothing_is_fetched_or_re
         named.serve(api)
         places = {"web": f"{api.base}/banner.png", "file": QUrl.fromLocalFile(str(named.picture)).toString(),
                   "plain": str(named.picture), "beside": "banner.png", "share": on_a_share(named.picture),
-                  "slashes": on_a_share(named.picture).replace("\\", "/")}
+                  "slashes": on_a_share(named.picture).replace("\\", "/"),
+                  "data": f"data:image/png;base64,{base64.b64encode(named.picture.read_bytes()).decode()}"}
         pages = {name: f'<p>Good morning</p><img src="{at}" {sized} alt="">' for name, at in places.items()}
         pages["no_size"] = f'<p>Good morning</p><img src="{named.picture}">'
         tab = ran(win, qtbot, flow_of(tmp_path / "pictures.yaml", giving(pages)))
@@ -736,9 +847,9 @@ def no_browser(*schemes: str):
 
 @pytest.mark.invariant("HP-2")
 def test_a_click_on_a_link_opens_nothing_and_the_page_stays(win, qtbot, tmp_path, monkeypatch):
-    """A page with links to a web server, to a file by file://, by plain path and by its name, to an email address and
-    to a script: a click on each, and Tab and Enter, open no browser and no page, ask the server for nothing and read no
-    file; the page stays as it was."""
+    """A page with links to a web server, to a file by file://, by plain path and by its name, to an email address, to
+    a script and to a place further down the page (#end): a click on each, and Tab and Enter, open no browser and no
+    page, ask the server for nothing and read no file; the page stays as it was, and where it was."""
     named = Named(tmp_path / "named")
     monkeypatch.chdir(named.folder)
     with serving() as api, no_browser("http", "https", "file", "mailto", "javascript") as opened:
@@ -747,14 +858,17 @@ def test_a_click_on_a_link_opens_nothing_and_the_page_stays(win, qtbot, tmp_path
         links = {"on the web": f"{api.base}/next.html", "by https": f"{api.base}/next.html".replace("http", "https"),
                  "by file": QUrl.fromLocalFile(str(file)).toString(), "by path": file.as_posix(),
                  "by name": "next.html", "by email": "mailto:orders@example.com",
-                 "by script": "javascript:document.write('Written by the script')"}
+                 "by script": "javascript:document.write('Written by the script')", "further down": "#end"}
+        rows = "".join(f"<p>row {n}</p>" for n in range(80)) + '<p id="end"><a name="end"></a>The end</p>'
         tab = ran(win, qtbot, flow_of(tmp_path / "links.yaml", giving(
-            {"page": "".join(f'<p><a href="{at}">{words}</a></p>' for words, at in links.items())})))
+            {"page": "".join(f'<p><a href="{at}">{words}</a></p>' for words, at in links.items()) + rows})))
         named.unread()
         look_at(win, qtbot, tab, "page")
         assert shows(win) == PAGE
         page, before = page_of(win), reads(win)
-        assert before.split("\n") == list(links)
+        assert before.split("\n")[:len(links)] == list(links)
+        scrolled = page.verticalScrollBar()
+        assert scrolled.maximum() > 1000  # (there is a way to go to The end)
         for words in links:
             at = page.document().find(words)
             page.setTextCursor(at)
@@ -763,15 +877,17 @@ def test_a_click_on_a_link_opens_nothing_and_the_page_stays(win, qtbot, tmp_path
             spot = page.cursorRect(at).center()
             assert page.viewport().rect().contains(spot)
             QTest.mouseMove(page.viewport(), spot)
+            at_first = scrolled.value()
             QTest.mouseClick(page.viewport(), Qt.LeftButton, Qt.NoModifier, spot)
             QTest.qWait(100)
-            assert (shows(win), reads(win), opened) == (PAGE, before, []), words
+            assert (shows(win), reads(win), opened, scrolled.value()) == (PAGE, before, [], at_first), words
         page.setFocus()
         for _ in links:
             QTest.keyClick(page, Qt.Key_Tab)
             QTest.keyClick(page_of(win), Qt.Key_Return)
         qtbot.wait(1000)  # time for a request, if one were made
         assert (shows(win), reads(win), opened, api.requests) == (PAGE, before, [], [])
+        assert scrolled.value() < 500, "Enter on #end went there"
         assert not named.tells or named.were_read() == []
 
 
