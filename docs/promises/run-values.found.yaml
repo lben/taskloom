@@ -34,6 +34,10 @@ found:
     found_by: the main session's test writers
     fixed_in: c36a625
     guarded_by: tests/test_editor_exit.py::test_a_closed_window_leaves_no_other_window_behind
+  - what: "A click on a block whose output is HTML with tables inside tables, as emails have them, froze the editor: each table around another doubles the time, so 100 rows in 8 tables (21 KB) took 3 seconds, and only a page over 200 KB opened as Source. In code new since v0.48.0 (847b292), never released."
+    found_by: the review of this stage
+    fixed_in: ce08706
+    guarded_by: tests/test_data_preview_html.py::test_a_page_slow_to_draw_opens_as_source_says_why_and_page_still_draws_it
 
 lighter:
   - "What came into a block that needs a server is tried without one: only what came in is read there, not what goes out."

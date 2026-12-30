@@ -134,6 +134,14 @@ found:
     found_by: the proofs' writer, on a screenshot
     fixed_in: 141ce91
     guarded_by: tests/test_settings_wording_and_drivers.py::test_each_heading_of_the_tables_in_settings_and_connections_is_shown_whole
+  - what: "Validate and the Table Stylizer's form named a value written by hand in the flow file as Python writes it, not as the file has it: padding: true was refused as True, and an empty one as None. Not a regression: v0.48.0 does it too."
+    found_by: the review of this stage
+    fixed_in: 93ceabf
+    guarded_by: tests/test_table_stylizer_safety.py::test_validate_names_a_refused_value_as_the_flow_file_has_it
+  - what: "In the Table Stylizer's Table settings, the line beside Import look from file… wrapped onto three lines though there was room beside it. Not a regression: v0.48.0 does it too."
+    found_by: the review of this stage
+    fixed_in: 93ceabf
+    guarded_by: tests/test_table_stylizer_editor_8b.py::test_the_note_beside_import_in_properties_wraps_only_where_the_line_has_no_room
 
 lighter:
   - "No test cuts the power: that only the last lines are lost then rests on the rules of the database that keeps them."
