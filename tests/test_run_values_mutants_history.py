@@ -1,6 +1,6 @@
 """What Run history says of a block's inputs and outputs, word for word (docs/promises/run-values.yaml, RH-1): which run
-of a block that ran several times its row is of, a Loop's and a Merger's own row, a hole that got nothing, a hole that
-no line leads to, a text of many words, and what a run of an earlier Taskloom gave.
+of a block that ran several times its row is of, a Loop's and a Merger's own row, a Merger one of whose lines failed, a
+hole that got nothing, a hole that no line leads to, a text of many words, and what a run of an earlier Taskloom gave.
 
 Through real runs in the real editor: Run now, a click on the block on the canvas, the rows as Run history shows them,
 what the canvas says under the block, and Data preview."""
@@ -94,6 +94,32 @@ def test_a_loop_and_a_merger_show_one_try_and_what_they_passed_on_under_them_and
 
 
 @pytest.mark.invariant("RH-1")
+def test_a_merger_one_of_whose_lines_failed_shows_what_the_others_brought_and_what_it_passed_on(win, qtbot, tmp_path):
+    """A Splitter that goes on with the others when a line fails, its lines north and south, and a Merger that joins
+    them. The flow runs well, then with south failing for good. The Merger's row of the first run has both lines' texts
+    in Inputs and Outputs; that of the second is failed, names south in its error, and has only north's in both."""
+    south = "if open('day.txt').read() == 'bad':\n    raise ValueError('no such day')\nout = 'south ' + text"
+    tab = win.open_flow(flow_of(tmp_path / "gone.yaml", {
+        "makes": python("word = 'cold'", gives=["word"]),
+        "split": {"type": "logic.splitter", "config": {IF_ONE_FAILS: GO_ON}},
+        "north": python("out = 'north ' + text", ["text"], ["out"]), "south": python(south, ["text"], ["out"]),
+        "merge": {"type": "logic.merger"}},
+        ["manual.start -> makes.after", "makes.word -> split.value", "split.lines -> north.text",
+         "split.lines -> south.text", "north.out -> merge.lines", "south.out -> merge.lines"]))
+    (tmp_path / "day.txt").write_text("good")
+    well = run_now(win, qtbot, tab)
+    (tmp_path / "day.txt").write_text("bad")
+    failed = run_now(win, qtbot, tab)
+
+    look_at(win, qtbot, tab, "merge", failed)
+    assert {run: (row_of(win, run)["Status"], came(win, run), went(win, run)) for run in (well, failed)} == {
+        well: ("success", ['lines: { "north.out": "north cold", "south.out": "south cold" }'],
+               ['value: { "north": "north cold", "south": "south cold" }']),
+        failed: ("failed", ['lines: { "north.out": "north cold" }'], ['value: { "north": "north cold" }'])}
+    assert "south" in row_of(win, failed)["Error"] and "no such day" in row_of(win, failed)["Error"]
+
+
+@pytest.mark.invariant("RH-1")
 def test_a_hole_that_got_none_says_nothing_and_one_without_a_line_is_not_there(win, qtbot, tmp_path):
     """A block gives None, which comes into the next: both rows say "empty: nothing". Of two Wait blocks, a line brings
     a text to one's value; to the other comes only when to start: it has a dash, for a hole no line leads to is not
@@ -128,13 +154,15 @@ def test_a_text_of_many_words_is_one_line_of_its_first_60_characters(win, qtbot,
 @pytest.mark.invariant("RH-1")
 def test_what_blocks_gave_in_a_run_of_an_older_taskloom_is_a_line_for_each_output(win, qtbot, tmp_path):
     """You update Taskloom and open a flow that ran before, whose Loop goes on with the others when an item fails. The
-    rows of that run: a table says its rows and columns, as today; a text with ": " in it is whole; a block that gave
-    nothing, and one that was skipped, have a dash; and the block inside the Loop, one of whose items failed, says what
-    the last item to end gave."""
-    code = "import polars as pl\nrows = pl.DataFrame({'a': range(1200), 'b': range(1200)})\nnote = 'Prices: 3 of March'"
+    rows of that run: a table says its rows and columns, as today; a text with ": " in it is whole, and of a long one
+    there are the first 60 characters, wherever its ": " is; a block that gave nothing, and one that was skipped, have a
+    dash; and the block inside the Loop, one of whose items failed, says what the last item to end gave."""
+    late = "Late orders of the north and of the south, by day and by week, with their prices: 3 of March"
+    code = ("import polars as pl\nrows = pl.DataFrame({'a': range(1200), 'b': range(1200)})\n"
+            f"note = 'Prices: 3 of March'\nlate = {late!r}")
     fails_first = "if item == 1:\n    raise ValueError('no such day')\nout = item * 10"
     flow = flow_of(tmp_path / "older.yaml", {
-        "makes": python(code, gives=["rows", "note"]), "quiet": python("pass", ["note"]),
+        "makes": python(code, gives=["rows", "note", "late"]), "quiet": python("pass", ["note"]),
         "if": {"type": "logic.if", "config": {"condition": "False"}}, "skipped": COPY,
         "items": python("items = [1, 2]", gives=["items"]),
         "loop": {"type": "logic.loop", "config": {IF_ONE_FAILS: GO_ON}},
@@ -155,6 +183,7 @@ def test_what_blocks_gave_in_a_run_of_an_older_taskloom_is_a_line_for_each_outpu
         look_at(window, qtbot, tab, block, run)
         found[block] = row_of(window, run)["Status"], came(window, run)[:1], went(window, run)
     assert found == {
-        "makes": ("success", NOT_KEPT, ["rows: table, 1,200 rows × 2 columns", "note: 'Prices: 3 of March'"]),
+        "makes": ("success", NOT_KEPT, ["rows: table, 1,200 rows × 2 columns", "note: 'Prices: 3 of March'",
+                                        f"late: {repr(late)[:60]}…"]),
         "quiet": ("success", NOT_KEPT, NONE), "skipped": ("skipped", NOT_KEPT, NONE),
         "work": ("failed", NOT_KEPT, ["out: 20"])}

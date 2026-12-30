@@ -97,7 +97,8 @@ def test_all_the_words_of_a_page_show_also_after_a_link_tag_and_half_a_character
 @pytest.mark.invariant("HP-1")
 def test_a_whole_page_keeps_its_own_colours_and_has_an_emails_where_it_gives_none(win, qtbot, tmp_path):
     """A whole page whose body is red shows red words; one that gives no colour shows them in the dark blue-grey that
-    a piece of a page has, not in black. In the dark theme a link is still the blue that reads well on white."""
+    a piece of a page has, not in black. A link is the blue that reads well on white, also in the dark
+    theme, once you clicked another block and came back."""
     tab = ran(win, qtbot, flow_of(tmp_path / "colours.yaml", giving({
         "red": '<html><body style="color: #a00000"><h1>Late orders</h1></body></html>',
         "whole": "<html><body><h1>Late orders</h1></body></html>", "piece": "<h1>Late orders</h1>",
@@ -114,9 +115,10 @@ def test_a_whole_page_keeps_its_own_colours_and_has_an_emails_where_it_gives_non
 
     assert coloured(drawn("red"), "#a00000") > 40
     assert darkest("whole") == darkest("piece") != [0, 0, 0]
-    blue = coloured(drawn("link"), "#0b57d0")
+    blue = pytest.approx([0x0b, 0x57, 0xd0], abs=8)  # (the darkest points of its thick letters are of its own colour)
+    assert darkest("link") == blue
     choose(win, "Dark")
-    assert blue > 40 and coloured(drawn("link"), "#0b57d0") == blue
+    assert darkest("piece") == darkest("whole") and darkest("link") == blue
 
 
 @pytest.mark.invariant("HP-1")

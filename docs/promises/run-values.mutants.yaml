@@ -192,8 +192,9 @@ not_tested:
     test_every_type_of_block_says_what_came_into_each_hole_and_what_went_out_of_each. The rest is as
     reliable-io.mutants.yaml tests it.
   taskloom/engine.py _Runner._run_gone: >-
-    The change touched three lines: a Merger that joins lines of which some failed for good says what came into it. No
-    test of Run history has such a Merger. The rest is as reliable-io.mutants.yaml tests it.
+    The change touched three lines: a Merger that joins lines of which some failed for good says what came into it,
+    checked by test_a_merger_one_of_whose_lines_failed_shows_what_the_others_brought_and_what_it_passed_on. The rest is
+    as reliable-io.mutants.yaml tests it.
   taskloom/engine.py _Runner._tell_items: >-
     The change touched three lines: a block in a Loop has the inputs and outputs of the last item to end, checked by
     test_a_block_in_a_loop_shows_the_last_item_to_end_and_says_so. The rest is as outcomes.mutants.yaml tests it.
