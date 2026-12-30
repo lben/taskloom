@@ -27,6 +27,10 @@
 # catches it. The second run caught 1,357 of 1,512, 89.7 of 100, and let 39 through that had no reason: for 16 of them
 # there are tests now, or a group runs one that was there; the code of 22 is gone, as it did nothing (17 in the search
 # for a cell's box by its place, _cell) or gave a row of a table another's steps (_row_names); and one has its reason.
+# The third run caught 1,353 of 1,457, 92.9 of 100, and let 4 through that had no reason, seen by tests now: a word
+# completed that is the one the field held already, as another window comes in front (_leave 1 and 2:
+# test_a_word_completed_is_one_step_also_when_another_window_comes_in_front), and a line you left that Undo goes on
+# listening to (_leave 14 and _Line.listen 3: test_a_line_you_left_is_written_anew_while_you_are_in_a_code).
 # parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). The second run's 20 parts of 76
 # mutants took 16 to 30 minutes, 5 of them before the first bug was tried. Now 1,457 mutants count, in 30 parts, to stay
 # under 20 minutes each.

@@ -319,14 +319,16 @@ def test_a_word_completed_is_one_step_with_the_letters_typed(win, tmp_path, star
 
 
 @UN1
-def test_a_word_completed_is_one_step_also_when_another_window_comes_in_front(win, tmp_path):
+@pytest.mark.parametrize("start", ["", "north"])
+def test_a_word_completed_is_one_step_also_when_another_window_comes_in_front(win, tmp_path, start):
     """Flow settings' Calendar completes the "no" you type to north. Go to another window and come back: one Undo gives
-    back what the field held before, and Redo north."""
+    back what the field held before, and Redo north. Typed over that very north, nothing changed: there is no step."""
     win.home.calendars_dir.mkdir(parents=True, exist_ok=True)
     (win.home.calendars_dir / "north.yaml").write_text("holidays: []\n")
-    win.open_flow(flow_file(tmp_path / "flow.yaml", {"it": CODE_BLOCK}))
+    win.open_flow(flow_file(tmp_path / "flow.yaml", {"it": CODE_BLOCK}, **({"calendar": start} if start else {})))
     show_panel(win, win.flow_settings)
     go_into(lambda: [win.flow_settings], "Calendar")
+    key(Qt.Key_A, CTRL)
     type_in("no")
     assert (shown(), here().lineEdit().selectedText()) == ("north", "rth")
     other = QWidget()
@@ -338,7 +340,26 @@ def test_a_word_completed_is_one_step_also_when_another_window_comes_in_front(wi
             settle()
     finally:
         other.deleteLater()
-    assert (shown(), steps(undo, 2), steps(redo, 2)) == ("north", ["", ""], ["north", "north"])
+    assert (shown(), steps(undo, 2), steps(redo, 2)) == ("north", [start] * 2, ["north"] * 2)
+
+
+@UN1
+def test_a_line_you_left_is_written_anew_while_you_are_in_a_code(win, tmp_path):
+    """Type a Calendar in Flow settings, then a code, and leave it: the flow takes the code, and Flow settings writes
+    all its fields anew, the keyboard still in the code. Each of the two has its own step."""
+    tab = field_with(win, tmp_path, CODE_FIELD, "x = 1")
+    show_panel(win, win.flow_settings)
+    go_into(lambda: [win.flow_settings], "Calendar")
+    replace("US")
+    show_panel(win, win.properties)
+    go_into(lambda: [win.properties], CODE_FIELD)
+    replace("x = 2")
+    leave_and_come_back(win.properties, CODE_FIELD)
+    seen = [tab.doc.data["calendar"], tab.doc.blocks["it"]["config"]["code"], *steps(undo, 2)]
+    show_panel(win, win.flow_settings)
+    go_into(lambda: [win.flow_settings], "Calendar")
+    assert [*seen, *steps(undo, 2)] == ["US", "x = 2", "x = 1", "x = 1", "", ""]
+    clean(win)
 
 
 # --- what a key or a button writes over several lines ----------------------------------------------------------------
