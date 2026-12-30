@@ -1955,15 +1955,16 @@ class MainWindow(QMainWindow):
 
     # --- the runs of an open flow that were started elsewhere (the scheduler service, a terminal) -------------------
 
-    def _look_elsewhere(self):
+    def _look_elsewhere(self, died=()):
         """What they did since the last look, from the run history: their lines come into the Log and their blocks'
         states onto the canvas, as for a run started here. After about LINES_AT_ONCE lines the window answers before the
-        next are read."""
+        next are read. `died`: the runs just found to have died. Also one that began since the last look is followed to
+        its end, as the blocks it did not reach show nothing of the runs before."""
         if not self.home.history_db.exists():
             return
         read, more = 0, False
         with closing(self._history()) as history:
-            going = history.running()
+            going = [*history.running(), *died]
             for tab in self.tabs_list():
                 if more:
                     break
@@ -2238,8 +2239,7 @@ class MainWindow(QMainWindow):
             self._show_log(tab)
 
     def _refresh_statuses(self):
-        self._show_running_flows()  # (first: it records the runs whose process is gone as ended)
-        self._look_elsewhere()
+        self._look_elsewhere(self._show_running_flows())
         for tab in self.tabs_list():
             self._refresh_schedule(tab)
             self._load_last_run(tab)
@@ -2249,11 +2249,11 @@ class MainWindow(QMainWindow):
             self._refresh_history(self.current)
         self._show_scheduler_state(self.scheduler_on())
 
-    def _show_running_flows(self, wait: float = 0):
+    def _show_running_flows(self, wait: float = 0) -> list[dict]:
         """The flows running now, wherever they were started, and the scheduled ones (`wait`: how long to wait for what
         their files say, in seconds; it shows once they are read). A run whose process is gone is recorded as crashed by
         whoever finds it first, the editor or the scheduler service; if the service started it (its run history says
-        so), whoever recorded it tells you (tell_crashed), once."""
+        so), whoever recorded it tells you (tell_crashed), once. Gives the runs it recorded so."""
         while not self._told_later.empty():
             self._message(*self._told_later.get())
         running, crashed, waiting, handled = [], [], [], {}
@@ -2277,6 +2277,7 @@ class MainWindow(QMainWindow):
         self._flow_files.read([*scheduled, *(Path(run["flow_path"]) for run in running)], wait)
         self.running_flows.show_rows(flow_rows(running, waiting, handled, scheduled, self._flow_files.files,
                                                self._scheduler_says()))
+        return crashed
 
     def _message(self, title: str, message: str):
         """A message window that holds nothing up (the editor's checks go on while it is open)."""
