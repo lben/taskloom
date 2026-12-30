@@ -27,7 +27,7 @@ from ..launch import ARGS_VARIABLE, runner_command
 from ..scheduler import ASK_OVER
 from ..table import Table
 from .canvas import STATUS_COLORS, WRONG, WrongLabel, is_dark
-from .field_undo import renamed
+from .field_undo import renamed, saved
 from .panels import MONO, ConnectionList
 from .runs import on_not_started
 from .stylizer import LookWindow
@@ -603,6 +603,7 @@ class ConnectionsDialog(QDialog):
         self._store_current()
         self.conns[name] = {"kind": kind}
         self.created = name
+        renamed(self, None, name)
         self.names.addItem(name)
         self.names.setCurrentRow(self.names.count() - 1)
 
@@ -697,6 +698,7 @@ class ConnectionsDialog(QDialog):
         self.passwords.clear()
         self.home.root.mkdir(parents=True, exist_ok=True)
         (self.home.root / "connections.yaml").write_text(yaml.safe_dump(self.conns, sort_keys=False), encoding="utf-8")
+        saved(self)
         self._show_password_status()
         return True
 

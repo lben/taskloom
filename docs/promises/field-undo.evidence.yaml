@@ -10,21 +10,24 @@ UN-1:
     connection they show (FieldUndo._where), so its steps are there when it is shown again, until Taskloom is closed.
     Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z in a field come there first (FieldUndo.eventFilter), Undo and Redo of its
     right-click menu do the same (_menu), and the text is put back as if typed, so the flow holds what the field shows.
-    A card or a connection that is renamed takes its steps along (renamed). Past 1,000 steps in a field or 32 MB in all
-    the oldest go (STEPS, ROOM and _make_room).
+    The field's own menu, list or calendar that opens is not leaving it: the box is not told so, or it would save and be
+    drawn again, and what opened would be gone (eventFilter). A card or a connection that is renamed takes its steps
+    along, and a new one has none, also under a name that another one had (renamed); they count once the window is saved
+    (saved). Past 1,000 steps in a field or 32 MB in all the oldest go (STEPS, ROOM and _make_room).
   not_green: >-
     A test types in every text field it finds, goes away, comes back, and undoes and redoes: in the Properties of every
     block with each choice that shows other fields, the panels, the twelve windows that have a field, and the Table
-    Stylizer's form. Other tests try the Stylizer's boxes for a currency, a date and a format of your own, a condition
-    in SQL and the totals; the right-click menu of a code, a line of text and a number; a card and a connection renamed
-    twice; six windows and three panels that show now one flow, now another; and both limits. The menu is tried without
-    a screen, where a menu would take the keyboard from the field: the test keeps it there, as a computer does.
-    Connections and Settings belong to no flow, so a step of theirs is there whichever flow is in front: no test says
-    so. Known, and not as the row says: the right-click menu of a code you just typed in closes at once, as the code is
-    saved and Properties drawn again; and a new connection with the old name of a renamed one gets the steps of that
-    one's fields. A number typed otherwise than its box writes it (70 for 70.00) can count as two steps. Mutation
-    testing leaves out FieldUndo._moved, FieldUndo._writes and ConnectionsDialog._rename: Qt gives them a value they do
-    not take, which the wrapper of the planted bugs would pass on.
+    Stylizer's form; and in each it right-clicks as soon as it has typed, and clicks Undo in the menu. Other tests try
+    the Stylizer's boxes for a currency, a date and a format of your own, a condition in SQL and the totals; Undo and
+    Redo of the right-click menu after coming back to a code, a line of text and a number; the calendar of a date; a
+    card and a connection renamed twice, and a new one under the name of one renamed or deleted; six windows and three
+    panels that show now one flow, now another; and both limits. The menu is tried without a screen, where a menu would
+    take the keyboard from the field: the test keeps it there, as a computer does. Connections and Settings belong to no
+    flow, so a step of theirs is there whichever flow is in front: no test says so. Known, and not as the row says: a
+    row added to a table of settings after one was removed there can get the steps of the removed one. A number typed
+    otherwise than its box writes it (70 for 70.00) can count as two steps. Mutation testing leaves out
+    FieldUndo._moved, FieldUndo._writes and ConnectionsDialog._rename: Qt gives them a value they do not take, which the
+    wrapper of the planted bugs would pass on.
 UN-2:
   enforced: >-
     For a box that hides its text, or says it holds a secret (typing_secret: a card's value and a server's key, also

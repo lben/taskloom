@@ -22,13 +22,13 @@ from typing import NamedTuple
 
 import pytest
 import yaml
-from PySide6.QtCore import QDate, QDateTime, Qt, QTimer
-from PySide6.QtGui import QKeySequence
+from PySide6.QtCore import QDate, QDateTime, QEvent, QObject, Qt, QTimer
+from PySide6.QtGui import QContextMenuEvent, QKeySequence
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QApplication, QComboBox, QDateTimeEdit, QDialog,
                                QDialogButtonBox, QDockWidget, QDoubleSpinBox, QFormLayout, QGraphicsTextItem,
-                               QInputDialog, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QSpinBox, QTableWidget,
-                               QTabWidget, QTextEdit, QWidget)
+                               QInputDialog, QLabel, QLineEdit, QMenu, QPlainTextEdit, QPushButton, QSpinBox,
+                               QTableWidget, QTabWidget, QTextEdit, QWidget)
 
 import taskloom.editor
 import test_save_and_commit as save_and_commit
@@ -42,7 +42,7 @@ from test_paths_editor_editing import (PYTHON, clean, codes_in, error_shown, flo
 from test_save_and_commit import SAVE_AND_COMMIT, needs_git, new_repo, windows_opened
 from test_stylizer_form_any_number import BASE, let_go, parts
 from test_table_look import click_cell, look_bar, look_more, look_scope
-from test_table_stylizer_editor import choose
+from test_table_stylizer_editor import QUICK, choose, wait_for
 from test_table_stylizer_editor import flow as stylizer_flow
 from test_table_stylizer_editor import opened as stylizer_opened
 
@@ -118,6 +118,51 @@ def steps(press, times: int) -> list[str]:
         press()
         seen.append(shown())
     return seen
+
+
+class KeyboardStays(QObject):
+    """On a computer a menu leaves the keyboard in the field it is of. Offscreen it would take it, as every window does
+    there but a tooltip, which the system is told each menu is."""
+
+    def eventFilter(self, shown_now, event):
+        if event.type() == QEvent.Show and isinstance(shown_now, QMenu):
+            shown_now.windowHandle().setFlags(Qt.ToolTip)
+        return False
+
+
+def by_the_menu(words: str, once_open=lambda: None) -> str:
+    """Right-click in the field the keyboard is in and click `words` in its menu (`once_open` is called first): what the
+    field shows then, or that it was grey there."""
+    w, items, stays = here(), [], KeyboardStays()
+    box = w.viewport() if hasattr(w, "viewport") else w.findChild(QLineEdit) or w
+    writing = w.scene().focusItem() if hasattr(w, "scene") else None  # (a text on the canvas)
+    at = w.mapFromScene(writing.sceneBoundingRect().center()) if writing else box.rect().center()
+
+    def click_it():  # (a number's menu waits for you inside the right-click)
+        opened = QApplication.activePopupWidget()
+        if not isinstance(opened, QMenu):
+            return
+        timer.stop()
+        once_open()
+        (item,) = [a for a in opened.actions() if a.text().replace("&", "").startswith(words)]
+        items.append(item.isEnabled())
+        QTest.mouseClick(opened, Qt.LeftButton, Qt.NoModifier, opened.actionGeometry(item).center())
+        opened.close()
+
+    timer = QTimer(interval=20)
+    timer.timeout.connect(click_it)
+    timer.start()
+    QApplication.instance().installEventFilter(stays)
+    try:
+        QTest.mouseClick(box, Qt.RightButton, Qt.NoModifier, at)
+        QApplication.sendEvent(box, QContextMenuEvent(QContextMenuEvent.Mouse, at, box.mapToGlobal(at)))
+        wait_for(lambda: items, QUICK, "the right-click opened no menu")
+    finally:
+        timer.stop()
+        QApplication.instance().removeEventFilter(stays)
+    settle()
+    assert here() is w and (writing is None or w.scene().focusItem() is writing), "the field is left"
+    return shown() if items == [True] else "grey"
 
 
 # --- the fields, found by what they are ------------------------------------------------------------------------------
@@ -344,24 +389,45 @@ def typed_and_taken_back(roots, name: str, values: list[str], holds) -> str | No
     return None
 
 
+def taken_back_by_its_menu(roots, name: str, value: str, holds) -> str | None:
+    """Type `value` in the field called `name`, right-click in it at once and click Undo in the menu: the field shows
+    the text before. A menu that opens is not leaving the field: the flow (`holds()`) is not written then. What is
+    wrong, if anything is."""
+    field, held = go_into(roots, name), []
+    start = now = shown()
+    give(here(), start, value)
+    before = copy.deepcopy(holds())
+    try:
+        for _ in range(6 if is_date(field) else 1):  # (a date typed is a step for its year, its month and its day)
+            now = by_the_menu("Undo", lambda: held.append(copy.deepcopy(holds())))
+            if now == start:
+                break
+    except AssertionError as e:
+        return f"typed {value!r}, then a right-click: {e}"
+    if now != start and not field.secret:
+        return f"typed {value!r} over {start!r}, then a right-click: Undo in the menu shows {now!r}"
+    return None if held[0] == before else f"typed {value!r}: the flow is written when the right-click menu opens"
+
+
 def walk(roots, holds=lambda: None, put_back=lambda before: None, takes=lambda name: None, but=()) -> list[str]:
-    """Every field in `roots()` now, one after another, with 1 and with 3 typed changes: what is wrong, by field.
-    (Printed: how many fields it found.)"""
+    """Every field in `roots()` now, one after another, with 1 and with 3 typed changes, and with Undo of its
+    right-click menu as soon as it is typed in: what is wrong, by field. (Printed: how many fields it found.)"""
     names = [name for name in fields_in(*roots()) if name not in but]
     print(f"walked {len(names)} fields: {', '.join(names)}")
     wrong = []
     for name in names:
-        for changes in (1, 3):
+        for changes in (1, 3, None):  # (None: one, and its menu at once)
             before = copy.deepcopy(holds())
             field = fields_in(*roots()).get(name)
             if field is None:
                 wrong.append(f"{name}: not shown any more")
                 break
-            values = three_values(field, takes(name))[:changes]
-            problem = typed_and_taken_back(roots, name, values, holds)
+            values = three_values(field, takes(name))
+            problem = (typed_and_taken_back(roots, name, values[:changes], holds) if changes
+                       else taken_back_by_its_menu(roots, name, values[0], holds))
             put_back(before)
             if problem:
-                wrong.append(f"{name}, {changes} typed: {problem}")
+                wrong.append(f"{name}, {changes or 1} typed: {problem}")
                 break
     assert names, "no text field was found"
     return wrong
@@ -538,9 +604,10 @@ def test_every_field_of_the_panels_takes_back_what_was_typed(win, qtbot, tmp_pat
 @UN1
 def test_a_text_on_the_canvas_takes_back_what_was_typed_in_it(win, tmp_path):
     """Double-click a text on the canvas, type three changes, click another field, double-click the text again:
-    Undo three times and Redo three times go through what was typed, and the flow holds what it shows."""
-    tab = win.open_flow(flow_file(tmp_path / "note.yaml", {"code": PYTHON}, notes={
-        "note": {"text": "a note", "x": 0, "y": 300}}))
+    Undo three times and Redo three times go through what was typed, and the flow holds what it shows. Type another and
+    right-click at once: the menu stays, nothing is written yet, and its Undo shows the text before."""
+    tab, held = win.open_flow(flow_file(tmp_path / "note.yaml", {"code": PYTHON}, notes={
+        "note": {"text": "a note", "x": 0, "y": 300}})), []
     win.resize(1400, 900)
     settle()
 
@@ -562,7 +629,10 @@ def test_a_text_on_the_canvas_takes_back_what_was_typed_in_it(win, tmp_path):
     assert tab.doc.data["notes"]["note"]["text"] == "a3"
     enter()
     undone, redone = steps(undo, 3), steps(redo, 3)
+    replace("b1")
+    by_its_menu = by_the_menu("Undo", lambda: held.append(tab.doc.data["notes"]["note"]["text"]))
     assert (undone, redone) == (["a2", "a1", "a note"], ["a1", "a2", "a3"])
+    assert (by_its_menu, held) == ("a3", ["a3"])
 
 
 # --- the walk: every window ------------------------------------------------------------------------------------------

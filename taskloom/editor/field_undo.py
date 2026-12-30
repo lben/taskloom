@@ -4,11 +4,11 @@ nothing to write for it. What is typed is kept as steps, in memory only; a passw
 
 A field is known by where it is: the boxes it is in, each by its title or the label before it, up to its window. That is
 all of it where a box always shows the same thing. One that shows now this, now that (Properties: the chosen block) says
-which in its attribute `typing_of`: a value, or a method that gives it (what it is called anew: `renamed`); a flow in it
-is the same flow once its file is opened again. A box that is one of several rows has a method `typing_row`: what gives
-the rows' names, which of them it is, and which box of the row. A text that is no password box and still a secret says
-so with `typing_secret = True`. A box whose text does not say all that is set (it shows a number where none is, or
-"mixed") has `held()`, which gives what is set, and `hold(it)`, which sets that again: its steps keep it.
+which in its attribute `typing_of`: a value, or a method that gives it (what is new or called anew there: `renamed`); a
+flow in it is the same flow once its file is opened again. A box that is one of several rows has a method `typing_row`:
+what gives the rows' names, which of them it is, and which box of the row. A text that is no password box and still a
+secret says so with `typing_secret = True`. A box whose text does not say all that is set (it shows a number where none
+is, or "mixed") has `held()`, which gives what is set, and `hold(it)`, which sets that again: its steps keep it.
 
 Of Qt's objects only the field you are in is held, with its row, until you leave it (PySide tells when one of them ends:
 there), and never a window: whoever asked something in a window lets go of it once it is answered, and with the last who
@@ -323,13 +323,24 @@ def _name(widget) -> tuple:
     return *names[at], names[:at].count(names[at])
 
 
-def renamed(box, old: str, new: str):
-    """FieldUndo.renamed, of the editor window that `box` belongs to."""
-    window = box
-    while window is not None and not hasattr(window, "field_undo"):
-        window = window.parentWidget()
-    if window is not None:
-        window.field_undo.renamed(box, old, new)
+def renamed(box, old: str | None, new: str):
+    """In `box`, a window with a list, the one called `old` is called `new` from now on (`old` None: a new one, maybe
+    with a name that one deleted or renamed had: its fields have no steps), once the window is saved: `saved(box)`."""
+    if (undo := _undo_of(box)) is not None:
+        undo.renamed(box, old, new)
+
+
+def saved(box):
+    """The names in `box`'s list, as `renamed` told them, stay once it is closed."""
+    if (undo := _undo_of(box)) is not None:
+        undo.saved(box)
+
+
+def _undo_of(box) -> FieldUndo | None:
+    """That of the editor window `box` belongs to."""
+    while box is not None and not hasattr(box, "field_undo"):
+        box = box.parentWidget()
+    return None if box is None else box.field_undo
 
 
 class FieldUndo(QObject):
@@ -349,7 +360,7 @@ class FieldUndo(QObject):
         self._numbers = itertools.count()
         self._flows = WeakKeyDictionary()  # each flow's number
         self._files: dict = {}  # and by its file, once it was closed
-        self._first: dict[tuple, str] = {}  # the first name of what was renamed in its window
+        self._first: dict[str, dict] = {}  # by window: the first name of what was renamed there, a new one's number
         self._rows: dict[tuple, int] = {}  # each table row's number, by its names until now
         self._row_names: dict[int, tuple] = {}  # and its name now
         QApplication.instance().focusChanged.connect(self._moved)
@@ -360,11 +371,16 @@ class FieldUndo(QObject):
         if doc.path is not None and doc in self._flows:
             self._files[doc.path] = self._flows[doc]
 
-    def renamed(self, box, old: str, new: str):
-        """What `box` shows (its typing_of) is called `new` from now on, or still `old` if its window is cancelled: the
-        steps are there under both."""
-        kind = type(box).__name__
-        self._first[kind, new] = self._first.get((kind, old), old)
+    def renamed(self, box, old: str | None, new: str):
+        names = self._names(box)
+        box.typing_names = {**names, new: next(self._numbers) if old is None else names.get(old, old)}
+
+    def saved(self, box):
+        self._first[type(box).__name__] = self._names(box)
+
+    def _names(self, box) -> dict:
+        """What the names in the box's list stand for: its own until it is saved, as it may be cancelled."""
+        return getattr(box, "typing_names", self._first.get(type(box).__name__, {}))
 
     # --- going from field to field ---------------------------------------------------------------
 
@@ -524,6 +540,12 @@ class FieldUndo(QObject):
         kind = event.type()
         if self.field is None or watched not in self.field.watched:
             return False
+        if kind == QEvent.FocusOut and event.reason() == Qt.PopupFocusReason:
+            # Its own menu, list or calendar opens (a menu with no parent: of a text on the canvas): that is not leaving
+            # it, and the box is not told so. A code's, a number's or a date's would save what was typed; its form is
+            # built again then, and what opened is gone with the box.
+            opened = QApplication.activePopupWidget()
+            return opened is not None and opened.parentWidget() in (None, *self.field.watched)
         if kind in (QEvent.ShortcutOverride, QEvent.KeyPress):
             redo = QKeySequence(event.keyCombination()) in self.redo_keys
             by = -1 if event.matches(QKeySequence.Undo) else 1 if redo else 0
@@ -539,8 +561,7 @@ class FieldUndo(QObject):
             text = "" if kind == QEvent.KeyRelease else _typed(event)
             self._typed = bool(text)
             self._over = text.isprintable() and self._typed and self.field.selected() and not self._offered()
-        if (kind == QEvent.FocusOut and event.reason() != Qt.PopupFocusReason  # (its menu or its list opens: not left)
-                or kind == QEvent.KeyPress and event.key() in (Qt.Key_Return, Qt.Key_Enter)):
+        if kind == QEvent.FocusOut or kind == QEvent.KeyPress and event.key() in (Qt.Key_Return, Qt.Key_Enter):
             self.field.tell()
         elif kind == QEvent.ContextMenu:
             QTimer.singleShot(0, self, self._menu)  # (once it is open)
@@ -613,7 +634,7 @@ class FieldUndo(QObject):
     def _is(self, box) -> tuple:
         """What the box says it shows; a flow by its number."""
         kind, of = type(box).__name__, box.typing_of() if callable(box.typing_of) else box.typing_of
-        return kind, *(self._flow(part) if isinstance(part, FlowDocument) else self._first.get((kind, part), part)
+        return kind, *(self._flow(part) if isinstance(part, FlowDocument) else self._names(box).get(part, part)
                        for part in (of if isinstance(of, tuple) else (of,)))
 
     def _flow(self, doc: FlowDocument) -> int:

@@ -8,28 +8,30 @@ In the editor's window, with its own keys, menus and buttons."""
 import copy
 
 import pytest
-from PySide6.QtCore import QEvent, QObject, Qt, QTimer
-from PySide6.QtGui import QContextMenuEvent, QCursor, QKeySequence
+from PySide6.QtCore import QDateTime, Qt, QTimer
+from PySide6.QtGui import QCursor, QKeySequence
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QComboBox, QGraphicsTextItem, QInputDialog, QLineEdit,
-                               QListWidget, QMenu, QMessageBox, QPlainTextEdit, QPushButton)
+                               QListWidget, QMessageBox, QPushButton)
 
 import test_field_undo as field_undo
 import test_local_blocks_editor as local_blocks
-from test_field_undo import (CODE_BLOCK, CODE_FIELD, CTRL, OTHER, SAVE_AND_COMMIT, TYPED, WINDOWS, Field, code_flow,
-                             enter_code, fields_in, flow_now, go_into, here, key, leave_for_another, password_field,
-                             redo, replace, shown, steps, undo)
-from test_paths_editor_editing import flow_file, menu, select_only, settle
+from test_field_undo import (CODE_BLOCK, CODE_FIELD, CTRL, OTHER, SAVE_AND_COMMIT, TYPED, WINDOWS, Field, by_the_menu,
+                             code_flow, enter_code, fields_in, flow_now, go_into, here, key, leave_for_another,
+                             password_field, redo, replace, shown, steps, three_values, undo)
+from test_paths_editor_editing import (click_a_day_in_the_calendar_of, flow_file, menu, press_new, select_only,
+                                       settle)
 from test_paths_editor_running import right_click
 from test_save_and_commit import needs_git, new_repo, windows_opened
 from test_stylizer_form_any_number import BASE
 from test_table_stylizer_clicks import bar, click_sample, more, on_text, ran
 from test_table_stylizer_clicks import named as in_more_named
-from test_table_stylizer_editor import (QUICK, choose, config_of, more_for, one, open_rule, rule_box, table_code,
-                                        wait_for)
+from test_table_stylizer_editor import choose, config_of, more_for, one, open_rule, rule_box, table_code
 from test_table_stylizer_editor import flow as stylizer_flow
 from test_table_stylizer_editor import opened as stylizer_opened
 from test_table_stylizer_totals import bar_list, in_form
+from test_typed_values_editor import VALUE_FIELD, box_for, fill_in, open_box, part
+from test_typed_values_editor import key as key_in_box
 from tests.mouse import double_click_at
 
 git_config, taskloom_home, win = field_undo.git_config, field_undo.taskloom_home, field_undo.win  # (fixtures)
@@ -39,48 +41,6 @@ UN1, UN2 = pytest.mark.invariant("UN-1"), pytest.mark.invariant("UN-2")
 
 
 # --- the right-click menu --------------------------------------------------------------------------------------------
-
-class KeyboardStays(QObject):
-    """On a computer a menu leaves the keyboard in the field it is of. Offscreen it would take it, as every window does
-    there but a tooltip, which the system is told each menu is."""
-
-    def eventFilter(self, shown_now, event):
-        if event.type() == QEvent.Show and isinstance(shown_now, QMenu):
-            shown_now.windowHandle().setFlags(Qt.ToolTip)
-        return False
-
-
-def by_the_menu(words: str) -> str:
-    """Right-click in the field the keyboard is in and click `words` in its menu: what the field shows then, or that it
-    was grey there."""
-    w, items, stays = here(), [], KeyboardStays()
-    box = w.viewport() if isinstance(w, QPlainTextEdit) else w.findChild(QLineEdit) or w
-    at = box.rect().center()
-
-    def click_it():  # (a number's menu waits for you inside the right-click)
-        opened = QApplication.activePopupWidget()
-        if not isinstance(opened, QMenu):
-            return
-        timer.stop()
-        (item,) = [a for a in opened.actions() if a.text().replace("&", "").startswith(words)]
-        items.append(item.isEnabled())
-        QTest.mouseClick(opened, Qt.LeftButton, Qt.NoModifier, opened.actionGeometry(item).center())
-        opened.close()
-
-    timer = QTimer(interval=20)
-    timer.timeout.connect(click_it)
-    timer.start()
-    QApplication.instance().installEventFilter(stays)
-    try:
-        QTest.mouseClick(box, Qt.RightButton, Qt.NoModifier, at)
-        QApplication.sendEvent(box, QContextMenuEvent(QContextMenuEvent.Mouse, at, box.mapToGlobal(at)))
-        wait_for(lambda: items, QUICK, "the right-click opened no menu")
-    finally:
-        QApplication.instance().removeEventFilter(stays)
-    settle()
-    assert here() is w, "the field is left"
-    return shown() if items == [True] else "grey"
-
 
 def in_front(window):
     """(Offscreen, no window is in front once a menu's or a small one closed.)"""
@@ -121,6 +81,61 @@ def test_undo_and_redo_of_the_right_click_menu_do_as_the_keys(win, tmp_path, lab
                       for words, key_ in (("Undo", undo), ("Redo", redo)))
     assert (undone, redone) == ([texts[1], texts[0], start, "grey"], [*texts, "grey"])
     assert held[3] == held[4] == before and held[7] == held[0] != before
+
+
+@UN1
+@pytest.mark.parametrize("label, value, block, wrote", [
+    (CODE_FIELD, "a1", CODE_BLOCK, {"inputs": [], "code": "a1"}),
+    ("At minute", "11", {"type": "trigger.schedule", "config": {"cron": "15 * * * *"}}, {"cron": "11 * * * *"})],
+    ids=["a code", "a number"])
+def test_what_you_typed_is_kept_when_you_leave_the_field_after_its_menu(win, tmp_path, label, value, block, wrote):
+    """Type in a code or in a number, right-click in it, choose Select All in the menu, which stays open for that, and
+    click another field: the flow holds what you typed, and Undo, once you are back, brings the text before."""
+    tab = win.open_flow(flow_file(tmp_path / "flow.yaml", {"it": block}))
+    select_only(tab, "it")
+    go_into(lambda: [win.properties], label)
+    start, before = shown(), flow_now(tab)
+    replace(value)
+    assert (by_the_menu("Select All"), flow_now(tab)) == (value, before)
+    leave_for_another(win.properties, but=label)
+    assert tab.doc.blocks["it"]["config"] == wrote
+    go_into(lambda: [win.properties], label)
+    assert steps(undo, 1) == [start]
+
+
+@UN1
+def test_the_calendar_of_a_date_just_typed_opens_and_what_is_picked_there_is_a_step(win, tmp_path):
+    """Type a date and time over a schedule's "On", then click its arrow: the calendar opens and stays. Click a day in
+    it and another field: the flow holds that day at the time typed, and Undo brings back the date typed."""
+    tab = win.open_flow(flow_file(tmp_path / "flow.yaml", {
+        "schedule": {"type": "trigger.schedule", "config": {"at": "2031-03-14 15:30"}}}))
+    win.resize(1400, 940)
+    select_only(tab, "schedule")
+    field = go_into(lambda: [win.properties], "On")
+    replace(field.widget.locale().toString(QDateTime(2031, 3, 17, 9, 45, 0), field.widget.displayFormat()))
+    typed = shown()
+    click_a_day_in_the_calendar_of(field.widget, 21)
+    leave_for_another(win.properties, but="On")
+    held = tab.doc.blocks["schedule"]["config"]["at"]
+    go_into(lambda: [win.properties], "On")
+    assert (held, steps(undo, 1)) == ("2031-03-21 09:45", [typed])
+
+
+@UN1
+def test_the_menu_of_the_box_for_a_value_on_the_canvas_takes_back_what_was_typed(win, qtbot, tmp_path):
+    """Double-click an input's hole, type 1 and then 2 in the box that opens, and right-click there: its Undo shows 1,
+    the box stays open, and Enter sets 1."""
+    tab = win.open_flow(flow_file(tmp_path / "flow.yaml", {
+        "it": {"type": "logic.python", "position": [0, 0], "config": {"inputs": ["n"], "code": "output = n"}}}))
+    win.resize(1400, 940)
+    box = box_for(qtbot, win, tab, "it", "n")
+    fill_in(box, "text", "1")
+    fill_in(box, text="2")
+    part(box, QLineEdit, VALUE_FIELD).setFocus()
+    seen = by_the_menu("Undo")
+    assert open_box(win) is box
+    key_in_box(win, box, Qt.Key_Return)
+    assert (seen, tab.doc.data["blocks"]["it"]["inputs"]["n"]["value"]) == ("1", "1")
 
 
 @UN2
@@ -247,6 +262,85 @@ def test_a_renamed_card_or_connection_keeps_the_steps_of_its_fields(win, name, b
     assert seen["renamed"] == [["a2", "a1", start, start], TYPED]
     assert seen["the other"] == [[other, other], ["b1", "b1"]]
     assert seen["opened again"] == ["a3", "a2", "a1", start] if button == "Save" else [start, *TYPED[::-1], start]
+
+
+def add_one(window, kind: str, name: str):
+    """A new card, or a new connection of this kind, called `name`."""
+    named(window, lambda: click_button(window, "Add…") if kind == "card" else press_new(window, kind), name)
+
+
+@UN1
+@pytest.mark.parametrize("gone", ["renamed", "deleted", "deleted, saved and opened again"])
+@pytest.mark.parametrize("kind", ["card", "ssh", "jdbc", "smtp", "api"])
+def test_a_new_card_or_connection_with_a_name_that_was_there_before_has_no_steps(win, kind, gone):
+    """Add a card, or a connection of each kind, and type three changes in each of its fields; rename it or delete it,
+    and add one with the name it had: in each field of the new one, nothing is left to undo."""
+    seen = {}
+
+    def fill(window):
+        add_one(window, kind, "it")
+        for label in ["key"] if kind == "card" else fields_in(window):  # (then a row more: its value is a password)
+            field = go_into(lambda: [window], label)
+            for text in three_values(field, None):
+                replace(text)
+        if gone == "renamed":
+            named(window, lambda: click_button(window, "Rename…"), "renamed")
+        else:
+            click_button(window, "Delete" if kind == "card" else "Remove")
+        if gone.endswith("again"):
+            click_button(window, "Save")
+        else:
+            add_again(window)
+
+    def add_again(window):
+        add_one(window, kind, "it")
+        for label in ["key"] if kind == "card" else fields_in(window):
+            go_into(lambda: [window], label)
+            seen[label] = {shown(), *steps(undo, 3)}
+        if kind == "card":  # (the same row as the other one had)
+            replace("a3")
+            leave_for_another(window, but="key")
+            go_into(lambda: [window], "key")
+            seen["the row's key"] = set(steps(undo, 3))
+
+    for do in [fill, add_again] if gone.endswith("again") else [fill]:
+        windows_opened(win, lambda: menu(win, "Credentials…" if kind == "card" else "Connections…").trigger(), do)
+        win.message_boxes.clear()  # (Connections: flows that use the old name need the new one)
+    assert seen and all(texts == {""} for texts in seen.values()), seen
+
+
+@UN1
+@pytest.mark.parametrize("name", sorted(RENAMED))
+def test_what_a_new_one_took_the_name_of_has_its_steps_again_once_the_window_is_cancelled(win, name):
+    """Type three changes in a field of a card or a connection, rename it, add one with its old name and type in that
+    one's field; Cancel, and open the window again: the first is back under its name, and Undo in its field goes
+    through its three changes, with nothing of the other's."""
+    two_of_them(win)
+    (first, _), label = RENAMED[name]
+    seen = []
+
+    def type_in_both(window):
+        pick(window, first)
+        go_into(lambda: [window], label)
+        seen.append(shown())
+        for text in TYPED:
+            replace(text)
+        named(window, lambda: click_button(window, "Rename…"), "renamed")
+        add_one(window, "card" if name == "CredentialsDialog" else "ssh", first)
+        go_into(lambda: [window], label)
+        replace("b1")
+        click_button(window, "Cancel")
+
+    def look_again(window):
+        pick(window, first)
+        go_into(lambda: [window], label)
+        seen.extend([shown(), *steps(undo, 4)])
+
+    for do in (type_in_both, look_again):
+        windows_opened(win, lambda: menu(win, f"{name.removesuffix('Dialog')}…").trigger(), do)
+        win.message_boxes.clear()
+    start = seen.pop(0)
+    assert seen == [start, *TYPED[::-1], start]
 
 
 @UN1

@@ -17,7 +17,7 @@ from .. import credentials as C
 from ..flow import renamed_credentials
 from .canvas import STATUS_COLORS
 from .dialogs import answered
-from .field_undo import renamed
+from .field_undo import renamed, saved
 
 SHORT = 4  # CR-6: a shorter value is not hidden in what a run tells (engine.forms_of)
 DOTS = "●" * 12  # every value whose eye is shut shows so, whatever its length (CR-2)
@@ -350,6 +350,7 @@ class CredentialsDialog(QDialog):
             self._refuse(problem)
             return
         self.cards.append(Card(name))
+        renamed(self, None, name)
         self.list.addItem(name)
         self.list.setCurrentRow(len(self.cards) - 1)
 
@@ -621,4 +622,5 @@ class CredentialsDialog(QDialog):
             QMessageBox.warning(self, "Not saved", f"{e}\n\nNothing is saved: the list and every value are as they "
                                 "were.")
             return
+        saved(self)
         self.accept()
