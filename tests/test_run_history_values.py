@@ -30,7 +30,7 @@ from PySide6.QtWidgets import QAbstractButton, QApplication  # noqa: E402
 from taskloom.registry import discover  # noqa: E402
 from tests.ports import closed_port  # noqa: E402
 from tests.test_history_list_scheduled import double_click, finished_runs, scheduler_service  # noqa: E402
-from tests.test_lines import click_row, run_elsewhere, shown  # noqa: E402
+from tests.test_lines import click_row, run_elsewhere, shown, wait_runs  # noqa: E402
 from tests.test_log_in_context import run_now, under  # noqa: E402
 from tests.test_log_runs_from_elsewhere import TWO_LOOKS  # noqa: E402
 from tests.test_loop_container import INSIDE, at_the_same_time, inside  # noqa: E402
@@ -406,6 +406,38 @@ def test_a_block_that_failed_before_it_read_its_input_shows_a_dash_and_its_error
     row = row_of(win, run)
     assert row["Status"] == "failed" and "May" in row["Error"], row
     assert (came(win, run), went(win, run)) == (NONE, NONE)
+
+
+@pytest.mark.invariant("RH-1")
+@pytest.mark.invariant("CX-2")
+def test_a_block_whose_process_died_shows_what_had_come_into_it(win, qtbot, tmp_path):
+    """The run's process is killed from outside while the block works, and in the next run the block's own code crashes
+    it. The row of each run, the latest and the older one, has the text that had come into the block, a dash for what
+    went out, and the error. You click the older run's row, then the latest's: each row stays as it is, and Data preview
+    has the error of the run you clicked, named when it is the older one."""
+    code = ("import os, time\nif text == 'Tuesday':\n    os._exit(3)\nopen('began.txt', 'w').close()\ntime.sleep(60)\n"
+            "out = text")
+    flow = flow_of(tmp_path / "dies.yaml", {
+        "makes": python("text = open('says.txt').read()", gives=["text"]), "dies": python(code, ["text"], ["out"])},
+        ["manual.start -> makes.after", "makes.text -> dies.text"])
+    tab = win.open_flow(flow)
+    (tmp_path / "says.txt").write_text("Monday")
+    win.run_action.trigger()
+    assert eventually(qtbot, (tmp_path / "began.txt").exists, 30_000)
+    tab.runs[-1].proc.kill()
+    older = wait_runs(qtbot, tab, 1)
+    (tmp_path / "says.txt").write_text("Tuesday")
+    latest = run_now(win, qtbot, tab)
+
+    look_at(win, qtbot, tab, "dies", latest)
+    for run in (None, older, latest):  # (None: as it opens, the latest)
+        if run:
+            click_run(win, run)
+        for listed, text in ((latest, "text: Tuesday"), (older, "text: Monday")):
+            assert (row_of(win, listed)["Status"], came(win, listed), went(win, listed)) == ("failed", [text], NONE)
+            assert "the run process stopped unexpectedly" in row_of(win, listed)["Error"]
+        assert "the run process stopped unexpectedly" in preview_data(win)
+        assert previewed_run(win) == (older if run == older else None)
 
 
 @pytest.mark.invariant("RH-1")

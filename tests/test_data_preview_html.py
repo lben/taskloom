@@ -24,7 +24,7 @@ import yaml
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import Qt, QUrl  # noqa: E402
-from PySide6.QtGui import QColor, QDesktopServices, QImage, QPainter  # noqa: E402
+from PySide6.QtGui import QColor, QContextMenuEvent, QDesktopServices, QImage, QPainter  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QTextEdit  # noqa: E402
 
@@ -123,6 +123,24 @@ def copied(win) -> str:
     QTest.keyClick(box, Qt.Key_A, Qt.ControlModifier)
     QTest.keyClick(box, Qt.Key_C, Qt.ControlModifier)
     return QApplication.clipboard().text()
+
+
+def copy_by_the_menu(page: QTextEdit, at):
+    """Right-click the page at `at` and click Copy in the menu that opens."""
+    where = page.viewport().mapToGlobal(at)
+    QApplication.sendEvent(page.viewport(), QContextMenuEvent(QContextMenuEvent.Mouse, at, where))
+    menu = QApplication.activePopupWidget()
+    assert menu, "a right-click on the page opens no menu"
+    (copy,) = [item for item in menu.actions() if item.text().replace("&", "").split("\t")[0] == "Copy"]
+    assert copy.isEnabled()
+    QTest.mouseClick(menu, Qt.LeftButton, Qt.NoModifier, menu.actionGeometry(copy).center())
+
+
+def pasted() -> dict[str, str]:
+    """{kind: what a program that pastes that kind gets}, of every kind on the clipboard: an email program takes the
+    HTML, if there is any, a text editor the words."""
+    data = QApplication.clipboard().mimeData()
+    return {kind: bytes(data.data(kind)).decode("utf-8", "replace") for kind in data.formats()}
 
 
 # --- the flows --------------------------------------------------------------------------------------------------------
@@ -837,6 +855,46 @@ def test_a_page_that_names_all_a_page_can_load_loads_none_of_it_and_runs_no_scri
             elif coloured(drawn, RED) or coloured(drawn, GREEN):
                 wrong[block] = f"{coloured(drawn, RED)} points of the picture, {coloured(drawn, GREEN)} of the style"
         assert (wrong, api.requests, named.were_read() if named.tells else []) == ({}, [], [])
+
+
+@pytest.mark.invariant("HP-2")
+def test_copying_from_a_page_gives_the_words_as_shown_no_html_and_no_password_and_reads_no_file(win, qtbot, tmp_path):
+    """An email of an HTML Template with a heading, a bold word, &amp; and &lt;, a link, a picture's file, a table, and
+    a stored password in its text and in the link. You select all of the page (Ctrl+A) and copy it, with Ctrl+C and with
+    Copy in the right-click menu, and a double-clicked word the same two ways: whatever a program pastes from the
+    clipboard is the words as the page shows them, *** for the password. The picture's file is not read for it."""
+    Home(win.home.root).set_secret("ORDERS.token", "Plumtree7<Kv&\"Harbour3'")
+    named = Named(tmp_path / "named")
+    tab = ran(win, qtbot, flow_of(tmp_path / "copy.yaml", {"mail": template(
+        "<h1>Orders of today</h1><p>Paid &amp; <b>sent</b>: 3 &lt; 4, token {{secret:ORDERS.token}}</p>"
+        '<p><a href="https://127.0.0.1/?t={{secret:ORDERS.token}}">Open them</a> '
+        f'<img src="{named.picture.as_posix()}" width="{WIDE}" height="{HIGH}" alt="Logo"></p>'
+        "<table><tr><td>North</td><td>312</td></tr></table><p>Kind regards</p>")}))
+    look_at(win, qtbot, tab, "mail")
+    assert shows(win) == PAGE
+    page = page_of(win)
+    word = page.cursorRect(page.document().find("today")).center()  # (in the heading, at the word's end)
+    word.setX(word.x() - 8)
+    named.unread()
+
+    got = {}
+    everything = "all", lambda: QTest.keyClick(page, Qt.Key_A, Qt.ControlModifier)
+    a_word = "a word", lambda: QTest.mouseDClick(page.viewport(), Qt.LeftButton, Qt.NoModifier, word)
+    for selected, select in (everything, a_word):
+        for way, copy in (("Ctrl+C", lambda: QTest.keyClick(page, Qt.Key_C, Qt.ControlModifier)),
+                          ("the menu", lambda: copy_by_the_menu(page, word))):
+            QTest.mouseClick(page.viewport(), Qt.LeftButton)  # (nothing is selected any more)
+            QApplication.clipboard().setText("")
+            select()
+            copy()
+            got[selected, way] = pasted()
+    assert not named.tells or named.were_read() == []
+    for way in ("Ctrl+C", "the menu"):
+        assert got["a word", way] and set(got["a word", way].values()) == {"today"}, got["a word", way]
+        assert got["all", way]
+        for kind, text in got["all", way].items():
+            assert text.startswith("Orders of today\nPaid & sent: 3 < 4, token ***\nOpen them"), (way, kind, text)
+            assert text.split()[-5:] == ["them", "North", "312", "Kind", "regards"], (way, kind, text)
 
 
 @contextlib.contextmanager
