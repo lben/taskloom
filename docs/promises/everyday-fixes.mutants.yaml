@@ -24,6 +24,12 @@
 # wrapper of a function it plants in would pass on, so both would fail with no bug planted. Add's lines are checked by
 # test_parameters_written_wrongly_are_kept_when_you_use_the_panel, Remove's by
 # test_parameters_added_in_the_panel_preview_on_a_chosen_day_and_reach_the_run.
+# mutmut plants nothing in RunProcess._kill_if_running nor in the properties running and going (runs.py), in which the
+# stage changed or added a line or two: a run whose process has ended is no longer going, and still running until its
+# last line is in the Log. test_a_run_ends_at_once_with_many_of_its_lines_still_to_come_and_the_log_gets_them_all reads
+# it. That test and the two that measure how the window answers as 20,000 lines come (LG-4) are left out too, as they
+# are slow: the time given to the lines and the pause between them are constants, in which nothing is planted, and each
+# other bug of the functions that tell the lines is looked for by quick tests.
 # Left out because they wait long, or measure seconds that four runs at once would stretch, and no bug planted here is
 # seen by them alone: the drive that does not answer for 30 seconds; the run that the scheduler service in a process of
 # its own started and a tab shows; the 9000 lines within 10 seconds and the line within a second. Three tests of the
@@ -32,8 +38,8 @@
 # has a mistake.
 # The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants it explains) or
 # one by one, once a run on CI has listed them.
-# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). About 2,050 mutants, most with 12 to
-# 28 seconds of editor and service tests: about 255 a part, so one to two hours each in 8 parts. To be set again from
+# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). About 2,150 mutants, most with 12 to
+# 28 seconds of editor and service tests: about 270 a part, so one to two hours each in 8 parts. To be set again from
 # the first run's minutes.
 parts: 8
 scope:
@@ -48,6 +54,22 @@ scope:
         - tests/test_paths_logic.py -k "in_your_environment or your_environment_prints"
         - tests/test_credentials_review.py -k "line_at_a_time or flush_after"
         - tests/test_printed_lines_kept.py -k "killed_while or stopped_while or ends_right_after or 30000"
+    # what the editor reads from a run's process: its lines told to the Log a portion at a time, and how the run ended
+    - mutate:
+        - taskloom/editor/runs.py RunProcess._send
+        - taskloom/editor/runs.py RunProcess._take
+        - taskloom/editor/runs.py RunProcess._tell
+        - taskloom/editor/runs.py RunProcess._tell_line
+        - taskloom/editor/runs.py RunProcess._read_stderr
+        - taskloom/editor/runs.py RunProcess._on_finished
+        - taskloom/editor/runs.py RunProcess._end
+        - taskloom/editor/runs.py RunProcess._record_crash
+      tests:
+        - tests/test_run_output_and_tables.py -k "library_prints or own_errors"
+        - tests/test_run_process_mutants.py
+        - tests/test_editor.py -k "ask_user_block_asks_during or process_crashes"
+        - tests/test_log_in_context.py -k a_number_that
+        - tests/test_long_output_mutants.py -k "library_wrote or not_utf_8"
     # the Table Stylizer's form: any number in any box
     - mutate:
         - taskloom/blocks/stylizer.py _is_number
@@ -202,6 +224,8 @@ scope:
     # counted, not run: not_tested
     - mutate:
         - taskloom/history.py History.__call__
+        - taskloom/editor/runs.py RunProcess.__init__
+        - taskloom/editor/runs.py RunProcess._read_stdout
         - taskloom/editor/stylizer.py _typed
         - taskloom/editor/stylizer.py sentence
         - taskloom/editor/stylizer.py check_table_lines
@@ -253,6 +277,14 @@ not_tested:
   taskloom/history.py History.__call__: >-
     The stage changed one line: a line of the Log is stored without waiting for the disk (synced=False), checked by
     test_9000_lines_printed_at_once_are_all_in_run_history_within_10_seconds.
+  taskloom/editor/runs.py RunProcess.__init__: >-
+    A run as it is started, to which the stage added three things: the lines not yet told, the timer that tells them
+    and the exit code kept until the last is told. The functions that use them are tested here, and
+    test_a_run_ends_at_once_with_many_of_its_lines_still_to_come_and_the_log_gets_them_all needs all three.
+  taskloom/editor/runs.py RunProcess._read_stdout: >-
+    The stage changed one line: the lines read are handed to _take, tested here, checked by
+    test_lines_a_library_prints_are_plain_output_in_order_with_the_runs_other_lines. The rest is as
+    long-output.mutants.yaml tests it.
   taskloom/editor/stylizer.py _typed: >-
     The stage changed one line: a typed number past any float stays a text, checked by
     test_the_form_opens_with_any_number_in_every_number_box_each_box_says_it_and_a_save_keeps_it. The rest of the
@@ -325,9 +357,11 @@ not_tested:
     test_you_open_the_editor_while_a_drive_with_scheduled_flows_does_not_answer. The rest is as
     running-flows.mutants.yaml tests it.
   taskloom/editor/window.py MainWindow._show_running_flows: >-
-    The stage changed one line: the list takes what the files last said (FlowFiles.files), checked by
-    test_you_open_the_editor_while_a_drive_with_scheduled_flows_does_not_answer. The rest is as
-    running-flows.mutants.yaml tests it.
+    The stage changed two lines: the list takes what the files last said (FlowFiles.files), checked by
+    test_you_open_the_editor_while_a_drive_with_scheduled_flows_does_not_answer; and it gives the runs it recorded as
+    crashed, for _look_elsewhere to follow to their end, checked by
+    test_after_a_full_run_that_ended_before_a_block_the_block_after_it_is_refused_until_that_block_is_rerun. The rest
+    is as running-flows.mutants.yaml tests it.
   taskloom/scheduler.py Scheduler.__init__: >-
     The stage changed two lines: the reader of the flows' files and what was told of them, checked by
     test_the_scheduler_service_starts_every_other_flow_with_an_impossible_path_in_its_list. The rest is as
@@ -389,9 +423,11 @@ not_tested:
     test_a_tab_shows_a_run_started_in_a_terminal_until_it_ends and
     test_a_tab_stops_showing_a_run_whose_process_was_killed. The rest is as panels-in-context.mutants.yaml tests it.
   taskloom/editor/window.py MainWindow._refresh_statuses: >-
-    The stage moved one line: the runs of elsewhere are read before the tabs are drawn, checked by
-    test_a_tab_shows_a_run_started_in_a_terminal_until_it_ends and
-    test_a_tab_stops_showing_a_run_whose_process_was_killed.
+    The stage put one line first: the runs whose process is gone are recorded as ended and the runs of elsewhere are
+    read, these too, before the tabs are drawn. Checked by
+    test_a_tab_shows_a_run_started_in_a_terminal_until_it_ends,
+    test_a_tab_stops_showing_a_run_whose_process_was_killed and, for a run whose process died soon after it began,
+    test_after_a_full_run_that_ended_before_a_block_the_block_after_it_is_refused_until_that_block_is_rerun.
   taskloom/engine.py _only_inputs: >-
     The stage changed two lines: a refusal also says from which block to run (_run_first, tested here), checked by
     test_run_only_this_block_names_the_block_before_it_that_never_ran.

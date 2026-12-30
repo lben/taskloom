@@ -240,9 +240,10 @@ not_tested:
     A run as it is started, to which this change added two lines (when, and its blocks' ids):
     test_each_run_says_a_warning_once_and_so_do_two_runs_side_by_side and
     test_a_renamed_block_keeps_its_results_and_never_gets_those_of_the_name_it_takes.
-  taskloom/editor/runs.py RunProcess._read_stdout: >-
+  taskloom/editor/runs.py RunProcess._tell_line: >-
     What a run tells as it goes, in which this change touched one line (its blocks' ids are taken from its first
-    event): test_a_renamed_block_keeps_its_results_and_never_gets_those_of_the_name_it_takes.
+    event): test_a_renamed_block_keeps_its_results_and_never_gets_those_of_the_name_it_takes. All of it is as
+    everyday-fixes.mutants.yaml tests it, with the lines told a portion at a time (_take and _tell, LG-4).
   taskloom/editor/window.py FlowTab.__init__: >-
     A flow's tab as it is built, to which this change added what the Log shows of the flow, all read by the
     functions tested above.
@@ -303,7 +304,13 @@ not_tested:
     _keep_latest, tested above), the start of a run (_run_begun, tested above), how its blocks are found (by id) and
     one line for a block that a newer run took (_taken_since, tested above):
     test_a_run_you_open_from_run_history_is_the_one_the_log_shows_until_the_next_run and
-    test_a_renamed_block_keeps_its_results_and_never_gets_those_of_the_name_it_takes.
+    test_a_renamed_block_keeps_its_results_and_never_gets_those_of_the_name_it_takes. Stage 8d added one line: a line of
+    the Log does nothing more. Without it the Log is the same, only later when many lines come; what times them is
+    test_the_window_answers_while_the_log_catches_up_with_the_many_lines_that_were_waiting.
+  taskloom/editor/window.py MainWindow.closeEvent: >-
+    The editor as you quit it, in which stage 8d changed one word: a run whose process has ended, with only its last
+    lines still to come into the Log, is not asked about.
+    test_the_editor_quits_at_once_with_many_lines_of_a_run_still_to_come.
   taskloom/editor/window.py MainWindow._on_finished: >-
     The end of a run, in which this change touched the lines that let earlier messages go, and that a block of another
     run going on is not one that died: test_your_run_and_a_scheduled_one_at_once_both_show_each_line_once_and_in_its_own_run,
@@ -312,7 +319,9 @@ not_tested:
     The newest run whose results are on the canvas, no longer remembered after the flow is closed: with it remembered,
     test_opening_a_flow_shows_its_latest_run_in_the_log_and_no_marks_on_the_canvas fails.
   taskloom/editor/window.py MainWindow._refresh_statuses: >-
-    What the editor does every 2 seconds, to which this change added one line (_look_elsewhere, tested above), and
+    What the editor does every 2 seconds, to which this change added one line (_look_elsewhere, tested above; since
+    stage 8d with the runs just found to have died, so that the blocks such a run did not reach show nothing of the runs
+    before: test_after_a_full_run_that_ended_before_a_block_the_block_after_it_is_refused_until_that_block_is_rerun), and
     from which 67f65ea (BUG 25) took one: the last run is loaded (_load_last_run, tested above) also while a run
     started here goes, so that with Earlier runs too a run of elsewhere that ends meanwhile comes above it. No test has
     Earlier runs too on while a run started here goes: those of 60a1a2c start both runs elsewhere.

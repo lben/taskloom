@@ -17,12 +17,18 @@ FX-2:
     History._exec returns only when the line is in the file, so a process killed afterwards loses none it printed
     before. The next statement that waits for the disk (a block's or the run's start and end) brings the lines before it
     onto the disk too. A line of an environment of your own is stored by Taskloom's process before print returns. A line
-    that cannot be stored fails the run, saying why.
+    that cannot be stored fails the run, saying why. The editor's Log can still have many lines to come as a run's
+    process ends: RunProcess (taskloom/editor/runs.py) tells it those of 0.1 seconds at a time (_tell), what the block's
+    programs write to their errors in its place among them (_read_stderr), and says that the run has ended after the
+    last (_end). A line that is no event of the run, such as a number alone or one that is not UTF-8, is a line of the
+    Log (_tell_line). A run whose process died is recorded as failed as soon as it has ended, also with lines still to
+    come (_record_crash).
   not_green: >-
     Tests kill and stop runs started in the editor, the scheduler service and a terminal, and end a run right after
-    2,000 lines. No test cuts the power, nor stops the whole computer: that the lines lost are then only the last ones
-    rests on SQLite's own rules. What a library written in C prints without Python is tried only through programs and
-    redirected output.
+    2,000 lines. In the editor they stop and kill a run with 20,000 lines still to come into the Log, and kill one that
+    waits for your answer. No test cuts the power, nor stops the whole computer: that the lines lost are then only the
+    last ones rests on SQLite's own rules. What a library written in C prints without Python is tried only through
+    programs and redirected output.
 FX-3:
   enforced: >-
     FlowReader (taskloom/scheduler.py) reads each scheduled flow's file in a thread of its own; where the editor waits

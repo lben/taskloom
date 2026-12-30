@@ -32,12 +32,16 @@ LG-4:
     and every 2 seconds, and _take_latest reads its lines from Run history. With Earlier runs too, _show_log gives
     the Log earlier_lines, which reads the other runs from Run history, a piece at a time; LogPanel._go_on writes them
     above, by itself up to 20,000 lines, then as you scroll up. As a flow opens, _load_last_run counts its runs until
-    then as seen, so _show_results puts none of them on the canvas.
+    then as seen, so _show_results puts none of them on the canvas. While many lines of a run started here come at once,
+    RunProcess._tell (taskloom/editor/runs.py) gives the Log those of 0.1 seconds at a time, with a pause of 25 ms after
+    each portion in which the window answers; once the run's process has ended you can quit without being asked about it
+    (RunProcess.going).
   not_green: >-
     Tests go back over 30 runs, and over 12,000 and 20,050 messages, with what you look at kept in its place; runs
     whose messages do not fit in 50 million characters together stay in Run history only (NC-10), and the Log's first
     line then says so and which. A run that is short enough to start and end between two looks of the editor is in the
-    Log once it has ended.
+    Log once it has ended. Tests time 20,000 lines that had waited while the window was busy: it answers a timer and the
+    mouse within 1.5 seconds on the machines of CI, not proven for slower ones or longer lines.
 LG-5:
   enforced: >-
     MainWindow._clear_log empties the flow's lines and remembers when; earlier_lines and run_lines then leave out
