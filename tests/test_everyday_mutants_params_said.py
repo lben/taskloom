@@ -57,7 +57,7 @@ OF_ITS_TYPE = [
     ("total: {type: int, expr: 1 + 1, note: first}", ONE_OF, "total: {type: int, value: 5}"),
     ("pages: {type: int, value: [1, 2], note: first}", ONE_OF, "pages: {type: int, value: 5}"),
     ("nested: {type: text, value: {a: 1}, note: first}", ONE_OF, "nested: {type: text, value: some text}"),
-    (r'lines: {type: text, value: "one\ntwo", note: first}', ONE_OF, "lines: {type: text, value: some text}"),
+    (r'lines: {type: text, value: "one\ntwo", note: first}', ONE_OF, r'lines: {type: text, value: "one\ntwo"}'),
     (f"full: {{value: {WORDS}}}", NO_TYPE, f"full: {{type: text, value: {WORDS}}}"),
     (f"wider: {{value: {WORDS}}}", NO_TYPE, "wider: {type: text, value: some text}"),
     ("names: {value: Málaga ✓}", NO_TYPE, "names: {type: text, value: Málaga ✓}"),

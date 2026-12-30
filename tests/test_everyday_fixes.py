@@ -9,6 +9,8 @@ FX-9: Run only this block, refused because nothing reached an input, names the b
 running from that block gives the refused block its input.
 """
 import contextlib
+import datetime as dt
+import json
 import os
 import re
 import textwrap
@@ -24,6 +26,7 @@ from PySide6.QtWidgets import (QAbstractButton, QLabel, QPlainTextEdit, QTableWi
                                QWidget)
 
 from taskloom.editor.panels import status_icon  # noqa: E402
+from taskloom.scheduler import Scheduler  # noqa: E402
 from tests.test_carry_on import CARRY_ON  # noqa: E402
 from tests.test_connection_lists import examples_in  # noqa: E402
 from tests.test_docs_help import shown_tip  # noqa: E402
@@ -34,7 +37,7 @@ from tests.test_log_in_context import all_blocks  # noqa: E402
 from tests.test_log_runs_from_elsewhere import SOON, TWO_LOOKS, going  # noqa: E402
 from tests.test_loop_container import inside, python  # noqa: E402
 from tests.test_paths_editor_editing import (error_shown, field, flow_file, menu, saved, select_only,  # noqa: E402
-                                             settle, type_in)
+                                             settle, taskloom, type_in)
 from tests.test_paths_editor_running import (MANUAL, eventually, open_the_editor, printing, running_run,  # noqa: E402
                                              runs_of, write_blocks)
 from tests.test_rerun_carries_on import RUN_ON, RUN_ONLY, choose, received, run_now  # noqa: E402
@@ -344,6 +347,61 @@ def test_parameters_written_wrongly_are_said_with_their_line_and_an_example_that
         win.tabs.setCurrentWidget(tab)
         settle()
     assert file.read_text(encoding="utf-8") == text  # looked at only: the file is as you wrote it
+
+
+MOMENT, MONDAY = dt.datetime(2026, 3, 9, 6, 15), dt.date(2026, 3, 9)
+# Every kind of value YAML reads, as you write it straight after a parameter's name, and the value it is.
+BY_HAND = {
+    "date_with_time": (" 2026-03-09 06:15:00", MOMENT),
+    "text": (" inbox", "inbox"),
+    "whole_number": (" 7", 7),
+    "number": (" 1.25", 1.25),
+    "true_or_false": (" false", False),
+    "date": (" 2026-03-09", MONDAY),
+    "with_time_zone": (" 2026-03-09 06:15:00+02:00", MOMENT.replace(tzinfo=dt.timezone(dt.timedelta(hours=2)))),
+    "list": (" [north, 7]", ["north", 7]),
+    "list_of_dates": (" [2026-03-09, 2026-03-09 06:15:00]", [MONDAY, MOMENT]),
+    "text_in_quotes": (""" 'North: 50% #1, it''s "new"'""", 'North: 50% #1, it\'s "new"'),
+    "date_as_text": (" '2026-03-09 06:15:00'", "2026-03-09 06:15:00"),
+    "text_of_several_lines": (" |\n    North\n      and south\n", "North\n  and south\n"),
+}
+# These hold no value a parameter can have: the example has one that can be there.
+NO_VALUE = {"nothing": "", "map": " {north: 1, south: 2}", "only_a_type": " {type: datetime}"}
+
+
+@pytest.mark.invariant("FX-8")
+def test_examples_for_parameters_written_as_only_a_value_are_as_you_would_write_them_and_keep_the_value(win, tmp_path):
+    """A flow file whose parameters are each only a value, of every kind. The Parameters panel and `taskloom validate`
+    give an example for each, and the scheduler service for the first, with none of YAML's own tags (!!timestamp), which
+    nobody writes. With the examples in place of what was wrong nothing is said, and a run gets the values you meant."""
+    written = {name: value for name, (value, _) in BY_HAND.items()} | NO_VALUE
+    got = "import json\nopen('got.txt', 'w').write(json.dumps({name: repr(params[name]) for name in params}))"
+    text = "params:\n" + "".join(f"  {name}:{value}\n" for name, value in written.items()) + yaml.safe_dump(
+        {"blocks": {"begin": MANUAL, "work": python(got, (), ())}, "edges": ["begin.start -> work.after"]})
+    file = tmp_path / "orders.yaml"
+    file.write_text(text, encoding="utf-8")
+    win.home.set_scheduled(file, True)
+    told = []
+
+    win.open_flow(file)
+    Scheduler(win.home, lambda title, message: told.append(message)).tick(MOMENT)
+
+    for place, said, names in [("the scheduler service", "\n".join(told), {"date_with_time"}),
+                               ("the terminal", taskloom(win, "validate", file).stderr, set(written)),
+                               ("the panel", on_the_parameters_panel(win), set(written))]:
+        examples = {example.partition(":")[0]: example for example in examples_in([said], text)}
+        assert set(examples) == names and "!!" not in said, f"{place}: {said}"
+    fixed = text
+    for name, example in examples.items():
+        fixed = pasted(fixed, name, example)
+    win.home.set_scheduled(file, False)
+    file = tmp_path / "fixed.yaml"
+    file.write_text(fixed, encoding="utf-8")
+    assert opens_without_a_problem(win, file), fixed
+    assert taskloom(win, "run", file).returncode == 0
+    values = json.loads((tmp_path / "got.txt").read_text())
+    assert set(values) == set(written)
+    assert {name: values[name] for name in BY_HAND} == {name: repr(value) for name, (_, value) in BY_HAND.items()}
 
 
 @pytest.mark.invariant("FX-8")

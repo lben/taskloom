@@ -33,10 +33,23 @@ def wrong_spec(spec) -> str:
     return ""
 
 
+class _ByHand(yaml.SafeDumper):
+    """Values as a person writes them within { } or [ ]: a date with time plain (PyYAML: !!timestamp and in quotes), a
+    text of several lines on one ("one\\ntwo")."""
+
+    def analyze_scalar(self, scalar):
+        how = super().analyze_scalar(scalar)
+        if self.event.tag == "tag:yaml.org,2002:timestamp":
+            how.allow_flow_plain = True
+        if how.multiline:
+            how.allow_single_quoted = False
+        return how
+
+
 def written(value) -> str:
-    """`value` as a flow file can hold it after a name: on one line, unless a text in it has several."""
-    return yaml.safe_dump(value, default_flow_style=True, sort_keys=False, allow_unicode=True,
-                          width=float("inf")).removesuffix("...\n").strip()
+    """`value` as a flow file can hold it after a name, on one line."""
+    return yaml.dump(value, Dumper=_ByHand, default_flow_style=True, sort_keys=False, allow_unicode=True,
+                     width=float("inf")).removesuffix("...\n").strip()
 
 
 def example(name, spec, taken) -> str:
@@ -63,7 +76,7 @@ def example(name, spec, taken) -> str:
         with_value = line(type=type_, value=value)
     except Exception:
         with_value = ""
-    short = with_value.count("{") == 1 and len(with_value) <= 100 and "\n" not in with_value
+    short = with_value.count("{") == 1 and len(with_value) <= 100
     return with_value if short else line(type=type_, value=EXAMPLES[type_])
 
 
