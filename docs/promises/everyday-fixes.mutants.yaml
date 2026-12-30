@@ -186,15 +186,24 @@ scope:
     - mutate:
         - taskloom/engine.py _Now.lacking
         - taskloom/engine.py _run_first
-        - taskloom/engine.py _keeps_too_little
       tests:
-        - tests/test_everyday_mutants_engine.py -k "not written_inside_it"
+        - tests/test_everyday_mutants_engine.py -k "not written_inside_it and not to_the_letter"
         - tests/test_everyday_fixes.py -k "an_if_left_out or after_a_loop or several_inputs or refusal_names"
         - tests/test_everyday_fixes.py -k added_to_the_runs_of_a_merger
         - tests/test_engine.py -k "out_of_date_block_is or never_attempted"
         - tests/test_rerun_mutants.py -k whole_flow_instead
         - tests/test_done_where_needed.py -k refuses
         - tests/test_everyday_fixes.py -k "never_ran or changed_since or failed_or_was_stopped or result_is_old"
+        - tests/test_everyday_mutants_engine.py -k to_the_letter
+    # and whether running from a Loop, or from a Merger set to each line, would mix old results with new ones
+    - mutate:
+        - taskloom/engine.py _mixes
+        - taskloom/engine.py _items_now
+        - taskloom/engine.py _made_of
+      tests:
+        - tests/test_everyday_mutants_engine.py -k "to_the_letter or no_list"
+        - tests/test_everyday_mutants_engine.py -k "after_a_loop or after_a_merger"
+        - tests/test_everyday_fixes.py -k "after_a_loop or added_to_the_runs_of_a_merger"
     # parameters written wrongly: what is wrong, on which line, and an example
     - mutate:
         - taskloom/flow.py param_line
@@ -291,6 +300,11 @@ scope:
         - taskloom/editor/window.py MainWindow._leave_ended
         - taskloom/editor/window.py MainWindow._refresh_statuses
         - taskloom/engine.py _only_inputs
+        - taskloom/engine.py _Group.ended
+        - taskloom/engine.py _Runner._run_one
+        - taskloom/engine.py _Runner._run_loop
+        - taskloom/engine.py _Runner._run_per_line
+        - taskloom/engine.py _Runner._keep_outputs
         - taskloom/params.py coerce
         - taskloom/params.py resolve
         - taskloom/flow.py load_flow
@@ -462,6 +476,24 @@ not_tested:
   taskloom/engine.py _only_inputs: >-
     The stage changed two lines: a refusal also says from which block to run (_run_first, tested here), checked by
     test_run_only_this_block_names_the_block_before_it_that_never_ran.
+  taskloom/engine.py _Group.ended: >-
+    The stage changed two lines: what an item's result was made of is kept beside it (_made_of, tested here), checked by
+    test_the_advice_followed_to_the_letter_gives_what_a_run_of_the_whole_flow_gives. The rest is as
+    reliable-io.mutants.yaml tests it.
+  taskloom/engine.py _Runner._run_one: >-
+    The stage changed one line: what the items' results were made of stays beside them as the group ends, checked by
+    test_the_advice_followed_to_the_letter_gives_what_a_run_of_the_whole_flow_gives. The rest is as
+    reliable-io.mutants.yaml, outcomes.mutants.yaml and typed-values.mutants.yaml test it.
+  taskloom/engine.py _Runner._run_loop: >-
+    The stage changed one line: _earlier_items is called as the function it now is. All is as reliable-io.mutants.yaml
+    tests it.
+  taskloom/engine.py _Runner._run_per_line: >-
+    The stage changed two lines: _earlier_items is called as the function it now is, and which line brought what is read
+    by _line_values, moved out of it. All, _line_values too, is as reliable-io.mutants.yaml tests it.
+  taskloom/engine.py _Runner._keep_outputs: >-
+    The stage added two lines: the run that gave a block's outputs is kept with them, checked by
+    test_the_advice_followed_to_the_letter_gives_what_a_run_of_the_whole_flow_gives. The rest is as
+    credentials.mutants.yaml and load-state.mutants.yaml say.
   taskloom/params.py coerce: >-
     The stage changed two lines: a list or a mapping where a number is expected is refused in words, checked by
     test_parameters_written_wrongly_are_said_with_their_line_and_an_example_that_works.
@@ -610,11 +642,11 @@ kinds:
       which has any_of (an input of a block whose type is gone can have one connection only, and is not asked); and
       None in place of False is no as well.
     mutants:
-      - taskloom.engine.xǁ_Nowǁlacking__mutmut_16
-      - taskloom.engine.xǁ_Nowǁlacking__mutmut_18
-      - taskloom.engine.xǁ_Nowǁlacking__mutmut_39
-      - taskloom.engine.xǁ_Nowǁlacking__mutmut_42
-      - taskloom.engine.xǁ_Nowǁlacking__mutmut_45
+      - taskloom.engine.xǁ_Nowǁlacking__mutmut_10
+      - taskloom.engine.xǁ_Nowǁlacking__mutmut_12
+      - taskloom.engine.xǁ_Nowǁlacking__mutmut_37
+      - taskloom.engine.xǁ_Nowǁlacking__mutmut_40
+      - taskloom.engine.xǁ_Nowǁlacking__mutmut_43
   # the parameters, and the flow's file
   - kind: The same encoding, or the same number, in other letters
     why: >-

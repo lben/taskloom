@@ -103,17 +103,24 @@ FX-9:
     _only_inputs (taskloom/engine.py) refuses, and _run_first looks back from the block for those whose results are old
     or missing, and names the nearest block from which running gives it all it needs, after checking that running from
     there would not be refused itself. Running from a Loop, or from a Merger set to each line as it finishes, keeps the
-    items or lines that succeeded: when one of them lacks what is needed (_keeps_too_little), as with a block added
-    since, it says to run all the Loop's items again, or looks further back than the Merger. When there is no such
-    block, it names the blocks whose results are lacking and says to run the whole flow.
+    items or lines that succeeded and are the same now (_earlier_items, which the run itself asks). With each is kept
+    what it was made of (_made_of): the blocks it went through, the values typed in them, what was connected into them
+    and which run gave that. When that is no longer so for one that would be kept, or for the blocks a failed item goes
+    on after (_mixes), it says to run all the Loop's items again, or looks further back than the Merger; else to run
+    from there as it is. When there is no such block, it names the blocks whose results are lacking and says to run the
+    whole flow.
   not_green: >-
     Tests refuse in the editor and then do what the refusal says: a block that never ran, was changed, failed, was
     stopped, has an old result, was left out by an If, comes after a Loop (also one with a block added since), or was
     renamed, several inputs missing, and no one block that can feed it. In a terminal (--only) they read the refusal
     word for word in more: among them a result that cannot be kept, a block tried alone before, a start block that did
     not fire and a Merger set to each line as it finishes; where it names a block to run from, most of them run from
-    it. After a block added behind such a Merger they do what it says too. Other ways in which blocks can be connected
-    and have ended are not tried.
+    it. For a Loop and for such a Merger, one test does what it says in some forty states (an item or a line failed, the
+    list or a line's value made again, longer, shorter or the same, what the items take made again, a block added, a
+    value typed or a connection changed), and what comes out is what a run of the whole flow gives. A block's code or
+    other settings changed inside are not counted: an item that worked keeps its result, as when you carry on after
+    mending one. Nor is a value typed or a connection changed inside seen for an item that a killed run left half
+    done, or that you already ran on since. Other ways in which blocks can be connected and have ended are not tried.
 FX-10:
   enforced: >-
     StylizerEditor._padding (taskloom/editor/stylizer.py) counts true and false apart from numbers, though Python takes

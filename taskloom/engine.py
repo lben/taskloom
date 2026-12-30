@@ -805,6 +805,15 @@ class _Group:
                     self.stopping or not (runner.cancel.is_set() or runner.crashed)):
                 self.lock.wait(0.05)
 
+    @functools.cached_property
+    def made(self) -> dict:
+        """What each item's result is made of (MADE): those kept from an earlier run, and those of this one so far."""
+        return _saved(self.runner.workspace, self.block).get(MADE) or {}
+
+    @functools.cached_property
+    def made_now(self) -> frozenset:
+        return _made_of(self.runner.flow, self.runner.workspace, self.block, self.part)
+
     def ended(self, j: int, status: str, why: str | None = None, reason: str | None = None, record=None,
               needs: str | None = None, wait: float = 0.0):
         """Item j's try ended, as `status` says (its runner's run: success, failed or cancelled); a failure's `why`,
@@ -830,7 +839,8 @@ class _Group:
                                      rounds.NEEDS_YOU if self.rounds.state(j) == rounds.NEEDS_YOU else
                                      {"success": "success", "cancelled": "stopped"}.get(status, "failed"),
                                      record[1], self.rounds.tries(j))
-                self.runner._keep_outputs(self.block, {ITEM_RESULTS: self.records})  # (no status yet: J7)
+                self.made[key] = self.made_now
+                self.runner._keep_outputs(self.block, {ITEM_RESULTS: self.records, MADE: self.made})  # (no status: J7)
             self._say(([] if status == "cancelled" else self._try_said(j, now)) + self._given_up())
             self._tell_progress()
             if self.final(j) and self.on_end is not None:
@@ -1327,7 +1337,7 @@ class _Runner:
             return (*self._fail(spec, 0, e, inputs), None)
         n, started = len(items), time.monotonic()
         carrying, resuming = loop in (self.only, self.run_from) and not self.all_items, loop in self.resuming
-        kept = self._earlier_items(loop, items) if carrying or resuming else {}
+        kept = _earlier_items(self.workspace, loop, items) if carrying or resuming else {}
         records: list = [(redact(items[k]), "success", *kept[k]) if k in kept else None for k in range(n)]
         self.emit({"event": "block_started", "block": loop, "attempt": 1, "inputs": self._came_in(spec, inputs)})
         self.emit({"event": "log", "block": loop, "level": "INFO",
@@ -1598,20 +1608,6 @@ class _Runner:
                 last.blocked.add(block)
         return last
 
-    def _earlier_items(self, group: str, items: list) -> dict:
-        """Running from the Loop (or only it), or in a try again of the item it is in; likewise a Merger set to each
-        line as it finishes: its items that succeeded in the run this one carries on from (or in the try before), the
-        same items now, with the results they gave there and their tries ({index: (result, tries)}); not one whose
-        tables are gone."""
-        found = {}
-        for k, record in enumerate((_saved(self.workspace, group).get(ITEM_RESULTS) or [])[:len(items)]):
-            if record is not None and record[1] == "success" and _same(_map_marks(record[0], Table),
-                                                                       redact(items[k])):
-                result = _map_marks(record[2], Table)
-                if all(Path(path).exists() for path in _table_files(result, RESULT).values()):
-                    found[k] = (result, record[3])
-        return found
-
     def _run_per_line(self, spec, given: dict | None) -> tuple[str | None, dict, list | None]:
         """Run a Merger set to each line as it finishes: as each line connected to its lines delivers (for good: not a
         line to be tried again), the blocks after it (each_line) once for that line, as a flow of their own
@@ -1647,17 +1643,12 @@ class _Runner:
         leaving = list(dict.fromkeys((e.src, e.src_port) for e in self.flow.edges
                                      if e.src in part and e.dst not in part and e.dst in self.flow.blocks))
         values = {}  # each line's output, once it has arrived
-        if given is not None:  # (by block.output, as it arrives; or, typed, by the line's name)
-            got = given.get(LINES)
-            for k, e in enumerate(edges):
-                key = next((key for key in (f"{e.src}.{e.src_port}", names[k]) if isinstance(got, dict) and key in got),
-                           None)
-                if key is not None:
-                    values[k] = got[key]
+        if given is not None:
+            values = _line_values(edges, given.get(LINES))
         elif merger in self.resuming:  # (a try again of the item or the line it is in: the lines that came there)
             values = {k: self.outputs[(e.src, e.src_port)] for k, e in enumerate(edges)
                       if (e.src, e.src_port) in self.outputs}
-        kept = self._earlier_items(merger, [values.get(k, NO_VALUE) for k in range(n)]) \
+        kept = _earlier_items(self.workspace, merger, [values.get(k, NO_VALUE) for k in range(n)]) \
             if given is not None or merger in self.resuming else {}
         records: list = [(redact(values[k]), "success", *kept[k]) if k in kept else None for k in range(n)]
         self.emit({"event": "block_started", "block": merger, "attempt": 1, "inputs": ""})  # (its lines come later)
@@ -1819,7 +1810,8 @@ class _Runner:
                 return
         else:
             status, produced = self._run_single(spec, inputs)
-        self._keep_outputs(block_id, produced if records is None else {**produced, ITEM_RESULTS: records},
+        self._keep_outputs(block_id, produced if records is None else
+                           {**produced, ITEM_RESULTS: records, MADE: _saved(self.workspace, block_id).get(MADE)},
                            status=status)
         if status == "failed":
             self.failures.add(block_id)
@@ -2004,6 +1996,8 @@ class _Runner:
             else:
                 kept[port] = value
         kept[WITHHELD], kept[PASSWORDS] = withheld, passwords
+        if file is None:
+            kept[RAN_IN] = self.run_id
         if status is not None:
             kept[STATUS] = status
         if status == "success" and block_id in self.kept_out:
@@ -2379,6 +2373,8 @@ KEPT_STEPS = "steps.jsonl"  # beside it: each step its try now going did, a line
 KEPT_EARLIER = "earlier.jsonl"  # the steps its tries did in an earlier run, with what it got then (_carry_over)
 ITEM_RESULTS = "__items__"  # with a Loop's outputs: each item's (item, status, result, tries), None for one not run
 # (its item with each secret as *** (redact), to tell it from another when carrying on: None for one that did not work)
+MADE = "__made__"  # beside them: what each item's result was made of (_made_of), {the item's index: that}
+RAN_IN = "__ran_in__"  # the run (its number) that gave a block's kept outputs, which later runs carry over
 KEPT_INPUTS = "inputs.pickle"  # what a block run on its own got: its inputs then, not what came before it
 KEPT_COOKIES = "cookies.pickle"  # an API Request inside a Session: the cookies it starts with when run on its own
 # (the Session's just before it ran, or as a request before it left them when that one ran on its own since)
@@ -2574,6 +2570,43 @@ def _then_and_now(run_dir: Path | RunFolder) -> tuple:
 def _saved(run_dir: Path | RunFolder, block: str) -> dict:
     path = run_dir / block / KEPT_OUTPUTS
     return pickle.loads(path.read_bytes()) if path.exists() else {}
+
+
+def _earlier_items(run_dir: Path | RunFolder, group: str, items: list) -> dict:
+    """Running from a Loop (or only it), carrying on from the run (or the try) whose folder is `run_dir`; likewise a
+    Merger set to each line as it finishes: which of its `items` now succeeded there, with the results they gave and
+    their tries ({index: (result, tries)}); not one whose tables are gone."""
+    found = {}
+    for k, record in enumerate((_saved(run_dir, group).get(ITEM_RESULTS) or [])[:len(items)]):
+        if record is not None and record[1] == "success" and _same(_map_marks(record[0], Table), redact(items[k])):
+            result = _map_marks(record[2], Table)
+            if all(Path(path).exists() for path in _table_files(result, RESULT).values()):
+                found[k] = (result, record[3])
+    return found
+
+
+def _line_values(edges: list, got) -> dict:
+    """What each of a Merger's lines (`edges`: the connections into its lines) brought, out of what its lines `got`: by
+    block.output, as it arrives; or, typed, by the line's name. {the line's index: value}."""
+    sources, found = [f"{e.src}.{e.src_port}" for e in edges], {}
+    for k, names in enumerate(zip(sources, line_names(sources))):
+        key = next((key for key in names if isinstance(got, dict) and key in got), None)
+        if key is not None:
+            found[k] = got[key]
+    return found
+
+
+def _made_of(flow: Flow, run_dir: Path | RunFolder, group: str, part: set[str]) -> frozenset:
+    """What the results of a group's items (a Loop's, or the runs of a Merger set to each line as it finishes) are made
+    of, but for the items: the blocks `part` it runs for each, by what their results are kept by, with their typed
+    values; and what is connected into them and into the Loop, from a block outside it with the run that gave its
+    outputs. Kept with an item's result, it tells one made otherwise than now (_mixes). As anywhere, other settings (a
+    code you mended) do not count."""
+    ids = flow.result_ids()
+    return frozenset({(ids[b], repr(redact(flow.blocks[b].inputs))) for b in part} | {
+        (ids[e.dst], e.dst_port, ids[e.src], e.src_port,
+         None if e.src in part | {group} else _saved(run_dir, e.src).get(RAN_IN))
+        for e in flow.edges if e.dst in part or e.dst == group and e.dst_port in (ITEMS, RESULT)})
 
 
 def not_kept(run_dir: Path, block: str) -> dict[str, str]:
@@ -2934,9 +2967,10 @@ class _Now:
         def gives(edge) -> bool:
             kind, saved, _ = self.state(edge.src)
             if edge.dst_port == AFTER:  # (the value it brings is not used: one not kept will do)
-                return kind == "absent" or (kind in ("ran", "failed")
-                                            and edge.src_port in {*saved, *saved.get(WITHHELD, [])})
-            return kind in ("ran", "failed") and edge.src_port in saved
+                if kind == "absent":
+                    return True
+                saved = {*saved, *saved.get(WITHHELD, [])}
+            return (kind == "ran" or kind == "failed" and edge.src_port == ERROR_PORT) and edge.src_port in saved
 
         def spare(edge) -> bool:
             port = input_ports(self.flow, self.registry, edge.dst).get(edge.dst_port)
@@ -3016,16 +3050,22 @@ def _run_first(flow: Flow, registry, home, only: str, run_id: int) -> str:
     sections = per_line(flow, registry)
     for block in reversed(order(flow, {only})) if again else ():
         part = blocks_from(flow, registry, block)
-        if (block == only or not part.issuperset(again) or containers(flow, block) or per_line_of(sections, block)
+        if (block == only or not part.issuperset(again) or containers(flow, block)
+                or any(part & runs and merger not in part for merger, runs in sections.items())  # (only it runs them)
                 or block in _start_blocks(flow, registry)):  # (running from a start block is running the flow)
             continue
         try:
-            if _block_inputs(flow, registry, home, block, run_id)[1]:
-                continue
+            inputs, missing, *_ = _block_inputs(flow, registry, home, block, run_id)
             _from_before(flow, registry, home, part, run_id, block)
+            if missing:
+                continue
+            mixes = _mixes(now, block, run_part(flow, registry, only=block) - {block}, inputs, seen)
         except ValueError:
             continue  # refused from there too
-        if not _keeps_too_little(now, block, sections.get(block, set()), seen):
+        except Failed:  # (a Loop that gets no list now: what gives it has to run again too)
+            again.extend(e.src for e in flow.edges if (e.dst, e.dst_port) == (block, ITEMS))
+            continue
+        if not mixes:
             return f'run from {block} ("Run from this block on" in its menu, or --from {block}); otherwise: '
         if flow.blocks[block].type == LOOP:
             return (f'run from {block}, all its items again ("Run from this block on" in its menu, then "Run all '
@@ -3033,18 +3073,39 @@ def _run_first(flow: Flow, registry, home, only: str, run_id: int) -> str:
     return f"what it needs from {', '.join(again[:-1])} and {again[-1]} is old or missing: " if len(again) > 1 else ""
 
 
-def _keeps_too_little(now: _Now, block: str, runs: set[str], lacking: set[str]) -> bool:
-    """Running from a Loop, or from a Merger set to each line as it finishes, keeps its items (the Merger: the runs of
-    the blocks `runs`, one per line) that succeeded, as they were. Whether one of them gave nothing from a block that
-    now ends it, e.g. one you added since: what comes after (the Merger: one of the blocks `lacking` an input) would
-    not get that."""
-    records = now.state(block)[1].get(ITEM_RESULTS) or []
-    worked = [(k, record[2]) for k, record in enumerate(records, 1) if record is not None and record[1] == "success"]
-    if now.flow.blocks[block].type == LOOP:
-        ends = [(now.run_dir / e.src).name for e in now.flow.edges if e.dst == block and e.dst_port == RESULT]
-        return any(not _saved(now.run_dir / block / "items" / str(k), end) for k, _ in worked for end in ends)
-    leaving = {(e.src, e.src_port) for e in now.flow.edges if e.src in runs and e.dst in lacking - runs}
-    return any(not leaving <= set(gave) for _, gave in worked)
+def _mixes(now: _Now, group: str, part: set[str], inputs: dict, lacking: set[str]) -> bool:
+    """Whether running from `group`, a Loop or a Merger set to each line as it finishes (the blocks `part` it runs for
+    each item or line, what it gets now: `inputs`), would mix old and new. It keeps what its items gave that succeeded
+    and are the same now (_earlier_items): was one made otherwise than now (_made_of), or did a line's run not give what
+    one of the blocks `lacking` an input takes? A Loop's other items go on after the blocks that worked there
+    (_Runner._saved_tries): would one of those get something else now? (Any other block keeps nothing: no.)"""
+    flow, run_dir, loop = now.flow, now.run_dir, now.flow.blocks[group].type == LOOP
+    saved = now.state(group)[1]
+    items, made_of = _items_now(flow, group, inputs, saved.get(ITEM_RESULTS) or []), saved.get(MADE) or {}
+    kept, made, ids = _earlier_items(run_dir, group, items), _made_of(flow, run_dir, group, part), flow.result_ids()
+    leaving = set() if loop else {(e.src, e.src_port) for e in flow.edges if e.src in part and e.dst in lacking - part}
+    for k in range(len(items)):
+        other = {of[:2] for of in made ^ made_of.get(k, made)}
+        if k in kept:
+            if other - {(ids[group], ITEMS)} or any(source not in kept[k][0] for source in leaving):
+                return True
+        elif loop:
+            folder = run_dir / group / "items" / str(k + 1)
+            worked = {ids[b] for b in part
+                      if _saved(folder, (run_dir / b).name).get(STATUS) in ("success", SKIPPED)}
+            if worked & {block for block, _ in other} or worked and (ids[group], ITEMS) in other:
+                return True
+    return False
+
+
+def _items_now(flow: Flow, group: str, inputs: dict, records: list) -> list:
+    """What a Loop's items are now, by what it gets (`inputs`; typed ones: whatever they are now, as in its kept
+    `records`), or what each of a Merger's lines brings."""
+    if flow.blocks[group].type == LOOP:
+        return _items_of(inputs[ITEMS]) if ITEMS in inputs else [record and record[0] for record in records]
+    lines = [e for e in flow.edges if e.dst == group and e.dst_port == LINES]
+    values = _line_values(lines, inputs.get(LINES))
+    return [values[k] if k in values else NO_VALUE for k in range(len(lines))]
 
 
 def _unhandled_failures(flow: Flow, now: "_Now", block: str) -> set[str]:

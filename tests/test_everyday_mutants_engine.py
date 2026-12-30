@@ -1,7 +1,10 @@
-"""Run only this block, refused: from which block the refusal says to run (taskloom/engine.py _run_first and
-_Now.lacking), where a bug planted there (docs/promises/everyday-fixes.mutants.yaml) was seen by no other test. Through
-`taskloom run --only`, whose refusal is the one the editor shows. And the older versions of Taskloom a start after an
-update keeps (taskloom/update.py), with the packaged Taskloom of tests/packaged_windows.py."""
+"""Run only this block, refused: from which block the refusal says to run (taskloom/engine.py _run_first), and that
+doing as it says works. Through `taskloom run --only`, whose refusal is the one the editor shows. And the older versions
+of Taskloom a start after an update keeps (taskloom/update.py), with the packaged Taskloom of
+tests/packaged_windows.py."""
+
+import json
+import re
 
 import pytest
 
@@ -182,6 +185,7 @@ UNTIL_FIXED = "import os\nif input == {} and not os.path.exists('fixed.txt'):\n 
 def ran_since(env) -> list[str]:
     """What the blocks that note it (RAN) have run for since this was last asked, in any order."""
     noted = env.root / "ran.txt"
+    noted.touch()
     ran = sorted(noted.read_text(encoding="utf-8").split())
     noted.unlink()
     return ran
@@ -263,6 +267,221 @@ def test_when_running_from_the_nearest_block_would_be_refused_it_looks_further_b
     from_there(env, flow, "sales")
     assert received(env, 2, "report.json") == 11
     assert env.block_status(2)["archive"] == "success", report(env, 2)
+
+
+# --- the advice, followed to the letter ------------------------------------------------------------------------------
+
+READ = "import json\noutput = json.load(open('{}.json', encoding='utf-8'))"
+NOTED = "with open('ran.txt', 'a') as file:\n    file.write(f'{}{{{}}} ')\n"  # (e.g. fetch2 in ran.txt)
+FETCH = NOTED.format("fetch", "input") + "output = [input, rate, note]"
+CHECK = ("import os\nif os.path.exists(f'no_{input[0]}'):\n    raise ValueError('not yet')\n"
+         "open('checked.txt', 'w').close()\n" + NOTED.format("check", "input[0]") + "output = input")
+ONCE_THE_OTHER_WORKED = ("import os, time\nwhile os.path.exists(f'no_{input[0]}') and "
+                         "not os.path.exists('checked.txt'):\n    time.sleep(0.02)\n")
+ADDED = ("output = (input + 100 if isinstance(input, int) else [*input, 'added'] if isinstance(input, list)\n"
+         "          else {**input, 'added': 1})")
+
+
+def looped() -> tuple[dict, list]:
+    """The Loop per_region runs fetch, then check, for each of regions. fetch also takes rates, from outside the Loop,
+    and note, which is typed. report writes what the Loop gives. An item that fails does not stop the others."""
+    return {
+        "manual": MANUAL, "regions": python(READ.format("regions"), ()), "others": python(READ.format("others"), ()),
+        "rates": python(READ.format("rates"), ()),
+        "per_region": {"type": "logic.loop", "config": {"if_one_fails": "go on with the others"}},
+        "fetch": {**python(FETCH, ("input", "rate", "note")), "inside": "per_region",
+                  "inputs": {"note": {"type": "text", "value": "old"}}},
+        "check": {**python(CHECK), "inside": "per_region"},
+        "report": python("import json\njson.dump(input, open('report.json', 'w'))", outputs=()),
+    }, ["manual.start -> regions.after", "manual.start -> others.after", "manual.start -> rates.after",
+        "regions.output -> per_region.items", "per_region.item -> fetch.input", "rates.output -> fetch.rate",
+        "fetch.output -> check.input", "check.output -> per_region.result", "per_region.results -> report.input"]
+
+
+def looped_until_one_fails() -> tuple[dict, list]:
+    blocks, edges = looped()
+    return {**blocks, "per_region": {"type": "logic.loop"}}, edges
+
+
+def looped_over_a_typed_list() -> tuple[dict, list]:
+    blocks, edges = looped()
+    blocks["per_region"] |= {"inputs": {"items": {"type": "list", "value": [1, 2, 3]}}}
+    return blocks, [edge.replace("per_region.items", "per_region.after") for edge in edges]
+
+
+def by_line() -> tuple[dict, list]:
+    """The Merger merge passes on each of its lines, sales and costs, as it finishes: fetch, then check, run once for
+    each, as in looped. gather waits for both, and report writes what it gives."""
+    blocks, _ = looped()
+    return {
+        "manual": MANUAL, "sales": python(READ.format("sales"), ()), "costs": python(READ.format("costs"), ()),
+        "rates": blocks["rates"], "merge": merger(EACH, 2),
+        "fetch": {**blocks["fetch"], "inside": None}, "check": python(ONCE_THE_OTHER_WORKED + CHECK),
+        "gather": merger(ALL), "report": blocks["report"],
+    }, [*AFTER_MANUAL, "manual.start -> costs.after", "manual.start -> rates.after", "sales.output -> merge.lines",
+        "costs.output -> merge.lines", "merge.value -> fetch.input", "rates.output -> fetch.rate",
+        "fetch.output -> check.input", "check.output -> gather.lines", "gather.value -> report.input"]
+
+
+def add_after(source: str, inside: str | None = None):
+    """You put a new block, added, between the output `source` and what it leads to (`inside` the Loop)."""
+    def change(blocks: dict, edges: list):
+        blocks["added"] = {**python(ADDED), "inside": inside}
+        edges[:] = [edge.replace(f"{source} ->", "added.output ->") for edge in edges] + [f"{source} -> added.input"]
+    return change
+
+
+def connect(old: str, *new: str):
+    """You put the connections `new` in place of `old`."""
+    return lambda blocks, edges: edges.__setitem__(slice(edges.index(old), edges.index(old) + 1), new)
+
+
+def type_another_note(blocks: dict, edges: list):
+    blocks["fetch"]["inputs"]["note"]["value"] = "new"
+
+
+def rename(blocks: dict, edges: list):
+    """You rename rates and fetch in the editor: each keeps its id."""
+    for name in ("rates", "fetch"):
+        blocks[f"new_{name}"] = {**blocks.pop(name), "id": name}
+        edges[:] = [edge.replace(f"{name}.", f"new_{name}.") for edge in edges]
+
+
+def add_a_line(name: str):
+    def change(blocks: dict, edges: list):
+        blocks[name] = python("output = 3", ())
+        edges += [f"manual.start -> {name}.after", f"{name}.output -> merge.lines"]
+    return change
+
+
+def both(*items) -> list[str]:
+    """What fetch and check note as they run for `items`."""
+    return sorted(f"{block}{item}" for block in ("fetch", "check") for item in items)
+
+
+def since(says: str, then_runs: list[str], flow=looped, fails=(), changes=(), again=None, read=None) -> tuple:
+    """A state of the test below: running only report is refused and `says` what to do (a run's options; "": to run the
+    whole flow), which runs fetch and check for `then_runs`. In run #1 of `flow`, whose blocks `read` their values, the
+    items `fails` failed. Since then you made the `changes` and ran some blocks on their own `again`, reading these."""
+    values = {"regions": [1, 2, 3], "others": [1, 5, 6], "sales": 1, "costs": 2, "rates": 10}
+    return flow, values | (read or {}), fails, changes, again or {}, says, then_runs
+
+
+LOOP, ALL_ITEMS, MERGE = "--from per_region", "--from per_region --all-items", "--from merge"
+LONGER = {"regions": [1, 2, 3, 4]}
+STATES = {
+    "an item failed": since(LOOP, ["check2"], fails=[2]),
+    "an item failed, the others did not run": since(LOOP, ["check1", *both(2, 3)], looped_until_one_fails, fails=[1]),
+    "the list is longer": since(LOOP, both(4), again=LONGER),
+    "the list is shorter": since(LOOP, [], again={"regions": [1, 2]}),
+    "the list is the same": since(LOOP, [], again={"regions": [1, 2, 3]}),
+    "an item is another": since(LOOP, both(5), again={"regions": [1, 5, 3]}),
+    "an item failed, the list is longer": since(LOOP, both(2, 4), fails=[2], again=LONGER),
+    "what the items take changed": since(ALL_ITEMS, both(1, 2, 3), again={"rates": 20}),
+    "what the items take changed, the list is longer": since(
+        ALL_ITEMS, both(1, 2, 3, 4), again={"rates": 20, **LONGER}),
+    "what the items take changed, each is another": since(LOOP, both(4, 5), again={"rates": 20, "regions": [4, 5]}),
+    "another value is typed, an item failed": since(ALL_ITEMS, both(1, 2, 3), fails=[2], changes=[type_another_note]),
+    "another value is typed, the only item failed after it": since(
+        ALL_ITEMS, both(1), read={"regions": [1]}, fails=[1], changes=[type_another_note]),
+    "a block added last inside, an item failed": since(
+        ALL_ITEMS, both(1, 2, 3), fails=[2], changes=[add_after("check.output", "per_region")]),
+    "a block added last inside, the list is longer": since(
+        ALL_ITEMS, both(1, 2, 3, 4), changes=[add_after("check.output", "per_region")], again=LONGER),
+    "a block added first inside, an item failed": since(
+        ALL_ITEMS, both(101, 102, 103), fails=[2], changes=[add_after("per_region.item", "per_region")]),
+    "a block added inside, after what the only item did": since(
+        LOOP, ["check1"], read={"regions": [1]}, fails=[1], changes=[add_after("fetch.output", "per_region")]),
+    "a block added behind": since("--from added", [], changes=[add_after("per_region.results")]),
+    "a block added behind, an item failed": since(
+        LOOP, ["check2"], fails=[2], changes=[add_after("per_region.results")]),
+    "a block added before, an item failed": since(
+        "--from added", both(1, 2, 3, "added"), fails=[2], changes=[add_after("regions.output")]),
+    "blocks renamed, the list is longer": since(LOOP, both(4), changes=[rename], again=LONGER),
+    "the items come from another block, an item failed": since(ALL_ITEMS, both(1, 5, 6), fails=[2], changes=[
+        connect("regions.output -> per_region.items", "others.output -> per_region.items")]),
+    "the items come from another block, without the one that failed": since(LOOP, [], fails=[3], changes=[
+        connect("regions.output -> per_region.items", "others.output -> per_region.items")], read={"others": [1, 2]}),
+    "the loop now waits for another block, an item failed": since(LOOP, ["check2"], fails=[2], changes=[
+        lambda blocks, edges: edges.append("others.output -> per_region.after")]),
+    "typed items, one failed": since(LOOP, both(2), looped_over_a_typed_list, fails=[2]),
+    "typed items, what they take changed": since(
+        ALL_ITEMS, both(1, 2, 3), looped_over_a_typed_list, again={"rates": 20}),
+    "a line's run failed": since(MERGE, both(2), by_line, fails=[2]),
+    "a line gives another value": since(MERGE, both(5), by_line, again={"sales": 5}),
+    "a line gives the same": since(MERGE, [], by_line, again={"sales": 1}),
+    "what the runs take changed": since("--from costs", both(1, 2), by_line, again={"rates": 20}),
+    "what the runs take changed, each line gives another value": since(
+        MERGE, both(5, 6), by_line, again={"rates": 20, "sales": 5, "costs": 6}),
+    "another value is typed, a run failed": since(
+        "--from costs", both(1, 2), by_line, fails=[2], changes=[type_another_note]),
+    "a block added last in the runs, one failed": since(
+        "--from costs", both(1, 2), by_line, fails=[2], changes=[add_after("check.output")]),
+    "a block added first in the runs, a line gives another value": since(
+        "--from costs", both(102, 105), by_line, changes=[add_after("merge.value")], again={"sales": 5}),
+    "a block added behind the runs": since("--from added", [], by_line, changes=[add_after("gather.value")]),
+    "a line added, a run failed": since(
+        "--from stock", both(1, 2, 3), by_line, fails=[2], changes=[add_a_line("stock")]),
+    "two lines added, a run failed": since(
+        "", both(1, 2, 3, 3), by_line, fails=[2], changes=[add_a_line("stock"), add_a_line("west")]),
+    "the line whose run failed is taken away": since(
+        MERGE, [], by_line, fails=[2], changes=[connect("costs.output -> merge.lines")]),
+}
+
+
+@pytest.mark.invariant("FX-9")
+@pytest.mark.parametrize("state", STATES)
+def test_the_advice_followed_to_the_letter_gives_what_a_run_of_the_whole_flow_gives(env, state):
+    """After a run something happens to a flow with a Loop, or with a Merger that passes on each line as it finishes,
+    and you run only its last block, report: refused, with what to do instead. You do that, to the letter. It works,
+    and report writes what it writes when the whole flow runs. No more ran than had to: an item, or a line's run, that
+    would give again what it gave keeps it."""
+    flow_of, read, fails, changes, again, says, then_runs = STATES[state]
+    for block, value in read.items():
+        (env.root / f"{block}.json").write_text(json.dumps(value), encoding="utf-8")
+    for item in fails:
+        (env.root / f"no_{item}").touch()
+    blocks, edges = flow_of()
+    first_run(env, blocks, edges, ends="failed" if fails else "success")
+    for change in changes:
+        change(blocks, edges)
+    flow = write_flow(env, blocks, edges)
+    for last, (block, value) in enumerate(again.items(), 1):
+        (env.root / f"{block}.json").write_text(json.dumps(value), encoding="utf-8")
+        assert_succeeded(env, *run(env, flow, "--only", block, "--inputs-from", last))
+    last = 1 + len(again)
+
+    said = refused(env, flow, "report", last)
+    for item in fails:  # (you mend it)
+        (env.root / f"no_{item}").unlink()
+    ran_since(env)
+    options = re.findall(r"or (--from [^)]*)\); otherwise: ", said)
+    followed = run(env, flow, *options[0].split(), "--inputs-from", last) if options else run(env, flow)
+
+    assert (options, ran_since(env)) == ([says] if says else [], then_runs), said
+    assert_succeeded(env, *followed)
+    wrote = received(env, followed[1], "report.json")
+    assert_succeeded(env, *run(env, flow))
+    assert wrote == received(env, followed[1] + 1, "report.json")
+
+
+@pytest.mark.invariant("FX-9")
+def test_a_loop_that_would_now_get_no_list_is_not_named(env):
+    """regions, which gives a Loop its list, now gives a number, and you run it on its own; then only report, after the
+    Loop. Running from the Loop would fail, as it has no list: it says to run from regions. You mend regions and do so:
+    it works."""
+    blocks, edges = looped()
+    for block, value in {"regions": [1, 2], "others": [], "rates": 10}.items():
+        (env.root / f"{block}.json").write_text(json.dumps(value), encoding="utf-8")
+    first_run(env, blocks, edges)
+    flow = env.root / "flow.yaml"
+    (env.root / "regions.json").write_text("7", encoding="utf-8")
+    assert_succeeded(env, *run(env, flow, "--only", "regions", "--inputs-from", "1"))
+
+    assert refused(env, flow, "report", 2).endswith(run_from("regions"))
+    (env.root / "regions.json").write_text("[1, 2]", encoding="utf-8")
+    assert_succeeded(env, *run(env, flow, "--from", "regions", "--inputs-from", "2"))
+    assert received(env, 3, "report.json") == [[1, 10, "old"], [2, 10, "old"]]
 
 
 # --- which of the blocks connected into it a refused block still needs ----------------------------------------------

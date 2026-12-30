@@ -39,7 +39,7 @@ RR-4:
     kind of block or of input.
 RR-5:
   enforced: >-
-    The new run's folder begins as a copy of the newest run's (_carry_over), and from it _Runner._earlier_items
+    The new run's folder begins as a copy of the newest run's (_carry_over), and from it _earlier_items
     takes a Loop's items and a Merger's lines that succeeded, and _Runner._session_cookies the Session's cookies.
     After a request run alone, _Runner.pass_cookies_on keeps the Session's cookies as they are now for the requests
     after it; after a Merger set to each line, _Runner._run_per_line keeps each block's results over the lines.

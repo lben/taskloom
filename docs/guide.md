@@ -403,8 +403,10 @@ taskloom editor examples/daily-sales-report.yaml
   on** on the first of them: retrying a block past an old one is refused, and Taskloom says
   which block to retry first. When nothing reached one of its inputs, the refusal names the
   block to run from instead, the nearest one before it that gives it all it needs: for a block an If
-  skipped, the If; for one after a Loop, the Loop. When no one block does, it names the blocks whose
-  results are old or missing and says to run the whole flow.
+  skipped, the If; for one after a Loop, the Loop. The Loop's items that worked keep their results
+  then, or, when these were made of something older (e.g. of a block you ran again since), it says to run
+  all its items again. When no one block does, it names the blocks whose results are old or missing and
+  says to run the whole flow.
 - **Test a block with values you choose:** right-click it → **Run only this block, with
   inputs I choose…**. Each input is filled in with what reached it in the same run as
   above: the newest among the results of the block and the blocks before it, or the newest
