@@ -10,7 +10,9 @@ this computer."""
 
 import gc
 import html
+import http.server
 import os
+import threading
 from pathlib import Path
 
 import pytest
@@ -48,6 +50,46 @@ def files_holding(folder: Path) -> dict[str, list[str]]:
     return found
 
 
+def shown_of(win, qtbot, tab, blocks) -> dict[str, str]:
+    """{where: what it shows} of what each of `blocks` gave in the last run: Data preview (a page also as its code) and
+    Run history; and the Log of each, together."""
+    seen, log, run = {}, "", tab.runs[-1].run_id
+    for block in blocks:
+        look_at(win, qtbot, tab, block)
+        seen[f"Data preview, {block}"] = reads(win)
+        log += win.log.text.toPlainText()  # (the block's own messages, while it is selected)
+        for name in sorted({PAGE, SOURCE} & set(buttons(win))):
+            press(win, name)
+            seen[f"Data preview, {block}, {name}"] = reads(win) + (page_of(win).toHtml() if name == PAGE else "")
+        look_at_run(win, qtbot, tab, block, run)
+        seen[f"Run history, {block}"] = str(row_of(win, run))
+    return {**seen, "the Log": log}
+
+
+@pytest.fixture
+def repeats():
+    """The address of a web server of this computer whose answer is a page that shows the text it was sent, as a page
+    about an error does."""
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            sent = self.rfile.read(int(self.headers["Content-Length"])).decode()
+            page = f"<html><body><p>You sent: {html.escape(sent)}</p></body></html>".encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(page)))
+            self.end_headers()
+            self.wfile.write(page)
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}/orders"
+    server.shutdown()
+    server.server_close()
+
+
 @pytest.mark.invariant("CR-5")
 def test_a_secret_in_an_email_is_hidden_everywhere_in_the_editor_and_the_email_has_it(smtp, win, qtbot, tmp_path):
     """You put a stored password into an HTML Template with {{secret:SHOP.token}} and through a Python block's secret(),
@@ -69,16 +111,7 @@ def test_a_secret_in_an_email_is_hidden_everywhere_in_the_editor_and_the_email_h
     [message] = smtp.messages
     assert html.unescape(message.get_body(("html",)).get_content()).count(SECRET) == 3
 
-    seen, run = {}, tab.runs[-1].run_id
-    for block in ("reads", "mail", "styled", "prints", "fails"):
-        look_at(win, qtbot, tab, block)
-        seen[f"Data preview, {block}"] = reads(win)
-        for name in sorted({PAGE, SOURCE} & set(buttons(win))):
-            press(win, name)
-            seen[f"Data preview, {block}, {name}"] = reads(win) + (page_of(win).toHtml() if name == PAGE else "")
-        look_at_run(win, qtbot, tab, block, run)
-        seen[f"Run history, {block}"] = str(row_of(win, run))
-    seen["the Log"] = win.log.text.toPlainText()
+    seen = shown_of(win, qtbot, tab, ("reads", "mail", "styled", "prints", "fails"))
     assert {where: held for where, text in seen.items() if (held := holds(text))} == {}
     assert files_holding(tmp_path) == {}
     del seen["Run history, styled"]  # (the column shows the beginning of the text only, before the first cell)
@@ -131,3 +164,28 @@ for name, text in forms.items():
     assert "refused: *** *** *** *** *** ***" in html.unescape(email_text(message)), email_text(message)
     assert holds(email_text(message)) == []
     assert files_holding(env.root) == {}
+
+
+@pytest.mark.invariant("CR-5")
+def test_a_secret_written_again_in_html_or_json_is_hidden_everywhere_in_the_editor(win, qtbot, tmp_path, repeats):
+    """A page's text that goes into a page as words is written in HTML again (&lt; as &amp;lt;), and so is a dict that
+    HTML Template shows (a quote is \\&#x27; there) and the text that a web server's page repeats; a list of JSON texts
+    that is printed has a quote as \\\\". In each, Data preview, Run history, the Log and every file Taskloom keeps have
+    *** in the secret's place."""
+    Home(win.home.root).set_secret("SHOP.token", SECRET)
+    blocks = {
+        "mail": template("<p>Key: {{secret:SHOP.token}}</p>"), "words": python("text = str(mail)", ["mail"], ["text"]),
+        "again": template("<p>It said: {{said}}</p>", said="words.text"),
+        "values": python("found = {'key': secret('SHOP.token')}", gives=["found"]),
+        "lists": template("<p>Found: {{found}}</p>", found="values.found"),
+        "json": python("import json\nkept = [json.dumps({'key': secret('SHOP.token')})]\nprint(kept)", gives=["kept"]),
+        "asks": {"type": "servers.api_request", "config": {"method": "POST", "url": repeats}},
+        "tells": template("<p>It answered: {{page}}</p>", page="asks.response")}
+    tab = ran(win, qtbot, flow_of(tmp_path / "again.yaml", blocks, [
+        "mail.html -> words.mail", "words.text -> again.data", "values.found -> lists.data", "words.text -> asks.body",
+        "asks.response -> tells.data"]))
+    seen = shown_of(win, qtbot, tab, blocks)
+    assert {where: held for where, text in seen.items() if (held := holds(text))} == {}
+    assert files_holding(tmp_path) == {}
+    del seen["Run history, tells"]  # (the column shows the beginning of the text only)
+    assert [where for where, text in seen.items() if "***" not in text] == []  # (each says that something was there)

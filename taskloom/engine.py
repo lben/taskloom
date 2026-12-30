@@ -8,6 +8,7 @@ import copy
 import datetime as dt
 import decimal
 import functools
+import html
 import http.cookiejar
 import itertools
 import json
@@ -159,21 +160,29 @@ def _in_html(s: str) -> set[str]:
             for ways in itertools.product(*map(HTML_WAYS.get, there))}
 
 
+def _quoted(s: str) -> set[str]:
+    """`s` as it is, and as repr() and JSON write it inside a quoted text."""
+    return {s, repr(s)[1:-1], repr(s + "'\"")[1:-4], json.dumps(s)[1:-1], json.dumps(s, ensure_ascii=False)[1:-1]}
+
+
 @functools.cache
 def _forms_of_one(s: str) -> set[str]:
     """See forms_of. Kept: secret_forms makes its list again each time a secret is added."""
     from urllib.parse import quote, quote_plus
 
-    encoded = quote(s, safe=URL_SAFE)
-    return {quote(s, safe=""), quote(s), quote_plus(s), encoded, *_in_html(encoded)}.union(*(
-        (way, repr(way)[1:-1], repr(way + "'\"")[1:-4], json.dumps(way)[1:-1],
-         json.dumps(way, ensure_ascii=False)[1:-1]) for way in {s, *_in_html(s)}))
+    ways = {*_quoted(s), quote(s, safe=URL_SAFE)}
+    ways = ways.union(*map(_in_html, ways))
+    for _ in range(2):  # (a page's text put into a page as words, also into a third one: &lt; is &amp;lt; there)
+        again = {html.escape(way) for way in ways}
+        ways |= again | {way.replace("\n", "<br>") for way in again}
+    return {quote(s, safe=""), quote(s), quote_plus(s)}.union(*map(_quoted, ways))
 
 
 def forms_of(values) -> list[str]:
     """Each of `values` of 4 characters or more (a shorter one cannot be hidden reliably inside text), also as HTML
-    holds it (< as &lt;), as repr() and JSON write it inside a quoted text (a \\ or quote escaped, ä as \\u00e4) and
-    URL-encoded as a web address holds it (a space as %20 or +, a + or / as it is or encoded); longest first."""
+    holds it (< as &lt;, or &amp;lt; where a page is shown as words), as repr() and JSON write it inside a quoted text
+    (a \\ or quote escaped, ä as \\u00e4; also inside HTML and each other) and URL-encoded as a web address holds it (a
+    space as %20 or +, a + or / as it is or encoded); longest first."""
     return sorted(set().union(*(_forms_of_one(s) for s in values if len(s) >= 4)), key=len, reverse=True)
 
 
@@ -405,8 +414,8 @@ def preview(value) -> str:
         # Over 10 rows: the first 6 and the last 5, which Polars shows as the first 5, a row of …, the last 5.
         rows = lazy.head(10).collect() if total <= 10 else pl.concat([lazy.head(6).collect(),
                                                                       lazy.slice(total - 5).collect()])
-        for secret in secret_forms():  # scrub the text cells, then cut them (a cut secret is no longer found)
-            rows = rows.with_columns(pl.col(pl.String).str.replace_all(secret, "***", literal=True))
+        # Scrub the text cells, then cut them (a cut secret is no longer found).
+        rows = rows.with_columns(pl.col(pl.String).map_elements(redact, return_dtype=pl.String))
         with pl.Config(tbl_rows=10, tbl_cols=20, fmt_str_lengths=60, tbl_width_chars=200,
                        tbl_hide_dataframe_shape=True):  # the summary says how many rows it has
             return f"{value.summary()}\n{rows}"
@@ -1965,7 +1974,12 @@ class _Runner:
         those you typed and the connections the others came by), so it can later feed a re-run of a single
         block. Values holding a password, and texts you typed holding one, are never written to disk."""
         kept, withheld, passwords = {}, [], []
-        stored = [form.encode() for form in forms_of(list(REVEALED))]
+        stored = [(run.encode(), [form.encode() for form in forms])
+                  for run, forms in relay.by_run(forms_of(list(REVEALED))).items()]
+
+        def holds_one(data: bytes) -> bool:
+            return any(run in data and any(form in data for form in forms) for run, forms in stored)
+
         for port, value in produced.items():
             value = _tables_to_marks(value)
             try:
@@ -1975,7 +1989,7 @@ class _Runner:
                 continue
             # A password, or text built from one (e.g. "user:" + password, or a web address holding it), stays off
             # the disk.
-            if _holds_secret(value) or any(form in data for form in stored):
+            if _holds_secret(value) or holds_one(data):
                 withheld.append(port)
                 passwords.append(port)
             else:
@@ -1985,8 +1999,7 @@ class _Runner:
             kept[STATUS] = status
         if status == "success" and block_id in self.kept_out:
             kept[CHANGED_OUTSIDE] = True
-        typed = {hole: text for hole, text in (typed or {}).items()
-                 if not any(form in str(text).encode() for form in stored)}
+        typed = {hole: text for hole, text in (typed or {}).items() if not holds_one(str(text).encode())}
         if typed:
             kept[TYPED] = typed
         if came:
