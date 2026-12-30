@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import itertools
 import re
 import reprlib
 from collections.abc import Callable, MutableMapping
@@ -12,7 +13,7 @@ from pathlib import Path
 import yaml
 from PySide6.QtCore import QObject, Signal
 
-from ..block import IDENTIFIER
+from ..block import IDENTIFIER, RESERVED_INPUTS, fields
 from ..blocks.logic import PythonCode
 from ..engine import lines as start_lines
 from ..flow import (_EDGE, ONE_AFTER_ANOTHER, FlowError, flow_file_data, flow_from_data, keep_source_names, lines_run,
@@ -52,6 +53,34 @@ class ByBlock(MutableMapping):
 
     def __len__(self):
         return len(self._kept)
+
+
+# --- which row of a list is which, for as long as Taskloom runs (field_undo: a row has its own steps) ----------------
+
+_new_rows = itertools.count(-1, -1)  # the number of a row added; those that the file had are numbered 0, 1, 2…
+_files: dict[Path, tuple[dict, dict]] = {}  # each flow file's lists and their rows' numbers, as last read or saved here
+
+
+def _named(row) -> str | None:
+    """What a row is called: a parameter, a name and its value; None for one without a name (a rule)."""
+    return row[0] if isinstance(row, tuple) else row.get("key") if isinstance(row, dict) else None
+
+
+def _numbered(numbers: list[int], old: list, new: list) -> list[int]:
+    """The numbers of the rows `new`, which were `old` with `numbers`: a row that is there still keeps its own (moved,
+    renamed or changed too), an added one gets a new one."""
+    most = min(len(old), len(new))
+    before = next((i for i in range(most) if old[i] != new[i]), most)
+    after = next((i for i in range(most - before) if old[-1 - i] != new[-1 - i]), most - before)
+    left = dict(list(zip(numbers, old))[before:len(old) - after])
+    rows = new[before:len(new) - after]
+    found, as_many = [None] * len(rows), len(left) == len(rows)
+    for same in (lambda a, b: a == b, lambda a, b: _named(a) == _named(b) is not None, lambda a, b: as_many):
+        for i, row in enumerate(rows):
+            if found[i] is None:
+                found[i] = next((n for n, was in left.items() if same(was, row)), None)
+                left.pop(found[i], None)
+    return [*numbers[:before], *(next(_new_rows) if n is None else n for n in found), *numbers[len(old) - after:]]
 
 
 # --- what is on the canvas beside the blocks: the flow file's `notes`, each a text or a shape (an arrow or a Box) -----
@@ -186,6 +215,8 @@ class FlowDocument(QObject):
         self._place_unpositioned()
         self._undo: list[dict] = []
         self._redo: list[dict] = []
+        self._rows: dict[tuple, list[int]] = {}  # by list (_lists): its rows' numbers, if other than 0, 1, 2…
+        self._undo_rows, self._redo_rows = [], []  # those at each step of _undo and _redo
 
     def _fill_in_lists(self):
         """`params:`, `blocks:` or `edges:` with nothing after it (YAML reads None): none, as the runner reads it.
@@ -224,6 +255,9 @@ class FlowDocument(QObject):
             raise ValueError(f"{path}: not a flow file")
         doc = cls(data, Path(path))
         doc.text = raw.decode("utf-8")
+        (was, doc._rows), lists = _files.get(doc.path, ({}, {})), doc._lists()
+        doc._follow({of: rows for of, rows in was.items() if of in lists})  # (else its type's own, not known yet)
+        _files[doc.path] = copy.deepcopy(was | lists), doc._rows
         return doc
 
     def save(self, path: Path | None = None):
@@ -235,6 +269,7 @@ class FlowDocument(QObject):
         path.write_text(text, encoding="utf-8", newline="\n")
         # Only once written: a file that cannot be written leaves the flow as it was.
         self.data, self.path, self.text = data, path, text
+        _files[path] = copy.deepcopy(self._lists()), self._rows
         self.dirty = False
         self.changed.emit()
 
@@ -280,10 +315,17 @@ class FlowDocument(QObject):
     def _change(self):
         """Call before every modification."""
         self._undo.append(copy.deepcopy(self.data))
-        del self._undo[:-UNDO_LIMIT]
+        self._undo_rows.append(self._rows)
+        del self._undo[:-UNDO_LIMIT], self._undo_rows[:-UNDO_LIMIT]
         self._redo.clear()
+        self._redo_rows.clear()
+        self._was = self._lists()
 
     def _done(self):
+        self._follow(self._was)
+        self._tell()
+
+    def _tell(self):
         self.dirty = True
         self.changed.emit()
 
@@ -296,14 +338,52 @@ class FlowDocument(QObject):
     def undo(self):
         if self._undo:
             self._redo.append(self.data)
-            self.data = self._undo.pop()
-            self._done()
+            self._redo_rows.append(self._rows)
+            self.data, self._rows = self._undo.pop(), self._undo_rows.pop()
+            self._tell()
 
     def redo(self):
         if self._redo:
             self._undo.append(self.data)
-            self.data = self._redo.pop()
-            self._done()
+            self._undo_rows.append(self._rows)
+            self.data, self._rows = self._redo.pop(), self._redo_rows.pop()
+            self._tell()
+
+    def _lists(self) -> dict[tuple, list]:
+        """The rows of the flow's lists that have fields to type in: by what it is of (the id a block's results are kept
+        by; None: the flow) and its name."""
+        lists, registry = {(None, "params"): list(self.params.items()), (None, "edges"): self.edges()}, self.registry
+        for block, kept_by in self.result_ids().items():
+            cls = registry and registry.get(str(self.blocks[block].get("type")))
+            settings = self.settings(block)
+            settings = {**({key: f.default for key, f in cls.config.items()} if cls else {}),
+                        **(settings if isinstance(settings, dict) else {})}  # (written wrong by hand)
+            lists |= {(kept_by, key): list(rows) for key, rows in settings.items() if isinstance(rows, list)}
+        return lists
+
+    def _follow(self, was: dict):
+        """The lists were `was`: their rows keep their numbers, those added get new ones."""
+        now = self._lists()
+        self._rows = {**self._rows, **{of: _numbered(self._numbers(of, len(was.get(of, []))), was.get(of, []),
+                                                     now.get(of, []))
+                                       for of in was | now if was.get(of, []) != now.get(of, [])}}
+
+    def _numbers(self, of: tuple, rows: int) -> list[int]:
+        known = self._rows.get(of, [])
+        return known if len(known) == rows else list(range(rows))
+
+    def numbers(self, block: str | None, key: str, rows: int) -> list[int]:
+        """The numbers of the `rows` rows of the block's setting `key` (None: of the flow's params or edges)."""
+        return self._numbers((None if block is None else self.kept_by(block), key), rows)
+
+    def input_number(self, block: str, hole: str) -> int | str:
+        """The number of an input that the block's settings name; an input that is always there: its name."""
+        cls, lists = self.registry.get(self.blocks[block].get("type")), self._lists()
+        for key, f in cls.config.items() if cls else ():
+            names = lists.get((self.kept_by(block), key), [])
+            if isinstance(f, fields.Names) and f.reserved == RESERVED_INPUTS and hole in names:
+                return self.numbers(block, key, len(names))[names.index(hole)]
+        return hole
 
     # --- reading -----------------------------------------------------------------
 

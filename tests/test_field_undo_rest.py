@@ -12,13 +12,18 @@ from PySide6.QtCore import QDateTime, Qt, QTimer
 from PySide6.QtGui import QCursor, QKeySequence
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QComboBox, QGraphicsTextItem, QInputDialog, QLineEdit,
-                               QListWidget, QMessageBox, QPushButton)
+                               QListWidget, QMessageBox, QPushButton, QTableWidget)
 
 import test_field_undo as field_undo
 import test_local_blocks_editor as local_blocks
-from test_field_undo import (CODE_BLOCK, CODE_FIELD, CTRL, OTHER, SAVE_AND_COMMIT, TYPED, WINDOWS, Field, by_the_menu,
-                             code_flow, enter_code, fields_in, flow_now, go_into, here, key, leave_for_another,
-                             password_field, redo, replace, shown, steps, three_values, undo)
+from taskloom.block import applies, fields
+from test_credentials_window import row_menu
+from test_credentials_window import rows as card_rows
+from test_editor import drag_port_to_port
+from test_field_undo import (BLOCKS, CODE_BLOCK, CODE_FIELD, CTRL, OTHER, SAVE_AND_COMMIT, TYPED, WINDOWS, Field,
+                             adds_a_row, by_the_menu, click_the_canvas, code_flow, enter_code, fields_in, flow_now,
+                             go_into, here, key, leave_for_another, looks, password_field, redo, replace, shown, steps,
+                             three_values, undo)
 from test_paths_editor_editing import (click_a_day_in_the_calendar_of, flow_file, menu, press_new, select_only,
                                        settle)
 from test_paths_editor_running import right_click
@@ -26,11 +31,12 @@ from test_save_and_commit import needs_git, new_repo, windows_opened
 from test_stylizer_form_any_number import BASE
 from test_table_stylizer_clicks import bar, click_sample, more, on_text, ran
 from test_table_stylizer_clicks import named as in_more_named
-from test_table_stylizer_editor import choose, config_of, more_for, one, open_rule, rule_box, table_code
+from test_table_stylizer_editor import (choose, config_of, more_for, one, open_rule, rule_box, run_now, table_code,
+                                        wait_for_grid)
 from test_table_stylizer_editor import flow as stylizer_flow
 from test_table_stylizer_editor import opened as stylizer_opened
 from test_table_stylizer_totals import bar_list, in_form
-from test_typed_values_editor import VALUE_FIELD, box_for, fill_in, open_box, part
+from test_typed_values_editor import VALUE_FIELD, box_for, fill_in, finish_if_open, open_box, part
 from test_typed_values_editor import key as key_in_box
 from tests.mouse import double_click_at
 
@@ -728,6 +734,471 @@ def test_one_click_goes_on_from_a_currency_taken_back_to_the_next_field(win, tmp
     assert shown() == "4"
     leave_for_another(win.properties, but="")
     assert set_at(tab, ("columns", "rows", "number")) == {"format": "currency", "symbol": "kr", "decimals": 4}
+
+
+# --- rows that can be added and removed ------------------------------------------------------------------------------
+
+OTHER_CODE = {"type": "logic.python", "config": {"inputs": [], "code": "output = 1"}}
+
+
+class Rows:
+    first_to_go = 0  # which of two rows is removed
+
+    def within(self, root, do):
+        """do(), where the rows' fields are (in a window that asks for something: while it is open)."""
+        do()
+
+    def look_again(self, win):
+        """Where the rows are, after a click on the canvas."""
+        select_only(self.tab, self.block_id)
+
+    def texts(self, field: Field) -> list[str]:
+        """Three to type in the field."""
+        return three_values(field, None)
+
+    def in_each(self, root, nth: int, do) -> dict:
+        """do(field) in each field of the row: what it gave, by the field's name."""
+        gave = {}
+        self.within(root, lambda: gave.update({name: do(name) for name in self.fields(root, nth)}))
+        assert gave, f"row {nth + 1} has no fields"
+        return gave
+
+    def go_into(self, root, name: str) -> Field:
+        return go_into(lambda: self.roots(root), name)
+
+
+class InAWindow(Rows):
+    """The rows of a table in a window of the editor, which its buttons add and remove."""
+
+    def __init__(self, words: str, add: str, remove: str, pick_first: str | None = None):
+        self.words, self.buttons, self.pick_first = words, (add, remove), pick_first
+
+    def visit(self, win, qtbot, tmp_path, do):
+        if not (win.home.root / "connections.yaml").exists():
+            two_of_them(win)
+            with open(win.home.root / "connections.yaml", "a", encoding="utf-8") as file:
+                file.write("web: {kind: api, base_url: 'https://api.example'}\n")
+
+        def look(window):
+            if self.pick_first:
+                pick(window, self.pick_first)
+            do(window)
+
+        windows_opened(win, lambda: menu(win, self.words).trigger(), look)
+        win.message_boxes.clear()
+
+    def close(self, window, save: bool):
+        click_button(window, "Save" if save else "Cancel")
+
+    def roots(self, window) -> list:
+        return [window]
+
+    def add(self, window):
+        click_button(window, self.buttons[0])
+
+    def remove(self, window, nth: int):
+        go_into(lambda: [window], self.fields(window, nth)[0])
+        click_button(window, self.buttons[1])
+
+    def fields(self, window, nth: int) -> list[str]:
+        return [name for name in fields_in(window) if f", row {nth + 1} column" in name]
+
+
+class ACardsRows(InAWindow):
+    """A card's rows: the empty one at the end is there for the next (its value is a password)."""
+
+    def __init__(self):
+        super().__init__("Credentials…", "", "", "UAT")
+
+    def add(self, window):
+        go_into(lambda: [window], "key")  # (the empty row is one once its key is left)
+
+    def remove(self, window, nth: int):
+        self.add(window)
+        row_menu(window, card_rows(window)[nth + 1], "Delete row")
+        in_front(window)
+
+    def fields(self, window, nth: int) -> list[str]:
+        return [name for name in fields_in(window) if name.startswith("key")][nth + 1:nth + 2]  # (UAT has one row)
+
+    def go_into(self, window, name: str) -> Field:
+        super().go_into(window, "key")  # (from a new row's key, just typed, the first click goes to the empty row)
+        return super().go_into(window, name)
+
+
+class InAFlow(Rows):
+    """Rows in Properties of one block."""
+
+    block_id = "it"
+
+    def __init__(self, block: dict = OTHER_CODE):
+        self.blocks = {"start": {"type": "trigger.manual"}, "it": block}
+
+    def visit(self, win, qtbot, tmp_path, do):
+        self.win, self.qtbot, path = win, qtbot, tmp_path / "flow.yaml"
+        self.tab = win.open_flow(path if path.exists() else flow_file(path, copy.deepcopy(self.blocks)))
+        win.resize(1400, 940)
+        select_only(self.tab, "it")
+        do(win.properties)
+
+    def close(self, panel, save: bool):
+        if save:
+            assert self.win.save(self.tab)
+        assert self.win.close_tab(self.tab)
+        self.win.message_boxes.clear()  # (Save changes?)
+
+    def roots(self, panel) -> list:
+        return [panel]
+
+
+class TheParameters(InAFlow):
+    """The flow's, in their panel."""
+
+    def visit(self, win, qtbot, tmp_path, do):
+        super().visit(win, qtbot, tmp_path, lambda _: self.look_again(win))
+        do(win.parameters)
+
+    def look_again(self, win):
+        win.right_tabs.setCurrentWidget(win.parameters)
+
+    fields = InAWindow.fields
+
+    def add(self, panel):
+        click_button(panel, "Add")
+
+    def remove(self, panel, nth: int):
+        go_into(lambda: [panel], self.fields(panel, nth)[0])
+        click_button(panel, "Remove")
+
+
+class WhatRunNowAsks(TheParameters):
+    """The same, each with a field for its value in the window that Run now opens."""
+
+    def within(self, panel, do):
+        def look(dialog):
+            self.dialog = dialog
+            do()
+
+        windows_opened(self.win, self.ask, look)
+
+    def ask(self):
+        menu(self.win, "▶ Run now").trigger()
+
+    def roots(self, panel) -> list:
+        return [self.dialog]
+
+    def fields(self, panel, nth: int) -> list[str]:
+        return list(fields_in(self.dialog))[nth:nth + 1]
+
+    def remove(self, panel, nth: int):
+        self.win.parameters.table.setCurrentCell(nth, 0)
+        click_button(panel, "Remove")
+
+
+class NamesAndValues(InAFlow):
+    """A block's setting that is a table of names and values: the line under it adds a row, Delete removes one."""
+
+    def __init__(self, type_id: str, key: str):
+        cls = BLOCKS[type_id]
+        config = next(look for look in reversed(looks(cls)) if applies(cls, key, look))
+        tables = [k for k, f in cls.config.items() if isinstance(f, fields.KeyValues) and applies(cls, k, config)]
+        self.nth = tables.index(key)
+        super().__init__({"type": type_id, "config": {k: v for k, v in config.items() if k not in tables}})
+
+    def table(self, panel):
+        return [t for t in panel.findChildren(QTableWidget) if t.isVisibleTo(panel)][self.nth]
+
+    def add(self, panel):
+        lines = [name for name, field in fields_in(panel).items() if adds_a_row(field.widget)]
+        line = go_into(lambda: [panel], lines[self.nth]).widget
+        replace(line.placeholderText().removeprefix("add a row: ").removesuffix(", then Enter"))
+        key(Qt.Key_Return)
+
+    def remove(self, panel, nth: int):
+        go_into(lambda: [panel], self.fields(panel, nth)[0])
+        key(Qt.Key_Escape)
+        QTest.keyClick(self.table(panel), Qt.Key_Delete)
+        settle()
+
+    def fields(self, panel, nth: int) -> list[str]:
+        table = self.table(panel)
+        return [name for name, field in fields_in(panel).items() if field.widget is table and field.cell.row() == nth]
+
+
+class TheRules(InAFlow):
+    """The Table Stylizer's."""
+
+    block_id = "stylize"
+
+    def visit(self, win, qtbot, tmp_path, do):
+        self.win, path = win, tmp_path / "flow.yaml"
+        if not path.exists():
+            stylizer_flow(path, table_code({"rows": [1, 2]}))
+        self.tab = stylizer_opened(win, path, select=None)
+        run_now(win, qtbot, self.tab)
+        select_only(self.tab, "stylize")
+        wait_for_grid(win, lambda grid: grid, "the sample shows no table")
+        do(win.properties)
+
+    def leave_the_field(self):
+        """(The first press on something else in Properties after typing there is lost.)"""
+        in_front(self.win)
+        click_the_canvas(self.tab)
+        self.look_again(self.win)
+
+    def add(self, panel):
+        self.leave_the_field()
+        click_button(panel, "Add rule…")
+
+    def remove(self, panel, nth: int):
+        self.leave_the_field()
+        open_rule(self.win, nth)
+        click_button(panel, "Remove")
+
+    def texts(self, field) -> list[str]:
+        return ["1", "2", "3"]  # (a value to compare with)
+
+    def roots(self, panel) -> list:
+        return [rule_box(self.win)]
+
+    def fields(self, panel, nth: int) -> list[str]:
+        self.leave_the_field()
+        open_rule(self.win, nth)
+        return list(fields_in(rule_box(self.win)))
+
+
+class TheTotalsRows(TheRules):
+    """The Table Stylizer's: the last is removed."""
+
+    first_to_go = 1
+
+    def add(self, panel):
+        click_button(panel, "Add a totals row")
+
+    def remove(self, panel, nth: int):
+        click_button(panel, "Remove the last")
+
+    def roots(self, panel) -> list:
+        return [panel]
+
+    def fields(self, panel, nth: int) -> list[str]:
+        cell = in_form(self.win, nth + 1, "rows")
+        return [name for name, field in fields_in(panel).items() if field.widget is cell]
+
+
+class TheInputs(InAFlow):
+    """A code's inputs (after its first, "always"), each with a field for a value: their names are typed in one line."""
+
+    def __init__(self):
+        super().__init__({"type": "logic.python", "config": {"inputs": ["always"], "code": "output = 1"}})
+
+    def names(self) -> list[str]:
+        return self.tab.doc.blocks["it"]["config"]["inputs"][1:]
+
+    def type_names(self, panel, names: list[str]):
+        select_only(self.tab, "it")
+        go_into(lambda: [panel], "Inputs")
+        replace(", ".join(["always", *names]))
+        key(Qt.Key_Return)
+        assert self.names() == names
+
+    def add(self, panel):
+        self.type_names(panel, [*self.names(), next(n for n in ("n", "m") if n not in self.names())])
+
+    def remove(self, panel, nth: int):
+        self.type_names(panel, [name for i, name in enumerate(self.names()) if i != nth])
+
+    def fields(self, panel, nth: int) -> list[str]:
+        return [self.names()[nth]]
+
+
+class InTheBoxOnTheCanvas(TheInputs):
+    """The same value, in the box that a double-click on the input's hole opens."""
+
+    def roots(self, panel) -> list:
+        return [open_box(self.win)]
+
+    def type_names(self, panel, names):
+        finish_if_open(self.win)
+        super().type_names(panel, names)
+
+    def fields(self, panel, nth: int) -> list[str]:
+        finish_if_open(self.win)
+        return list(fields_in(box_for(self.qtbot, self.win, self.tab, "it", self.names()[nth])))
+
+
+class WhatItsRunAsks(TheInputs):
+    """The same inputs, each with a field in the window of "Run only this block, with inputs I choose…"."""
+
+    within = WhatRunNowAsks.within
+
+    def ask(self):
+        from_its_menu(WITH_INPUTS)(self.win, self.qtbot, self.tab, "it")
+
+    def roots(self, panel) -> list:
+        return [self.dialog]
+
+
+class TheNamesOfWhatComesIn(InAFlow):
+    """An HTML Template's Inputs, a name for each output connected: its line is drawn, and deleted, on the canvas."""
+
+    def __init__(self):
+        self.blocks = {"a": {**CODE_BLOCK, "ui": {"x": 0, "y": 0}}, "b": {**CODE_BLOCK, "ui": {"x": 0, "y": 200}},
+                       "it": {"type": "reports.html_template", "config": {}, "ui": {"x": 300, "y": 0}}}
+
+    def connected(self) -> list[str]:
+        return [edge.split(".")[0] for edge in self.tab.doc.data["edges"]]
+
+    def add(self, panel):
+        drag_port_to_port(self.tab, next(b for b in "ab" if b not in self.connected()), "output", "it", "data")
+        settle()
+        select_only(self.tab, "it")
+
+    def remove(self, panel, nth: int):
+        self.tab.scene.clearSelection()
+        next(e for e in self.tab.scene.edge_items if e.text.startswith(self.connected()[nth])).setSelected(True)
+        self.tab.view.setFocus()
+        QTest.keyClick(self.tab.view, Qt.Key_Delete)
+        settle()
+        select_only(self.tab, "it")
+
+    def fields(self, panel, nth: int) -> list[str]:
+        return [f"from {self.connected()[nth]}.output"]
+
+
+LISTS = {"a connection's settings": InAWindow("Connections…", "Add setting", "Remove setting", "base"),
+         "an API connection's headers": InAWindow("Connections…", "Add header", "Remove header", "web"),
+         "the servers in Settings": InAWindow("Settings…", "Add server", "Remove server"),
+         "a card's rows": ACardsRows(),
+         "the parameters": TheParameters(),
+         "the values Run now asks for": WhatRunNowAsks(),
+         **{f"{type_id} {key}": NamesAndValues(type_id, key) for type_id, cls in sorted(BLOCKS.items())
+            for key, f in cls.config.items() if isinstance(f, fields.KeyValues)},
+         "the Stylizer's rules": TheRules(),
+         "the Stylizer's totals rows": TheTotalsRows(),
+         "the values of a code's inputs": TheInputs(),
+         "the values of a code's inputs, on the canvas": InTheBoxOnTheCanvas(),
+         "the values you choose for its inputs": WhatItsRunAsks(),
+         "the names of what is connected": TheNamesOfWhatComesIn()}
+
+
+def type_in(rows, root, nth: int, times: int = 3) -> dict:
+    """Type as many changes in each field of the row: what each shows now, and then after each Undo."""
+    def typed(name) -> list[str]:
+        field = rows.go_into(root, name)
+        showed = [shown()]
+        for text in rows.texts(field)[:times]:
+            replace(text)
+            showed.insert(0, shown())
+            if isinstance(field.widget, QComboBox):  # (a text typed there counts with Enter)
+                key(Qt.Key_Return)
+                field = rows.go_into(root, name)
+        return showed
+
+    return rows.in_each(root, nth, typed)
+
+
+def undone(rows, root, nth: int) -> dict:
+    """What each field of the row shows, and then after each Undo; Redo puts all of it back."""
+    def look(name) -> list[str]:
+        rows.go_into(root, name)
+        showed = [shown(), *steps(undo, 4)]
+        steps(redo, 4)
+        return [text for i, text in enumerate(showed) if i == 0 or text != showed[i - 1]]
+
+    return rows.in_each(root, nth, look)
+
+
+@UN1
+@pytest.mark.parametrize("name", LISTS)
+def test_a_row_added_after_one_was_removed_has_no_steps(win, qtbot, tmp_path, name):
+    """In every list where rows are added and removed: add one, type three changes in each of its fields, remove it
+    and add one again: each of its fields shows what a new one's does, and there is nothing to undo."""
+    rows, seen = LISTS[name], []
+
+    def do(root):
+        rows.add(root)
+        typed = type_in(rows, root, 0)
+        rows.remove(root, 0)
+        rows.add(root)
+        seen.extend([undone(rows, root, 0), {name: showed[-1:] for name, showed in typed.items()}])
+
+    rows.visit(win, qtbot, tmp_path, do)
+    assert seen[0] == seen[1]
+
+
+def two_rows(rows, root) -> list[list]:
+    """Add two rows and type in each field, three changes in the first and two in the second: what each row's fields
+    then show, and after each Undo."""
+    for nth, times in enumerate((3, 2)):
+        rows.add(root)
+        type_in(rows, root, nth, times)
+    first, second = their_steps(rows, root, 2)
+    assert all(len(showed) > 3 for showed in first) and all(len(showed) > 2 for showed in second), (first, second)
+    assert first != second
+    return [first, second]
+
+
+def their_steps(rows, root, count: int) -> list[list]:
+    return [list(undone(rows, root, nth).values()) for nth in range(count)]
+
+
+@UN1
+@pytest.mark.parametrize("name", LISTS)
+def test_the_other_row_keeps_its_steps_and_a_removed_one_that_comes_back_too(win, qtbot, tmp_path, name):
+    """In every list where rows are added and removed: add two, type in both, and remove one: the other's fields have
+    their own steps. In a flow, Undo on the canvas brings the removed one back with the steps it had."""
+    rows, seen = LISTS[name], {}
+
+    def do(root):
+        both = two_rows(rows, root)
+        rows.remove(root, rows.first_to_go)
+        if tab := getattr(rows, "tab", None):
+            in_front(win)
+            click_the_canvas(tab)
+            undo()
+            rows.look_again(win)
+            seen["brought back"] = (their_steps(rows, root, 2), both)
+            rows.remove(root, rows.first_to_go)
+        seen["removed"] = (their_steps(rows, root, 1), [both[1 - rows.first_to_go]])
+
+    rows.visit(win, qtbot, tmp_path, do)
+    assert seen and all(shows == right for shows, right in seen.values()), seen
+
+
+@UN1
+@pytest.mark.parametrize("name", LISTS)
+def test_rows_have_their_own_steps_after_closing_too(win, qtbot, tmp_path, monkeypatch, name):
+    """In every list where rows are added and removed: add two, type in both, save, close and open again. Then remove
+    one and close without saving: both are there again, each with its own steps. Remove one, save and close: the other
+    has its own, and a new one none."""
+    monkeypatch.setattr(QMessageBox, "question", staticmethod(lambda *a, **k: QMessageBox.Discard))
+    rows, seen = LISTS[name], {}
+
+    def first(root):
+        seen["typed"] = two_rows(rows, root)
+        rows.close(root, save=True)
+
+    def second(root):
+        seen["saved"] = their_steps(rows, root, 2)
+        rows.remove(root, rows.first_to_go)
+        rows.close(root, save=False)
+
+    def third(root):
+        seen["not saved"] = their_steps(rows, root, 2)
+        rows.remove(root, rows.first_to_go)
+        rows.close(root, save=True)
+
+    def fourth(root):
+        seen["the other"] = their_steps(rows, root, 1)
+        rows.add(root)
+        (seen["a new one"],) = their_steps(rows, root, 2)[1:]
+
+    for do in (first, second, third, fourth):
+        rows.visit(win, qtbot, tmp_path, do)
+    assert seen["saved"] == seen["not saved"] == seen["typed"]
+    assert seen["the other"] == [seen["typed"][1 - rows.first_to_go]]
+    assert all(len(showed) == 1 for showed in seen["a new one"]), seen["a new one"]
 
 
 # --- the limits ------------------------------------------------------------------------------------------------------

@@ -13,7 +13,10 @@ UN-1:
     The field's own menu, list or calendar that opens is not leaving it: the box is not told so, or it would save and be
     drawn again, and what opened would be gone (eventFilter). A card or a connection that is renamed takes its steps
     along, and a new one has none, also under a name that another one had (renamed); they count once the window is saved
-    (saved). Past 1,000 steps in a field or 32 MB in all the oldest go (STEPS, ROOM and _make_room).
+    (saved). A row of a list has a number, which it keeps when another row is removed, and a new row gets another: a
+    flow's lists by comparing each before and after a change (FlowDocument._follow; an Undo on the canvas brings back
+    the numbers too), a window's tables by their buttons (added, removed). Past 1,000 steps in a field or 32 MB in all
+    the oldest go (STEPS, ROOM and _make_room).
   not_green: >-
     A test types in every text field it finds, goes away, comes back, and undoes and redoes: in the Properties of every
     block with each choice that shows other fields, the panels, the twelve windows that have a field, and the Table
@@ -23,9 +26,13 @@ UN-1:
     card and a connection renamed twice, and a new one under the name of one renamed or deleted; six windows and three
     panels that show now one flow, now another; and both limits. The menu is tried without a screen, where a menu would
     take the keyboard from the field: the test keeps it there, as a computer does. Connections and Settings belong to no
-    flow, so a step of theirs is there whichever flow is in front: no test says so. Known, and not as the row says: a
-    row added to a table of settings after one was removed there can get the steps of the removed one. A number typed
-    otherwise than its box writes it (70 for 70.00) can count as two steps. Mutation testing leaves out
+    flow, so a step of theirs is there whichever flow is in front: no test says so. Three tests go through every list
+    whose rows are added and removed (a connection's settings and headers, the servers in Settings, a card's rows, the
+    parameters and what Run now asks for them, each block's tables of names and values, the Stylizer's rules and totals
+    rows, a code's inputs, the names of what is connected): a row added after one was removed has no steps; the other
+    row keeps its own, and so does a removed one that Undo on the canvas brings back; and all of it after closing with
+    and without saving. Of two rows of a flow that read exactly alike, removing the first counts as removing the second.
+    A number typed otherwise than its box writes it (70 for 70.00) can count as two steps. Mutation testing leaves out
     FieldUndo._moved, FieldUndo._writes and ConnectionsDialog._rename: Qt gives them a value they do not take, which the
     wrapper of the planted bugs would pass on.
 UN-2:

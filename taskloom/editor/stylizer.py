@@ -1418,7 +1418,6 @@ class StylizerEditor(QWidget):
         """The bar under the sample for what its clicks selected (pictures 2 to 4)."""
         scope = self.state["scope"]
         bar = QFrame(frameShape=QFrame.StyledPanel, accessibleName="Style bar")
-        bar.typing_of = self.state.get("total")
         layout = QVBoxLayout(bar)
         choices = self._scopes()
         scopes = _combo(choices, scope, lambda s: self._pick(self.state.get("cols") or [], s))
@@ -1446,6 +1445,7 @@ class StylizerEditor(QWidget):
             layout.addWidget(self._number_bar())
         k, name = self.state.get("total") or (0, None)
         if scope == "totals" and 0 < k <= len(self.settings["totals_rows"]) and name in self._shown_names():
+            bar.typing_of = self.row_numbers("totals_rows")[k - 1], name
             layout.addWidget(self._total_bar(k, name))
         return bar
 
@@ -1479,6 +1479,7 @@ class StylizerEditor(QWidget):
         layout = QVBoxLayout(box)
         rows, shown = self.settings["totals_rows"], self._shown_names()
         view = QTableWidget(len(rows), len(shown), selectionMode=QAbstractItemView.NoSelection)
+        view.typing_rows = lambda: self.row_numbers("totals_rows")
         view.setHorizontalHeaderLabels([self._header(n) for n in shown])
         view.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         for k in range(1, len(rows) + 1):
@@ -1499,6 +1500,9 @@ class StylizerEditor(QWidget):
                                 "out from the values as the cells show them, or a text you type then Enter. Click a "
                                 "totals cell in the sample to style the totals rows."))
         return box
+
+    def row_numbers(self, key: str) -> list[int]:  # (field_undo: which rule or totals row it is)
+        return self.panel.doc.numbers(self.panel.block_id, key, len(self.settings[key]))
 
     def _total_list(self, k: int, name: str) -> QComboBox:
         """Totals row k's list under the column `name`: nothing, its kind's metrics (Percentile… with its number), or a
@@ -1644,7 +1648,7 @@ class RuleEditor(QGroupBox):
         rules = editor.settings["rules"]
         super().__init__(f"Rule {i + 1} of {len(rules)}")
         self.editor, self.i, self.rule = editor, i, rules[i]
-        self.typing_of = i
+        self.typing_of = editor.row_numbers("rules")[i]
         columns = editor.settings["columns"]
         form = QFormLayout(self)
         names = self.rule.get("columns") or []

@@ -1274,6 +1274,8 @@ class MainWindow(QMainWindow):
                 return
             dialog = RunDialog(flow.name, flow.params, computed, self)
             dialog.typing_of = tab.doc
+            for edit, number in zip(dialog.edits.values(), tab.doc.numbers(None, "params", len(dialog.edits))):
+                edit.typing_of = number
             if not dialogs.answered(dialog):
                 return
             overrides = dialog.overrides()
@@ -1776,6 +1778,8 @@ class MainWindow(QMainWindow):
         dialog = dialogs.ChooseInputsDialog(block_id, names, values, missing,
                                             self._run_label(run_id) if run_id is not None else None, self, typed)
         dialog.typing_of = tab.doc, tab.doc.kept_by(block_id)
+        for hole, field in dialog.fields.items():
+            field.typing_of = tab.doc.input_number(block_id, hole)
         if not dialogs.answered(dialog):
             return
         args = ["--from" if on else "--only", block_id]

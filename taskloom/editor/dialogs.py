@@ -27,7 +27,7 @@ from ..launch import ARGS_VARIABLE, runner_command
 from ..scheduler import ASK_OVER
 from ..table import Table
 from .canvas import STATUS_COLORS, WRONG, WrongLabel, is_dark
-from .field_undo import renamed, saved
+from .field_undo import added, removed, renamed, saved
 from .panels import MONO, ConnectionList
 from .runs import on_not_started
 from .stylizer import LookWindow
@@ -345,8 +345,8 @@ class ConnectionsDialog(QDialog):
         browse.clicked.connect(self._browse)
         self.edits["jars"].editingFinished.connect(self._jars_typed)
         self.edits["driver"].editingFinished.connect(self._show_borrowed)
-        self.add_prop.clicked.connect(lambda: self._add_prop("", ""))
-        self.remove_prop.clicked.connect(lambda: self.props.removeRow(self.props.currentRow()))
+        self.add_prop.clicked.connect(lambda: (self._add_prop("", ""), added(self.props)))
+        self.remove_prop.clicked.connect(lambda: (removed(self.props), self.props.removeRow(self.props.currentRow())))
         self.test_button.clicked.connect(self._test)
         self.credential.activated.connect(self._credential_chosen)
         self.password.textEdited.connect(lambda _: self.credential.setCurrentIndex(0))  # (a value of its own)
@@ -855,8 +855,8 @@ class SettingsDialog(QDialog):
         form.addRow(self.keeper)
         keeper_buttons = QHBoxLayout()
         add, remove = QPushButton("Add server"), QPushButton("Remove server")
-        add.clicked.connect(lambda: self._add_keeper("", "~/taskloom/taskloom", "~/.taskloom"))
-        remove.clicked.connect(lambda: self.keeper.removeRow(self.keeper.currentRow()))
+        add.clicked.connect(lambda: (self._add_keeper("", "~/taskloom/taskloom", "~/.taskloom"), added(self.keeper)))
+        remove.clicked.connect(lambda: (removed(self.keeper), self.keeper.removeRow(self.keeper.currentRow())))
         keeper_buttons.addWidget(add)
         keeper_buttons.addWidget(remove)
         keeper_buttons.addStretch()
@@ -913,6 +913,7 @@ class SettingsDialog(QDialog):
             folder = Path(sys.executable).parent
             entries.set_entry(entries.start_menu(), self.start_menu.isChecked(), folder, self.home.root, entries.EDITOR)
             entries.set_entry(entries.startup(), self.at_login.isChecked(), folder, self.home.root, entries.SCHEDULER)
+        saved(self)
         self.accept()
 
 

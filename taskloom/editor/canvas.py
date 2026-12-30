@@ -1701,7 +1701,8 @@ class TypedValueBox(QFrame):
         self.setFrameShape(QFrame.StyledPanel)
         self.setAutoFillBackground(True)
         self.view, self.block_id, self.hole = view, block_id, hole
-        self.typing_of = view.scene().doc.kept_by(block_id), hole
+        doc = view.scene().doc
+        self.typing_of = doc.kept_by(block_id), doc.input_number(block_id, hole)
         self._typing = False  # it had the focus when it was hidden
         stored = (view.scene().doc.blocks[block_id].get("inputs") or {}).get(hole)
         stored = stored if isinstance(stored, dict) else {}  # (none, or one written wrong by hand)

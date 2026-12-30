@@ -1413,6 +1413,7 @@ class PropertiesPanel(QScrollArea):
                 continue
             stored = typed.get(hole) if isinstance(typed.get(hole), dict) else {}
             field = QWidget()
+            field.typing_of = self.doc.input_number(self.block_id, hole)
             row = QHBoxLayout(field)
             row.setContentsMargins(0, 0, 0, 0)
             edit = QLineEdit(typed_text(stored.get("value")), placeholderText="no value: type one, or connect a line")
@@ -1456,8 +1457,11 @@ class PropertiesPanel(QScrollArea):
         form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
         sources = self._sources().get(f.port, [])
         names = f.in_effect(value if isinstance(value, dict) else {}, sources, self.doc.params)
+        lines = self.doc.edges()
+        numbers = dict(zip(lines, self.doc.numbers(None, "edges", len(lines))))
         for source in sources:
             edit = QLineEdit(str(names[source]))  # (a name written wrong by hand: Properties says so)
+            edit.typing_of = numbers[*source.split("."), self.block_id, f.port]
             edit.editingFinished.connect(lambda source=source, edit=edit: self._set_source_name(key, f, source, edit))
             label = QLabel(f"from {source}")
             form.addRow(label, edit)
@@ -1615,6 +1619,7 @@ class PropertiesPanel(QScrollArea):
         it, a line to add a row: key=value (f.sep), then Enter; and a grey hint on changing and deleting rows."""
         rows = [r for r in value if isinstance(r, dict)] if isinstance(value, list) else []  # (by hand: Properties says)
         table = _RowsTable(len(rows), 4 if f.files else 3)
+        table.typing_rows = lambda: self.doc.numbers(self.block_id, key, table.rowCount())
         table.setHorizontalHeaderLabels(["", "Name", "Value"] + ["File"] * f.files)
         table.verticalHeader().hide()
         table.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)  # (as tall as its rows, as wide as Properties)
@@ -2064,6 +2069,7 @@ class ParametersPanel(QWidget):
         top.addWidget(remove)
         layout.addLayout(top)
         self.table = QTableWidget(0, len(self.COLUMNS))
+        self.table.typing_rows = lambda: self.doc.numbers(None, "params", self.table.rowCount())
         self.table.setHorizontalHeaderLabels(self.COLUMNS)
         header = self.table.horizontalHeader()
         for col in (0, 1, 2, 4):

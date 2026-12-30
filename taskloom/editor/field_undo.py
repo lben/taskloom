@@ -5,10 +5,12 @@ nothing to write for it. What is typed is kept as steps, in memory only; a passw
 A field is known by where it is: the boxes it is in, each by its title or the label before it, up to its window. That is
 all of it where a box always shows the same thing. One that shows now this, now that (Properties: the chosen block) says
 which in its attribute `typing_of`: a value, or a method that gives it (what is new or called anew there: `renamed`); a
-flow in it is the same flow once its file is opened again. A box that is one of several rows has a method `typing_row`:
-what gives the rows' names, which of them it is, and which box of the row. A text that is no password box and still a
-secret says so with `typing_secret = True`. A box whose text does not say all that is set (it shows a number where none
-is, or "mixed") has `held()`, which gives what is set, and `hold(it)`, which sets that again: its steps keep it.
+flow in it is the same flow once its file is opened again. A table of a flow's list has `typing_rows`, which gives its
+rows' numbers (document.numbers). A window's own rows are known by their names, those of a table by its cells' texts
+(`added` and `removed` tell what its buttons do); a box that is one of several rows has a method `typing_row`: what
+gives the rows' names, which of them it is, and which box of the row. A text that is no password box and still a secret
+says so with `typing_secret = True`. A box whose text does not say all that is set (it shows a number where none is, or
+"mixed") has `held()`, which gives what is set, and `hold(it)`, which sets that again: its steps keep it.
 
 Of Qt's objects only the field you are in is held, with its row, until you leave it (PySide tells when one of them ends:
 there), and never a window: whoever asked something in a window lets go of it once it is answered, and with the last who
@@ -330,8 +332,23 @@ def renamed(box, old: str | None, new: str):
         undo.renamed(box, old, new)
 
 
+def added(table):
+    """The last row of the window's `table` is a new one: its fields have no steps."""
+    if (undo := _undo_of(table)) is not None:
+        names = _apart(_row_names(table))
+        undo.rows_are(table, [*names[:-1], None], names)
+
+
+def removed(table):
+    """The row you are in, of the window's `table`, is about to go: the others take their steps along."""
+    if (undo := _undo_of(table)) is not None:
+        names, row = _row_names(table), table.currentRow()
+        undo.rows_are(table, [name for i, name in enumerate(_apart(names)) if i != row],
+                      _apart([name for i, name in enumerate(names) if i != row]))
+
+
 def saved(box):
-    """The names in `box`'s list, as `renamed` told them, stay once it is closed."""
+    """The names in `box`'s list, as `renamed` told them, and in its tables stay once it is closed."""
     if (undo := _undo_of(box)) is not None:
         undo.saved(box)
 
@@ -361,8 +378,6 @@ class FieldUndo(QObject):
         self._flows = WeakKeyDictionary()  # each flow's number
         self._files: dict = {}  # and by its file, once it was closed
         self._first: dict[str, dict] = {}  # by window: the first name of what was renamed there, a new one's number
-        self._rows: dict[tuple, int] = {}  # each table row's number, by its names until now
-        self._row_names: dict[int, tuple] = {}  # and its name now
         QApplication.instance().focusChanged.connect(self._moved)
         window.tabs.currentChanged.connect(self._look_whose, Qt.QueuedConnection)  # (the panels show another flow)
 
@@ -374,6 +389,17 @@ class FieldUndo(QObject):
     def renamed(self, box, old: str | None, new: str):
         names = self._names(box)
         box.typing_names = {**names, new: next(self._numbers) if old is None else names.get(old, old)}
+
+    def rows_are(self, table, was: list, now: list):
+        """The rows of a window's table that were called `was` (None: a new one) are called `now`."""
+        self._follow(table.window(), tuple(self._place(self._boxes(table.viewport()))[0]), was, now)
+
+    def _follow(self, window, place: tuple, was: list, now: list):
+        """A name that a row had is another row's from now on."""
+        names = self._names(window)
+        window.typing_names = {**names, **{(place, *name): next(self._numbers) for name in was if name}, **{
+            (place, *name): next(self._numbers) if old is None else names.get((place, *old), (place, *old))
+            for old, name in zip(was, now)}}
 
     def saved(self, box):
         self._first[type(box).__name__] = self._names(box)
@@ -604,8 +630,19 @@ class FieldUndo(QObject):
         of the window (its form is drawn again)."""
         if not (boxes := self._boxes(self.field.box)):
             return self.key
-        names = [self._is(self.field.edit)] if isinstance(self.field.edit, QGraphicsItem) else []
-        self._row = row = None
+        names, row = self._place(boxes)
+        self._row = None
+        if row is not None:
+            at, *row = row
+            names[at] = self._in_row(*row, tuple(names[at + 1:]))
+        if isinstance(self.field.edit, QGraphicsItem):
+            names.insert(0, self._is(self.field.edit))
+        return tuple(names)
+
+    def _place(self, boxes: list) -> tuple[list, tuple | None]:
+        """What each of the boxes is, up to its window; and, if one of them is one of several rows, which of the boxes,
+        and what _in_row asks of it."""
+        names, row = [], None
         for i, widget in enumerate(boxes):
             last = widget.isWindow() or isinstance(widget, QDockWidget)
             around = boxes[i + 2] if len(boxes) > i + 2 else None
@@ -618,18 +655,16 @@ class FieldUndo(QObject):
             elif last:
                 names.append((type(widget).__name__, "" if widget is self.window else widget.windowTitle()))
             elif isinstance(around, QAbstractItemView) and around.viewport() is boxes[i + 1]:
-                row, at = _cell(around, widget), len(names)
-                names.append(())  # (known by the table's own place too: below)
+                row = i, *_cell(around, widget)
+                names.append(())  # (known by the table's own place too: _in_row)
             elif hasattr(widget, "typing_row"):
-                row, at = (widget, *widget.typing_row()), len(names)
+                row = i, widget, *widget.typing_row()
                 names.append(())
             else:
                 names.append(_name(widget))
             if last:
                 break
-        if row is not None:
-            names[at] = self._in_row(*row, tuple(names[at + 1:]))
-        return tuple(names)
+        return names, row
 
     def _is(self, box) -> tuple:
         """What the box says it shows; a flow by its number."""
@@ -644,25 +679,23 @@ class FieldUndo(QObject):
         return self._flows[doc]
 
     def _in_row(self, box, rows, nth: int, cell, place: tuple) -> tuple:
-        """The `nth` of the rows that `rows()` names now. It is the one with that name, also once another row was
-        deleted or it was renamed."""
-        names = _apart(rows())
+        """The `nth` of the rows: by its number, or of a window's own rows, that `rows()` names now, the one with that
+        name, also once another row was deleted or it was renamed."""
+        numbers = box.typing_rows() if hasattr(box, "typing_rows") else None
+        names = _apart(rows()) if numbers is None else numbers
         if not 0 <= nth < len(names):
             return nth, cell
-        name = (place, *names[nth])
-        number = self._rows.get(name)
-        if number is None or self._row_names[number] != name and self._row_names[number][1:] in names:
-            number = next(self._numbers)  # (or a new row with a name that another one had)
-        self._rows[name], self._row_names[number] = number, name
-        self._row = box, rows, nth, number, place
-        return number, cell
+        if numbers is not None:
+            return numbers[nth], cell
+        self._row, name = (box, rows, names, place, ref(box.window())), (place, *names[nth])
+        return self._names(box.window()).get(name, name), cell
 
-    def _row_left(self, box, rows, nth: int, number: int, place: tuple):
-        """The row's name may have been changed in the field just left."""
-        names = _apart(rows()) if isValid(box) else []
-        if nth < len(names):
-            name = (place, *names[nth])
-            self._rows[name], self._row_names[number] = number, name
+    def _row_left(self, box, rows, was: list, place: tuple, window):
+        """The row's name may have been changed in the field just left, and a row added by it. (With fewer rows, it was
+        removed: `removed`.)"""
+        now = _apart(rows()) if isValid(box) and window() is not None else []
+        if now != was and len(now) >= len(was):
+            self._follow(window(), place, was + [None] * (len(now) - len(was)), now)
 
 
 def _cell(table, widget) -> tuple:
