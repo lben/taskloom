@@ -8,7 +8,9 @@ installed on this computer. Install packages into it with `taskloom env pip inst
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import itertools
 import os
 import pickle
 import shutil
@@ -22,16 +24,61 @@ from .launch import frozen, not_started
 # The helper's exit code (its sys.exit(3)) when a table among the inputs cannot be read as a pandas DataFrame.
 NO_PANDAS = 3
 
+# Your code's stdout and stderr in the environment's Python: a pipe to Taskloom, each line in it as it is printed. A
+# flush, as at the end of each line, returns once Taskloom has stored all before it, so a run that is stopped or killed
+# keeps it: it writes `mark`, which Taskloom answers with a byte (_run_helper). Run by HELPER with names of its own:
+# sys.stdout holds them until Python has ended, and yours must be let go before (then a file your code left open is
+# written).
+STORED = r'''
+import atexit, io, os, sys, threading
+
+class Stored(io.FileIO):
+    def write(self, data):
+        left = data = memoryview(data).tobytes()
+        with one:
+            while left:  # (None: the pipe is full, and a program your code ran made it one that does not wait)
+                left = left[super().write(left) or 0:]
+        return len(data)
+
+    def flush(self):
+        super().flush()
+        if asks:
+            with one:
+                asks.write(mark)  # (short: in one piece, whatever else writes to the pipe)
+                answers.read(1)  # (nothing: Taskloom has ended)
+
+one = threading.RLock()  # one thread at a time writes, or asks and takes its answer
+# (Pipe ends of their own: your code may point 1 elsewhere for a while. Its own stdin is at its end.)
+asks, answers = Stored(os.dup(1), "wb"), io.FileIO(os.dup(0))
+ended, closed = os.pipe()
+os.close(closed)
+os.dup2(ended, 0)
+os.close(ended)
+# In UTF-8, as Taskloom reads it (on Windows it would otherwise be the ANSI code page, e.g. cp1252): what you print
+# reaches the log as written, so a password in it is masked.
+sys.stdout = sys.__stdout__ = io.TextIOWrapper(Stored(1, "wb", closefd=False), encoding="utf-8", line_buffering=True)
+sys.stderr = sys.__stderr__ = io.TextIOWrapper(Stored(2, "wb", closefd=False), encoding="utf-8",
+                                               errors="backslashreplace", line_buffering=True)
+# Python's end stops the daemon threads where they are, one of them maybe holding `one`: the main thread takes it first.
+atexit.register(lambda: one.acquire())
+
+def forked():  # in a process your code forked: it only writes (the answers are for the process it came from)
+    global one, asks
+    one, asks = threading.RLock(), None
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=forked)
+'''
+
 # Runs inside the environment's Python, so it may only use the standard library (and pandas, to
 # read the tables among the inputs; pandas/polars/pyarrow for the DataFrames your code sets).
 HELPER = r'''
 import hashlib, pickle, sys
-# The pipe to Taskloom is read as UTF-8 (on Windows it would otherwise get the ANSI code page, e.g. cp1252):
-# what you print reaches the log as written, so a password in it is masked.
-sys.stdout.reconfigure(encoding="utf-8")
-sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
 result_file = sys.argv[1]
-job = pickle.load(sys.stdin.buffer)  # never written to disk: it can hold passwords
+# Never written to disk: it can hold passwords. (Its length comes first: the pipe stays open.)
+job = pickle.loads(sys.stdin.buffer.read(int.from_bytes(sys.stdin.buffer.read(8), "big")))
+
+exec(job["stored"], {"mark": job["mark"]})  # sys.stdout and sys.stderr from here on (STORED)
 
 def as_dataframes(value):
     """Every table, at any depth, as a pandas DataFrame read from its Parquet file."""
@@ -50,7 +97,7 @@ def secret(name):
         raise LookupError(f"secret({name!r}): write the name in the code as text, e.g. secret(\"UAT.password\")")
     return job["credentials"][name]
 
-namespace = {"params": job["params"], "log": lambda *a: print(*a, flush=True), "secret": secret}
+namespace = {"params": job["params"], "log": lambda *a: print(*a), "secret": secret}
 try:
     namespace.update((name, as_dataframes(value)) for name, value in job["inputs"].items())
 except ImportError as error:  # no pandas, or no pyarrow for it to read Parquet with: Taskloom says what to install
@@ -239,10 +286,78 @@ def _portable(value, table_type, secret_type):
     return str(value)
 
 
+def _run_helper(ctx, command: list[str], job: dict) -> tuple[int, list[str]]:
+    """Run the helper on `job`, logging each line it prints as it comes: (its exit code, the lines). It waits for each
+    line to be logged (STORED), and is answered whatever became of the line."""
+    from .engine import Cancelled, secret_forms
+
+    mark = b"\0" + os.urandom(16).hex().encode() + b"\0\n"  # (no output holds it)
+    data = pickle.dumps({**job, "stored": STORED, "mark": mark}, protocol=4)
+    # A secret of several lines that the code prints comes a line at a time: lines that may begin one are held, then
+    # logged together, so that it is hidden whole (ctx.log hides the others).
+    several = {"\n".join(part.rstrip() for part in s.splitlines()) for s in secret_forms() if len(s.splitlines()) > 1}
+    lines: list[str] = []
+    errors: list[Exception] = []
+
+    def log(held: list[str]):
+        text = "\n".join(held)
+        for secret in several:
+            text = text.replace(secret, "***")
+        ctx.log(text)
+
+    def read():
+        held, begun = [], b""  # (begun: a line whose end is still to come)
+        for raw in itertools.chain(proc.stdout, [b""]):
+            begun += raw.removesuffix(mark)
+            if raw.endswith(mark):
+                with contextlib.suppress(OSError):  # (the helper has ended)
+                    os.write(proc.stdin.fileno(), b".")
+            elif begun:
+                line, begun = begun.decode(errors="replace").rstrip(), b""
+                lines.append(line)
+                held.append(line)
+                text = "\n".join(held)
+                if not any(text.endswith(s[:i]) for s in several for i, c in enumerate(s) if c == "\n" and i > 0):
+                    log(held)
+                    held = []
+        if held:
+            log(held)
+
+    def read_all():
+        try:
+            read()
+        except Exception as error:  # a line could not be logged, e.g. the disk is full: the code ends with it, below
+            errors.append(error)
+
+    proc = subprocess.Popen(command, cwd=os.getcwd(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, creationflags=_no_window())
+    reader = threading.Thread(target=read_all, daemon=True)
+    reader.start()
+    try:
+        proc.stdin.write(len(data).to_bytes(8, "big") + data)
+        proc.stdin.flush()
+    except OSError:
+        pass  # it failed before reading its job; the error is in its output
+    while proc.poll() is None and not errors:
+        if ctx.cancelled:
+            proc.kill()
+            proc.wait()
+            reader.join(1)  # what it had printed (not longer: a program the code started may hold the pipe open)
+            raise Cancelled()
+        ctx._attempt_cancel.wait(0.1)
+    if errors:
+        proc.kill()
+        proc.wait()
+    reader.join(5)
+    if errors:
+        raise errors[0]
+    return proc.returncode, lines
+
+
 def run_code(ctx, code: str, inputs: dict, outputs: list[str], credentials: dict) -> tuple[dict, dict]:
     """Run a Python Code block's code in the environment: (its outputs, {variable left out of output: why}).
     `credentials`: {CARD.key: its value} for the code's secret()."""
-    from .engine import HIDDEN, Cancelled, Failed, HiddenStr, SecretStr, _map_marks, secret_forms
+    from .engine import HIDDEN, Failed, HiddenStr, SecretStr, _map_marks, secret_forms
     from .table import Table
 
     python = env_python(ctx.home)
@@ -260,52 +375,12 @@ def run_code(ctx, code: str, inputs: dict, outputs: list[str], credentials: dict
            "params": _portable(ctx.params, Table, SecretStr),
            "inputs": {k: _portable(v, Table, SecretStr) for k, v in inputs.items()},
            "credentials": credentials, "secrets": secret_forms(), "key": os.urandom(32)}
-    proc = subprocess.Popen([str(python), "-I", str(helper), str(result_file)], cwd=os.getcwd(),
-                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            creationflags=_no_window())
-    try:
-        proc.stdin.write(pickle.dumps(job, protocol=4))
-        proc.stdin.close()
-    except BrokenPipeError:
-        pass  # it failed before reading its job; the error is in its output
-    lines: list[str] = []
-    # A secret of several lines that the code prints comes a line at a time: lines that may begin one are held, then
-    # logged together, so that it is hidden whole (ctx.log hides the others).
-    several = {"\n".join(part.rstrip() for part in s.splitlines()) for s in secret_forms() if len(s.splitlines()) > 1}
-
-    def log(held: list[str]):
-        text = "\n".join(held)
-        for secret in several:
-            text = text.replace(secret, "***")
-        ctx.log(text)
-
-    def read():
-        held = []
-        for raw in proc.stdout:
-            line = raw.decode(errors="replace").rstrip()
-            lines.append(line)
-            held.append(line)
-            text = "\n".join(held)
-            if not any(text.endswith(s[:i]) for s in several for i, c in enumerate(s) if c == "\n" and i > 0):
-                log(held)
-                held = []
-        if held:
-            log(held)
-
-    reader = threading.Thread(target=read, daemon=True)
-    reader.start()
-    while proc.poll() is None:
-        if ctx.cancelled:
-            proc.kill()
-            proc.wait()
-            raise Cancelled()
-        ctx._attempt_cancel.wait(0.1)
-    reader.join(5)
-    if proc.returncode == NO_PANDAS:
+    code_ended, lines = _run_helper(ctx, [str(python), "-I", str(helper), str(result_file)], job)
+    if code_ended == NO_PANDAS:
         raise RuntimeError("a table among this block's inputs arrives as a pandas DataFrame, which needs pandas "
                            "and pyarrow in your Python environment: install them under Tools → Python environment "
                            "(or taskloom env pip install pandas pyarrow). Your code did not run.")
-    if proc.returncode != 0:
+    if code_ended != 0:
         raise RuntimeError("the code failed in your Python environment:\n" + "\n".join(lines[-30:]))
     try:
         result = pickle.loads(masked(result_file.read_bytes(), job["key"]))

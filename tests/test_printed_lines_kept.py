@@ -398,3 +398,102 @@ def test_a_run_that_ends_right_after_it_printed_has_every_line(tmp_path, request
         lines, ended = run.lines(), run.history.run(run.id)["status"]
     assert ended == status
     assert difference(lines, [f"line {i}" for i in range(2000)]) is None
+
+
+# --- FX-2 in your Python environment, whatever else the code does -----------------------------------------------------
+# There a print returns once Taskloom has answered that its line is stored. Nothing the code does beside printing may
+# take that answer, or leave a print (and so the run) waiting for one that never comes.
+
+PROGRAMS = """
+import subprocess, sys
+for i in range(0, 10, 2):
+    print(f'line {{i}}')
+    subprocess.run([sys.executable, '-c', f'import sys; sys.stdin.read(); print("line {{i + 1}}")'], check=True)
+"""
+
+FORKED = """
+import multiprocessing, sys, threading
+over = threading.Event()
+def go_on():
+    while not over.is_set():
+        sys.stdout.write('on\\n')
+def say(me):
+    for i in range(me, 500, 5):
+        sys.stdout.write(f'line {{i}}\\n')
+thread = threading.Thread(target=go_on)
+thread.start()
+processes = [multiprocessing.get_context('fork').Process(target=say, args=(me,)) for me in range(5)]
+for process in processes:
+    process.start()
+for process in processes:
+    process.join()
+over.set()
+thread.join()
+"""
+
+ELSEWHERE = """
+import os
+print('line 0')
+kept = os.dup(1)
+file = os.open({folder!r} + '/elsewhere.txt', os.O_CREAT | os.O_WRONLY)
+os.dup2(file, 1)
+print('not for the Log')
+os.dup2(kept, 1)
+print('line 1')
+"""
+
+GOES_ON = """
+import sys, threading, time
+def go_on():
+    while True:
+        sys.stdout.write('on\\n')
+for _ in range(8):
+    threading.Thread(target=go_on, daemon=True).start()
+time.sleep(0.2)
+sys.stdout.write('line 0\\n')
+"""
+
+
+@pytest.mark.invariant("FX-2")
+@pytest.mark.parametrize("code, count, in_order", [
+    pytest.param(PROGRAMS, 10, True, id="programs it starts print too, and read what they are given"),
+    pytest.param(FORKED, 500, False, id="processes forked from it print, and a thread of it",
+                 marks=pytest.mark.skipif(sys.platform == "win32", reason="Windows has no fork")),
+    pytest.param(ELSEWHERE, 2, True, id="it sends its output into a file for a while"),
+    pytest.param(GOES_ON, 1, True, id="threads of it print on as it ends")])
+def test_every_line_is_kept_and_the_run_ends_whatever_prints_beside_it(tmp_path, request, code, count, in_order):
+    """Code in your Python environment prints, and so do the programs, processes or threads it starts; or it sends its
+    output elsewhere for a while. The run succeeds, and every line is in Run history once."""
+    with started(TERMINAL, one_job(tmp_path, TERMINAL, code, True, request), request) as run:
+        assert run.wait(run.ended, 60), "it did not end"
+        lines, status = run.lines(), run.history.run(run.id)["status"]
+    assert status == "success"
+    if not in_order:
+        lines.sort(key=lambda line: int(line.split()[1]))
+    assert difference(lines, [f"line {i}" for i in range(count)]) is None
+
+
+@pytest.mark.invariant("FX-2")
+def test_a_run_whose_line_cannot_be_stored_fails_and_says_why(tmp_path, request):
+    """Code in your Python environment prints line after line, and one cannot be stored (e.g. the disk is full): the
+    run fails with that error; its code does not wait for good for a line that is not coming."""
+    def full(event):
+        if event["event"] == "log" and event["message"] == "line 20":
+            raise OSError("the disk is full")
+
+    flow, home = one_job(tmp_path, ENGINE, ENDLESS, True, request), Home(tmp_path / "home")
+    thread = threading.Thread(target=run_flow, args=(load_flow(flow), discover(home.blocks_dir), home),
+                              kwargs={"sinks": [full]}, daemon=True)
+    thread.start()
+    thread.join(30)
+    ended = not thread.is_alive()
+    (tmp_path / "done").write_text("")
+    thread.join(60)
+    assert ended, "it did not end"
+    history = History(home.history_db)
+    try:
+        (run,) = history.runs()
+        assert run["status"] == "failed"
+        assert "the disk is full" in history.blocks(run["id"])["job"]["error"]
+    finally:
+        history.close()

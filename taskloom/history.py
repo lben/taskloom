@@ -97,12 +97,21 @@ class History:
         self._doing: dict = {}  # (run, block) -> what the block does now, for the run this process records (see blocks)
         self._said: dict[int, int] = {}  # run -> the place of its last log line, for the run this process records
 
-    def _exec(self, sql, args=()):
+    def _exec(self, sql, args=(), synced=True):
+        """Run one statement: what it writes is in the file as this returns, also if this process is then killed.
+        `synced`: also after a power cut. (A thousand log lines at once would wait for the disk a thousand times: they
+        are not, and the next statement that is brings those before it onto the disk too.)"""
         # SQLite takes UTF-8 text only: a file name that is not (Linux's bytes, Windows' half pairs) is kept escaped,
         # as the terminal shows it (caf\udce9.csv).
         args = [a.encode("utf-8", "backslashreplace").decode("utf-8") if isinstance(a, str) else a for a in args]
         with self._lock:
-            return self._db.execute(sql, args)
+            if synced:
+                return self._db.execute(sql, args)
+            self._db.execute("PRAGMA synchronous=NORMAL")
+            try:
+                return self._db.execute(sql, args)
+            finally:
+                self._db.execute("PRAGMA synchronous=FULL")
 
     def start_run(self, flow: str, flow_path: str, params: dict, ts: str, started_by: str = "",
                   counts_for=(), keeps: dict | None = None, version: str | None = None, schedule: str | None = None,
@@ -172,7 +181,7 @@ class History:
         elif kind == "log":
             self._said[run_id] = self._exec(
                 "INSERT INTO logs (run_id, block, ts, level, message, show) VALUES (?, ?, ?, ?, ?, ?)",
-                (run_id, event.get("block"), ts, event["level"], event["message"], event.get("show")),
+                (run_id, event.get("block"), ts, event["level"], event["message"], event.get("show")), synced=False,
             ).lastrowid
         elif kind == "query":
             query = {k: event[k] for k in ("title", "sql", "values")}

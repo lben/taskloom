@@ -126,7 +126,8 @@ taskloom editor examples/daily-sales-report.yaml
     up, or on the clock: every hour, day, weekday, chosen days, month, or a cron line) or one
     time (a date and time), with the next runs shown. Right-click it →
     **Run the flow now, as if its time had come** to try it. Saving a flow
-    with a Schedule block schedules it. The scheduler service runs the saved file: while a
+    with a Schedule block schedules it (a copy made with Save as… once you tick **Active**
+    in it). The scheduler service runs the saved file: while a
     scheduled flow has unsaved changes, its tab and Schedule blocks say so.
   A flow starts from its start blocks: a new flow comes with a Manual Start, and Run now
   offers to add one to a flow without (connected to its first blocks). A flow can have
@@ -206,6 +207,14 @@ taskloom editor examples/daily-sales-report.yaml
   is `{}`), and Inspect's message starts empty. Blocks already in a flow file, and pasted ones, keep
   what they have.
 - The large **+** just right of the last tab (as tall as the tabs) opens a new flow (as File → New flow).
+- **File → Save as…** saves a copy of the flow, opens it in a tab of its own and shows it.
+  The original's tab stays as it is, with its file, its unsaved changes (the copy has them
+  too), its undo steps, its results and a run still going. The copy has no results, and does
+  not run by itself: **Active** is unticked in its Schedule blocks, a `triggers:` list written
+  in the file (see Schedules) is left out, and the status bar says so. Tick Active and save to
+  schedule the copy too. A new flow that has no file yet gets its first one, in the same tab.
+  A file open in another tab is never saved over: choose another file, or close that tab
+  first.
 - Each open flow's tab shows its last result (a coloured dot; a red ✕ while any line's last
   run failed, else a grey ✕ while one was stopped) and, when it is scheduled, a clock; hover
   the tab for how each start block's line last ended (e.g. `manual: ok 2026-10-20 10:28:20`;
@@ -458,7 +467,9 @@ taskloom editor examples/daily-sales-report.yaml
   Series) is left out, and one line in the Log names each one and why. In your
   environment, an output you set to such a value fails the block, saying why.
 - **`print()` in a Python Code block** goes to that block's Log (and run history), like
-  `log("...")`. `sys.exit()` ends the code there and the block succeeds; given a value other
+  `log("...")`, each line as it is printed, also in your environment: a run that you stop,
+  or that is killed, keeps every line it had printed (only a power cut may lose the last
+  ones). `sys.exit()` ends the code there and the block succeeds; given a value other
   than 0 (e.g. `sys.exit("no data")`) the block fails.
   The screen shows the environment in use; **Use an existing environment…** picks one you
   already have (the `python_env` setting).
@@ -553,10 +564,11 @@ folder stay as they are. A flow that is the same as in its last commit makes no 
   lists it, then a.yaml's versions (and never a.yaml's later commits). In another folder's
   repository (created there if there is none) each version is committed again, oldest
   first, with its message, author and date (you are the committer). Saving as over a
-  committed file first commits its removal. Changes not committed yet are only in the
-  copy's file (it shows as modified). A flow never committed, or in no repository, gets
-  nothing in Git. When the history cannot be copied (e.g. no name and email known yet: give
-  them once in Save & Commit), the copy is saved and Taskloom says why.
+  committed file first commits its removal. Changes not committed yet are in the copy's
+  file, not in its history (it shows as modified). A flow never committed, or in no
+  repository, gets nothing in Git. When the history cannot be copied (e.g. no name and email
+  known yet: give them once in Save & Commit), the copy is saved and Taskloom says why; put
+  that right, close the copy's tab, and Save as… over its file again.
 
 **File → Commit History…** (just under Save & Commit, for a saved flow) opens a window of
 its own with the commits of the flow file, newest first: each card shows the message and, at
