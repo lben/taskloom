@@ -1387,8 +1387,10 @@ class _Runner:
         """The end of the first Log line of the group `spec`, carried on with its `items`: how much of what it keeps is
         old (kept_older; "": nothing), and what to run to make that new."""
         said, by = kept_older(self.flow, self.registry, self.home, self.run_id, spec.id, items)
-        anew = "run all again (--all-items)" if spec.type == LOOP else f"run from {min(by, default='')}"
-        return f"; {said}: {anew} to make them with the new" if said else ""
+        if not said:
+            return ""
+        anew = "run all again (--all-items)" if spec.type == LOOP else f"run from {min(by)}"
+        return f"; {said}: {anew} to make them with the new"
 
     def _leave_items(self, group: _Group, tag_of):
         """--no-repeat (left): each item of `group` (a Loop's, a Merger's runs) whose try in the run this one carries
@@ -3264,11 +3266,11 @@ def _mixes(now: _Now, group: str, part: set[str], inputs: dict, lacking: set[str
 
     for k, item in enumerate(items):
         folder = run_dir / group / "items" / str(k + 1)
-        there = _saved(folder, (run_dir / group).name) if loop else {}
+        there = _saved(folder, (run_dir / group).name)  # ({}: a Merger's line, which has none)
         if k in kept:
             if other((saved.get(MADE) or {}).get(k)) or any(source not in kept[k][0] for source in leaving):
                 return True
-        elif loop and _began_with(there, {(group, ITEM): item}):
+        elif _began_with(there, {(group, ITEM): item}):
             worked = {ids[b] for b in part
                       if _saved(folder, (run_dir / b).name).get(STATUS) in ("success", SKIPPED)}
             if worked & {block for block, _ in other(there.get(MADE))}:

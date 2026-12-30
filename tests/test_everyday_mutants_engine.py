@@ -348,6 +348,17 @@ def rename(blocks: dict, edges: list):
         edges[:] = [edge.replace(f"{name}.", f"new_{name}.") for edge in edges]
 
 
+def another_merger_after_the_runs(blocks: dict, edges: list):
+    """You take gather away and put another Merger, together, in its place."""
+    blocks["together"] = blocks.pop("gather")
+    edges[:] = [edge.replace("gather.", "together.") for edge in edges]
+
+
+def write_first(edge: str):
+    """The flow's file has the connection `edge` before all others."""
+    return lambda blocks, edges: edges.insert(0, edges.pop(edges.index(edge)))
+
+
 def add_a_line(name: str):
     def change(blocks: dict, edges: list):
         blocks[name] = python("output = 3", ())
@@ -393,6 +404,9 @@ STATES = {
         ALL_ITEMS, both(101, 102, 103), fails=[2], changes=[add_after("per_region.item", "per_region")]),
     "a block added inside, after what the only item did": since(
         LOOP, ["check1"], read={"regions": [1]}, fails=[1], changes=[add_after("fetch.output", "per_region")]),
+    "the loop gathers what another block inside gives, the list is longer": since(
+        ALL_ITEMS, both(1, 2, 3, 4), changes=[
+            connect("check.output -> per_region.result", "fetch.output -> per_region.result")], again=LONGER),
     "a block added behind": since("--from added", [], changes=[add_after("per_region.results")]),
     "a block added behind, an item failed": since(
         LOOP, ["check2"], fails=[2], changes=[add_after("per_region.results")]),
@@ -408,10 +422,15 @@ STATES = {
     "typed items, one failed": since(LOOP, ["check2"], looped_over_a_typed_list, fails=[2]),
     "typed items, what they take changed": since(
         ALL_ITEMS, both(1, 2, 3), looped_over_a_typed_list, again={"rates": 20}),
+    "typed items, all failed, another value is typed after it": since(
+        ALL_ITEMS, both(1, 2, 3), looped_over_a_typed_list, fails=[1, 2, 3], changes=[type_another_note]),
     "a line's run failed": since(MERGE, both(2), by_line, fails=[2]),
     "a line gives another value": since(MERGE, both(5), by_line, again={"sales": 5}),
     "a line gives the same": since(MERGE, [], by_line, again={"sales": 1}),
     "what the runs take changed": since("--from rates", both(1, 2), by_line, again={"rates": 20}),
+    "what the runs take changed, the lines of the Merger after them come first in the file": since(
+        "--from rates", both(1, 2), by_line, changes=[write_first("check.output -> gather.lines")],
+        again={"rates": 20}),
     "what the runs take changed, each line gives another value": since(
         MERGE, both(5, 6), by_line, again={"rates": 20, "sales": 5, "costs": 6}),
     "another value is typed, a run failed": since(
@@ -421,6 +440,7 @@ STATES = {
     "a block added first in the runs, a line gives another value": since(
         "--from rates", both(102, 105), by_line, changes=[add_after("merge.value")], again={"sales": 5}),
     "a block added behind the runs": since("--from added", [], by_line, changes=[add_after("gather.value")]),
+    "another Merger after the runs": since("--from together", [], by_line, changes=[another_merger_after_the_runs]),
     "a line added, a run failed": since(
         "--from stock", both(1, 2, 3), by_line, fails=[2], changes=[add_a_line("stock")]),
     "two lines added, a run failed": since(
@@ -655,6 +675,7 @@ def test_carrying_a_loop_on_keeps_what_was_done_for_an_item_only_for_that_item(
 
 MADE_AGAIN = """
     import polars as pl
+    from decimal import Decimal
     nan = float('nan')
     output = {}
 """
@@ -662,29 +683,68 @@ NUMBER = ("n = (input[0] if isinstance(input, list) else input['n'] if isinstanc
           "     else input.scan().collect()['n'][0])\n")
 
 
-@pytest.mark.invariant("RR-2")
-@pytest.mark.parametrize("items", [
-    pytest.param("[[n, {'x': nan, 'to': ('a', None)}] for n in (1, 2, 3)]", id="lists"),
-    pytest.param("[pl.DataFrame({'n': [n], 'x': [nan]}) for n in (1, 2, 3)]", id="tables"),
-    pytest.param("[{'n': n, 'rows': pl.DataFrame({'x': [n]})} for n in (1, 2, 3)]", id="tables in dicts"),
-    pytest.param("pl.DataFrame({'n': [1, 2, 3], 'x': [nan, 1.5, None]})", id="rows of a table"),
-])
-def test_an_item_made_again_that_is_equal_is_the_same_item(env, items):
-    """Item 2 of three fails in check. Another block, which makes the same list anew, now gives the Loop its items, and
-    you carry the Loop on: only check runs, for item 2. Lists and tables that hold the same are the same."""
+def item_2_failed(env, regions: str, others: str) -> tuple[dict, list]:
+    """Run #1 of looped, whose blocks regions and others make these lists: item 2 failed in check (the cause is gone
+    since)."""
     blocks, edges = looped()
-    blocks["regions"] = blocks["others"] = python(MADE_AGAIN.format(items), ())
+    blocks |= {"regions": python(MADE_AGAIN.format(regions), ()), "others": python(MADE_AGAIN.format(others), ())}
     blocks["fetch"]["config"]["code"] = NUMBER + NOTED.format("fetch", "n") + "output = [n, rate, note]"
     give(env, rates=10)
     (env.root / "no_2").touch()
     first_run(env, blocks, edges, ends="failed")
     (env.root / "no_2").unlink()
     ran_since(env)
+    return blocks, edges
+
+
+@pytest.mark.invariant("RR-2")
+@pytest.mark.parametrize("items", [
+    pytest.param("[[n, {'x': nan, 'to': ('a', None)}] for n in (1, 2, 3)]", id="lists"),
+    pytest.param("[pl.DataFrame({'n': [n], 'x': [nan]}) for n in (1, 2, 3)]", id="tables"),
+    pytest.param("[pl.DataFrame({'n': [n] * 150_000}) for n in (1, 2, 3)]", id="large tables"),
+    pytest.param("[{'n': n, 'rows': pl.DataFrame({'x': [n]})} for n in (1, 2, 3)]", id="tables in dicts"),
+    pytest.param("pl.DataFrame({'n': [1, 2, 3], 'x': [nan, 1.5, None]})", id="rows of a table"),
+])
+def test_an_item_made_again_that_is_equal_is_the_same_item(env, items):
+    """Item 2 of three fails in check. Another block, which makes the same list anew, now gives the Loop its items, and
+    you carry the Loop on: only check runs, for item 2. Lists and tables that hold the same are the same."""
+    blocks, edges = item_2_failed(env, items, items)
     FROM_OTHERS(blocks, edges)
 
     assert_succeeded(env, *run(env, write_flow(env, blocks, edges), "--from", "per_region", "--inputs-from", "1"))
     assert ran_since(env) == ["check2"]
     assert received(env, 2, "report.json") == [[n, 10, "old"] for n in (1, 2, 3)]
+
+
+@pytest.mark.invariant("RR-2")
+def test_a_loop_over_tables_carried_on_with_the_same_list_keeps_what_was_done(env):
+    """Item 2 of three, each a table, fails in check. You carry the Loop on, with the list it had: only check runs, for
+    item 2."""
+    tables = "[pl.DataFrame({'n': [n]}) for n in (1, 2, 3)]"
+    item_2_failed(env, tables, tables)
+
+    assert_succeeded(env, *run(env, env.root / "flow.yaml", "--from", "per_region", "--inputs-from", "1"))
+    assert ran_since(env) == ["check2"]
+    assert received(env, 2, "report.json") == [[n, 10, "old"] for n in (1, 2, 3)]
+
+
+@pytest.mark.invariant("RR-2")
+@pytest.mark.parametrize("item", [
+    pytest.param("{'n': n, 'to': to}", id="a dict"), pytest.param("[n, to]", id="a list"),
+    pytest.param("{'n': n, 'to': {to}}", id="a set"),
+    pytest.param("[n, Decimal('1.0' if to == 'a' else '1.00')]", id="a number with more decimals"),
+    pytest.param("pl.DataFrame({'n': [n, 0], 'to': [to, 'a']})", id="a table"),
+    pytest.param("pl.DataFrame({'n': [n] * (1 if to == 'a' else 2)})", id="a table with one row more"),
+])
+def test_an_item_that_holds_something_else_is_another_one(env, item):
+    """Item 2 of three fails in check. Another block now gives the Loop its items, of which only the second holds
+    something else, and you carry the Loop on: fetch and check run for it, from the start, and for no other."""
+    now = f"[{item} for n, to in ((1, 'a'), (2, 'b'), (3, 'a'))]"
+    blocks, edges = item_2_failed(env, now.replace("'b'", "'a'", 1), now)
+    FROM_OTHERS(blocks, edges)
+
+    assert_succeeded(env, *run(env, write_flow(env, blocks, edges), "--from", "per_region", "--inputs-from", "1"))
+    assert ran_since(env) == both(2)
 
 
 @pytest.mark.invariant("FX-9")

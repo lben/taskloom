@@ -124,6 +124,21 @@ def test_no_repeat_leaves_the_item_that_may_have_happened_wherever_it_is_now(tmp
         m.startswith(f"[item {left}/{len(others)}] needs you: {what('send/i2')}") for m in needing)
 
 
+@pytest.mark.invariant("RL-15")
+def test_no_repeat_leaves_only_the_one_that_may_have_happened_of_two_items_that_are_the_same(tmp_path):
+    """The list has i2 twice. A mail for the first of them may have been sent; for the second, none was, as send failed
+    before that. You carry the Loop on with --no-repeat: the first is left, needing you, and the second runs."""
+    flow = over(tmp_path, "make", ["i1", "i2", "i2"], [], {"send": outside("send")}, ["send.output -> each.result"])
+    plan(tmp_path, {"send/i2": ["may", "nothing", "ok"]})
+    first = run_outside(tmp_path, flow)
+    assert starts(tmp_path) == ["send/i1", "send/i2", "send/i2"]
+    again = run_outside(tmp_path, flow, run_from="each", inputs_from=first.run_id, repeat=False)
+
+    assert starts(tmp_path)[3:] == ["send/i2"]
+    needing = [e["message"] for e in again.logs("each") if "(not run again)" in e["message"]]
+    assert len(needing) == 1 and needing[0].startswith(f"[item 2/3] needs you: {what('send/i2')}"), needing
+
+
 @pytest.mark.invariant("RL-17")
 def test_the_question_before_carrying_on_counts_an_item_put_in_anothers_place_as_not_run_until_it_runs(tmp_path):
     """Items i2 and i3 failed. You connect another list, with i5 and i6 in their places, and carry the Loop on, which
@@ -167,3 +182,32 @@ def test_a_loop_in_an_item_tried_again_runs_the_items_that_are_other_ones_now_fr
 
     assert ran.output("outer", "results") == [["i1", then]]
     assert starts(tmp_path) == ["one/i1", "two/i1", "one/i2", "two/i2", *runs]
+
+
+@pytest.mark.invariant("RR-2")
+def test_an_item_that_cannot_be_compared_with_the_one_in_its_place_runs_from_the_start(tmp_path):
+    """As above; the item of each is a function: len the first time, and the second time one that cannot be kept with
+    the run, so nothing tells whether it is the same. two fails for the first; the second runs from the start, one
+    too."""
+    first = (f"import pathlib\ntried = pathlib.Path({str(tmp_path / 'tried')!r})\nnow = tried.exists()\n"
+             "tried.touch()\nraise ValueError('again' if now else 'at first')")
+    one = f"with open({str(tmp_path / 'one')!r}, 'a') as file:\n    file.write(input.func.__name__ + ' ')\noutput = 1"
+    two = f"import pathlib\nonce = pathlib.Path({str(tmp_path / 'once')!r})\nif not once.exists():\n" \
+          "    once.touch()\n    raise ValueError('not yet')\noutput = input"
+    flow = write_flow(tmp_path, {
+        "manual": MANUAL,
+        "outer": {**loop(mode="T", tries=2, wait="0"), "inputs": {"items": {"type": "list", "value": [0]}}},
+        "first": {**python(first), "inside": "outer"},
+        "list": {**python("import functools\n"
+                          "output = [functools.partial((lambda: 0) if 'again' in input['error'] else len)]"),
+                 "inside": "outer"},
+        "each": {**loop(mode="G"), "inside": "outer"},
+        "one": {**python(one), "inside": "each"}, "two": {**python(two), "inside": "each"},
+    }, ["manual.start -> outer.after", "outer.item -> first.input", "first.error -> list.input",
+        "list.output -> each.items", "each.item -> one.input", "one.output -> two.input", "two.output -> each.result",
+        "each.results -> outer.result"])
+
+    ran = run(tmp_path, flow)
+
+    assert ran.output("outer", "results") == [[1]]
+    assert (tmp_path / "one").read_text(encoding="utf-8") == "len <lambda> "

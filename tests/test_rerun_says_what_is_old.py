@@ -10,20 +10,23 @@ Each block reads what it gives from <block>.json; check fails for the item N whi
 import json
 import os
 import pickle
+import shutil
 
 import pytest
+import yaml
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from tests import test_outcomes_editor  # noqa: E402
 from tests.test_api_request import request  # noqa: E402
-from tests.test_carry_on import CARRY_ON, GO_ON, RUN_ALL  # noqa: E402
+from tests.test_carry_on import CANCEL, CARRY_ON, GO_ON, RUN_ALL  # noqa: E402
 from tests.test_everyday_mutants_engine import (both, by_line, connect, give, looped,  # noqa: E402
-                                                looped_over_a_typed_list, nested, ran_since, what_came_out)
+                                                looped_over_a_typed_list, looped_until_one_fails, nested, ran_since,
+                                                what_came_out)
 from tests.test_group_modes import plan, starts  # noqa: E402
 from tests.test_group_modes import python as code, write_flow as flow_of_items  # noqa: E402
 from tests.test_load_state import ENTER, load_state  # noqa: E402
-from tests.test_loop_container import MANUAL, inside, make  # noqa: E402
+from tests.test_loop_container import MANUAL, inside, make, render  # noqa: E402
 from tests.test_loop_container import python as placed  # noqa: E402
 from tests.test_outcomes_editor import NO, YES, answering_in_turn, asks_to_send_again, minutes, now  # noqa: E402
 from tests.test_outcomes_engine import ITEMS_IN, items_of, loop, outside, run_outside  # noqa: E402
@@ -147,10 +150,30 @@ def rates_only_before_it(blocks: dict, edges: list):
     edges[edges.index("rates.output -> fetch.rate")] = "rates.output -> fetch.after"
 
 
+def rates_gives_a_table(blocks: dict, edges: list):
+    """rates gives a table with its number, which fetch reads."""
+    blocks["rates"] = python("import json\nimport polars as pl\n"
+                             "output = pl.DataFrame({'rate': [json.load(open('rates.json'))]})", ())
+    blocks["fetch"]["config"]["code"] = "rate = rate.scan().collect()['rate'][0]\n" + blocks["fetch"]["config"]["code"]
+
+
+@pytest.mark.invariant("RR-2")
+def test_what_is_kept_is_said_to_be_old_also_once_the_run_it_was_made_in_was_cleaned_up(env):
+    """Run #1's files are gone (cleaned up since). What rates gave there cannot be compared with what it gives now, so
+    the Log says that the items kept are made with what it gave before."""
+    flow = rates_again(env, looped)
+    shutil.rmtree(env.home / "runs" / "1")
+
+    _, carried, status = run(env, flow, "--from", "per_region", "--inputs-from", "2")
+
+    assert status == "success" and first_line(env, carried, "per_region").endswith(f"; 2 {KEEP}{ALL_AGAIN}")
+
+
 @pytest.mark.invariant("RR-2")
 @pytest.mark.parametrize("flow_of, start", [(looped, "per_region"), (by_line, "merge")])
 @pytest.mark.parametrize("rate, before", [
     pytest.param(10, None, id="gave the same again"),
+    pytest.param(10, rates_gives_a_table, id="gave the same table again"),
     pytest.param(20, forget_what_it_was_made_of, id="a run of an older version"),
     pytest.param(20, rates_only_before_it, id="nothing taken from it"),
 ])
@@ -160,7 +183,7 @@ def test_carrying_on_says_nothing_is_old_when_nothing_is_or_it_is_not_known(env,
     keep their results, and says of none that it is old."""
     def flow():
         blocks, edges = flow_of()
-        if before is rates_only_before_it:
+        if before in (rates_only_before_it, rates_gives_a_table):
             before(blocks, edges)
         return blocks, edges
 
@@ -238,13 +261,16 @@ def reported(folder):
     return json.loads((folder / "report.json").read_text(encoding="utf-8"))
 
 
-def rates_alone(win, qtbot, folder, flow_of, fails=True, rate=20):
+def rates_alone(win, qtbot, folder, flow_of, fails=True, rate=20, params=None):
     """Run now (#1), in which item 2 failed (`fails`; the cause is gone since); then rates, run on its own (#2), gives
-    `rate` in place of 10. The tab."""
+    `rate` in place of 10. The tab. `params`: the flow's parameters."""
     gives(folder, regions=[1, 2, 3], others=[], sales=1, costs=2, rates=10)
     if fails:
         (folder / "no_2").touch()
-    tab = win.open_flow(editor_flow(folder, *flow_of()))
+    path = editor_flow(folder, *flow_of())
+    if params is not None:
+        path.write_text(path.read_text(encoding="utf-8") + yaml.safe_dump({"params": params}), encoding="utf-8")
+    tab = win.open_flow(path)
     first = run_now(win, qtbot, tab)
     assert (first.run, first.status) == (1, "failed" if fails else "success"), first
     (folder / "no_2").unlink(missing_ok=True)
@@ -282,6 +308,44 @@ def test_the_question_before_carrying_on_says_how_many_items_are_made_with_what_
             "Carry on runs only") in asked[0]["text"], asked[0]["text"]
     assert step.status == "success" and f"2 {KEEP}{ALL_AGAIN}" in step.said, step
     assert reported(tmp_path) == [[1, 10, "old"], [2, 20, "old"], [3, 10, "old"]]
+
+
+TODAY = {"day": {"type": "date", "expr": "today()"}}
+
+
+def looped_from_today() -> tuple[dict, list]:
+    """As looped, for the day the flow's parameter gives, 2 and 3, a typed list."""
+    blocks, edges = looped_over_a_typed_list()
+    blocks["per_region"]["inputs"]["items"]["value"] = ["{{day}}", 2, 3]
+    return blocks, edges
+
+
+@pytest.mark.invariant("RR-2")
+@pytest.mark.invariant("RL-17")
+@pytest.mark.parametrize("flow_of, regions, says", [
+    pytest.param(looped_from_today, None, f" 2 {KEEP}. Run all again makes them with the new.",
+                 id="a typed list with a parameter"),
+    pytest.param(looped, "[1, 2, 5]", f" {ONE_KEEPS}. Run all again makes them with the new.", id="another list now"),
+    pytest.param(looped, "", "", id="no list now"),
+])
+def test_the_question_before_carrying_on_counts_the_items_that_are_in_the_list_now(
+        win, qtbot, tmp_path, flow_of, regions, says):
+    """Item 2 fails; then rates gives another number, and you run from the Loop. The question counts the items made with
+    the old number that the list still has: of a list you typed, with what a parameter gives in it, too; of another
+    list that regions gave since, those that are there still. When regions failed since, there is no list, and it
+    says nothing of them."""
+    with answering_in_turn("Run", "Run", "Run"):  # (the window that asks for the day, before each run)
+        tab = rates_alone(win, qtbot, tmp_path, flow_of, params=TODAY)
+        if regions is not None:
+            (tmp_path / "regions.json").write_text(regions, encoding="utf-8")
+            assert choose(win, qtbot, tab, "regions", RUN_ONLY).status == ("success" if regions else "failed")
+
+    with answering_in_turn(CANCEL) as asked:
+        choose(win, qtbot, tab, "per_region", RUN_ON)
+
+    assert len(asked) == 1, asked
+    assert f"2 of 3 done, 1 failed, 0 stopped, 0 not run.{says} Carry on runs only" in " ".join(
+        asked[0]["text"].split()), asked[0]["text"]
 
 
 @pytest.mark.invariant("RR-2")
@@ -335,8 +399,7 @@ def test_what_was_carried_on_with_old_results_stays_marked_old_until_you_do_what
     if seen == LOADED:
         load_state(win, qtbot, 3)
 
-    inner = {"fetch", "check"}
-    assert [block for block in old_ones(win, tab) if block not in inner] == then_old
+    assert old_ones(win, tab) == then_old  # (not fetch and check, which ran for item 2 since)
     for block in then_old:
         assert hover(tab, block).startswith(says.format(anew)) or words == RUN_ONLY and block == "report", (
             block, hover(tab, block))
@@ -365,15 +428,85 @@ def test_a_run_carried_on_with_old_results_shows_none_as_old_when_opened_from_ru
 
 
 @pytest.mark.invariant("RR-7")
-def test_an_old_loop_that_did_not_finish_says_to_run_all_its_items_again(win, qtbot, tmp_path):
-    """Item 2 failed, and rates gave another number since. Hovering the Loop, marked old, says to run from it, all again
-    if it asks: Run only this block would keep the items that finished as they are. Doing so makes all new."""
-    tab = rates_alone(win, qtbot, tmp_path, looped)
+@pytest.mark.parametrize("flow_of", [looped, looped_until_one_fails])
+def test_an_old_loop_that_did_not_finish_says_to_run_all_its_items_again(win, qtbot, tmp_path, flow_of):
+    """Item 2 failed (and item 3 ran, or, as the Loop stops at the first failure, did not), and rates gave another
+    number since. Hovering the Loop, marked old, says to run from it, all again if it asks: Run only this block would
+    keep the items that finished as they are. Doing so makes all new."""
+    tab = rates_alone(win, qtbot, tmp_path, flow_of)
 
     assert hover(tab, "per_region").startswith(OLD.format("per_region")), hover(tab, "per_region")
     with answering_in_turn(RUN_ALL) as asked:
         assert choose(win, qtbot, tab, "per_region", RUN_ON).status == "success"
     assert len(asked) == 1 and old_ones(win, tab) == []
+
+
+def with_tax() -> tuple[dict, list]:
+    blocks, edges = looped()
+    also_tax(blocks, edges)
+    return blocks, edges
+
+
+@pytest.mark.invariant("RR-7")
+def test_hovering_an_old_loop_names_the_first_of_two_blocks_that_ran_again_as_the_log_does(win, qtbot, tmp_path):
+    """The Loop takes rates and tax from outside. Item 2 failed; rates ran again, then tax, and each gave another
+    number. You carry on: hovering the Loop says that rates ran again, the first that the Log names."""
+    gives(tmp_path, tax=1)
+    tab = rates_alone(win, qtbot, tmp_path, with_tax)
+    gives(tmp_path, tax=2)
+    assert choose(win, qtbot, tab, "tax", RUN_ONLY).status == "success"
+
+    with answering_in_turn(CARRY_ON):
+        step = choose(win, qtbot, tab, "per_region", RUN_ON)
+
+    assert step.status == "success" and f"2 {KEEP} or tax gave before it ran again in run #3" in step.said, step
+    assert hover(tab, "per_region").startswith(OLD.format("per_region")), hover(tab, "per_region")
+
+
+def two_loops() -> tuple[dict, list]:
+    """As looped, check failing for none; and per_store runs stock for 1 and 2, typed: it takes rates, and fails for 2
+    while a file no_2 exists."""
+    blocks, edges = looped()
+    blocks["check"]["config"]["code"] = "output = input"
+    return {**blocks, "per_store": {**blocks["per_region"], "inputs": {"items": {"type": "list", "value": [1, 2]}}},
+            "stock": {**python("import os\nif os.path.exists(f'no_{input}'):\n    raise ValueError('not yet')\n"
+                               "output = [input, rate]", ("input", "rate")), "inside": "per_store"}}, [
+        *edges, "manual.start -> per_store.after", "per_store.item -> stock.input", "rates.output -> stock.rate",
+        "stock.output -> per_store.result"]
+
+
+@pytest.mark.invariant("RR-7")
+def test_a_loop_carried_on_with_old_results_is_marked_old_also_beside_another_old_loop(win, qtbot, tmp_path):
+    """Two Loops take rates, which gave another number since. The first finished; the second did not, and you carry it
+    on: both are marked old, with what follows them, and hovering each says how to make it new."""
+    tab = rates_alone(win, qtbot, tmp_path, two_loops)
+
+    with answering_in_turn(CARRY_ON):
+        assert choose(win, qtbot, tab, "per_store", RUN_ON).status == "success"
+
+    assert old_ones(win, tab) == ["per_region", "fetch", "check", "report", "per_store"]
+    assert hover(tab, "per_region").startswith("Old: made before rates ran again (run #2). Right-click → Run only")
+    assert hover(tab, "per_store").startswith(OLD.format("per_store")), hover(tab, "per_store")
+
+
+@pytest.mark.invariant("RR-7")
+def test_a_block_that_was_not_in_the_run_you_open_is_drawn_as_before_the_flow_ever_ran(win, qtbot, tmp_path):
+    """You run the flow, then rates on its own, twice, and open the first of these from Run history. report was not in
+    it, so it shows no result, and is drawn as when you opened the flow, not in the grey of an old one."""
+    def drawn():
+        node = tab.scene.nodes["report"]
+        return render(tab.scene, node.mapRectToScene(node.boundingRect()), 2.0)
+
+    gives(tmp_path, regions=[1, 2, 3], others=[], rates=10)
+    tab = win.open_flow(editor_flow(tmp_path, *looped()))
+    before = drawn()
+    assert run_now(win, qtbot, tab).status == "success" and drawn() != before
+    for _ in range(2):
+        assert choose(win, qtbot, tab, "rates", RUN_ONLY).status == "success"
+
+    open_from_history(win, 2)
+
+    assert under(tab, "rates").startswith("✓") and drawn() == before
 
 
 @pytest.mark.invariant("RR-7")

@@ -104,6 +104,7 @@ scope:
         - tests/test_stylizer_form_any_number.py -k "a_padding_written or a_colour_scales_button or percentile"
         - tests/test_stylizer_form_any_number.py -k a_rule_on_any_number
         - tests/test_stylizer_form_any_number.py -k every_number_box
+        - tests/test_field_undo_mutants.py -k rules_number_keeps_its_steps
     # the files of the scheduled flows: each read in a thread of its own, and the list of flows meanwhile
     - mutate:
         - taskloom/editor/running_flows.py FlowFiles.__init__
@@ -220,6 +221,7 @@ scope:
         - tests/test_rerun_says_what_is_old.py
         - tests/test_rerun_old_and_kept.py -k "shows_old_before or hovering or next_block_is_rerun or after_a_full_run"
         - tests/test_rerun_mutants.py -k "loop_rerun_alone_is_still_going or data_previews_label or deleted or before_a_flow_has_run"
+        - tests/test_rerun_old_and_kept.py tests/test_rerun_mutants.py -k drawn_in_grey
         - tests/test_run_scope.py -k disconnecting_a_block
         - tests/test_rerun_mutants_edits_and_lines.py -k "is_deleted or disconnected"
         - tests/test_everyday_mutants_engine.py -k old_one
@@ -237,6 +239,7 @@ scope:
       tests:
         - tests/test_rerun_same_item.py
         - tests/test_everyday_mutants_engine.py -k "carrying_a_loop or made_again_that or old_one"
+        - tests/test_everyday_mutants_engine.py -k "same_list_keeps or another_one"
         - tests/test_outcomes_hand.py
         - tests/test_outcomes_reliable_io_mutants.py -k "carrying or only_the_block or part_done_again or no_repeat"
         - tests/test_outcomes_engine_mutants.py -k "part_done_copy or starts_afresh"
@@ -295,6 +298,9 @@ scope:
         - tests/test_new_blocks.py -k two_blocks_with_one_id
         - tests/test_save_as.py -k first_file
         - tests/test_theme.py -k "painted_red_as_wrong and Preview"
+        - tests/test_typed_and_gone.py -k "value_that_is_refused and parameter"
+        - tests/test_field_undo_rest.py -k "after_closing_too and parameter"
+        - tests/test_field_undo_mutants.py -k a_row_found_by_its_name
     # the red of what is wrong, in the theme chosen
     - mutate:
         - taskloom/editor/canvas.py WrongLabel.__init__
@@ -793,7 +799,66 @@ kinds:
       - taskloom.engine.xǁ_Nowǁlacking__mutmut_37
       - taskloom.engine.xǁ_Nowǁlacking__mutmut_40
       - taskloom.engine.xǁ_Nowǁlacking__mutmut_43
+  # what is kept for an item: used when the item is the same now, and said and marked when it is old
+  - kind: A default that is never used
+    why: >-
+      _items_now, .get(ITEM, NO_VALUE) with None or left out: for an item that began in no run, or in one of an older
+      version. It is only compared with what is kept of that same item as it began (_began_with), which is nothing.
+      carries_on_older, _only_inputs(…, {}, {}, …) with None for the second: the texts typed for the inputs given
+      before it, of which there are none.
+    mutants:
+      - taskloom.engine.x__items_now__mutmut_13
+      - taskloom.engine.x__items_now__mutmut_15
+      - taskloom.engine.x_carries_on_older__mutmut_22
+  - kind: Left out by the next condition too
+    why: >-
+      kept_older, _made_of with None in place of the group: what goes into the group itself, then missing, is left out
+      right after (of[0] != ids[group]). What goes from the group to its blocks then has the number of a run now; but
+      an item kept has none for it (None), and what has none is not old.
+    mutants:
+      - taskloom.engine.x_kept_older__mutmut_36
+  - kind: How much of a table is read at once
+    why: >-
+      Table.holds_same, parts of 100,001 rows instead of 100,000: the same rows are compared, all of them.
+    mutants:
+      - taskloom.table.xǁTableǁholds_same__mutmut_4
+  - kind: A way round that saves time, taken less often
+    why: >-
+      MainWindow._kept_older leaves a group out when all that its items take is of the group's own run. With the three
+      changes here it is looked at all the same: kept_older reads the files of that run, finds nothing older than what
+      they were made of, and the group is not marked, as before.
+    mutants:
+      - taskloom.editor.window.xǁMainWindowǁ_kept_older__mutmut_23
+      - taskloom.editor.window.xǁMainWindowǁ_kept_older__mutmut_24
+      - taskloom.editor.window.xǁMainWindowǁ_kept_older__mutmut_27
+  - kind: One more is asked for its name, and nobody reads it
+    why: >-
+      What an old block is marked with is (the block that ran again, its run, the block to run from, the run to load or
+      None). FlowScene.set_old and _shown_status turn the names in it into ids and back, start[:1]; with start[:2] the
+      last one, a number or None, goes the same way and comes out as it was (kept_by) or is not read (names[1]).
+    mutants:
+      - taskloom.editor.canvas.xǁFlowSceneǁset_old__mutmut_11
+      - taskloom.editor.canvas.xǁFlowSceneǁ_shown_status__mutmut_22
+  - kind: What hovering shows of a block without a result
+    why: >-
+      FlowScene._shown_status, another text in place of the empty one: NodeItem.set_status shows a text on hovering only
+      with a result.
+    mutants:
+      - taskloom.editor.canvas.xǁFlowSceneǁ_shown_status__mutmut_6
   # the parameters, and the flow's file
+  - kind: Rows that nobody changes in place
+    why: >-
+      FlowDocument.save keeps the rows of the lists as they were saved, a deep copy; copy.copy keeps the same rows. Each
+      change of a list writes new rows into the flow (set_params, and a block's settings, which the Table Stylizer
+      changes in a deep copy too), so the ones kept stay as saved.
+    mutants:
+      - taskloom.editor.document.xǁFlowDocumentǁsave__mutmut_28
+  - kind: What is put between two, where there is one at most
+    why: >-
+      ParametersPanel._commit, "  ".join(problems): each name typed is looked at as it is typed, and one that is refused
+      is put back at once, so there is never a second.
+    mutants:
+      - taskloom.editor.panels.xǁParametersPanelǁ_commit__mutmut_57
   - kind: The same encoding, or the same number, in other letters
     why: >-
       Python finds the codec "UTF-8" as "utf-8" (FlowDocument.load and save), and float("INF") is float("inf")
@@ -816,7 +881,7 @@ kinds:
       allow_single_quoted (_ByHand.analyze_scalar) are only asked whether they are so, and None is no as False is. A
       label given None as its text (ParametersPanel._preview) is empty, as with "".
     mutants:
-      - taskloom.editor.document.xǁFlowDocumentǁsave__mutmut_26
+      - taskloom.editor.document.xǁFlowDocumentǁsave__mutmut_29
       - taskloom.editor.panels.xǁParametersPanelǁ_commit__mutmut_53
       - taskloom.editor.panels.xǁParametersPanelǁ_preview__mutmut_2
       - taskloom.params.x_written__mutmut_6

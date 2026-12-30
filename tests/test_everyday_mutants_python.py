@@ -193,8 +193,8 @@ output = input * 10
 
 def test_an_item_whose_code_failed_is_tried_again_after_the_others_in_your_environment_too(mine):
     """A Loop tries a failed item again after the others. The code inside runs in your Python environment, with a Retry
-    of two attempts; for the first item both fail, as a server is away. After the second item it is tried again, and
-    works: the run ends well, with both results."""
+    of two attempts; for the first item both fail, as a server is away. After the second item, which may run while the
+    first waits for its second attempt, it is tried again, and works: the run ends well, with both results."""
     flow = write_flow(mine, {
         "items": python("output = [1, 2]", ()),
         "each": {"type": "logic.loop", "config": {"if_one_fails": "try it again after the others", "wait": "0"}},
@@ -207,8 +207,9 @@ def test_an_item_whose_code_failed_is_tried_again_after_the_others_in_your_envir
     result, run_id, status = run(mine, flow)
 
     assert_succeeded(mine, result, run_id, status)
-    tried = (mine.root / "tried.txt").read_text(encoding="utf-8")
-    assert (tried, logs(mine, run_id, "total")) == ("1 1 2 1 ", ["[10, 20]"])
+    tried = (mine.root / "tried.txt").read_text(encoding="utf-8").split()
+    assert (sorted(tried), tried[-1]) == (["1", "1", "1", "2"], "1"), tried
+    assert logs(mine, run_id, "total") == ["[10, 20]"]
 
 
 @pytest.mark.invariant("FX-2")

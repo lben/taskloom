@@ -2169,7 +2169,7 @@ class MainWindow(QMainWindow):
         if not tab.following_latest and tab.state_run is None:  # (a run opened from Run history, as it was)
             return kept, inside
         try:
-            flow = flow_from_data(tab.doc.data, tab.doc.path or Path("flow.yaml"))
+            flow = flow_from_data(tab.doc.data, tab.doc.path)
         except FlowError:
             return kept, inside
         for group in [b for b, spec in flow.blocks.items() if b in shown and spec.type in (LOOP, MERGER)]:
