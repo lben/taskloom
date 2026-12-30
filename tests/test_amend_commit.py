@@ -26,7 +26,7 @@ from tests.test_reusable_block import text_box  # noqa: E402
 from tests.test_save_and_commit import (ANA, GIT, OK, SAVE_AND_COMMIT, SETUP, click, commit, count,  # noqa: E402
                                         edit, fill, git, git_bytes, head, lines, needs_git, new_repo, one_box, refusal,
                                         save_and_commit, saved_x, shown, snapshot, status, status_bar, subjects,
-                                        windows_opened, write_flow)
+                                        versions, windows_opened, write_flow)
 
 pytestmark = needs_git
 git_config = save_and_commit_tests.git_config  # autouse fixtures of those files, bound here (not imported: pyflakes)
@@ -36,6 +36,7 @@ ROSA = "Rosa Díaz <rosa@example.com>"  # who made the last commit, weeks ago an
 WHEN = "2026-02-06T10:40:00-03:00"
 FIRST, LAST = "Load the orders", "Price the orders\n\nWith the list of the day before."
 OTHERS = ["notes.txt", "prices.csv"]  # the other files of the last commit
+PUSHED = r"\bpushed\b"  # in the reason why a commit on a remote branch is not amended
 
 
 # --- what the user does and sees ---------------------------------------------------------------------------------
@@ -110,6 +111,18 @@ def amend(win, text: str | None = None, check=None):
         fill(window, **ANA, message=text)
         click(window, OK)
     in_the_window(win, do)
+
+
+def refused(win, flow: Path, x: int) -> str:
+    """The button's refusal, once the flow is saved (its block at `x`), in one message that says both: it is saved, and
+    it was not committed. The message."""
+    assert len(win.message_boxes) == 1, f"not refused with one message: {win.message_boxes}; {status_bar(win)}"
+    _, title, text = one_box(win)
+    said = f"{title}\n{text}"
+    assert re.search(r"(?<!not )\bsaved\b", said, re.IGNORECASE), said
+    assert re.search(r"\bnot (committed|amended)\b", said, re.IGNORECASE), said
+    assert saved_x(flow) == x and not win.current.doc.dirty
+    return text
 
 
 # --- repositories ------------------------------------------------------------------------------------------------
@@ -222,9 +235,8 @@ def test_ticked_the_last_commits_message_comes_and_the_window_names_the_commit_a
 @pytest.mark.parametrize("left", ["unticked", "ticked"])
 def test_unticked_what_you_had_typed_comes_back_also_the_second_time(win, tmp_path, left):
     """Type a message, tick Amend, change the message that came, untick: what you typed is back. Type on, tick
-    again: the last commit's message is there again (as it was, or as you changed it). Left ticked, the button
-    amends with what Message shows; unticked once more, what you typed is back, and the button makes a new commit
-    with it."""
+    again: the last commit's message is back as you changed it, so nothing you typed is lost. Left ticked, the button
+    amends with it; unticked once more, what you typed is back, and the button makes a new commit with it."""
     folder, flow, ids = a_repository(tmp_path / "flows")
     edit(win.open_flow(flow), 300)
     seen = []
@@ -238,18 +250,18 @@ def test_unticked_what_you_had_typed_comes_back_also_the_second_time(win, tmp_pa
         seen.append(message(window))
         add_to_message(window, " to the right")
         tick(window)
-        seen.append(message(window).rstrip("\n") in (LAST, LAST + " Corrected."))
+        seen.append(message(window))
         if left == "unticked":
             untick(window)
-        seen.append(message(window).rstrip("\n"))
+        seen.append(message(window))
         click(window, OK)
 
     in_the_window(win, do)
 
-    assert seen[:3] == [True, "Move the block", True]
+    assert seen[:3] == [True, "Move the block", LAST + " Corrected."]
+    assert seen[3] == ("Move the block to the right" if left == "unticked" else LAST + " Corrected.")
     assert win.message_boxes == [] and message_of(folder) == seen[3] and holds_the_flow(folder, flow)
     if left == "unticked":
-        assert seen[3] == "Move the block to the right"
         assert parents(folder) == [ids[1]] and count(folder) == 3
     else:
         assert parents(folder) == [ids[0]] and count(folder) == 2
@@ -510,6 +522,55 @@ def test_with_the_flow_unchanged_only_the_message_is_amended(win, tmp_path):
 
 
 @pytest.mark.invariant("AM-2")
+def test_an_amend_that_would_leave_the_commit_with_no_change_is_refused_and_says_to_untick_amend(win, tmp_path):
+    """The last commit changed only this flow, and the flow is again as it was before it: the amend is refused, saying
+    so and to untick Amend; the flow is saved, and the commits and what is staged stay as they are. Done as it says,
+    the flow is committed as a change of its own, on top."""
+    folder = new_repo(tmp_path / "flows")
+    flow = write_flow(folder / "report.yaml")
+    tab, ids = versions(win, flow, [FIRST, "Move the block"])  # (at x = 100, then at 200)
+    edit(tab, 100)
+
+    amend(win, "Do not move it")
+
+    text = refused(win, flow, 100)
+    assert re.search(r"\bbefore\b", text) and re.search(r"\buntick\b.*\bAmend\b", text, re.IGNORECASE | re.DOTALL), text
+    assert head(folder) == ids[1] and status(folder) == [" M report.yaml"]
+
+    save_and_commit(win, **ANA, message="Back to its place")
+
+    assert win.message_boxes == [] and parents(folder) == [ids[1]] and message_of(folder) == "Back to its place"
+    assert holds_the_flow(folder, flow) and status(folder) == []
+
+
+@pytest.mark.invariant("AM-2")
+@pytest.mark.parametrize("last", ["has other changes", "was empty"])
+def test_a_commit_with_other_changes_or_that_was_empty_before_is_amended(win, tmp_path, last):
+    """The flow is again as it was before the last commit, which changed another file too: amended, that change is what
+    the commit has left. Or the last commit was made with no change at all, and only its message is corrected: it is
+    amended too."""
+    folder = new_repo(tmp_path / "flows")
+    flow = write_flow(folder / "report.yaml")
+    tab, ids = versions(win, flow, [FIRST])
+    if last == "has other changes":
+        (folder / "notes.txt").write_bytes(b"one\n")
+        edit(tab, 200)
+        assert win.save(tab)
+        commit(folder, "Move the block", "report.yaml", "notes.txt")
+        edit(tab, 100)
+    else:
+        git(folder, *SETUP, "commit", "-q", "--allow-empty", "-m", "Relese 1")
+    old = head(folder)
+
+    amend(win, "Release 1")
+
+    assert win.message_boxes == [] and head(folder) != old
+    assert parents(folder) == ids and message_of(folder) == "Release 1"
+    assert changed(folder, ids[0]) == (["notes.txt"] if last == "has other changes" else [])
+    assert saved_x(flow) == 100 and holds_the_flow(folder, flow) and status(folder) == []
+
+
+@pytest.mark.invariant("AM-2")
 def test_commit_history_shows_the_amended_commit_in_place_of_the_old_one(win, qtbot, tmp_path):
     """Commit History is open while you amend: its first card is the amended commit, with the new message; the old
     one is no longer listed, and the version before it still is."""
@@ -535,7 +596,7 @@ def test_commit_history_shows_the_amended_commit_in_place_of_the_old_one(win, qt
 def test_when_another_program_commits_while_the_window_is_open_nothing_is_amended(win, tmp_path):
     """Amend is ticked for the commit the window names; before you press the button, another program commits. It is
     refused, saying that the last commit is another one now: that commit, the one the window named and what is
-    staged stay as they are. The message says rightly whether the flow was saved."""
+    staged stay as they are. The flow is saved, as whenever a commit fails, and the message says both."""
     folder, flow, ids = a_repository(tmp_path / "flows")
     edit(win.open_flow(flow), 300)
     theirs = {}
@@ -548,13 +609,10 @@ def test_when_another_program_commits_while_the_window_is_open_nothing_is_amende
 
     amend(win, "Priced again", check=another_commits)
 
-    assert len(win.message_boxes) == 1, f"not refused: {win.message_boxes}; {subjects(folder, '.')}"
-    _, title, text = one_box(win)
+    text = refused(win, flow, 300)
     assert re.search(r"\blast commit\b", text) and re.search(r"\b(another|changed|different|no longer)\b", text), text
     assert head(folder) == theirs["id"] and parents(folder) == [ids[1]] and count(folder) == 3
     assert lines(folder, "diff", "--cached", "--name-status") == ["A\tnew.txt"]
-    assert saved_x(flow) == (300 if "is saved" in text else 100), (title, text)
-    clean(win)
 
 
 @pytest.mark.invariant("AM-2")
@@ -568,7 +626,7 @@ def test_an_amend_while_another_program_uses_the_repository_changes_nothing_in_i
 
     amend(win, "Priced again")
 
-    assert "index.lock" in one_box(win)[2]
+    assert "index.lock" in refused(win, flow, 300)
     assert head(folder) == ids[1] and (folder / ".git" / "index").read_bytes() == index and lock.exists()
 
     lock.unlink()
@@ -674,10 +732,36 @@ def test_amend_is_grey_when_the_last_commit_is_on_a_remote_branch(win, tmp_path,
         flow = folder / "report.yaml"
     edit(win.open_flow(flow), 300)
 
-    told = grey(win, r"\bpushed\b")
+    told = grey(win, PUSHED)
 
     assert ids[1][:7] in told and "Price the orders" in told, told
     assert parents(folder) == [ids[1]] and message_of(folder) == "A new one" and holds_the_flow(folder, flow)
+
+
+@pytest.mark.invariant("AM-3")
+@pytest.mark.parametrize("how", ["pushed", "fetched"])
+def test_a_last_commit_pushed_while_the_window_is_open_is_not_amended(win, tmp_path, how):
+    """Amend is ticked; before you press the button, another program pushes the last commit, or fetches a remote branch
+    that has it by now (somebody took it from here). It is refused with the reason of the grey box: the flow is
+    saved, nothing is committed or staged. The window opened again: Amend is grey."""
+    folder, flow, ids = a_repository(tmp_path / "flows")
+    remote = bare(tmp_path / "remote.git")
+    git(folder, "remote", "add", "origin", remote)
+    if how == "fetched":
+        git(remote, "fetch", "-q", folder, "HEAD:refs/heads/shared")
+    assert lines(folder, "for-each-ref", "refs/remotes") == []  # (nothing of it is known here yet)
+    edit(win.open_flow(flow), 300)
+
+    def on_a_remote_branch(_window):
+        git(folder, *(["push", "-q", "origin", "HEAD"] if how == "pushed" else ["fetch", "-q", "origin"]))
+        assert ids[1] in git(folder, "for-each-ref", "refs/remotes")
+
+    amend(win, "Priced again", check=on_a_remote_branch)
+
+    text = refused(win, flow, 300)
+    assert re.search(PUSHED, text, re.IGNORECASE), text
+    assert head(folder) == ids[1] and status(folder) == [" M report.yaml"]
+    grey(win, PUSHED)
 
 
 @pytest.mark.invariant("AM-3")
