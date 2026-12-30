@@ -57,6 +57,10 @@ found:
     found_by: the main session's test writers
     fixed_in: 6e53488
     guarded_by: tests/test_theme.py::test_system_follows_the_operating_system_also_when_it_switches_while_the_editor_is_open
+  - what: "A right schedule was written in red in Properties, as if it were wrong, and so was the next run on the Flow tab once you had put a wrong schedule right. In code new since v0.48.0, never released."
+    found_by: the proofs' writer, on a screenshot
+    fixed_in: 141ce91
+    guarded_by: tests/test_theme.py::test_a_schedule_put_right_is_no_longer_written_in_red
   - what: "Blocks without a place (a flow written by hand) lay on each other after Restore in Commit History, after Check flows fixed an open flow, or when unsaved changes came back after a crash. Not a regression: v0.48.0 does it too."
     found_by: the main session's test writers
     fixed_in: bdc990b (and 2abc54f)
