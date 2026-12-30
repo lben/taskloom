@@ -42,6 +42,14 @@ found:
     found_by: the main session
     fixed_in: de66170
     guarded_by: tests/test_field_undo_emoji.py::test_a_passwords_field_goes_through_the_steps_a_line_goes_through
+  - what: "A long list pasted over another held the window: 5,000 options of an Ask User block took five seconds as you left the field, as each old row was compared with each new one. In code new since v0.48.0 (37ab053), never released."
+    found_by: the reviewer
+    fixed_in: c087951
+    guarded_by: tests/test_field_undo_mutants.py::test_each_row_of_a_long_list_keeps_its_number_with_few_comparisons
+  - what: "Undo held more than its 32 MB while you stayed in a field: 100 pastes of 90,000 letters held 48.7 MB, as the room was looked at only once the field was left or after a change of over 100,000 letters. In code new since v0.48.0 (37ab053), never released."
+    found_by: the reviewer
+    fixed_in: c087951
+    guarded_by: tests/test_field_undo_rest.py::test_past_32_mb_the_oldest_steps_go_while_you_stay_in_the_field
 lighter:
   - "The right-click menu is tried without a screen, where a menu would take the keyboard from the field: the test keeps it there, as a computer does."
   - "Connections and Settings belong to no flow, so a step of theirs is there whichever flow is in front: no test says so."
