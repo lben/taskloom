@@ -38,13 +38,15 @@ UN-1:
 UN-2:
   enforced: >-
     For a box that hides its text, or says it holds a secret (typing_secret: a card's value and a server's key, also
-    while the eye shows them), FieldUndo keeps no steps (_enter). Until you leave it, Ctrl+Z there is Qt's own; as you
-    leave it, its text is set anew, by which Qt forgets what was typed (_leave).
+    while the eye shows them), FieldUndo keeps the steps only while the keyboard is in it: as you leave it, or close its
+    window, they are dropped, and its text is set anew, by which Qt forgets what was typed (_leave).
   not_green: >-
     A test types three passwords, one over the other, in four windows: a database connection's, a card's value, a new
     server key's and a question's. After leaving the field, Undo and Redo do nothing, and the two typed over are in no
-    text that Python holds; once the window is closed, nor is the last. Undo of the field's right-click menu is tried in
-    a connection's. Qt's own memory is not looked into. A password typed while the eye shows it is not tried.
+    text that Python holds; once the window is closed, nor is the last. Another deletes there: one letter, several, some
+    selected and all, which Undo brings back until you leave the field or close the window in it. Undo of the field's
+    right-click menu is tried in a connection's, and typing while the eye shows the text in a card's value. Qt's own
+    memory is not looked into.
 
 # The checker of this feature: mutation testing of the functions the change touched, which are the scope in
 # field-undo.mutants.yaml. CI runs it in the checkers-features job (.github/workflows/build.yml).

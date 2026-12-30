@@ -1262,22 +1262,35 @@ def password_field(window) -> Field:
                 if f.secret or f.widget.objectName() == "value" and f.widget.text())
 
 
-@UN2
-@pytest.mark.parametrize("name", ["ConnectionsDialog", "CredentialsDialog", "NewKeyBox", "AskDialog"])
-def test_a_passwords_typing_is_forgotten_once_its_field_is_left(win, tmp_path, name):
-    """Type three passwords in a password's field, one over the other, go to another field and come back: Undo and Redo
-    do nothing. The first two are nowhere in Taskloom's memory, and once the window is closed nor is the last."""
-    ready_for_windows(win, tmp_path)
-    secrets = ["-".join((which, "pass", "word")) for which in ("first", "second", "third")]
-    open_it = WINDOWS[name] if name != "AskDialog" else made(
-        lambda win: dialog_named("dialogs", "AskDialog")("ask", "Which password?", "password", [], None, win))
-    found = {}
+WITH_A_PASSWORD = {**{name: WINDOWS[name] for name in ("ConnectionsDialog", "CredentialsDialog", "NewKeyBox")},
+                   "AskDialog": made(lambda win: dialog_named("dialogs", "AskDialog")(
+                       "ask", "Which password?", "password", [], None, win))}
 
+
+def in_a_password(win, name: str, do):
+    """Open the window `name` and click into a password's field in it, then do(window); it is closed after that."""
     def in_it(window):
         if name == "ConnectionsDialog":
             window.names.setCurrentRow(sorted(CONNECTIONS).index("db"))
             settle()
         password_field(window).click()
+        do(window)
+
+    WITH_A_PASSWORD[name](win, in_it)
+    win.message_boxes.clear()
+    let_go()
+
+
+@UN2
+@pytest.mark.parametrize("name", WITH_A_PASSWORD)
+def test_a_passwords_typing_is_forgotten_once_its_field_is_left(win, tmp_path, name):
+    """Type three passwords in a password's field, one over the other, go to another field and come back: Undo and Redo
+    do nothing. The first two are nowhere in Taskloom's memory, and once the window is closed nor is the last."""
+    ready_for_windows(win, tmp_path)
+    secrets = ["-".join((which, "pass", "word")) for which in ("first", "second", "third")]
+    found = {}
+
+    def in_it(window):
         for text in secrets:
             replace(text)
         assert len(shown()) == len(secrets[-1])
@@ -1289,8 +1302,6 @@ def test_a_passwords_typing_is_forgotten_once_its_field_is_left(win, tmp_path, n
         now = shown()
         found["came back"] = [t for t in [*steps(undo, 2), *steps(redo, 2)] if t != now]
 
-    open_it(win, in_it)
-    win.message_boxes.clear()
-    let_go()
+    in_a_password(win, name, in_it)
     found["closed"] = [kept_in_memory(secret) for secret in secrets]
     assert found == {"left": [[], []], "came back": [], "closed": [[], [], []]}

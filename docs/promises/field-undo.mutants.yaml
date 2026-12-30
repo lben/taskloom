@@ -26,7 +26,7 @@
 # kind, its why, the mutants it explains), each read against the code. Any other stays without a reason until a test
 # catches it.
 # parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). The first run's 12 parts of 100
-# mutants took 13 to 29 minutes, 5 to 7 of them before the first bug was tried. Now 1,512 mutants count: by the seconds
+# mutants took 13 to 29 minutes, 5 to 7 of them before the first bug was tried. Now 1,486 mutants count: by the seconds
 # of each group's tests, about 15 minutes a part in 20 parts, to stay under 20 minutes each.
 parts: 20
 scope:
@@ -512,8 +512,9 @@ not_tested:
 kinds:
   - kind: The same key
     why: >-
-      Qt reads a key's name in capitals and in small letters alike, and every system's own keys for Redo, which are in
-      the list too, have Ctrl+Shift+Z (Cmd+Shift+Z on a Mac) already (redo_keys).
+      Qt reads a key's name in capitals and in small letters alike. Ctrl+Shift+Z is there for a Linux desktop on which
+      other keys were chosen for Redo; on the systems the tests run on, the system's own keys for Redo, which are in the
+      list too, have it already (Cmd+Shift+Z on a Mac) (redo_keys).
     mutants:
       - taskloom.editor.field_undo.x_redo_keys__mutmut_5
       - taskloom.editor.field_undo.x_redo_keys__mutmut_6
@@ -530,20 +531,13 @@ kinds:
       - taskloom.editor.field_undo.x__alike__mutmut_8
       - taskloom.editor.field_undo.x__units__mutmut_1
       - taskloom.editor.field_undo.x__units__mutmut_3
-  - kind: Half an emoji, which no field has
+  - kind: The same way to count, by its name in capitals
     why: >-
-      The codec's name is the same in capitals, and what it is told to do with half an emoji is never needed: Qt hands
-      Python none, and the cursor is never inside one, but in a password, which shows it as two dots and whose Undo is
-      Qt's own (_difference).
+      Python reads the name of the codec that counts an emoji as two in capitals and in small letters alike
+      (_difference).
     mutants:
-      - taskloom.editor.field_undo.x__difference__mutmut_9
-      - taskloom.editor.field_undo.x__difference__mutmut_13
-      - taskloom.editor.field_undo.x__difference__mutmut_15
+      - taskloom.editor.field_undo.x__difference__mutmut_12
       - taskloom.editor.field_undo.x__difference__mutmut_16
-      - taskloom.editor.field_undo.x__difference__mutmut_17
-      - taskloom.editor.field_undo.x__difference__mutmut_21
-      - taskloom.editor.field_undo.x__difference__mutmut_22
-      - taskloom.editor.field_undo.x__difference__mutmut_23
   - kind: None where False is meant
     why: >-
       None is false as False is, and nothing asks which of the two it is.
@@ -558,10 +552,10 @@ kinds:
       - taskloom.editor.field_undo.xǁFieldUndoǁ__init____mutmut_15
       - taskloom.editor.field_undo.xǁFieldUndoǁ_add__mutmut_13
       - taskloom.editor.field_undo.xǁFieldUndoǁ_add__mutmut_19
-      - taskloom.editor.field_undo.xǁFieldUndoǁ_enter__mutmut_17
-      - taskloom.editor.field_undo.xǁFieldUndoǁ_enter__mutmut_32
+      - taskloom.editor.field_undo.xǁFieldUndoǁ_enter__mutmut_18
       - taskloom.editor.field_undo.xǁFieldUndoǁ_leave__mutmut_10
-      - taskloom.editor.field_undo.xǁFieldUndoǁ_move__mutmut_19
+      - taskloom.editor.field_undo.xǁFieldUndoǁ_move__mutmut_13
+      - taskloom.editor.field_undo.xǁ_Lineǁ__init____mutmut_7
       - taskloom.editor.stylizer.xǁStylizerEditorǁ_symbol__mutmut_22
   - kind: What is never looked at as it is then
     why: >-
@@ -584,9 +578,6 @@ kinds:
     mutants:
       - taskloom.editor.field_undo.xǁStepsǁmove__mutmut_13
       - taskloom.editor.field_undo.xǁStepsǁmove__mutmut_14
-      - taskloom.editor.field_undo.xǁFieldUndoǁ_move__mutmut_5
-      - taskloom.editor.field_undo.xǁFieldUndoǁ_move__mutmut_6
-      - taskloom.editor.field_undo.xǁFieldUndoǁ_move__mutmut_7
   - kind: A few bytes of 32 MB
     why: >-
       The oldest steps go a few bytes, or one step of a field, sooner or later than at 32 MB: what a Stylizer's box held
@@ -601,9 +592,9 @@ kinds:
       - taskloom.editor.field_undo.xǁStepsǁsize__mutmut_11
       - taskloom.editor.field_undo.xǁFieldUndoǁ_make_room__mutmut_5
       - taskloom.editor.field_undo.xǁFieldUndoǁ_make_room__mutmut_6
+      - taskloom.editor.field_undo.xǁFieldUndoǁ_make_room__mutmut_12
       - taskloom.editor.field_undo.xǁFieldUndoǁ_make_room__mutmut_13
-      - taskloom.editor.field_undo.xǁFieldUndoǁ_make_room__mutmut_14
-      - taskloom.editor.field_undo.xǁFieldUndoǁ_make_room__mutmut_22
+      - taskloom.editor.field_undo.xǁFieldUndoǁ_make_room__mutmut_20
       - taskloom.editor.field_undo.xǁFieldUndoǁ_add__mutmut_16
   - kind: Another word for the same field
     why: >-
@@ -668,8 +659,8 @@ kinds:
       - taskloom.editor.field_undo.xǁFieldUndoǁeventFilter__mutmut_2
       - taskloom.editor.field_undo.xǁFieldUndoǁeventFilter__mutmut_5
       - taskloom.editor.field_undo.xǁ_Pageǁlisten__mutmut_3
-      - taskloom.editor.field_undo.xǁFieldUndoǁ_look__mutmut_22
-      - taskloom.editor.field_undo.xǁFieldUndoǁ_look_whose__mutmut_13
+      - taskloom.editor.field_undo.xǁFieldUndoǁ_look__mutmut_20
+      - taskloom.editor.field_undo.xǁFieldUndoǁ_look_whose__mutmut_11
   - kind: A thousandth of a second
     why: >-
       What is to be done once Qt is through with the key or the menu is done a thousandth of a second later, or at the
@@ -697,16 +688,18 @@ kinds:
       - taskloom.editor.field_undo.x__takes_typing__mutmut_5
       - taskloom.editor.field_undo.xǁFieldUndoǁeventFilter__mutmut_27
       - taskloom.editor.field_undo.xǁFieldUndoǁeventFilter__mutmut_51
-      - taskloom.editor.field_undo.xǁFieldUndoǁ_menu__mutmut_20
+      - taskloom.editor.field_undo.xǁFieldUndoǁ_menu__mutmut_18
   - kind: Set before anything reads it
     why: >-
       The window keeps its Undo as long as it lives, whoever else owns it, and the keyboard going into a field sets the
-      rest before anything reads it (FieldUndo.__init__); a flow without a file is never among the files (_flow).
+      rest before anything reads it (FieldUndo.__init__), also the text it shows, which is dropped as you leave a
+      password's (_leave 8); a flow without a file is never among the files (_flow).
     mutants:
       - taskloom.editor.field_undo.xǁFieldUndoǁ__init____mutmut_1
       - taskloom.editor.field_undo.xǁFieldUndoǁ__init____mutmut_7
       - taskloom.editor.field_undo.xǁFieldUndoǁ__init____mutmut_8
       - taskloom.editor.field_undo.xǁFieldUndoǁ__init____mutmut_10
+      - taskloom.editor.field_undo.xǁFieldUndoǁ_leave__mutmut_8
       - taskloom.editor.field_undo.xǁFieldUndoǁ_flow__mutmut_4
   - kind: What a Stylizer's box held
     why: >-
@@ -718,17 +711,14 @@ kinds:
       - taskloom.editor.stylizer.xǁStylizerEditorǁholding__mutmut_44
   - kind: The same list of rows
     why: >-
-      A list emptied keeps numbers no one reads, and one that is empty or not there gets the same (_follow); no block is
-      kept as none (numbers); a block of an unknown type shows no inputs, and a name written twice gets the first's
-      number or the last's for both its boxes (input_number); a flow with settings that are no list of settings cannot
-      be opened (_lists).
+      A list emptied keeps numbers no one reads, and one that is empty or not there gets the same (_follow); a block of
+      an unknown type shows no inputs, and a name written twice gets the first's number or the last's for both its boxes
+      (input_number).
     mutants:
       - taskloom.editor.document.xǁFlowDocumentǁ_follow__mutmut_22
       - taskloom.editor.document.xǁFlowDocumentǁ_follow__mutmut_23
       - taskloom.editor.document.xǁFlowDocumentǁ_follow__mutmut_25
       - taskloom.editor.document.xǁFlowDocumentǁ_follow__mutmut_28
       - taskloom.editor.document.xǁFlowDocumentǁ_follow__mutmut_30
-      - taskloom.editor.document.xǁFlowDocumentǁnumbers__mutmut_5
       - taskloom.editor.document.xǁFlowDocumentǁinput_number__mutmut_7
       - taskloom.editor.document.xǁFlowDocumentǁinput_number__mutmut_25
-      - taskloom.editor.document.xǁFlowDocumentǁ_lists__mutmut_20

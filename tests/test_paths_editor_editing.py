@@ -2388,7 +2388,9 @@ ONE_BLOCK = "  a:\n    type: logic.python\n    config: {inputs: [], code: 'outpu
     ("blocks:\n" + ONE_BLOCK + "edges:\n", "connect"),  # every connection deleted by hand, `edges:` left
     ("name: draft\nblocks:\nedges: []\n", "add a block"),  # a flow begun by hand
     ("notes:\nblocks:\n" + ONE_BLOCK, "add a text"),
-], ids=["no edges listed", "no blocks listed", "no notes listed"])
+    ("blocks:\n  a:\n    type: reports.html_template\n    config:\n", "type a setting"),  # its settings deleted
+    ("blocks:\n  a: {type: reports.html_template, config: []}\n", "type a setting"),
+], ids=["no edges listed", "no blocks listed", "no notes listed", "no settings listed", "settings an empty list"])
 def test_a_flow_file_with_an_empty_list_opens_as_the_runner_reads_it_and_can_be_edited(win, tmp_path, text, edit):
     flow = tmp_path / "by-hand.yaml"
     flow.write_text(text, encoding="utf-8")
@@ -2407,6 +2409,10 @@ def test_a_flow_file_with_an_empty_list_opens_as_the_runner_reads_it_and_can_be_
         add_from_palette(win, "Python Code")
         assert list(tab.doc.blocks) == ["python"]
         tab.doc.set_block_value("python", "code", "output = 1")  # a Python Code block needs its code
+    elif edit == "type a setting":
+        select_only(tab, "a")
+        type_in(field(win, "Max table rows"), "7")
+        assert tab.doc.blocks["a"]["config"] == {"max_rows": 7}
     else:
         win.add_text(tab, QPointF(0, -100))
         assert len(tab.doc.notes) == 1

@@ -180,3 +180,37 @@ def test_an_emoji_in_the_text_is_as_any_letter_to_undo(win, tmp_path, field, sig
     FIELDS[field](win, tmp_path, do)
     assert seen[SIGNS[sign]] == with_the_sign(seen[PLAIN], SIGNS[sign])
     clean(win)
+
+
+@pytest.mark.invariant("UN-1")
+def test_a_passwords_field_goes_through_the_steps_a_line_goes_through(win, tmp_path):
+    """The same ways to write, with a plain letter, in a line of text and in a password's field: each Undo and each Redo
+    shows the same in both, with the cursor at the same letter."""
+    seen = []
+    for field in (a_line, a_secret):
+        field(win, tmp_path, lambda: seen.append(gone_through(PLAIN)))
+    in_a_line, in_a_password = seen
+    assert in_a_password == in_a_line
+    clean(win)
+
+
+@pytest.mark.invariant("UN-1")
+def test_a_letter_typed_in_the_middle_of_an_emoji_of_a_password(win, tmp_path):
+    """In a password an emoji is two dots, and the cursor goes between them. A letter typed there takes the emoji's
+    place; taken away again with Backspace, the emoji is back. Undo and Redo go through these steps."""
+    seen = []
+
+    def do():
+        paste("a😀b")
+        for press in (Qt.Key_Home, Qt.Key_Right, Qt.Key_Right):
+            key(press)
+        type_in("x")
+        seen.append(shown())
+        key(Qt.Key_Backspace)
+        seen.append(shown())
+        for press in (undo, undo, undo, redo, redo, redo):
+            press()
+            seen.append(shown())
+
+    a_secret(win, tmp_path, do)
+    assert seen == ["axb", "a😀b", "axb", "a😀b", "", "a😀b", "axb", "a😀b"]

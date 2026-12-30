@@ -219,12 +219,16 @@ class FlowDocument(QObject):
         self._undo_rows, self._redo_rows = [], []  # those at each step of _undo and _redo
 
     def _fill_in_lists(self):
-        """`params:`, `blocks:` or `edges:` with nothing after it (YAML reads None): none, as the runner reads it.
-        Anything else written under `params:` stays, for the Parameters panel to say what is wrong with it."""
+        """`params:`, `blocks:`, `edges:` or a block's `config:` with nothing after it (YAML reads None): none, as the
+        runner reads it. Anything else written under `params:` stays, for the Parameters panel to say what is wrong
+        with it."""
         if self.data.get("params") in (None, []):
             self.data["params"] = {}
         for key, empty in (("blocks", {}), ("edges", [])):
             self.data[key] = self.data.get(key) or empty
+        for spec in self.blocks.values():
+            if "config" in spec:
+                spec["config"] = spec["config"] or {}
         # Of blocks with one id in the file (written by hand), all but the first get their own (see result_ids): saved
         # with the next change.
         for block, kept_by in result_ids(self.blocks).items():
@@ -355,9 +359,7 @@ class FlowDocument(QObject):
         lists, registry = {(None, "params"): list(self.params.items()), (None, "edges"): self.edges()}, self.registry
         for block, kept_by in self.result_ids().items():
             cls = registry and registry.get(str(self.blocks[block].get("type")))
-            settings = self.settings(block)
-            settings = {**({key: f.default for key, f in cls.config.items()} if cls else {}),
-                        **(settings if isinstance(settings, dict) else {})}  # (written wrong by hand)
+            settings = {**({key: f.default for key, f in cls.config.items()} if cls else {}), **self.settings(block)}
             lists |= {(kept_by, key): list(rows) for key, rows in settings.items() if isinstance(rows, list)}
         return lists
 
@@ -374,7 +376,7 @@ class FlowDocument(QObject):
 
     def numbers(self, block: str | None, key: str, rows: int) -> list[int]:
         """The numbers of the `rows` rows of the block's setting `key` (None: of the flow's params or edges)."""
-        return self._numbers((None if block is None else self.kept_by(block), key), rows)
+        return self._numbers((self.kept_by(block), key), rows)
 
     def input_number(self, block: str, hole: str) -> int | str:
         """The number of an input that the block's settings name; an input that is always there: its name."""
@@ -391,8 +393,8 @@ class FlowDocument(QObject):
     def blocks(self) -> dict:
         return self.data["blocks"]
 
-    def kept_by(self, block: str | ById) -> str:
-        """The id the block's results are kept by: its `id` line, or its name (flow.result_ids)."""
+    def kept_by(self, block: str | ById | None) -> str | None:
+        """The id the block's results are kept by: its `id` line, or its name (flow.result_ids; of None: None)."""
         if isinstance(block, ById):
             return block.kept_by
         own = (self.blocks.get(block) or {}).get("id")

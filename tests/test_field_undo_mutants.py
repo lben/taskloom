@@ -12,14 +12,14 @@ from PySide6.QtCore import QDate, QPointF, Qt, QTimer
 from PySide6.QtGui import QKeySequence
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDateEdit, QInputDialog, QLineEdit, QPlainTextEdit,
-                               QTabWidget)
+                               QPushButton, QTabWidget)
 
 import test_credentials_window as credentials
 import test_field_undo as field_undo
 import test_source_diff as source_diff
-from test_field_undo import (CODE_BLOCK, CODE_FIELD, CTRL, SHIFT, WINDOWS, Field, adds_a_row, beside, click_the_canvas,
-                             fields_in, flow_now, go_into, here, kept_in_memory, key, leave_for_another, redo, replace,
-                             shown, steps, undo)
+from test_field_undo import (CODE_BLOCK, CODE_FIELD, CTRL, SHIFT, WINDOWS, WITH_A_PASSWORD, Field, adds_a_row, beside,
+                             click_the_canvas, fields_in, flow_now, go_into, here, in_a_password, kept_in_memory, key,
+                             leave_for_another, password_field, ready_for_windows, redo, replace, shown, steps, undo)
 from test_field_undo_rest import (FOR_A_FLOW, NamesAndValues, click_button, in_front, into_it, number_format,
                                   of_the_column, pick, show_tab, two_flows, two_of_them)
 from test_find_bar import open_find
@@ -608,6 +608,56 @@ def test_a_credentials_value_left_and_typed_anew_is_the_one_saved(win):
     win.message_boxes.clear()
     assert seen == {"shown": [2], "typing": [2, 3, 2], "kept": [], "came back": [2] * 4}
     assert which([win.home.get_secret("UAT.key")]) == [2]
+
+
+@UN1
+@UN2
+@pytest.mark.parametrize("ends", ["left", "closed"])
+@pytest.mark.parametrize("name", WITH_A_PASSWORD)
+def test_what_you_delete_in_a_passwords_field_comes_back_until_you_leave_it(win, tmp_path, name, ends):
+    """In a password's field, delete with Backspace the one letter typed, then the last three of a word, then some that
+    are selected, then all of it: Undo brings each back and Redo takes it away again, as in any field. Once you leave
+    the field, or close the window while you are in it, the word is nowhere in Taskloom's memory, and Undo does
+    nothing."""
+    ready_for_windows(win, tmp_path)
+    word = "-".join(("some", "pass", "word"))
+    seen, names = {}, {"": "nothing", "x": "x", word: "the word", word[:-3]: "its start", word[5:]: "its end"}
+
+    def which(texts) -> list[str]:  # (the texts themselves would be in memory)
+        return [names.get(text, f"{len(text)} letters") for text in texts]
+
+    def do(window):
+        type_in("x")
+        key(Qt.Key_Backspace)
+        seen["a letter"] = which([shown(), *steps(undo, 2), *steps(redo, 2)])
+        type_in(word)
+        for _ in range(3):
+            key(Qt.Key_Backspace)
+        seen["three letters"] = which([shown(), *steps(undo, 1), *steps(redo, 1), *steps(undo, 1)])
+        key(Qt.Key_Home)
+        for _ in range(5):
+            key(Qt.Key_Right, SHIFT)
+        key(Qt.Key_Delete)
+        seen["some selected"] = which([shown(), *steps(undo, 1), *steps(redo, 1), *steps(undo, 1)])
+        replace("")
+        seen["all of it"] = which([shown(), *steps(undo, 1), *steps(redo, 1), *steps(undo, 1)])
+        replace("another")
+        if ends == "left":
+            leave_for_another(window, but="")
+            next(w for w in window.findChildren(QPushButton) if w.isVisible()).setFocus(Qt.TabFocusReason)
+            settle()
+            seen["kept"] = kept_in_memory(word)
+            password_field(window).click()
+            now = shown()
+            seen["came back"] = [text for text in [*steps(undo, 2), *steps(redo, 2)] if text != now]
+
+    in_a_password(win, name, do)
+    seen["kept once closed"] = kept_in_memory(word)
+    assert seen == {"a letter": ["nothing", "x", "nothing", "x", "nothing"],
+                    "three letters": ["its start", "the word", "its start", "the word"],
+                    "some selected": ["its end", "the word", "its end", "the word"],
+                    "all of it": ["nothing", "the word", "nothing", "the word"],
+                    **({"kept": [], "came back": []} if ends == "left" else {}), "kept once closed": []}
 
 
 # --- which field a step belongs to -----------------------------------------------------------------------------------

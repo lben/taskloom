@@ -1,6 +1,6 @@
 """Undo in every text field of the window and its dialogs (docs/promises/field-undo.yaml), for as long as Taskloom runs.
 Whatever field the keyboard goes into passes here (QApplication.focusChanged), so a field added later has it too, with
-nothing to write for it. What is typed is kept as steps, in memory only; a password's never is.
+nothing to write for it. What is typed is kept as steps, in memory only; a password's until you leave its field.
 
 A field is known by where it is: the boxes it is in, each by its title or the label before it, up to its window. That is
 all of it where a box always shows the same thing. One that shows now this, now that (Properties: the chosen block) says
@@ -57,8 +57,8 @@ def _alike(most: int, same) -> int:
 def _difference(old: str, new: str, cursor: int | None = None) -> tuple[int, str, str]:
     """(where, what went, what came) between two texts, as Python counts. `cursor`, its place in the new one as Qt
     counts (an emoji is 2; None: at the end), tells which of two equal letters."""
-    rest = "" if cursor is None else new.encode("utf-16-le", "surrogatepass")[2 * cursor:].decode(
-        "utf-16-le", "surrogatepass")
+    # (In a password the cursor can be in the middle of an emoji: "surrogatepass".)
+    rest = "" if cursor is None else new.encode("utf-16-le")[2 * cursor:].decode("utf-16-le", "surrogatepass")
     after = _alike(min(len(old), len(rest)), lambda n: old[len(old) - n:] == new[len(new) - n:])
     before = _alike(min(len(old), len(new)) - after, lambda n: old[:n] == new[:n])
     return before, old[before:len(old) - after], new[before:len(new) - after]
@@ -66,7 +66,7 @@ def _difference(old: str, new: str, cursor: int | None = None) -> tuple[int, str
 
 def _units(text: str) -> int:
     """Its length as Qt counts (an emoji is 2)."""
-    return len(text) if text.isascii() else len(text.encode("utf-16-le", "surrogatepass")) // 2
+    return len(text) if text.isascii() else len(text.encode("utf-16-le")) // 2
 
 
 def _one_letter(text: str) -> bool:
@@ -154,6 +154,8 @@ def _typed(event) -> str:
 class _Field:
     """`edit` has the text; `box` (the same, or what it is in) has the keyboard; keys and clicks go to the `watched`."""
 
+    secret = False  # a password's text, or another one to forget once the field is left
+
     def there(self) -> bool:
         """Whether it still is. One that Qt is deleting is, until then, what it was built upon: a line of text is only
         a widget by the time Qt tells that it lost the keyboard."""
@@ -165,6 +167,7 @@ class _Line(_Field):
 
     def __init__(self, edit: QLineEdit, box):
         self.edit, self.box, self.watched = edit, box, {edit, box}
+        self.secret = edit.echoMode() != QLineEdit.Normal or getattr(edit, "typing_secret", False)
         # What Undo put and its program is not told yet: what the box holds then, and what held() gave (None: nothing).
         self.untold = self.back = None
 
@@ -367,7 +370,7 @@ class FieldUndo(QObject):
         super().__init__(window)
         self.window, self.redo_keys = window, redo_keys()
         self.kept: dict[tuple, Steps] = {}  # by field; the one left last at the end
-        self.field = self.key = self.steps = self._row = None  # where the keyboard is (steps None: a secret's)
+        self.field = self.key = self.steps = self._row = None  # where the keyboard is
         self.scene = lambda: None  # the canvas's, held by no one here (weakref)
         self.shown = ""  # the text the field showed when last looked at
         self._set = False  # the program changed it since (_changed)
@@ -445,11 +448,7 @@ class FieldUndo(QObject):
         self.field = field
         for w in field.watched:
             w.installEventFilter(self)
-        self.key, self.steps, self._set = None, None, False
-        edit = field.edit
-        if isinstance(edit, QLineEdit) and edit.echoMode() != QLineEdit.Normal or getattr(edit, "typing_secret", False):
-            return
-        self.key, self.shown = self._where(), field.text()
+        self.key, self.shown, self._set = self._where(), field.text(), False
         self.steps = self.kept.pop(self.key, None) or Steps(self.shown)
         self.kept[self.key] = self.steps
         self.steps.going_on = False
@@ -466,13 +465,15 @@ class FieldUndo(QObject):
         for w in field.watched:
             if isValid(w):
                 w.removeEventFilter(self)
+        if field.secret:
+            del self.kept[self.key]
+            self.steps, self.shown = None, ""
         if not field.there():
             return
-        if self.steps is None:  # a secret: Qt keeps what was typed in it, until its text is set
-            field.edit.setText(field.edit.text())
-            return
         field.listen(False, self._changed)
-        if not self.steps.changes:
+        if field.secret:  # (Qt too keeps what was typed in it, until its text is set)
+            field.edit.setText(field.edit.text())
+        elif not self.steps.changes:
             del self.kept[self.key]
         if row is not None:
             self._row_left(*row)
@@ -504,7 +505,7 @@ class FieldUndo(QObject):
     def _look(self, leaving: bool = False):
         """What the program changed. (A number's and a date's box does not even tell: its arrows, the wheel, a day
         picked.)"""
-        if self.field is None or self.steps is None or not self.field.there():
+        if self.field is None or not self.field.there():
             return
         if self._set or isinstance(self.field, _Line) and self.field.text() != self.shown:
             if self._look_whose() or self._offered() and not leaving:
@@ -526,7 +527,7 @@ class FieldUndo(QObject):
     def _look_whose(self, *_) -> bool:
         """The box the field is in may show another thing now, while the keyboard stayed: then it is another field."""
         field = self.field
-        if field is None or self.steps is None or not field.there() or self._where() == self.key:
+        if field is None or not field.there() or self._where() == self.key:
             return False
         self.shown, self._set = field.text(), False  # (what it shows is the other's already)
         self._leave()
@@ -540,12 +541,6 @@ class FieldUndo(QObject):
         self._look_whose()
         field, steps = self.field, self.steps
         if field is None:
-            return
-        if steps is None:  # (Qt's own; asked first, as its Undo in a password empties the box even with none left)
-            if by < 0 and field.edit.isUndoAvailable():
-                field.edit.undo()
-            elif by > 0:
-                field.edit.redo()
             return
         while (change := steps.move(by)) is not None:
             before = self.shown
@@ -594,7 +589,7 @@ class FieldUndo(QObject):
     def _menu(self):
         """The field's right-click menu: its Undo and Redo are these too, not Qt's own."""
         menu = QApplication.activePopupWidget()
-        if self.steps is None or self.field is None or not isinstance(menu, QMenu):
+        if self.field is None or not isinstance(menu, QMenu):
             return
         self._look()
         left = {"edit-undo": (-1, self.steps.at), "edit-redo": (1, len(self.steps.changes) - self.steps.at)}
@@ -615,7 +610,7 @@ class FieldUndo(QObject):
                 del self.kept[key]
                 over -= size
         steps = self.steps  # the field you are in, or left last: its last step always stays
-        while over > 0 and steps is not None and steps.at > 1:
+        while over > 0 and steps.at > 1:
             _, went, came = steps.changes.pop(0)
             steps.held.pop(0)
             steps.at -= 1
