@@ -28,10 +28,10 @@ from tests.test_theme import as_found, choose  # noqa: E402
 from tests.test_typed_values import (as_recorded, flow_file, python, recorded, recorder,  # noqa: E402
                                      runs_recorded, said, typed)
 from tests.test_typed_values_editor import (ERROR_TEXT, HINT, INPUT_VALUES, LONG, SET, TYPE_LIST,  # noqa: E402
-                                            VALUE_FIELD, at, box_for, click_block, fill_in, filter_flow, hole_menu,
-                                            hole_point, hover_text, key, one_block_flow, open_box, open_in, part,
-                                            plain, put_hole_at, row_rect, saved, saved_values, settle, shown_value,
-                                            type_into, value_row)
+                                            VALUE_FIELD, at, box_for, check_beside, click_block, fill_in, filter_flow,
+                                            hole_menu, hole_point, hover_text, key, one_block_flow, open_box, open_in,
+                                            part, plain, put_hole_at, row_rect, saved, saved_values, settle,
+                                            shown_value, type_into, value_row)
 
 pytestmark = pytest.mark.usefixtures(as_found.__name__)  # each test leaves the look as it found it
 
@@ -589,21 +589,37 @@ def test_a_box_taller_than_the_canvas_stays_left_of_the_hole(win, qtbot, tmp_pat
 
 
 @pytest.mark.invariant("TV-1")
+@pytest.mark.invariant("VB-1")
 def test_keys_the_box_has_no_use_for_reach_the_canvas(win, qtbot, tmp_path):
-    """With the box open, Page Down (which the value field has no use for) scrolls the canvas, as without the box;
-    the box stays open, and Esc then closes it."""
+    """With the box open and 25 typed in it, Page Down (which the value field has no use for) scrolls the canvas, as
+    without the box. The box hides while its hole is out of view; Page Up brings both back, the box beside its hole with
+    the 25 in it, and what you type next goes there. Esc then closes it."""
     flow, _ = filter_flow(tmp_path)
     tab = open_in(win, flow)
     box = box_for(qtbot, win, tab, "filter", "threshold")
+    QTest.keyClicks(part(box, QLineEdit, VALUE_FIELD), "25")
     scroll = tab.view.verticalScrollBar()
     before = scroll.value()
 
-    QTest.keyClick(part(box, QLineEdit, VALUE_FIELD), Qt.Key_PageDown)
-    settle()
+    def hole_in_view():
+        port = tab.scene.nodes["filter"].ports[("threshold", False)]
+        return tab.view.viewport().rect().contains(tab.view.mapFromScene(port.scenePos()))
 
-    assert scroll.value() > before
-    assert open_box(win) is box
-    key(win, box, Qt.Key_Escape)
+    QTest.keyClick(QApplication.focusWidget(), Qt.Key_PageDown)
+    settle()
+    assert scroll.value() > before and not hole_in_view()
+    assert open_box(win) is None, "the box still shows with its hole out of view"
+
+    QTest.keyClick(QApplication.focusWidget(), Qt.Key_PageUp)
+    settle()
+    assert scroll.value() == before and hole_in_view()
+    assert open_box(win) is box, "the box did not come back with its hole"
+    check_beside(tab, box, "filter", "threshold")
+    QTest.keyClicks(QApplication.focusWidget(), "0")
+    assert part(box, QLineEdit, VALUE_FIELD).text() == "250"
+
+    QTest.keyClick(QApplication.focusWidget(), Qt.Key_Escape)
+    settle()
     assert open_box(win) is None
 
 

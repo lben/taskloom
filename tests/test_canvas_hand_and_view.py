@@ -12,6 +12,7 @@ The shapes (DR-1 to DR-3) have their own tests: here "the whole flow" is its blo
 import copy
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -311,6 +312,61 @@ def test_the_middle_button_moves_the_canvas_with_the_hand_on_and_off(win, tmp_pa
 
     before.check("a drag with the middle button")
     assert hand_button(tab).isChecked() == on
+
+
+def pointer(tab) -> Qt.CursorShape:
+    """The mouse pointer the canvas shows now."""
+    return tab.view.viewport().cursor().shape()
+
+
+def pointers(tab) -> dict[str, Qt.CursorShape]:
+    """The mouse pointer over each thing on the canvas, the mouse moved from one to the next, no button held."""
+    empty = on_canvas(tab, grab_point(tab, "the empty canvas"))
+    QTest.mouseClick(tab.view.viewport(), Qt.LeftButton, Qt.NoModifier, empty)  # (QTest holds a double-click's button)
+    shown = {}
+    for what in GRABS:
+        QTest.mouseMove(tab.view.viewport(), on_canvas(tab, grab_point(tab, what)))
+        settle()
+        shown[what] = pointer(tab)
+    return shown
+
+
+@pytest.mark.invariant("PN-1")
+def test_the_mouse_pointer_over_the_canvas_is_a_hand_while_the_hand_is_on(win, tmp_path):
+    """The mouse pointer is an arrow over the empty canvas and the one of sizing over a Loop's corner. Turn the hand on:
+    over everything on the canvas it is an open hand, at once and as you move the mouse; while you drag, a closed one;
+    let go, an open one again. Turn the hand off: it is as before everywhere."""
+    tab = open_wide(win, nightly(tmp_path))
+    before = pointers(tab)
+    assert before["the empty canvas"] == Qt.ArrowCursor and before["a Loop's corner"] == Qt.SizeFDiagCursor, before
+
+    hand(tab, True)
+    assert pointer(tab) == Qt.OpenHandCursor
+    now = pointers(tab)
+    assert set(now.values()) == {Qt.OpenHandCursor}, now
+    for what in ("the empty canvas", "a block", "a hole"):
+        for by in (QPoint(-60, -40), QPoint(60, 40)):  # (there and back)
+            a, during = on_canvas(tab, grab_point(tab, what)), []
+            drag(tab, a, a + by, look=lambda: during.append(pointer(tab)))
+            assert set(during) == {Qt.ClosedHandCursor}, f"dragged from {what}: {during}"
+            assert pointer(tab) == Qt.OpenHandCursor, f"after a drag from {what}"
+
+    hand(tab, False)
+    assert pointer(tab) == Qt.ArrowCursor
+    assert pointers(tab) == before
+
+
+@pytest.mark.invariant("PN-1")
+@pytest.mark.parametrize("on", [False, True], ids=["hand off", "hand on"])
+def test_the_mouse_pointer_is_a_closed_hand_while_the_middle_button_drags(win, tmp_path, on):
+    """Drag the canvas with the middle button: the mouse pointer is a closed hand all along the way. Let go: it is the
+    one from before, an arrow with the hand off and an open hand with it on."""
+    tab = open_wide(win, nightly(tmp_path))
+    hand(tab, on)
+    a, during = on_canvas(tab, grab_point(tab, "the empty canvas")), []
+    drag(tab, a, a + QPoint(-90, 60), Qt.MiddleButton, look=lambda: during.append(pointer(tab)))
+    assert set(during) == {Qt.ClosedHandCursor}, during
+    assert pointer(tab) == (Qt.OpenHandCursor if on else Qt.ArrowCursor)
 
 
 @pytest.mark.invariant("PN-1")
@@ -634,6 +690,48 @@ def test_a_flow_whose_place_shows_nothing_now_opens_showing_the_whole_flow(win, 
         assert_whole_flow(tab_of(window, flow), f"the flow with {meanwhile}")
     finally:
         closed(window)
+
+
+WRONG_PLACES = {"no numbers": "somewhere", "two numbers": "[170, 610.0]", "a word among them": "[170, left, 90.0]",
+                "a text among them": r'[170, \"left\", 90.0]', "no zoom": "[0, 610.0, 90.0]",
+                "a zoom below 0": "[-170, 610.0, 90.0]", "a zoom far too large": "[17000, 610.0, 90.0]",
+                "too far away": "[170, 1e300, 90.0]", "not a number": "[170, NaN, 90.0]"}
+WRONG_LINES = {"words": "views=somewhere, or nowhere", "a list": "views=[170, 610.0, 90.0]",
+               "a JSON list": r'views="[170, 610.0, 90.0]"', "nothing": "views="}
+
+
+@pytest.mark.invariant("PN-2")
+@pytest.mark.parametrize("wrong", [*WRONG_PLACES, *WRONG_LINES])
+def test_a_place_written_wrongly_in_the_settings_opens_the_flow_whole(win, qtbot, tmp_path, wrong):
+    """Leave a flow zoomed in on a hole of a block and quit. In the line `views` of editor.ini, write the flow's place
+    wrongly, or the whole line, and start Taskloom: the flow opens showing all of it. Go elsewhere in it, quit and
+    start once more: it opens where you left it now."""
+    flow, settings = nightly(tmp_path), win.home.root / "editor.ini"
+    tab = win.open_flow(flow)
+    settle()
+    look_at(tab, 170, QPointF(610, 90))
+    closed(win)
+
+    lines = settings.read_text(encoding="utf-8").splitlines()
+    (i,) = [i for i, line in enumerate(lines) if line.startswith("views=")]
+    place = re.search(r"\[[^][]*\]", lines[i])
+    assert place is not None and flow.name in lines[i], lines[i]
+    lines[i] = WRONG_LINES.get(wrong) or lines[i].replace(place[0], WRONG_PLACES[wrong])
+    settings.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    again = started_again(qtbot, win.home.root)
+    try:
+        tab = tab_of(again, flow)
+        assert_whole_flow(tab, f"the flow with {wrong} for its place")
+        look_at(tab, 140, QPointF(300, 300))
+        left = view_of(tab)
+    finally:
+        closed(again)
+    third = started_again(qtbot, win.home.root)
+    try:
+        assert_view(tab_of(third, flow), left, "the flow at the second start")
+    finally:
+        closed(third)
 
 
 @pytest.mark.invariant("PN-2")

@@ -39,10 +39,10 @@ import yaml
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QPoint, QPointF, QRectF, Qt  # noqa: E402
-from PySide6.QtGui import QColor, QImage, QKeySequence, QTextDocument  # noqa: E402
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt  # noqa: E402
+from PySide6.QtGui import QColor, QHelpEvent, QImage, QKeySequence, QTextDocument  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QCheckBox, QLabel  # noqa: E402
+from PySide6.QtWidgets import QApplication, QCheckBox, QLabel, QToolTip  # noqa: E402
 
 from taskloom.editor.canvas import HANDLE, HEADER_H  # noqa: E402
 from tests.test_canvas_hand_and_view import (ADD_TEXT, PASTE, AsItWas, assert_view, click_fit, drag,  # noqa: E402
@@ -322,6 +322,42 @@ def test_the_list_of_blocks_ends_with_the_annotations_text_arrow_and_box(win):
         item = row(win, title)
         assert not item.icon(0).isNull() and item.flags() & Qt.ItemIsDragEnabled
         assert "does not run" in item.toolTip(0), item.toolTip(0)
+
+
+def help_card(win, title: str) -> list[str]:
+    """Rest the mouse on the row `title` of the list of blocks: the lines of the card that shows."""
+    tree, item = win.palette_panel.tree, row(win, title)
+    tree.scrollToItem(item)
+    settle()
+    QToolTip.hideText()
+    spot = tree.visualItemRect(item).center()
+    QApplication.sendEvent(tree.viewport(), QHelpEvent(QEvent.ToolTip, spot, tree.viewport().mapToGlobal(spot)))
+    assert QToolTip.isVisible(), f"the mouse rests on {title} and no card shows"
+    text = QTextDocument()
+    text.setHtml(QToolTip.text())
+    QToolTip.hideText()
+    return text.toPlainText().split("\n")
+
+
+@pytest.mark.invariant("DR-1")
+@pytest.mark.parametrize("title, what_for, grab_it_by", [("Arrow", "to point at something", "its ends"),
+                                                         ("Box", "to go around some blocks", "its corners")])
+def test_the_card_of_an_arrow_and_a_box_says_what_they_are_for_and_what_you_can_change(
+        win, tmp_path, title, what_for, grab_it_by):
+    """Rest the mouse on Arrow (Box) in the list of blocks: a card with its name says that it goes on the canvas, what
+    for, that it does not run, and what to drag. What the card says Properties has is there once you put one on the
+    canvas: the colour and the thickness, and the heads of an arrow only."""
+    tab = show(win, orders(tmp_path))
+    name, *lines = help_card(win, title)
+    card = " ".join(lines)
+    assert name == title
+    for words in ("on the canvas", what_for, "It does not run", f"Drag {grab_it_by}"):
+        assert words in card, f"the card of {title} does not say {words!r}: {card}"
+
+    put(win, tab, title, QPointF(420, 260))
+    rows = {"Heads", "Colour", "Thickness"}
+    assert {name for name in rows if name.lower() in card} == rows & about(win), card
+    clean(win)
 
 
 @pytest.mark.invariant("DR-1")
@@ -835,6 +871,80 @@ def test_notes_that_are_no_notes_do_not_keep_the_flow_from_opening(win, tmp_path
     assert named in said and "shape: box" in said.replace(notes, ""), f"the editor says only: {said!r}"
     pull(tab, title_of(tab, "load"), QPoint(30, 30))
     assert whole(win, tab)["notes"] == written
+
+
+def with_notes(folder, notes: str):
+    """The flow of orders(), with `notes` written by hand at its end."""
+    flow = orders(folder)
+    with open(flow, "a", encoding="utf-8") as f:
+        f.write(notes)
+    return flow
+
+
+def copied(win, folder, block: str = ""):
+    """Copy the arrow and the Box of another flow, with its block `block` if named."""
+    tab = show(win, orders(folder, PLAIN, "other.yaml"))
+    click(tab, grab(PLAIN["arrow"]))
+    for spot in (grab(PLAIN["box"]), *([title_of(tab, block)] if block else [])):
+        click(tab, spot, Qt.ControlModifier)
+    QTest.keySequence(tab.view, QKeySequence(QKeySequence.Copy))
+
+
+@pytest.mark.invariant("DR-1")
+@pytest.mark.parametrize("notes", ["notes:\n- shape: box\n  x: 120\n- Ask before you change this\n",
+                                   "notes: Ask before you change this\n"], ids=["a list", "a text"])
+def test_where_notes_is_written_wrongly_no_shape_is_added_and_you_are_told(win, tmp_path, notes):
+    """The flow file has a list, or only a text, under `notes`. Double-click Arrow and Box in the list of blocks, drag
+    them onto the canvas, paste both from another flow: each time the status bar says that `notes` is wrong and how to
+    write it, and nothing is added: no unsaved change, nothing to undo, the same file. Pasted together with a block, the
+    block comes and the same is said. `notes` in the file is what you wrote, all the time."""
+    flow = with_notes(tmp_path, notes)
+    written = saved(flow)["notes"]
+    copied(win, tmp_path / "shapes")
+    tab = show(win, flow)
+    before = AsItWas(win, tab)
+    assert saved(flow)["notes"] == written
+
+    def told_after(what: str, do, *args):
+        win.statusBar().clearMessage()
+        do(win, tab, *args)
+        said = win.statusBar().currentMessage()
+        assert win.statusBar().isVisible() and "notes" in said and "shape: box" in said, f"{what}: it says {said!r}"
+
+    for title in ("Arrow", "Box"):
+        for how, spot in (("double-clicked", None), ("dragged", QPointF(420, 260))):
+            told_after(f"{title} {how}", put, title, spot)
+            before.check(f"{title} {how}")
+    told_after("two shapes pasted", ctrl_v)
+    before.check("two shapes pasted")
+
+    copied(win, tmp_path / "with a block", "load")
+    assert show(win, flow) is tab
+    without = whole(win, tab)
+    told_after("two shapes and a block pasted", ctrl_v)
+    after = one_step(win, tab, without, "the paste")
+    assert after["notes"] == written
+    assert len(after["blocks"]) == len(without["blocks"]) + 1 and after["blocks"].items() >= without["blocks"].items()
+
+
+@pytest.mark.invariant("DR-1")
+def test_shapes_added_beside_one_written_wrongly_leave_it_as_it_is(win, tmp_path):
+    """Under `notes` the flow file has one entry that is no shape beside a text. Put an Arrow there from the list of
+    blocks, then paste an arrow and a Box from another flow: they come, under names of their own, and one Undo takes
+    each step back; what you wrote is still in the file, as it was."""
+    flow = with_notes(tmp_path, "notes:\n  note_1: box\n  note_2: {text: Nightly orders, x: 0, y: -70}\n")
+    written = saved(flow)["notes"]
+    copied(win, tmp_path / "shapes")
+    tab = show(win, flow)
+    added = []
+    for what, do in (("an Arrow double-clicked", lambda: put(win, tab, "Arrow", None)),
+                     ("two shapes pasted", lambda: ctrl_v(win, tab))):
+        before = whole(win, tab)
+        do()
+        after = one_step(win, tab, before, what)
+        assert after["notes"].items() >= before["notes"].items() and before["notes"].items() >= written.items()
+        added += [after["notes"][i]["shape"] for i in after["notes"].keys() - before["notes"].keys()]
+    assert added[0] == "arrow" and sorted(added[1:]) == ["arrow", "box"]
 
 
 # --- DR-2: nothing in what the flow does ------------------------------------------------------------------------------
