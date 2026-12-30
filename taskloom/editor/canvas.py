@@ -1274,10 +1274,14 @@ class FlowScene(QGraphicsScene):
         if block_id in self.nodes:
             self.nodes[block_id].set_status(*self._shown_status(block_id))
 
-    def set_old(self, old: dict[str, tuple[str, int]]):
-        """The results on the canvas made before a block before them ran again: {block: (that block, its run)}.
+    def set_old(self, old: dict[str, tuple]):
+        """The results on the canvas made before a block before them ran again: {block: (that block, its run)}, or, for
+        items carried on (MainWindow._kept_older), (that block, its run, the block to run from to make them new, the run
+        whose state to load first or None).
         Each is marked old; the others no longer are."""
-        was, self.old = self.old, ByBlock(self.doc, {b: (self.doc.kept_by(by), run) for b, (by, run) in old.items()})
+        was, self.old = self.old, ByBlock(self.doc, {
+            b: (self.doc.kept_by(by), run, *map(self.doc.kept_by, start[:1]), *start[1:])
+            for b, (by, run, *start) in old.items()})
         for block_id in [b for b in self.nodes if was.get(b) != self.old.get(b)]:
             self.nodes[block_id].set_status(*self._shown_status(block_id))
 
@@ -1290,11 +1294,15 @@ class FlowScene(QGraphicsScene):
         status, text, tip = self.statuses[block_id]
         if block_id not in self.old:
             return status, text, tip, False
-        by, run_id = self.old[block_id]
-        by = self.doc.block_kept_by(by)  # (by its name now; deleted since: not named)
-        by = html.escape(by) if isinstance(by, str) else "a block before it"
-        return status, "old · " + text, (f"<p><b>Old:</b> made before {by} ran again (run #{run_id}). "
-                                         "Right-click → Run only this block to bring it up to date.</p>" + tip), True
+        by, run_id, *start = self.old[block_id]
+        by, *names = (html.escape(name) if isinstance(name, str) else "a block before it"  # (deleted since: not named)
+                      for name in map(self.doc.block_kept_by, (by, *start[:1])))  # (by their names now)
+        why = f"made before {by} ran again (run #{run_id}). Right-click → Run only this block to bring it up to date."
+        if start:
+            first = f"Load the state of run #{start[1]} in Run history, then right" if start[1] else "Right"
+            why = (f"made with what {by} gave before it ran again (run #{run_id}). {first}-click {names[0]} → Run from "
+                   "this block on (Run all again if it asks) to make it with the new.")
+        return status, "old · " + text, f"<p><b>Old:</b> {why}</p>" + tip, True
 
     def show_result(self, block_id: str, info: dict):
         """A block's result in a run (an event of the run, or its row in the history), made at info["finished"]: under

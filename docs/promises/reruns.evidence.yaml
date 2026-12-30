@@ -24,7 +24,9 @@ RR-2:
     and try 15 generated orders of changes and re-runs in a chain of four blocks. They run from a block that feeds a
     Merger's runs in eight flows, and carry a Loop on over another list after a failure and after Taskloom died, and
     compare with a run of the whole flow. No check tries every way a run can end or every flow. An item that worked
-    keeps its result when you carry on although a block that feeds it ran again since; the Log says that it was kept.
+    keeps its result when you carry on although a block that feeds it ran again since and gave something else: the
+    question before it, the Log and the marks on the canvas say so (kept_older), with what makes it new. Of a run of an
+    older version, which did not note what each item was made of, nothing is said.
 RR-3:
   enforced: >-
     History.start_run (taskloom/history.py) records, for each re-run, the run it carried on from, and
@@ -64,6 +66,9 @@ RR-7:
     the runs of the results on the canvas and the connections; FlowScene.set_old and FlowScene._shown_status
     (taskloom/editor/canvas.py) put "old · " before its result and the reason in its hover, NodeItem.paint and
     LoopItem.paint draw it grey, and PreviewPanel.show_outputs writes "(old)" in Data preview's label.
+    MainWindow._kept_older marks so, with what follows it, a Loop or a Merger that carried on with items made with
+    what a block outside gave before it ran again (engine.kept_older compares both, _gave_same), and names the block to
+    run from; Run only this block on a Loop that finished runs every item again (runs_all_again).
   not_green: >-
     Tests read the words under each block, the hover and the label, and the strongest colours of a block's picture
     in the Fusion style; no check looks at Windows' own style, and the marks are not worked out again when a

@@ -471,11 +471,11 @@ kinds:
       editor: _ready_to_run, window.py:1544, before _repeat_question), and every kind the registry knows is a Block
       (registry.py:43), which has again_verb (block.py:361): the default "Run" is never read.
     mutants:
-      - taskloom.engine.x_may_repeat__mutmut_91
-      - taskloom.engine.x_may_repeat__mutmut_94
-      - taskloom.engine.x_may_repeat__mutmut_98
       - taskloom.engine.x_may_repeat__mutmut_99
-      - taskloom.engine.x_may_repeat__mutmut_100
+      - taskloom.engine.x_may_repeat__mutmut_102
+      - taskloom.engine.x_may_repeat__mutmut_106
+      - taskloom.engine.x_may_repeat__mutmut_107
+      - taskloom.engine.x_may_repeat__mutmut_108
   - kind: The start's kept items read when they are not used
     why: >-
       may_repeat uses the start's kept items (records) only for an entry with group == start and not all_items. Such an
@@ -485,8 +485,8 @@ kinds:
       kept outputs (pickle), and a failure to read them is caught (records = []). The same entries are found, and the
       refusal or question is the same.
     mutants:
-      - taskloom.engine.x_may_repeat__mutmut_14
-      - taskloom.engine.x_may_repeat__mutmut_21
+      - taskloom.engine.x_may_repeat__mutmut_22
+      - taskloom.engine.x_may_repeat__mutmut_29
   - kind: The codec the kept outcome is read in
     why: >-
       The kept outcome (outcome.json) is written only by _Runner._keep_outcome, as json.dumps' text, which escapes every

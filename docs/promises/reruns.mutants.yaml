@@ -40,6 +40,7 @@ scope:
         - tests/test_rerun_mutants.py -k "loop_rerun_alone_is_still_going or data_previews_label or deleted or before_a_flow_has_run"
         - tests/test_run_scope.py -k disconnecting_a_block
         - tests/test_rerun_mutants_edits_and_lines.py -k "is_deleted or disconnected"
+        - tests/test_rerun_says_what_is_old.py -k "stays_marked or opened_from_run_history or old_loop"
     - mutate:
         - taskloom/history.py History.start_run
         - taskloom/history.py History.forget

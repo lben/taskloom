@@ -738,7 +738,8 @@ def main(argv=None) -> int:
     p.add_argument("--inputs-from", metavar="RUN", type=int, help="the run whose inputs --only (or --from) uses")
     p.add_argument("--all-items", action="store_true",
                    help="with --from or --only on a Loop: run every item again (otherwise it carries on: only the "
-                        "items that did not finish in --inputs-from run, each from the block where it stopped)")
+                        "items that did not finish in --inputs-from run, each from the block where it stopped; --only, "
+                        "when every item finished there, runs them all again)")
     p.add_argument("--repeat", action=argparse.BooleanOptionalAction, default=None,
                    help="with --from or --only: what may already have happened in --inputs-from (e.g. an email that "
                         "may have been sent) is done again (--repeat), or left as it is, needing you, while the rest "

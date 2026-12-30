@@ -399,7 +399,10 @@ taskloom editor examples/daily-sales-report.yaml
   what a full run would give them now. A result made before an earlier block ran again is
   marked old: **old ·** before it under its block, in grey with a grey border (a failed
   one keeps its ✕), and **(old)** in Data preview; hovering it says which block ran again,
-  in which run. Retry the old blocks in the flow's order, or choose **Run from this block
+  in which run, and what to do to make it new. A Loop that carried on, or a Merger set to each
+  line as it finishes, is old too, with what follows it, while it keeps items made with what a
+  block gave before it ran again (see Running again under Loops).
+  Retry the old blocks in the flow's order, or choose **Run from this block
   on** on the first of them: retrying a block past an old one is refused, and Taskloom says
   which block to retry first. When nothing reached one of its inputs, the refusal names the
   block to run from instead, the nearest one before it that gives it all it needs: for a block an If
@@ -979,7 +982,10 @@ refuses it.
   a fix, right-click the Merger > **Run from this block on,
   with the same inputs** (`taskloom run flow.yaml --from merge --inputs-from 12`) runs again
   only the runs that failed or did not run: the lines do not run again (their kept outputs
-  are used), the other runs keep their results. On a block run once per line, Run only this
+  are used), the other runs keep their results. When a block that feeds those runs from outside,
+  e.g. `rates`, ran again since and gave something else, the Log says how many keep results made
+  with what it gave before, and they stay marked **old ·**: run from `rates` to make them all new.
+  On a block run once per line, Run only this
   block and Run from this block on are not offered yet: the menu says to right-click the
   Merger. **Run only this block** on the Merger runs it with the blocks it runs once per
   line (again only the runs that failed or did not run), not what comes after the Merger
@@ -1067,16 +1073,23 @@ edges:
   that worked there keep their results, and so do the items that finished. Where the list now
   has another item than in that run, that item runs from the start. **Run all again**
   runs every item from the start. **Cancel** runs nothing. Then what follows the Loop runs.
+  When a block outside the Loop ran again since and gave something else, the question also says
+  how many items keep results made with what it gave before: `2 of them keep results made with
+  what rates gave before it ran again in run #14. Run all again makes them with the new.` If you
+  carry on, the Log says it too, and the Loop and what follows it stay marked **old ·** until you
+  run all its items again. (Nothing is said of a run made by an older version of Taskloom, which did
+  not note what each item was made of.)
   Items that need you are counted after the failed ones (`1 failed, 2 need you`), and before
   either runs them again it asks about them (see Running again by hand under Flows).
   When every item finished, every item runs again, unasked. From a terminal, `--from` on a
   Loop carries on, and `--all-items` runs every item again (on any other block it is refused:
   `--all-items is for --from or --only on a Loop`); an item that needs you is not run again
   until you add `--repeat` or `--no-repeat` (see Running again by hand under Flows).
-  **Run only this block** on the Loop carries
-  on, without asking and without what follows. After a crash, open the run first with Run
-  history → **Load run state** (a crashed run shows as failed there), then run from the Loop.
-  A block inside whose results were not kept (e.g. they held a password) runs again, and the
+  **Run only this block** on the Loop (`--only`) carries on without asking, or, when every item
+  finished, runs every item again; what follows the Loop does not run. After a crash, open
+  the run first with Run history → **Load run state** (a crashed run shows as failed there),
+  then run from the Loop. A block inside whose results were not kept (e.g. they held a
+  password) runs again, and the
   Log says so (`load runs again: its results were not kept`). Run from here and Run only this
   block are not offered on a block inside a Loop yet: right-click the Loop.
 - Validate also warns when a block inside writes or copies to a path with no `{{placeholder}}`

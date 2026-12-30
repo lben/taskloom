@@ -511,7 +511,8 @@ def run_flow(flow: Flow, registry, home, overrides: dict | None = None, sinks=()
     `clock`: the run's clock (rounds.Clock; None: the real one): the waits of a Loop's, a Splitter's or a Merger's
     rounds, of a block's own Retry and of ctx.wait are on it.
     `all_items`: running from a Loop (or only it), every item runs again; otherwise it carries on (RL-17): the items
-    that succeeded in run `inputs_from` keep their results, the others run, each from the block where it stopped there.
+    that succeeded in run `inputs_from` keep their results, the others run, each from the block where it stopped there
+    (running only a Loop whose items all succeeded there, every item runs again: runs_all_again).
     `repeat`: what a run by hand does with what may already have happened in run `inputs_from` (_by_hand).
     `started_from`: "editor", "terminal" or "schedule", as its run history says it (None: not said).
     """
@@ -526,6 +527,8 @@ def run_flow(flow: Flow, registry, home, overrides: dict | None = None, sinks=()
     values = P.resolve(flow.params, overrides or {}, funcs)
     texts = dict(given or {})  # as you typed them: shown again next time, and read again then
     start = only or run_from
+    all_items = all_items or inputs_from is not None and runs_all_again(
+        flow, run_folder(home, inputs_from, flow.result_ids()), only)
     left = _by_hand(flow, registry, home, only, run_from, inputs_from, all_items, repeat)
     # Running from a block, or only a Loop (it runs the blocks inside it), the blocks that run take what the blocks
     # before them, which do not run again, held in run inputs_from.
@@ -1341,7 +1344,8 @@ class _Runner:
         records: list = [(redact(items[k]), "success", *kept[k]) if k in kept else None for k in range(n)]
         self.emit({"event": "block_started", "block": loop, "attempt": 1, "inputs": self._came_in(spec, inputs)})
         self.emit({"event": "log", "block": loop, "level": "INFO",
-                   "message": self._loop_said(n, config[AT_ONCE], kept, resuming)})
+                   "message": self._loop_said(n, config[AT_ONCE], kept, resuming)
+                   + (self._older(spec, items) if carrying else "")})
         source = next((e for e in self.flow.edges if e.dst == loop and e.dst_port == RESULT), None)
         group = _Group(self, loop, config, config[AT_ONCE], "item", n, records)
         group.other, group.part = len(kept), {b for b in self.taking_part if loop in containers(self.flow, b)}
@@ -1377,6 +1381,13 @@ class _Runner:
             said += (" from the try before" if resuming else f" from run #{self.inputs_from}") + \
                 f", where {'it' if len(numbers) == 1 else 'they'} succeeded"
         return said
+
+    def _older(self, spec, items: list) -> str:
+        """The end of the first Log line of the group `spec`, carried on with its `items`: how much of what it keeps is
+        old (kept_older; "": nothing), and what to run to make that new."""
+        said, by = kept_older(self.flow, self.registry, self.home, self.run_id, spec.id, items)
+        anew = "run all again (--all-items)" if spec.type == LOOP else f"run from {min(by, default='')}"
+        return f"; {said}: {anew} to make them with the new" if said else ""
 
     def _leave_items(self, group: _Group, tag_of):
         """--no-repeat (left): each item of `group` (a Loop's, a Merger's runs) whose try in the run this one carries
@@ -1677,8 +1688,8 @@ class _Runner:
         elif merger in self.resuming:  # (a try again of the item or the line it is in: the lines that came there)
             values = {k: self.outputs[(e.src, e.src_port)] for k, e in enumerate(edges)
                       if (e.src, e.src_port) in self.outputs}
-        kept = _earlier_items(self.workspace, merger, [values.get(k, NO_VALUE) for k in range(n)]) \
-            if given is not None or merger in self.resuming else {}
+        came = [values.get(k, NO_VALUE) for k in range(n)]
+        kept = _earlier_items(self.workspace, merger, came) if given is not None or merger in self.resuming else {}
         records: list = [(redact(values[k]), "success", *kept[k]) if k in kept else None for k in range(n)]
         self.emit({"event": "block_started", "block": merger, "attempt": 1, "inputs": ""})  # (its lines come later)
         said = (f"{n} line{'s' if n != 1 else ''}, each passed on as it finishes: the blocks after it run once per "
@@ -1687,6 +1698,7 @@ class _Runner:
             before = f"run #{self.inputs_from}" if given is not None else "the try before"
             said += (f"; kept from {before}, where they succeeded: the runs for "
                      + ", ".join(names[k] for k in sorted(kept)))
+            said += self._older(spec, came) if given is not None else ""
         self.emit({"event": "log", "block": merger, "level": "INFO", "message": said})
         group = _Group(self, merger, config, config[AT_ONCE], "run", n, records)
         group.other, group.part = len(kept), part
@@ -2656,6 +2668,53 @@ def _made_of(flow: Flow, run_dir: Path | RunFolder, group: str, part: set[str]) 
         for e in flow.edges if e.dst in part or e.dst == group and e.dst_port in (ITEMS, RESULT)})
 
 
+def kept_older(flow: Flow, registry, home, run_id: int, group: str, items: list | None = None) -> tuple[str, dict]:
+    """What carrying on from `group`, a Loop or a Merger set to each line as it finishes, keeps of run `run_id` though
+    it was made with what a block outside it gave before that ran again and gave something else, its items being
+    `items` now (None: as they were there): how many items do, as the question before it and the Log say it ("":
+    none), and those blocks, by name, each with the run it ran again in. An item an older version kept, without what it
+    was made of, is not among them: nothing is known of it. (Nor is one that did not succeed: as such a block runs
+    again, what that item did is left behind, _carry_over, and it runs from the start.)"""
+    ids, run_dir = flow.result_ids(), run_folder(home, run_id, flow.result_ids())
+    named, saved = {kept_by: block for block, kept_by in ids.items()}, _saved(run_dir, group)
+    kept = [k for k, record in enumerate(saved.get(ITEM_RESULTS) or []) if record and record[1] == "success"] \
+        if items is None else _earlier_items(run_dir, group, items)
+    gave_in = {of[:4]: of[4] for of in _made_of(flow, run_dir, group, run_part(flow, registry, only=group) - {group})
+               if len(of) == 5 and of[0] != ids[group] and of[1] != AFTER}  # (what a block outside gives: in which run)
+
+    @functools.cache
+    def old(of: tuple) -> bool:
+        if (ran := gave_in.get(of[:4])) is None or of[4] in (None, ran):
+            return False
+        then, now = (folder / named[of[2]] / KEPT_OUTPUTS for folder in (run_folder(home, of[4], ids), run_dir))
+        return not _gave_same(then, now, of[3])
+
+    olds = [found for k in kept if (found := {of for of in (saved.get(MADE) or {}).get(k) or () if old(of)})]
+    by = dict(sorted((named[of[2]], gave_in[of[:4]]) for of in frozenset().union(*olds)))
+    gave = " or ".join(f"{block} gave before it ran again in run #{run}" for block, run in by.items())
+    return f"{len(olds)} of them keep{'s' if len(olds) == 1 else ''} results made with what {gave}" if by else "", by
+
+
+def carries_on_older(flow: Flow, registry, home, run_id: int, loop: str) -> str:
+    """What carrying the Loop `loop` on from run `run_id`, with the same inputs, would keep that is old, as kept_older
+    says it ("": nothing, or it is refused: that says why)."""
+    try:
+        params = P.resolve(flow.params, {}, run_clock(flow, home)[1])
+        items = _items_of(_only_inputs(flow, registry, home, loop, run_id, {}, {}, params)[0].get(ITEMS))
+    except (ValueError, Failed):
+        return ""
+    return kept_older(flow, registry, home, run_id, loop, items)[0]
+
+
+def _gave_same(then: Path, now: Path, port: str) -> bool:
+    """Whether a block gave the same by `port` in two runs, as its files `then` and `now` keep it; no, when one of them
+    was not kept, or is gone."""
+    try:
+        return _same(*(_map_marks(pickle.loads(file.read_bytes())[port], Table) for file in (then, now)))
+    except Exception:
+        return False
+
+
 def not_kept(run_dir: Path, block: str) -> dict[str, str]:
     """The outputs of `block` that a run's folder `run_dir` does not hold although the block produced them, each with
     why: {output: why}. None that can be read (e.g. its value's type is unknown here): {}."""
@@ -2776,6 +2835,7 @@ def may_repeat(flow: Flow, registry, run_dir: Path | RunFolder, *, only: str | N
     where they stopped, never running again a block whose error output is handled and which failed there (not one
     Stop or a crash ended: _saved_try); `all_items`: every item runs. Not those of a block marked safe to repeat."""
     part, start = run_part(flow, registry, None, only, run_from), only or run_from
+    all_items = all_items or runs_all_again(flow, run_dir, only)
     try:
         records = (_saved(run_dir, start).get(ITEM_RESULTS) or []) if start in flow.blocks and not all_items else []
     except Exception:
@@ -2817,6 +2877,14 @@ def unfinished_items(run_dir: Path | RunFolder, loop: str) -> dict | None:
         else:
             counts["stopped" if began else "not_run"] += 1
     return None if counts["done"] == len(records) else {**counts, "total": len(records)}
+
+
+def runs_all_again(flow: Flow, run_dir: Path | RunFolder, only: str | None) -> bool:
+    """Whether running only the block `only` from the run whose folder is `run_dir` runs every item again, unasked: a
+    Loop that finished all of them there has nothing to carry on."""
+    loop = only in flow.blocks and flow.blocks[only].type == LOOP
+    records = loop and _saved(run_dir, only).get(ITEM_RESULTS)  # (none: Taskloom died in the first of them)
+    return bool(records) and all(record is not None and record[1] == "success" for record in records)
 
 
 def _why_not_kept(saved: dict, port: str) -> str:

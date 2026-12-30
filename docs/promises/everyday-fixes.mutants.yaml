@@ -204,6 +204,25 @@ scope:
         - tests/test_everyday_mutants_engine.py -k "to_the_letter or no_list or old_one or older_version"
         - tests/test_everyday_mutants_engine.py -k "after_a_loop or after_a_merger"
         - tests/test_everyday_fixes.py -k "after_a_loop or added_to_the_runs_of_a_merger"
+    # what is kept for an item though it is old: said, marked, and what makes it new
+    - mutate:
+        - taskloom/engine.py kept_older
+        - taskloom/engine.py carries_on_older
+        - taskloom/engine.py _gave_same
+        - taskloom/engine.py runs_all_again
+        - taskloom/engine.py _Runner._older
+        - taskloom/editor/window.py MainWindow._kept_older
+        - taskloom/editor/window.py MainWindow._mark_old
+        - taskloom/editor/canvas.py FlowScene.set_old
+        - taskloom/editor/canvas.py FlowScene._shown_status
+      tests:
+        - tests/test_rerun_says_what_is_old.py
+        - tests/test_rerun_old_and_kept.py -k "shows_old_before or hovering or next_block_is_rerun or after_a_full_run"
+        - tests/test_rerun_mutants.py -k "loop_rerun_alone_is_still_going or data_previews_label or deleted or before_a_flow_has_run"
+        - tests/test_run_scope.py -k disconnecting_a_block
+        - tests/test_rerun_mutants_edits_and_lines.py -k "is_deleted or disconnected"
+        - tests/test_everyday_mutants_engine.py -k old_one
+        - tests/test_carry_on.py
     # what is kept for an item, used only when the item is the same now
     - mutate:
         - taskloom/engine.py _same
@@ -327,6 +346,8 @@ scope:
         - taskloom/engine.py _Runner._leave_items
         - taskloom/engine.py _Runner.pass_cookies_on
         - taskloom/engine.py run_flow
+        - taskloom/engine.py may_repeat
+        - taskloom/editor/window.py MainWindow._which_items
         - taskloom/engine.py outcomes
         - taskloom/engine.py unfinished_items
         - taskloom/engine.py blocks_from
@@ -512,12 +533,17 @@ not_tested:
     test_the_advice_followed_to_the_letter_gives_what_a_run_of_the_whole_flow_gives. The rest is as
     reliable-io.mutants.yaml, outcomes.mutants.yaml and typed-values.mutants.yaml test it.
   taskloom/engine.py _Runner._run_loop: >-
-    The stage changed two lines: _earlier_items is called as the function it now is, and items typed or chosen go on
-    from where they stopped too (_saved_tries). All is as reliable-io.mutants.yaml tests it.
+    The stage changed three lines: _earlier_items is called as the function it now is, items typed or chosen go on
+    from where they stopped too (_saved_tries), and the Log's first line also says what is kept though it is old
+    (_older, tested here), checked by
+    test_carrying_on_says_in_the_log_what_it_keeps_that_is_old_and_how_to_make_it_new. All is as
+    reliable-io.mutants.yaml tests it.
   taskloom/engine.py _Runner._run_per_line: >-
-    The stage changed three lines: _earlier_items is called as the function it now is, which line brought what is read
-    by _line_values, moved out of it, and what a run did for another value of its line is put aside (_saved_tries). All,
-    _line_values too, is as reliable-io.mutants.yaml tests it.
+    The stage changed four lines: _earlier_items is called as the function it now is, which line brought what is read
+    by _line_values, moved out of it, what a run did for another value of its line is put aside (_saved_tries), and the
+    Log also says what is kept though it is old (_older, tested here), checked by
+    test_carrying_on_says_in_the_log_what_it_keeps_that_is_old_and_how_to_make_it_new. All, _line_values too, is as
+    reliable-io.mutants.yaml tests it.
   taskloom/engine.py _Runner._keep_outputs: >-
     The stage added two lines: the run that gave a block's outputs is kept with them, checked by
     test_the_advice_followed_to_the_letter_gives_what_a_run_of_the_whole_flow_gives. The rest is as
@@ -540,8 +566,19 @@ not_tested:
   taskloom/engine.py _Runner.pass_cookies_on: >-
     The stage changed one call: _after takes the registry. All is as reruns.mutants.yaml tests it.
   taskloom/engine.py run_flow: >-
-    The stage changed one call: _after takes the registry. The rest is as reliable-io.mutants.yaml, outcomes.mutants.yaml
-    and typed-values.mutants.yaml say.
+    The stage changed one call, _after takes the registry, and added one line: running only a Loop that finished runs
+    every item again (runs_all_again, tested here), checked by
+    test_running_only_a_loop_that_finished_runs_every_item_again. The rest is as reliable-io.mutants.yaml,
+    outcomes.mutants.yaml and typed-values.mutants.yaml say.
+  taskloom/engine.py may_repeat: >-
+    The stage added one line: running only a Loop that finished asks about every item, as every one runs again
+    (runs_all_again, tested here), checked by
+    test_running_only_a_loop_that_finished_asks_before_it_sends_again_what_may_have_been_sent. All is as
+    outcomes.mutants.yaml tests it.
+  taskloom/editor/window.py MainWindow._which_items: >-
+    The stage added the sentence on what carrying on keeps though it is old (carries_on_older, tested here), checked by
+    test_the_question_before_carrying_on_says_how_many_items_are_made_with_what_a_block_gave_before. All is as
+    reliable-io.mutants.yaml tests it.
   taskloom/engine.py outcomes: >-
     The stage added one thing to what it gives, the item's folder, read by _left_now, tested here. All is as
     outcomes.mutants.yaml tests it.

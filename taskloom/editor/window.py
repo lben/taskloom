@@ -37,9 +37,9 @@ from ..block import AFTER
 from ..blocks.logic import reusable_name, write_reusable_block
 from ..blocks.servers import api_connection, curl_command, hidden
 from ..config import Home
-from ..engine import (KEPT_OUTPUTS, Failed, _filled, _where, block_inputs, input_ports, may_repeat, not_kept,
-                      outcomes, run_folder, run_part, unfinished_items)
-from ..flow import (API_REQUEST, LOOP, RESULT, SESSION, BlockSpec, FlowError, block_config, blocks_about,
+from ..engine import (KEPT_OUTPUTS, Failed, _filled, _where, block_inputs, carries_on_older, input_ports, kept_older,
+                      may_repeat, not_kept, outcomes, run_folder, run_part, runs_all_again, unfinished_items)
+from ..flow import (API_REQUEST, LOOP, MERGER, RESULT, SESSION, BlockSpec, FlowError, block_config, blocks_about,
                    flow_file_data, flow_from_data, keep_source_names, load_flow, per_line_of, real_path,
                    renamed_credentials, run_clock, schedules_of, validate, version_id)
 from ..schedule import Trigger
@@ -1732,10 +1732,12 @@ class MainWindow(QMainWindow):
             return ["--all-items"]
         n = left["needs_you"]
         needs = f", {n} {'needs' if n == 1 else 'need'} you" if n else ""
+        older = carries_on_older(flow, tab.doc.registry, self.home, run_id, block_id)
         box = QMessageBox(QMessageBox.Question, f"Run from {block_id} on",
                           f"{block_id} did not finish all its items in run #{run_id}: {left['done']} of "
                           f"{left['total']} done, {left['failed']} failed{needs}, {left['stopped']} stopped, "
-                          f"{left['not_run']} not run.", parent=self)
+                          f"{left['not_run']} not run."
+                          + (f" {older}. Run all again makes them with the new." if older else ""), parent=self)
         box.setInformativeText("Carry on runs only the items that did not finish, each from the block where it "
                                "stopped. Run all again runs every item from the start.")
         carry = box.addButton("Carry on", QMessageBox.AcceptRole)
@@ -2123,30 +2125,66 @@ class MainWindow(QMainWindow):
     def _mark_old(self, tab: FlowTab):
         """Mark as old each result on the canvas made before a block before it ran again: a block before it, at any
         distance along the connections, shows a result of a newer run (of several, the first in the flow to show
-        the newest run is named). Done whenever the results on the canvas change. None is old after a full run, nor
-        while a run opened from Run history is shown: every result is that run's."""
+        the newest run is named); or carried on from items made before that (_kept_older). Done whenever the results on
+        the canvas change. None is old after a full run, nor while a run opened from Run history is shown: every result
+        is that run's."""
         shown = {block: info["run_id"] for block, info in tab.block_info.items()
                  if info.get("run_id") and info.get("status") not in (None, "running")}
         after: dict[str, list[str]] = {}
         for src, _, dst, _ in tab.doc.edges():
             after.setdefault(src, []).append(dst)
+
+        def reach(block: str, what, found: dict):  # `what`, for the blocks after it that nothing in `found` reached
+            todo = [block]
+            while todo:
+                for dst in after.get(todo.pop(), ()):
+                    if dst not in found:
+                        found[dst] = what
+                        todo.append(dst)
+
         # From each block that shows a result, the newest run first (of one run: in the flow's order), to the blocks
         # after it that none of those before reached: every connection is followed once.
         newest: dict[str, str] = {}  # block -> the block before it that shows the newest run
         for block in sorted((b for b in tab.doc.blocks if b in shown), key=lambda b: -shown[b]):
-            todo = [block]
-            while todo:
-                for dst in after.get(todo.pop(), ()):
-                    if dst not in newest:
-                        newest[dst] = block
-                        todo.append(dst)
+            reach(block, block, newest)
         old = {block: (by, shown[by]) for block, by in newest.items() if block in shown and shown[by] > shown[block]}
+        kept, inside = self._kept_older(tab, shown, old)
+        for group, what in list(kept.items()):
+            reach(group, what, kept)
+        old |= {block: what for block, what in kept.items() if block in shown and (block in old or block not in inside)}
         was = tab.scene.old
         tab.scene.set_old(old)
         if tab is self.current:
             block = tab.selected
             if (block in old) != (block in was):  # Data preview's label says it too
                 self._preview_block(tab, block)
+
+    def _kept_older(self, tab: FlowTab, shown: dict[str, int], old: dict) -> tuple[dict, set[str]]:
+        """The Loops, and the Mergers set to each line as it finishes, whose result on the canvas keeps items made with
+        what a block outside gave before it ran again (kept_older): {it: (that block, its run, the block to run from to
+        make them new, the run whose state to load first when that one shows nothing to run it from)}, and the blocks
+        such groups run for each item. Not a Loop marked old already that Run only this block, as its mark says, runs
+        all again (runs_all_again)."""
+        kept, inside = {}, set()
+        if not tab.following_latest and tab.state_run is None:  # (a run opened from Run history, as it was)
+            return kept, inside
+        try:
+            flow = flow_from_data(tab.doc.data, tab.doc.path or Path("flow.yaml"))
+        except FlowError:
+            return kept, inside
+        for group in [b for b, spec in flow.blocks.items() if b in shown and spec.type in (LOOP, MERGER)]:
+            part = run_part(flow, tab.doc.registry, only=group) - {group}
+            inside |= part
+            if {shown.get(e.src) for e in flow.edges if e.dst in part and e.src not in part} <= {shown[group]}:
+                continue  # (what they take is of its own run)
+            run_id = self.inputs_run(tab, group)
+            if group in old and runs_all_again(flow, run_folder(self.home, run_id, flow.result_ids()), group):
+                continue
+            by = kept_older(flow, tab.doc.registry, self.home, run_id, group)[1]
+            for block, run in list(by.items())[:1]:
+                start = group if flow.blocks[group].type == LOOP else block
+                kept[group] = (block, run, start, run_id if self.inputs_run(tab, start) is None else None)
+        return kept, inside
 
     def _ask(self, tab: FlowTab, run: RunProcess, e: dict):
         dialog = AskDialog(e.get("block", ""), e.get("prompt", ""), e.get("kind", "text"),

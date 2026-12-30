@@ -135,7 +135,9 @@ RL-17:
     A Loop's items' records are kept as each ends (_Group.ended), so engine.unfinished_items counts the items done,
     failed, stopped and not run after a crash too. MainWindow._which_items asks "carry on", "run all again" or
     Cancel before Run from this block on; carrying on, _carry_over brings each item's kept results and
-    _Runner._saved_tries goes on from the block where each stopped (_Runner._saved_try); --all-items runs all again.
+    _Runner._saved_tries goes on from the block where each stopped (_Runner._saved_try); --all-items runs all again,
+    and so does Run only this block when every item finished (runs_all_again). The question also says how many items
+    keep results made with what a block outside gave before it ran again (carries_on_older).
     A crashed run shows as failed (History.mark_crashed) and Load run state opens it (MainWindow._not_loadable).
   not_green: >-
     Tests end a Loop's run by a crash during an item, at once in several items and in the wait between rounds, by a

@@ -446,7 +446,7 @@ kinds:
       this one carries on from (or the try before) only if its line's output now is the same as then. No output can
       match one, so nothing is kept, whether the Merger looks or not.
     mutants:
-      - taskloom.engine.xǁ_Runnerǁ_run_per_line__mutmut_103
+      - taskloom.engine.xǁ_Runnerǁ_run_per_line__mutmut_109
   - kind: A Merger's settings filled in without its data inputs
     why: >-
       A setting of a block can name one of the block's own data inputs, but a Merger has none: the list of input names
@@ -529,7 +529,7 @@ kinds:
       Carry on is drawn as the default, has the focus, and Enter answers it, in the Windows and the Mac button layout
       alike (seen offscreen in both, and the editor test that presses Enter passes against this mutant).
     mutants:
-      - taskloom.editor.window.xǁMainWindowǁ_which_items__mutmut_74
+      - taskloom.editor.window.xǁMainWindowǁ_which_items__mutmut_89
   - kind: the driver's change counter only has to change
     why: >-
       A group's version tells its waiting driver that a try ended, paused or resumed: the driver only compares it with
