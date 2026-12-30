@@ -33,7 +33,8 @@ from tests.test_load_state import answering  # noqa: E402
 from tests.test_log_in_context import all_blocks  # noqa: E402
 from tests.test_log_runs_from_elsewhere import SOON, TWO_LOOKS, going  # noqa: E402
 from tests.test_loop_container import inside, python  # noqa: E402
-from tests.test_paths_editor_editing import field, flow_file, menu, saved, select_only, settle, type_in  # noqa: E402
+from tests.test_paths_editor_editing import (error_shown, field, flow_file, menu, saved, select_only,  # noqa: E402
+                                             settle, type_in)
 from tests.test_paths_editor_running import (MANUAL, eventually, open_the_editor, printing, running_run,  # noqa: E402
                                              runs_of, write_blocks)
 from tests.test_rerun_carries_on import RUN_ON, RUN_ONLY, choose, received, run_now  # noqa: E402
@@ -391,6 +392,38 @@ def test_parameters_written_wrongly_are_kept_when_you_use_the_panel(win, tmp_pat
         assert after == before
     else:
         assert after["rows"] == before["rows"] and "folder" in after, after
+
+
+@pytest.mark.invariant("FX-8")
+@pytest.mark.parametrize("kind", ["a_list", "a_number", "only_a_number"])
+def test_a_blocks_properties_work_while_parameters_are_written_wrongly(win, tmp_path, kind):
+    """You select an HTML Template, whose names Properties checks against the flow's parameters. Its settings show as
+    usual, with what is wrong in them: its text shows {{chart}}, and its input is named figures. You name the input
+    chart: nothing is wrong any more. You change Max table rows, rename the block before it, and save: the file has your
+    changes, and under `params:` what it had."""
+    params, _ = WRONG[kind]
+    blocks = {"begin": MANUAL, "sales": python("output = 1", ()), "body": {
+        "type": "reports.html_template", "config": {"names": {"sales.output": "figures"}, "template": "{{chart}}"}}}
+    file = flow_file(tmp_path / "orders.yaml", blocks, ["begin.start -> sales.after", "sales.output -> body.data"])
+    file.write_text(params + file.read_text(encoding="utf-8"), encoding="utf-8")
+    tab = win.open_flow(file)
+
+    select_only(tab, "body")
+    assert field(win, "from sales.output").text() == "figures" and "{{chart}} is not an input" in error_shown(win)
+    type_in(field(win, "from sales.output"), "chart")
+    settle()
+    assert error_shown(win) == ""
+    type_in(field(win, "Max table rows"), "20")
+    select_only(tab, "sales")
+    type_in(field(win, "Name"), "orders")
+    settle()
+    select_only(tab, "body")
+    assert field(win, "from orders.output").text() == "chart" and error_shown(win) == ""
+    assert win.save(tab)
+
+    assert saved(file)["blocks"]["body"]["config"] == {"names": {"orders.output": "chart"}, "template": "{{chart}}",
+                                                       "max_rows": 20}
+    assert saved(file)["params"] == yaml.safe_load(params)["params"]
 
 
 @pytest.mark.invariant("FX-8")

@@ -29,7 +29,7 @@ from tests.test_lines import shown, wait_runs  # noqa: E402
 from tests.test_load_state import bar, load_state  # noqa: E402
 from tests.test_log_in_context import messages, one_job, run_now  # noqa: E402
 from tests.test_log_runs_from_elsewhere import TWO_LOOKS, open_gate, speaks_twice  # noqa: E402
-from tests.test_new_blocks import NOTHING, add, shows  # noqa: E402
+from tests.test_new_blocks import NOTHING, add, shows, speaks  # noqa: E402
 from tests.test_panels_in_context import texts  # noqa: E402
 from tests.test_paths_editor_editing import (PYTHON, answer, clean, codes_in, flow_file, menu, saved,  # noqa: E402
                                              select_only, settle, start_the_editor_again, type_in)
@@ -202,6 +202,26 @@ def test_the_original_goes_on_showing_an_earlier_run_and_the_copy_shows_no_resul
         assert look(win, copied, "job") == NOTHING
         assert look(win, tab, "job") == before and shown(tab)["job"] == ("success", runs[0])
         qtbot.wait(TWO_LOOKS)
+
+
+@pytest.mark.invariant("SA-1")
+def test_a_copy_over_the_file_of_a_flow_that_has_run_shows_no_results_of_that_flow(win, qtbot, tmp_path, monkeypatch):
+    """The file you choose held another flow, which has run and has a block of the same name. The copy, which never ran,
+    shows no results: no mark on the canvas, nothing in the Log or Data preview, also after the editor has looked at
+    the run history again. You run it: it shows its own."""
+    old, original = (write_blocks(tmp_path / f"{name}.yaml", {"manual": MANUAL, "job": speaks(name)},
+                                  ["manual.start -> job.after"]) for name in ("old", "original"))
+    run_now(win, qtbot, win.open_flow(old))
+    win.close_tab(win.current)
+    win.open_flow(original)
+
+    copied = save_a_copy(win, monkeypatch, old)
+
+    for _ in range(2):
+        assert look(win, copied, "job")[:3] == NOTHING[:3]
+        qtbot.wait(TWO_LOOKS)
+    run_now(win, qtbot, copied)
+    assert look(win, copied, "job")[:3] == ("success", ["original speaks"], "original gave")
 
 
 @pytest.mark.invariant("SA-1")

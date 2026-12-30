@@ -44,8 +44,8 @@ from tests.test_running_flows_bar import (SOON, STARTED, let_go, next_yearly, re
 from tests.test_running_flows_mutants_button import AT_NIGHT, messages  # noqa: E402
 from tests.test_scheduler_at_its_time import began_within_5_seconds  # noqa: E402
 from tests.test_scheduler_mistakes_and_counts import headless, printed, told  # noqa: E402
-from tests.test_scheduler_new_promises import (HOURLY, end_runs, flow_yaml, history, schedule,  # noqa: E402
-                                               statuses, wait_until, write)
+from tests.test_scheduler_new_promises import (HOURLY, end_runs, ended, flow_yaml, history,  # noqa: E402
+                                               hold_until, schedule, statuses, wait_until, write)
 from tests.test_scheduler_start_at import stop_service  # noqa: E402
 
 ANSWERS = 0.5 + 0.9  # s: the promise's half second, and what a busy Windows runner pauses
@@ -521,6 +521,62 @@ def test_the_scheduler_service_starts_every_other_flow_with_an_impossible_path_i
     of_bad = [message for message in told(log) if "bad.yaml" in message]
     assert len(of_bad) == 1 and re.search(r"cannot (be )?read", of_bad[0]), printed(log)
     assert re.search(WHY[wrong], of_bad[0].replace(str(bad), "").replace(str(env.root), "")), of_bad[0]
+
+
+SLOW_TO_LOAD = """import os, sys, time
+from pathlib import Path
+
+here = Path({folder!r})
+if "run" in sys.argv:
+    (here / f"{{os.getpid()}}.loading").touch()
+    while not (here / "loaded").exists():
+        time.sleep(0.05)
+"""
+
+
+@pytest.mark.invariant("FX-4")
+@pytest.mark.parametrize("comes", ["while_it_waits", "while_its_program_loads"])
+def test_a_waiting_run_keeps_its_place_while_its_flows_file_cannot_be_read_and_runs_once_it_can(env, comes):
+    """The real scheduler service runs nightly (Overlap: queue) for its first Schedule; the run for its second waits for
+    that one to end. By hand you save nightly.yaml with a mistake: before the first run has ended, or just after, while
+    the waiting run's program still loads (a file in your blocks folder takes long). The waiting run does not run now,
+    and is not lost: once you have put the file right, it runs. You are told only that the file cannot be read."""
+    flow = flow_yaml(HOURLY, HOURLY, work=hold_until("nightly"), overlap="queue")
+    nightly = schedule(env.home, env.root, {"nightly": flow})["nightly"]
+    write(env.home / "blocks" / "slow.py", SLOW_TO_LOAD.format(folder=str(env.root)))
+    loaded, first_may_end, log = env.root / "loaded", env.root / "nightly.go", env.root / "service.log"
+    loaded.touch()
+    service = headless(env, log)
+    try:
+        assert wait_until(lambda: statuses(env.home, "nightly") == ["running"], 40), printed(log)
+        if comes == "while_it_waits":
+            write(nightly, "blocks: [unclosed\n")
+            assert wait_until(lambda: any("nightly" in message for message in told(log)), 20), printed(log)
+            first_may_end.touch()
+        else:
+            (first,) = env.root.glob("*.loading")
+            loaded.unlink()
+            first_may_end.touch()
+            assert wait_until(lambda: len(list(env.root.glob("*.loading"))) == 2, 40), printed(log)
+            (waiting,) = {*env.root.glob("*.loading")} - {first}
+            write(nightly, "blocks: [unclosed\n")
+            loaded.touch()
+            assert wait_until(lambda: ended(int(waiting.stem)), 40), printed(log)
+        assert wait_until(lambda: statuses(env.home, "nightly") == ["success"], 40), printed(log)
+        time.sleep(4)  # (the service checks each second)
+        meanwhile = statuses(env.home, "nightly")
+        write(nightly, flow)
+        wait_until(lambda: statuses(env.home, "nightly") == ["success", "success"], 40)
+        ran = statuses(env.home, "nightly")
+    finally:
+        loaded.touch()
+        first_may_end.touch()
+        stop_service(env, service)
+        end_runs(env.home)
+    assert meanwhile == ["success"], f"it ran with a file that cannot be read:\n{printed(log)}"
+    assert ran == ["success", "success"], f"the waiting run was lost:\n{printed(log)}"
+    about = [message for message in told(log) if "nightly" in message]
+    assert about and all(re.search(r"cannot (be )?read", message) for message in about), printed(log)
 
 
 # --- a start that removes the older versions of Taskloom (FX-3, FX-4) -------------------------------------------------
