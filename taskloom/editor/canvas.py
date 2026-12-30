@@ -10,7 +10,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, QSizeF, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QCursor, QFont, QFontMetricsF, QIcon, QPainter, QPainterPath, QPainterPathStroker,
-                           QPen, QPixmap, QTransform)
+                           QPalette, QPen, QPixmap, QTransform)
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (QApplication, QFrame, QGraphicsItem, QGraphicsPathItem, QGraphicsRectItem,
                                QGraphicsScene, QGraphicsTextItem, QGraphicsView, QHBoxLayout, QLabel, QLineEdit,
@@ -1352,8 +1352,8 @@ class ZoomBar(QFrame):
         self.hand = QToolButton(checkable=True, autoRaise=True, iconSize=QSize(16, 16),
                                 toolTip="Drag the canvas with the left button")
         self.hand.toggled.connect(view._show_hand)
-        line = QFrame(frameShape=QFrame.VLine)
-        line.setStyleSheet("color: palette(mid);")
+        line = QFrame(frameShape=QFrame.VLine, frameShadow=QFrame.Plain)
+        line.setForegroundRole(QPalette.Mid)
         self.magnifier = QLabel()
         self._draw_icons()
         self.percent = ZoomField(alignment=Qt.AlignCenter, toolTip="The zoom: click it, type one (20-300%), Enter")
