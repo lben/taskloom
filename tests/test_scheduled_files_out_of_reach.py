@@ -269,10 +269,11 @@ def test_turning_the_service_off_asks_about_a_run_of_a_flow_whose_drive_does_not
             qtbot.waitUntil(lambda: win.scheduler_action.text() == "Scheduler service on", timeout=STARTED)
             drive.stop_answering()
             with the_window_answers("turning the scheduler service off with a run going"):
+                # (the window looks at the flows' files every 2 s; on Windows the run may have ended before that)
+                assert eventually(qtbot, lambda: drive.asked_by(os.getpid()), LOOKS), "the window never asked the drive"
                 when_dialog_shows(win, stop_now)
                 win.scheduler_action.trigger()
                 assert eventually(qtbot, lambda: process.poll() is not None, 30_000), f"nightly goes on; asked: {asked}"
-        assert drive.asked_by(os.getpid())
         assert asked == ["nightly"] and recorded(win, "status", run_id) == "cancelled"
         assert paused(win.home) and win.scheduler_action.text() == "Scheduler service off"
     finally:
