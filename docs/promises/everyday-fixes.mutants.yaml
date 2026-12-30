@@ -8,10 +8,12 @@
 # run the tests that can see them (each line of tests: is one pytest run, a file or several, with -k words or without;
 # the quick ones first). A function in which the change touched a line or a few, among much that was there before, is
 # under not_tested: its bugs are planted and counted (the last group), not run, and its reason names the tests that
-# check the changed lines. The red alone changed one line in each place that shows it (AskDialog, ConnectionsDialog,
-# ReusableBlockDialog, CommitDialog, Properties, the tabs, the box of a typed value, Commit History, Find, Send to
-# server): test_what_the_panels_say_is_wrong_is_readable_in_the_theme_chosen checks two of them, WrongLabel is tested
-# here, and they are not listed.
+# check the changed lines. The red alone changed a line or two in each place that shows it, and those are not listed:
+# test_what_the_panels_say_is_wrong_is_readable_in_the_theme_chosen checks two of them,
+# test_what_is_painted_red_as_wrong_is_readable_in_the_theme_chosen a block's and a Loop's status, the Log's ERROR,
+# what is said under a Schedule's When and the Flow tab's schedule; the other places are the windows (Ask User,
+# Connections, a new Local block, Commit, Send to server), Commit History, Find, the tabs and the box of a typed value.
+# WrongLabel and the other functions the red added are tested here.
 # The change's other lines are not functions of their own, so nothing is planted in them. The largest is the code that
 # runs in your own Python environment (pyenv.py's STORED and HELPER): to Taskloom it is a text, and the bugs in it are
 # looked for by the tests of printed lines alone. The others: the properties FlowFiles.files and FlowDocument.params,
@@ -177,13 +179,19 @@ scope:
         - tests/test_paths_editor_editing.py -k "file_that_is_not_a_flow or with_an_empty_list"
         - tests/test_new_blocks.py -k two_blocks_with_one_id
         - tests/test_save_as.py -k first_file
+        - tests/test_theme.py -k "painted_red_as_wrong and Preview"
     # the red of what is wrong, in the theme chosen
     - mutate:
         - taskloom/editor/canvas.py WrongLabel.__init__
         - taskloom/editor/canvas.py WrongLabel.changeEvent
+        - taskloom/editor/canvas.py WrongLabel.set_wrong
         - taskloom/editor/canvas.py WrongLabel._redden
+        - taskloom/editor/canvas.py NodeItem.status_color
+        - taskloom/editor/panels.py ParametersPanel.changeEvent
       tests:
         - tests/test_theme.py -k what_the_panels_say_is_wrong
+        - tests/test_theme.py -k painted_red_as_wrong
+        - tests/test_rerun_old_and_kept.py tests/test_rerun_mutants.py -k drawn_in_grey
     # counted, not run: not_tested
     - mutate:
         - taskloom/history.py History.__call__
