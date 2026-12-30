@@ -9,6 +9,7 @@ never from what the editor holds. The runs of elsewhere are in tests/test_log_ru
 import datetime as dt
 import os
 import re
+import sys
 import time
 from pathlib import Path
 from typing import NamedTuple
@@ -18,13 +19,13 @@ import yaml
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import QPointF, QRectF, QSizeF, Qt, QTimer  # noqa: E402
+from PySide6.QtCore import QPointF, QProcess, QRectF, QSizeF, Qt, QTimer, Signal  # noqa: E402
 from PySide6.QtGui import QContextMenuEvent, QPalette  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QAbstractButton, QApplication  # noqa: E402
 
 from taskloom.block import all_ports  # noqa: E402
-from taskloom.editor import theme  # noqa: E402
+from taskloom.editor import runs, theme  # noqa: E402
 from taskloom.history import History  # noqa: E402
 from taskloom.registry import discover  # noqa: E402
 from tests.ports import closed_port  # noqa: E402
@@ -34,7 +35,7 @@ from tests.test_lines import menu_action, shown, start_from, wait_runs  # noqa: 
 from tests.test_load_state import keep_last, load_state  # noqa: E402
 from tests.test_paths_editor_editing import field, menu, type_in  # noqa: E402
 from tests.test_paths_editor_running import (MANUAL, eventually, gated, printing, run_elsewhere,  # noqa: E402
-                                             write_blocks)
+                                             wait_without_the_editor, write_blocks)
 from tests.test_rerun_carries_on import RUN_ONLY, full_run, load_orders_alone, orders_flow, plain  # noqa: E402
 from tests.test_rerun_refusal_seen import right_click_and_choose, select  # noqa: E402
 
@@ -764,3 +765,66 @@ def test_with_ten_thousand_lines_and_the_find_bar_open_a_new_line_still_comes_at
         assert eventually(qtbot, lambda: bar.total() == 10_000 + number, timeout=5_000), bar.total()
         assert time.monotonic() - written < 2, f"{time.monotonic() - written:.1f} s"
     wait_runs(qtbot, tab, 1)
+
+
+class ReadAhead(QProcess):
+    """A run's process whose output is all there when the window's thread comes back to it, however much it is. On
+    macOS and Linux a run that prints waits at the end of a full pipe (64 KB) until the window reads it; here it prints
+    to a file, and each reading takes all that is in it by then."""
+    readyReadStandardOutput = Signal()
+
+    def start(self, *args):
+        self.file, self.taken = f"{self.processEnvironment().value('TASKLOOM_HOME')}/stdout.txt", 0
+        self.setStandardOutputFile(self.file)
+        super().start(*args)
+        looking = QTimer(self, interval=1)
+        looking.timeout.connect(lambda: os.path.getsize(self.file) > self.taken and self.readyReadStandardOutput.emit())
+        looking.start()
+
+    def readAllStandardOutput(self):
+        with open(self.file, "rb") as file:
+            file.seek(self.taken)
+            new = file.read()
+        self.taken += len(new)
+        return new
+
+
+@pytest.mark.invariant("LG-4")
+def test_the_window_answers_while_the_log_catches_up_with_the_many_lines_that_were_waiting(win, qtbot, tmp_path,
+                                                                                           monkeypatch):
+    """A run writes 20,000 lines and ends while the window is busy with something else. As the window comes back to
+    them it never stops answering for 1.5 seconds, and when it says that the run has ended the Log has every line, in
+    order."""
+    count = 20_000
+    if sys.platform != "win32":  # (on Windows Qt reads a run's output meanwhile, whatever the window does)
+        monkeypatch.setattr(runs, "QProcess", ReadAhead)
+    code = f"for n in range({count}):\n    print('line', n)\nopen('all.txt', 'w').close()\n"
+    flow = write_blocks(tmp_path / "long.yaml", {
+        "manual": MANUAL, "talk": {"type": "logic.python", "config": {"inputs": [], "outputs": [], "code": code}}},
+        ["manual.start -> talk.after"])
+    tab = win.open_flow(flow)
+    ticks, at_end = [], []
+
+    def tick():  # when, how long the window's thread has worked, and the Log's lines
+        ticks.append((time.monotonic(), time.thread_time(), win.log.text.document().blockCount()))
+
+    def ended(status):
+        tick()
+        ticking.stop()
+        at_end.append((status, [said for said in messages(win) if said.startswith("line ")]))
+
+    ticking = QTimer(win, interval=50)
+    ticking.timeout.connect(tick)
+    win.run_action.trigger()
+    tab.runs[-1].finished.connect(ended)
+    wait_without_the_editor((tmp_path / "all.txt").exists)  # (timed out: the run waited until the window read it)
+    tick()
+    ticking.start()
+    assert eventually(qtbot, lambda: bool(at_end), timeout=60_000), "the run did not end"
+
+    silent, worked, lines = max((b[0] - a[0], b[1] - a[1], b[2] - a[2]) for a, b in zip(ticks, ticks[1:]))
+    assert silent < 1.5, (f"the window did not answer for {silent:.1f} s, of which its thread worked {worked:.1f} s and "
+                          f"wrote {lines:,} lines to the Log")
+    status, said = at_end[0]
+    whole = said == [f"line {n}" for n in range(count)]
+    assert status == "success" and whole, f"{status}: the Log had {len(said):,} of the {count:,} lines, or in another order"
