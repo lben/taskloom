@@ -7,6 +7,7 @@ All in the editor's window and its windows, with keys and clicks. Places are cou
 import copy
 
 import pytest
+import yaml
 from PySide6.QtCore import QDate, QPointF, Qt, QTimer
 from PySide6.QtGui import QKeySequence
 from PySide6.QtTest import QTest
@@ -16,10 +17,11 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDateEdit, QI
 import test_credentials_window as credentials
 import test_field_undo as field_undo
 import test_source_diff as source_diff
-from test_field_undo import (CODE_BLOCK, CODE_FIELD, CTRL, SHIFT, WINDOWS, Field, beside, click_the_canvas, fields_in,
-                             flow_now, go_into, here, kept_in_memory, key, leave_for_another, redo, replace, shown,
-                             steps, undo)
-from test_field_undo_rest import FOR_A_FLOW, click_button, in_front, into_it, pick, show_tab, two_flows, two_of_them
+from test_field_undo import (CODE_BLOCK, CODE_FIELD, CTRL, SHIFT, WINDOWS, Field, adds_a_row, beside, click_the_canvas,
+                             fields_in, flow_now, go_into, here, kept_in_memory, key, leave_for_another, redo, replace,
+                             shown, steps, undo)
+from test_field_undo_rest import (FOR_A_FLOW, NamesAndValues, click_button, in_front, into_it, number_format,
+                                  of_the_column, pick, show_tab, two_flows, two_of_them)
 from test_find_bar import open_find
 from test_html_template_formatting import button, template
 from test_paste_at_cursor import choose_from_edit_menu
@@ -147,6 +149,36 @@ def test_the_cursor_is_after_the_emoji_that_what_is_typed_came_after(win, tmp_pa
     type_in("xyz")
     typed = ("é😀xyz", 6)
     assert (seen_now(), after(undo), after(redo)) == (typed, [("é😀", 3)], [typed])
+    clean(win)
+
+
+@UN1
+@BOTH
+def test_a_letter_typed_over_a_word_that_ends_in_it_leaves_the_cursor_after_it(win, tmp_path, label):
+    """Type o over the word two: Undo brings the word back with the cursor after it, Redo leaves it after the o."""
+    field_with(win, tmp_path, label, "one two x")
+    key(Qt.Key_Home)
+    for _ in "one ":
+        key(Qt.Key_Right)
+    for _ in "two":
+        key(Qt.Key_Right, SHIFT)
+    type_in("o")
+    typed = ("one o x", 5)
+    assert (seen_now(), after(undo), after(redo)) == (typed, [("one two x", 7)], [typed])
+    clean(win)
+
+
+@UN1
+def test_undo_of_a_change_made_on_the_canvas_leaves_the_cursor_at_the_end(win, tmp_path):
+    """Type "six two" over "one two" and take it back with Undo on the canvas. Back in the field, Undo shows what was
+    typed, with the cursor at its end, though its last letters are the same."""
+    tab = field_with(win, tmp_path, "Path", "one two")
+    replace("six two")
+    click_the_canvas(tab)
+    undo()
+    select_only(tab, "it")
+    go_into(lambda: [win.properties], "Path")
+    assert (shown(), after(undo)) == ("one two", [("six two", 7)])
     clean(win)
 
 
@@ -923,3 +955,204 @@ def test_a_new_text_on_the_canvas_never_gets_the_number_a_deleted_one_had(win, t
     settle()
     assert (names, sorted(saved(path)["notes"])) == (["note_1", "note_2", "note_3", "note_4"],
                                                      ["note_1", "note_2", "note_4"])
+
+
+# --- which row of a list is which ------------------------------------------------------------------------------------
+
+def taken_back_and_again(times: int) -> list[str]:
+    """What the field shows, and after each of as many Undo; Redo puts all of it back."""
+    seen = [shown(), *steps(undo, times)]
+    steps(redo, times)
+    return seen
+
+
+@UN1
+def test_the_values_of_a_codes_inputs_keep_their_steps_whatever_you_do_to_the_names(win, tmp_path):
+    """A code with the input it has when the file names none. Type its value, add three inputs and type theirs. Take two
+    out in one go, around the one between them: it keeps its steps, and so does the first. Rename both in one go: each
+    has its own still. Undo, Redo and Undo on the canvas: they are called as before, each with its steps."""
+    tab = win.open_flow(flow_file(tmp_path / "flow.yaml", {
+        "it": {"type": "logic.python", "position": [0, 0], "config": {"code": "output = 1"}}}))
+    win.resize(1400, 940)
+    select_only(tab, "it")
+
+    def call_them(names):
+        go_into(lambda: [win.properties], "Inputs")
+        replace(names)
+        key(Qt.Key_Return)
+
+    def their_steps(*names) -> list:
+        seen = []
+        for name in names:
+            go_into(lambda: [win.properties], name)
+            seen.append(taken_back_and_again(3))
+        return seen
+
+    go_into(lambda: [win.properties], "input")
+    for text in ("i1", "i2"):
+        replace(text)
+    call_them("input, n, m, k")
+    for name in "nmk":
+        go_into(lambda: [win.properties], name)
+        replace(f"{name}1")
+    both = [["i2", "i1", "", ""], ["m1", "", "", ""]]
+    call_them("input, m")
+    seen = [their_steps("input", "m")]
+    call_them("a, b")
+    seen.append(their_steps("a", "b"))
+    click_the_canvas(tab)
+    for press in (undo, redo, undo):
+        press()
+    select_only(tab, "it")
+    assert [*seen, their_steps("input", "m")] == [both] * 3
+    clean(win)
+
+
+@UN1
+def test_a_pasted_codes_value_has_no_steps_and_one_deleted_and_brought_back_has_its_own(win, tmp_path):
+    """Type two values of a code's input, copy the code and paste it on the canvas: the copy has the second, with
+    nothing to undo. Delete the first code and take that back there: its input has its steps still."""
+    tab = win.open_flow(flow_file(tmp_path / "flow.yaml", {
+        "it": {"type": "logic.python", "position": [0, 0], "config": {"inputs": ["n"], "code": "output = 1"}}}))
+    win.resize(1400, 940)
+    select_only(tab, "it")
+    go_into(lambda: [win.properties], "n")
+    for text in ("1", "2"):
+        replace(text)
+    click_the_canvas(tab)
+    select_only(tab, "it")
+    for keys in (QKeySequence.Copy, QKeySequence.Paste):
+        QTest.keySequence(tab.view, QKeySequence(keys))
+        settle()
+    pasted = next(block for block in tab.doc.blocks if block != "it")
+    seen = []
+    for block, times in ((pasted, 1), ("it", 2)):
+        select_only(tab, block)
+        go_into(lambda: [win.properties], "n")
+        seen.append(taken_back_and_again(times))
+    click_the_canvas(tab)
+    select_only(tab, "it")
+    QTest.keyClick(tab.view, Qt.Key_Delete)
+    settle()
+    assert list(tab.doc.blocks) == [pasted]
+    undo()
+    select_only(tab, "it")
+    go_into(lambda: [win.properties], "n")
+    assert [*seen, taken_back_and_again(2)] == [["2", "2"], ["2", "1", ""], ["2", "1", ""]]
+    clean(win)
+
+
+@UN1
+def test_a_row_that_reads_like_another_keeps_its_own_steps(win, qtbot, tmp_path):
+    """The headers x, y and x of a request: type the last one's value so that it reads as the first, and one for y.
+    Remove the first: the last has its steps still. Add one more that reads alike and remove it: so have both."""
+    rows, seen = NamesAndValues("servers.api_request", "headers"), []
+    rows.blocks["it"]["config"]["headers"] = [{"key": name, "value": value} for name, value in ("x5", "y3", "x9")]
+
+    def do(panel):
+        def value(nth):
+            rows.go_into(panel, rows.fields(panel, nth)[1])
+
+        def their_steps():
+            for nth in (0, 1):
+                value(nth)
+                seen.append(taken_back_and_again(2))
+
+        for nth, text in ((2, "5"), (1, "2")):
+            value(nth)
+            replace(text)
+            key(Qt.Key_Return)
+        rows.remove(panel, 0)
+        their_steps()
+        lines = [name for name, field in fields_in(panel).items() if adds_a_row(field.widget)]
+        go_into(lambda: [panel], lines[rows.nth])
+        replace("x=5")
+        key(Qt.Key_Return)
+        rows.remove(panel, 2)
+        their_steps()
+
+    rows.visit(win, qtbot, tmp_path, do)
+    assert seen == [["2", "3", "3"], ["5", "9", "9"]] * 2
+    clean(win)
+
+
+@UN1
+def test_a_row_found_by_its_name_in_a_file_changed_by_another_program_keeps_its_steps(win, tmp_path):
+    """Three parameters and three headers. Type a value for the second and the third, save and close; another program
+    takes the first out of the file and gives the second another value. Open it again: Undo goes back over that change
+    to what was typed in the second, and the third has its own."""
+    names = ("first", "second", "third")
+    path = flow_file(tmp_path / "flow.yaml", {"it": {"type": "servers.api_request", "position": [0, 0], "config": {
+        "headers": [{"key": name, "value": "1"} for name in names]}}}, params={
+        name: {"type": "text", "value": "1"} for name in names})
+
+    def opened():
+        tab = win.open_flow(path)
+        win.resize(1400, 940)
+        select_only(tab, "it")
+        return tab
+
+    def into(panel, row):
+        if panel is win.parameters:
+            show_panel(win, panel)
+            name = f"row {row} column 4"
+        else:
+            name = f"row {row} column 3"
+        go_into(lambda: [panel], next(n for n in fields_in(panel) if n.endswith(name)))
+
+    tab, panels = opened(), (win.properties, win.parameters)
+    for panel in panels:
+        for row in (2, 3):
+            into(panel, row)
+            replace(f"typed in {row}")
+            key(Qt.Key_Return)
+    assert win.save(tab) and win.close_tab(tab)
+    flow = yaml.safe_load(path.read_text(encoding="utf-8"))
+    del flow["params"]["first"], flow["blocks"]["it"]["config"]["headers"][0]
+    flow["params"]["second"]["value"] = flow["blocks"]["it"]["config"]["headers"][0]["value"] = "by hand"
+    path.write_text(yaml.safe_dump(flow), encoding="utf-8")
+    opened()
+    seen = []
+    for panel in panels:
+        for row, times in ((1, 3), (2, 2)):
+            into(panel, row)
+            seen.append(taken_back_and_again(times))
+    assert seen == [["by hand", "typed in 2", "1", "1"], ["typed in 3", "1", "1"]] * 2
+    clean(win)
+
+
+@UN1
+def test_the_value_of_an_input_is_taken_back_also_where_the_file_leaves_the_inputs_empty(win, tmp_path):
+    """A code whose `inputs:` in the file has nothing after it: what is typed as the value of the input it has is taken
+    back, and the flow's tab says that it is not saved."""
+    tab = win.open_flow(flow_file(tmp_path / "flow.yaml", {
+        "it": {"type": "logic.python", "position": [0, 0], "config": {"inputs": None, "code": "output = 1"}}}))
+    win.resize(1400, 940)
+    select_only(tab, "it")
+    go_into(lambda: [win.properties], "input")
+    replace("1")
+    seen = taken_back_and_again(2)
+    click_the_canvas(tab)
+    assert (seen, win.tabs.tabText(win.tabs.indexOf(tab))) == (["1", "", ""], "flow.yaml *")
+    clean(win)
+
+
+@pytest.mark.invariant("TS-13")
+def test_the_first_sign_of_the_list_is_like_any_other(win, tmp_path):
+    """A currency with no sign set: its box shows $, the first of its list. Go through it, with Tab or a click: nothing
+    is written. One with kr: pick $, then type kr again and leave: the column has kr."""
+    for name, how in {"none": {}, "kr": {"symbol": "kr"}}.items():
+        tab = stylizer_opened(win, stylizer_flow(tmp_path / f"{name}.yaml", "table = None",
+                                                 number_format(format="currency", **how)))
+        sign, before = of_the_column("Currency:")(win), flow_now(tab)
+        for leave in (lambda: key(Qt.Key_Tab), lambda: leave_for_another(win.properties, but="Currency:")):
+            into_it(sign)
+            if how:
+                choose(sign(), "$")
+                into_it(sign)
+                replace("kr")
+            assert shown() == how.get("symbol", "$")
+            leave()
+            assert flow_now(tab) == before
+        assert tab.doc.dirty == bool(how)
+        clean(win)
