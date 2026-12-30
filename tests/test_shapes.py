@@ -443,6 +443,38 @@ def test_shapes_stay_readable_when_the_theme_changes(win, tmp_path):
         assert QColor("#9c5700").rgb() in painted(drawn, 375, 395, 645, 465)[:, 2], f"{theme}: not the colour chosen"
 
 
+@pytest.mark.invariant("DR-1")
+@pytest.mark.usefixtures(as_found.__name__)
+@pytest.mark.parametrize("what", ["arrow", "box", "text", "block", "Loop", "line"])
+def test_what_is_selected_stands_out_in_both_themes(win, tmp_path, what):
+    """Each handle of a selected arrow or Box stands out from the canvas at 3:1 or more in the light theme and, as soon
+    as you choose it, in the dark one. So does what a selected text, block, Loop or line is marked with."""
+    boxes = {"inner": BOXED["inner"]}
+    bare = show(win, yard(tmp_path, "bare.yaml", boxes))
+    tab = show(win, yard(tmp_path, "nightly.yaml", boxes))
+    notes = {"arrow": tab.doc.notes["note_2"], "box": tab.doc.notes["inner"]}
+    click(tab, grab(notes[what]) if what in notes else {
+        "text": lambda: tab.scene.note_items["note_1"].sceneBoundingRect().center(),
+        "block": lambda: title_of(tab, "load"), "Loop": lambda: title_of(tab, "each"),
+        "line": lambda: line(tab, "load.output -> filter.rows")}[what]())
+    for theme in ("Light", "Dark"):
+        choose_theme(win, theme)
+        colours, counts = np.unique(picture(win, bare), return_counts=True)
+        canvas = QColor.fromRgb(int(colours[counts.argmax()]))
+        marks, least = {what: ink(win, tab, bare)}, 100  # what is painted only while it is selected
+        if what in notes:
+            spots = {which: handle(notes[what], which) for which in HANDLES[what]}
+            marks = {which: painted(marks[what], at.x() - 1.5, at.y() - 1.5, at.x() + 1.5, at.y() + 1.5)
+                     for which, at in spots.items()}
+            least = 9
+        for mark, inked in marks.items():
+            # The colours it is filled with: not the few where its smooth sides, or the lines it crosses, mix with it.
+            filled = [QColor.fromRgb(int(c)) for c, n in zip(*np.unique(inked[:, 2], return_counts=True)) if n >= least]
+            assert filled, f"{theme}: nothing is painted for the {mark}"
+            best, colour = max((contrast(c, canvas), c.name()) for c in filled)
+            assert best >= HINT, f"{theme}: {mark}: {colour} on the canvas {canvas.name()} ({best:.2f}:1)"
+
+
 # --- DR-1: Properties ------------------------------------------------------------------------------------------------
 
 def set_look(win, label: str, value):

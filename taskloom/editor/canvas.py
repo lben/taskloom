@@ -78,6 +78,7 @@ def is_dark() -> bool:
 
 
 WRONG = ("#b9372a", "#ff827a")  # the red of text that says what is wrong, on a light and a dark window (also on a Loop)
+SELECTED = ("#2675bf", "#589df6")  # what marks the selected on a light and a dark canvas or Loop: frames, handles, lines
 
 
 class WrongLabel(QLabel):
@@ -369,7 +370,7 @@ class NodeItem(QGraphicsItem):
         painter.setBrush(pal.base())
         painter.drawRoundedRect(rect, 7, 7)
         if self.isSelected():
-            painter.setPen(QPen(pal.highlight().color(), 2))
+            painter.setPen(QPen(QColor(SELECTED[is_dark()]), 2))
             painter.setBrush(Qt.NoBrush)
             painter.drawRoundedRect(rect.adjusted(-3, -3, 3, 3), 9, 9)
         # header
@@ -528,7 +529,7 @@ class LoopItem(NodeItem):
         painter.setBrush(fill)
         painter.drawRoundedRect(r, 9, 9)
         if self.isSelected():
-            painter.setPen(QPen(pal.highlight().color(), 2))
+            painter.setPen(QPen(QColor(SELECTED[is_dark()]), 2))
             painter.setBrush(Qt.NoBrush)
             painter.drawRoundedRect(r.adjusted(-3, -3, 3, 3), 11, 11)
         paint_icon(painter, QRectF(r.left() + 6, r.top() + 3, 22, 22), self.icon, self.color)
@@ -709,7 +710,7 @@ class EdgeItem(QGraphicsPathItem):
         return stroker.createStroke(self.path())
 
     def paint(self, painter, option, widget=None):
-        color = QApplication.palette().highlight().color() if self.isSelected() else QColor("#8a9bb0")
+        color = QColor(SELECTED[is_dark()] if self.isSelected() else "#8a9bb0")
         pen = QPen(color, 2.5 if self.isSelected() else 2)
         if self.src_port.name == ERROR_PORT:
             pen.setColor(QColor("#c0392b") if not self.isSelected() else color)
@@ -833,7 +834,7 @@ class NoteItem(QGraphicsTextItem):
             self.setDefaultTextColor(QApplication.palette().text().color())
         super().paint(painter, option, widget)
         if selected or self.editing:
-            color = QApplication.palette().highlight().color()
+            color = QColor(SELECTED[is_dark()])
             painter.setPen(QPen(color, 1.5, Qt.SolidLine if self.editing else Qt.DashLine))
             painter.setBrush(Qt.NoBrush)
             painter.drawRect(self._text_rect().adjusted(1, 1, -1, -1))
@@ -1469,7 +1470,7 @@ class FlowScene(QGraphicsScene):
         if port is not None:
             self._drag_from = port
             self._drag_line = QGraphicsPathItem()
-            self._drag_line.setPen(QPen(QApplication.palette().highlight().color(), 2, Qt.DashLine))
+            self._drag_line.setPen(QPen(QColor(SELECTED[is_dark()]), 2, Qt.DashLine))
             self._drag_line.setZValue(2)
             self.addItem(self._drag_line)
             event.accept()
@@ -1590,7 +1591,7 @@ class FlowScene(QGraphicsScene):
         """The handles of the selected arrows and Boxes, over everything: an arrow's is not hidden by the block it
         points at."""
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QApplication.palette().highlight())
+        painter.setBrush(QColor(SELECTED[is_dark()]))
         for item in self.shape_items():
             if item.isSelected():
                 painter.drawRects([square.translated(item.pos()) for square in item.handles().values()])
