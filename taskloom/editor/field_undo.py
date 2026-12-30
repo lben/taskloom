@@ -7,7 +7,8 @@ all of it where a box always shows the same thing. One that shows now this, now 
 which in its attribute `typing_of`: a value, or a method that gives it (what it is called anew: `renamed`); a flow in it
 is the same flow once its file is opened again. A box that is one of several rows has a method `typing_row`: what gives
 the rows' names, which of them it is, and which box of the row. A text that is no password box and still a secret says
-so with `typing_secret = True`.
+so with `typing_secret = True`. A box whose text does not say all that is set (it shows a number where none is, or
+"mixed") has `held()`, which gives what is set, and `hold(it)`, which sets that again: its steps keep it.
 
 Of Qt's objects only the field you are in is held, with its row, until you leave it (PySide tells when one of them ends:
 there), and never a window: whoever asked something in a window lets go of it once it is answered, and with the last who
@@ -22,9 +23,9 @@ from weakref import WeakKeyDictionary, ref
 
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QTextCursor
-from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QApplication, QComboBox, QDockWidget, QGraphicsItem,
-                               QGraphicsTextItem, QGraphicsView, QInputDialog, QLabel, QLineEdit, QMenu, QPlainTextEdit,
-                               QTableWidget, QTextEdit)
+from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QApplication, QComboBox, QDockWidget,
+                               QDoubleSpinBox, QGraphicsItem, QGraphicsTextItem, QGraphicsView, QInputDialog, QLabel,
+                               QLineEdit, QMenu, QPlainTextEdit, QSpinBox, QTableWidget, QTextEdit)
 from shiboken6 import isValid
 
 from .document import FlowDocument
@@ -70,6 +71,7 @@ class Steps:
     def __init__(self, text: str):
         self.text, self.changes = text, []
         self.at = 0  # how many of the changes are in the text: Redo has the rest
+        self.held = [None]  # before the first change and after each: the box's held() (None: the text says it all)
         self.going_on = False  # the last change is still being typed
         self.over = False  # it began by typing over selected text
 
@@ -77,7 +79,7 @@ class Steps:
         """The next change, if it is one (`over`: a letter typed over selected text)."""
         if not went and not came:
             return
-        del self.changes[self.at:]
+        del self.changes[self.at:], self.held[self.at + 1:]
         self.text = self.text[:where] + came + self.text[where + len(went):]
         place, gone, new = self.changes[-1] if self.changes and self.going_on and not over else (None, "", "")
         if place is None:
@@ -93,8 +95,10 @@ class Steps:
             self.over = over
         if letter or deleted:
             self.changes.pop()
+            self.held.pop()
         self.changes.append((where, went, came))
-        del self.changes[:-STEPS]
+        self.held.append(None)
+        del self.changes[:-STEPS], self.held[:-STEPS - 1]
         self.at, self.going_on = len(self.changes), True
 
     def ends(self, text: str):
@@ -117,8 +121,8 @@ class Steps:
         return where, went, came
 
     def size(self) -> int:
-        return sys.getsizeof(self.text) + sum(200 + sys.getsizeof(went) + sys.getsizeof(came)
-                                              for _, went, came in self.changes)
+        return (sys.getsizeof(self.text) + sum(sys.getsizeof(repr(held)) for held in self.held if held is not None)
+                + sum(200 + sys.getsizeof(went) + sys.getsizeof(came) for _, went, came in self.changes))
 
 
 # --- the field the keyboard is in ------------------------------------------------------------------------------------
@@ -137,7 +141,8 @@ class _Line(_Field):
 
     def __init__(self, edit: QLineEdit, box):
         self.edit, self.box, self.watched = edit, box, {edit, box}
-        self.untold = False  # the number put is not told to its program yet
+        # What Undo put and its program is not told yet: what the box holds then, and what held() gave (None: nothing).
+        self.untold = self.back = None
 
     def listen(self, on: bool, told):
         (self.edit.textChanged.connect if on else self.edit.textChanged.disconnect)(told)
@@ -155,27 +160,59 @@ class _Line(_Field):
     def completes(self) -> bool:
         return self.edit.completer() is not None
 
+    def held(self):
+        return self.box.held() if hasattr(self.box, "held") else None
+
+    def _now(self):
+        """What the box holds: its number, else its text."""
+        if not isinstance(self.box, QSpinBox | QDoubleSpinBox):
+            return self.edit.text()
+        self.box.interpretText()
+        return self.box.value()
+
     def tell(self):
         """On Enter and on leaving, as Qt tells a number typed."""
-        if self.untold and self.there() and self.edit.text() == self.box.specialValueText():
-            self.box.valueChanged.emit(self.box.value())
-        self.untold = False
+        untold, self.untold = self.untold, None
+        if untold is None or not self.there() or self._now() != untold:  # (typed since: Qt tells it)
+            return
+        if self.back is None:
+            self.box.valueChanged.emit(untold)
+            return
+        box = self.box
+        box.blockSignals(True)  # (Qt, whose turn it is next, would tell the text)
+        if repr(box.held()) != repr(self.back):  # (5 is not 5.0 in the flow's file)
+            box.hold(self.back)
+        QTimer.singleShot(0, box, lambda: box.blockSignals(not box.isVisible()))  # (else built again: no more told)
 
     def difference(self, old: str) -> tuple[int, str, str]:
         return _difference(old, self.edit.text(), self.edit.cursorPosition())
 
-    def put(self, text: str, where: int, went: str, came: str):
-        """As if typed: the box takes it, and its program is told when it would be of a text typed."""
-        self.untold = bool(text) and isinstance(self.box, QAbstractSpinBox) and text == self.box.specialValueText()
-        if self.untold:
-            self.box.blockSignals(True)
-            self.box.setValue(self.box.minimum())  # (typed, Qt takes such a word, e.g. "unlimited", for no number)
-            self.box.blockSignals(False)
-            return
-        self.edit.setProperty("undone", True)  # (panels._refuses_empty)
-        self.edit.selectAll()
-        self.edit.insert(text)
-        self.edit.setCursorPosition(_units(text[:where + len(came)]))
+    def put(self, text: str, where: int, went: str, came: str, held=None):
+        """As if typed: the box takes it, and its program is told when it would be of a text typed. (`held`: what is
+        set again then.)"""
+        number, self.untold, self.back = isinstance(self.box, QSpinBox | QDoubleSpinBox), None, held
+        if number and (held is not None or text and text == self.box.specialValueText()):
+            self._show(text)
+        else:
+            self.edit.setProperty("undone", True)  # (panels._refuses_empty)
+            self.edit.selectAll()
+            self.edit.insert(text)
+            self.edit.setCursorPosition(_units(text[:where + len(came)]))
+            if held is None:
+                return
+        self.untold = self._now()
+
+    def _show(self, text: str):
+        """In a number's box, telling nothing: its number, or a word it says in place of one ("unlimited", "mixed"),
+        which Qt, were it typed, would take for no number."""
+        box = self.box
+        box.blockSignals(True)
+        box.setValue(box.valueFromText(text))
+        if self.edit.text() != text:
+            box.setMinimum(box.minimum() - (not box.specialValueText()))
+            box.setSpecialValueText(text)
+            box.setValue(box.minimum())
+        box.blockSignals(False)
 
 
 class _Page(_Field):
@@ -202,6 +239,9 @@ class _Page(_Field):
     def tell(self):
         pass
 
+    def held(self):
+        return None
+
     def difference(self, old: str, where: int | None = None, went: int = 0, came: int = 0) -> tuple[int, str, str]:
         """Looks only at what Qt says changed: with a long text, reading all of it for each letter would be felt."""
         length = self.document.characterCount() - 1
@@ -218,7 +258,7 @@ class _Page(_Field):
                 return where + inside, gone, new
         return _difference(old, self.edit.toPlainText(), self.edit.textCursor().position())
 
-    def put(self, text: str, where: int, went: str, came: str):
+    def put(self, text: str, where: int, went: str, came: str, _held=None):
         cursor, start = self.edit.textCursor(), _units(text[:where])
         cursor.setPosition(start)
         cursor.setPosition(start + _units(went), QTextCursor.KeepAnchor)
@@ -360,6 +400,7 @@ class FieldUndo(QObject):
         if self.steps.text != self.shown:  # changed elsewhere: one more step
             self.steps.add(*_difference(self.steps.text, self.shown, len(self.shown)))
             self.steps.going_on = False
+        self.steps.held[self.steps.at] = field.held()
         field.listen(True, self._changed)
 
     def _leave(self):
@@ -454,7 +495,7 @@ class FieldUndo(QObject):
             before = self.shown
             self._moving = True
             try:
-                field.put(steps.text, *change)
+                field.put(steps.text, *change, steps.held[steps.at])
             finally:
                 self._moving = False
             if self.field is not field:  # (its box was built again: the keyboard may be in the new one)
@@ -479,7 +520,8 @@ class FieldUndo(QObject):
             self._look()
             self._over = kind == QEvent.KeyPress and bool(event.text()) and event.text().isprintable() \
                 and self.field.selected() and not self._offered()
-        if kind == QEvent.FocusOut or kind == QEvent.KeyPress and event.key() in (Qt.Key_Return, Qt.Key_Enter):
+        if (kind == QEvent.FocusOut and event.reason() != Qt.PopupFocusReason  # (its menu or its list opens: not left)
+                or kind == QEvent.KeyPress and event.key() in (Qt.Key_Return, Qt.Key_Enter)):
             self.field.tell()
         elif kind == QEvent.ContextMenu:
             QTimer.singleShot(0, self, self._menu)  # (once it is open)
@@ -511,6 +553,7 @@ class FieldUndo(QObject):
         steps = self.steps  # the field you are in, or left last: its last step always stays
         while over > 0 and steps is not None and steps.at > 1:
             _, went, came = steps.changes.pop(0)
+            steps.held.pop(0)
             steps.at -= 1
             over -= sys.getsizeof(went) + sys.getsizeof(came)
 

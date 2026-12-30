@@ -246,6 +246,17 @@ def _text_box(shown: str, typed, **settings) -> QLineEdit:
     return box
 
 
+def _fonts(shown: str, chosen) -> QComboBox:
+    """The fonts, or another one typed. The one shown is the list's current one: else Qt, when the box is left, takes it
+    for one you picked."""
+    box = QComboBox(editable=True)
+    box.addItems(list(FONTS))
+    box.setCurrentIndex(box.findText(shown))
+    box.setEditText(shown)
+    box.textActivated.connect(lambda name: chosen(name.strip() or None))
+    return box
+
+
 def _tick(text: str, on: bool, chosen) -> QCheckBox:
     box = QCheckBox(text, checked=on is True)
     box.toggled.connect(chosen)
@@ -273,10 +284,17 @@ def _pruned(value):
     return value
 
 
-def _place(setting: dict, path: tuple, value):
+def _at(setting, path: tuple):
+    """setting[path...] (None: not set)."""
+    for step in path:
+        setting = setting[step] if isinstance(setting, list) else (setting or {}).get(step)
+    return setting
+
+
+def _place(setting: dict | list, path: tuple, value):
     """Set setting[path...] to value (None: unset it)."""
     for step in path[:-1]:
-        setting = setting.setdefault(step, {})
+        setting = setting[step] if isinstance(setting, list) else setting.setdefault(step, {})
     if value is None:
         setting.pop(path[-1], None)
     else:
@@ -848,6 +866,31 @@ class StylizerEditor(QWidget):
         """Set settings[key][path...] to value (None: unset it, so Taskloom's own look shows)."""
         self.change(key, lambda setting: _place(setting, path, value))
 
+    def holding(self, box, key: str, paths: list[tuple], line: dict | None = None, part: str = "",
+                rebuild: bool = True):
+        """`box`, which writes settings[key] at `paths`, able to set again what was set there (field_undo): not set
+        what was not, whatever number it showed then. For the `part` of a line (its width) that is written with all of
+        the `line` the box shows: only the part goes back where the rest was changed since."""
+        def held():
+            before = [_at(self.settings[key], path) for path in paths]
+            if not part or any(value != line for value in before):  # (else the part, typed, sets the same)
+                return line, copy.deepcopy(before)
+
+        def hold(what):
+            line, before = what
+
+            def edit(setting):
+                for path, value in zip(paths, before):
+                    now = _at(setting, path)
+                    if part and {**line, **(now or {}), part: 0} != {**line, part: 0}:
+                        value = {**now, part: {**line, **(value or {})}[part]}
+                    _place(setting, path, copy.deepcopy(value))
+
+            self.change(key, edit, rebuild)
+
+        box.held, box.hold = held, hold
+        return box
+
     def cards(self, form: QFormLayout, key: str, by_label: dict | None = None):
         """Each labelled row of `form` shows a card, as Properties' other rows do, when the mouse rests on its label or
         an input: the row's label, what the setting it changes is for (`by_label`: that setting by the row's label;
@@ -944,12 +987,9 @@ class StylizerEditor(QWidget):
             layout.addWidget(_imported(self.state["imported"], self._imported_seen))
         form = QFormLayout()
         layout.addLayout(form)
-        font = QComboBox(editable=True)
-        font.addItems(list(FONTS))
-        font.setCurrentText(str(self._look("table", "font")))
-        font.textActivated.connect(lambda name: self.put("table", ("font",), name.strip() or None))
+        font = _fonts(str(self._look("table", "font")), lambda name: self.put("table", ("font",), name))
         size = _spin(self._look("table", "size"), 6, 72, lambda v: self.put("table", ("size",), v))
-        form.addRow("Font:", _line(font, size))
+        form.addRow("Font:", _line(self.holding(font, "table", [("font",)]), self.holding(size, "table", [("size",)])))
         form.addRow("Text:", _line(colour_button("Colour", self._look("table", "color"),
                                                  lambda c: self.put("table", ("color",), c), "Text colour",
                                                  "as the email")))
@@ -957,7 +997,8 @@ class StylizerEditor(QWidget):
         border = {**TABLE_LOOK["table"]["border"], **self._look("table", "border")}
         form.addRow("Borders:", _line(
             _combo(BORDERS, self._look("table", "borders"), lambda v: self.put("table", ("borders",), v)),
-            _spin(border["width"], 0, 8, lambda v: self._set_border("width", v))))
+            self.holding(_spin(border["width"], 0, 8, lambda v: self._set_border("width", v)),
+                         "table", [("border",)], border, "width")))
         form.addRow("", _line(
             colour_button(border["color"], border["color"], lambda c: self._set_border("color", c), "Border colour"),
             _combo({s: s for s in ("solid", "dashed", "dotted", "double")}, border["style"],
@@ -1018,6 +1059,7 @@ class StylizerEditor(QWidget):
         marks = [(n, type(n) is bool) for n in px]  # (true and false are no numbers, though Python counts them 1 and 0)
         same = marks.count(marks[0]) == len(marks)
         box = _spin(px[0] if same else None, 0, 50, self._set_padding, unset="" if same else "mixed")
+        self.holding(box, "table", [(f"padding_{side}",) for side in SIDES])
         said = QLabel("every side" if same else "The sides differ: " + ", ".join(
             f"{side} {_short(n)} px" for side, n in zip(SIDES, px)) + ". A number typed here sets all four.",
             wordWrap=True, textFormat=Qt.PlainText)
@@ -1034,7 +1076,7 @@ class StylizerEditor(QWidget):
         too)."""
         box = _spin(self._look("table", "cell_space"), 0, 20, lambda v: self.put("table", ("cell_space",), v))
         box.setAccessibleName("Space between cells")
-        return box
+        return self.holding(box, "table", [("cell_space",)])
 
     # --- Columns ------------------------------------------------------------------------------------------------------
 
@@ -1148,19 +1190,18 @@ class StylizerEditor(QWidget):
     def _text_rows(self, form: QFormLayout):
         style = lambda key: lambda v: self._style({key: v})  # noqa: E731
         form.addRow(QLabel("<b>Text</b>"))
-        font = QComboBox(editable=True)
-        font.addItems(list(FONTS))
-        font.setCurrentText(str(self._now("font")))
-        font.textActivated.connect(lambda name: self._style({"font": name.strip() or None}))
-        form.addRow("Font:", font)
-        form.addRow("Size:", _spin(self._now("size"), 6, 72, style("size")))
+        font = _fonts(str(self._now("font")), style("font"))
+        form.addRow("Font:", self._styling(font, "font"))
+        form.addRow("Size:", self._styling(_spin(self._now("size"), 6, 72, style("size")), "size"))
         italic = QToolButton(text="I", checkable=True, checked=bool(self._now("italic")), accessibleName="Italic",
                              toolTip="Italic")
         italic.toggled.connect(style("italic"))
         form.addRow("Style:", _line(italic))
         form.addRow("Case:", _combo(CASES, self._now("case"), style("case")))
-        form.addRow("Letter spacing:", _spin(self._now("letter_spacing"), 0, 20, style("letter_spacing"), decimals=1))
-        form.addRow("Line height:", _spin(self._now("line_height"), 8, 100, style("line_height"), unset="normal"))
+        form.addRow("Letter spacing:", self._styling(
+            _spin(self._now("letter_spacing"), 0, 20, style("letter_spacing"), decimals=1), "letter_spacing"))
+        form.addRow("Line height:", self._styling(
+            _spin(self._now("line_height"), 8, 100, style("line_height"), unset="normal"), "line_height"))
 
     def _cell_rows(self, form: QFormLayout, scope: str):
         style = lambda key: lambda v: self._style({key: v})  # noqa: E731
@@ -1174,7 +1215,7 @@ class StylizerEditor(QWidget):
             form.addRow("Wrap:", wrap)
         sides = []
         for side in SIDES:
-            box = _spin(self._now(f"padding_{side}"), 0, 50, style(f"padding_{side}"))
+            box = self._styling(_spin(self._now(f"padding_{side}"), 0, 50, style(f"padding_{side}")), f"padding_{side}")
             box.setAccessibleName(f"Padding {side}")
             box.setEnabled(not columns or side in ("left", "right"))  # (top and bottom: a row's, not a column's)
             sides += [side.capitalize(), box]
@@ -1184,7 +1225,7 @@ class StylizerEditor(QWidget):
         if self.has_columns:
             width = _spin(self._now("width") if columns else None, 1, 2000, style("width"), unset="auto")
             width.setEnabled(columns)
-            form.addRow("Width:", width)
+            form.addRow("Width:", self._styling(width, "width"))
 
     def _border_rows(self, form: QFormLayout, scope: str):
         table = scope == "table"
@@ -1201,7 +1242,7 @@ class StylizerEditor(QWidget):
             def put(key: str, side=side, border=border):
                 return lambda v: self._style({f"border_{side}": {**border, key: own[key] if v is None else v}})
 
-            width = _spin(border["width"], 0, 8, put("width"))
+            width = self._styling(_spin(border["width"], 0, 8, put("width")), f"border_{side}", border, "width")
             width.setAccessibleName(f"{name} border width")
             style = _combo({s: s for s in ("solid", "dashed", "dotted", "double")}, border["style"], put("style"))
             style.setAccessibleName(f"{name} border style")
@@ -1219,7 +1260,8 @@ class StylizerEditor(QWidget):
         put = lambda key: lambda v: self._style({("number", key): v})  # noqa: E731
         form.addRow(QLabel("<b>Number</b>"))
         form.addRow("Format:", _combo(FORMATS, number.get("format"), put("format")))
-        rows = {"Decimals:": _line(_spin(number.get("decimals", 2), 0, 10, put("decimals"), ""),
+        decimals = _spin(number.get("decimals", 2), 0, 10, put("decimals"), "")
+        rows = {"Decimals:": _line(self._styling(decimals, ("number", "decimals")),
                                    _tick("thousands separator", number.get("thousands", True), put("thousands"))),
                 "Rounding:": _combo({"round": "Round (as Excel)", "cut": "Cut extra decimals"},
                                     number.get("rounding", "round"), put("rounding")),
@@ -1244,21 +1286,19 @@ class StylizerEditor(QWidget):
             widget.setEnabled(label in used)
             form.addRow(label, widget)
 
-    @staticmethod
-    def _symbol(number: dict, chosen) -> QComboBox:
+    def _symbol(self, number: dict, chosen) -> QComboBox:
         box = QComboBox(editable=True)
         box.addItems(["$", "€", "£", "¥"])
         box.setCurrentText(str(number.get("symbol", "$")))
         box.textActivated.connect(lambda s: chosen(s.strip() or None))
-        return box
+        return self._styling(box, ("number", "symbol"), rebuild=False)
 
-    @staticmethod
-    def _custom(number: dict, put) -> QLineEdit:
+    def _custom(self, number: dict, put) -> QLineEdit:
         key = "date_custom" if number.get("format") == "date" else "custom"
         box = QLineEdit(str(number.get(key, "")), placeholderText="{:%d %b %Y, %H:%M}" if key == "date_custom"
                         else "{:,.2f} kg")
         box.editingFinished.connect(lambda: put(key)(box.text() or None))
-        return box
+        return self._styling(box, ("number", key))
 
     # --- clicks on the sample, the style bar and the right-click menu (TS-11) -----------------------------------------
 
@@ -1346,11 +1386,18 @@ class StylizerEditor(QWidget):
     def _style(self, values: dict, rebuild: bool = True):
         """Set each of `values` (a key, or a path of keys) for what is selected: in each selected column, or in the
         scope's settings; one step of Undo."""
-        scope = self.state["scope"]
-        paths = {(k if isinstance(k, tuple) else (k,)): v for k, v in values.items()}
-        if scope == "columns":
-            paths = {(n, *p): v for n in self.state["cols"] for p, v in paths.items()}
-        self.change(scope, lambda setting: [_place(setting, p, v) for p, v in paths.items()], rebuild)
+        paths = [(p, v) for k, v in values.items() for p in self._paths(k)]
+        self.change(self.state["scope"], lambda setting: [_place(setting, p, v) for p, v in paths], rebuild)
+
+    def _paths(self, key: str | tuple) -> list[tuple]:
+        """Where `key` (or a path of keys) is for what is selected: in each selected column, or in the scope's
+        settings."""
+        path = key if isinstance(key, tuple) else (key,)
+        return [(n, *path) for n in self.state["cols"]] if self.state["scope"] == "columns" else [path]
+
+    def _styling(self, box, key: str | tuple, *line, **how):
+        """holding(), for a box that styles what is selected."""
+        return self.holding(box, self.state["scope"], self._paths(key), *line, **how)
 
     def _quick(self, number: dict):
         """Excel's quick buttons ($, %, 1,000, a decimal more or less), in each selected column: one of no such format
@@ -1466,15 +1513,16 @@ class StylizerEditor(QWidget):
         box.setCurrentText(percentile or names.get(cell.get("metric")) or str(cell.get("text", NOTHING)))
         box.setAccessibleName(f"Totals row {k}, {self._header(name)}")
         box.textActivated.connect(lambda text: text == percentile or self._set_total(k, name, _total_cell(text, names)))
-        return box
+        return self.holding(box, "totals_rows", [(k - 1, name)])
 
     def _total_bar(self, k: int, name: str) -> QWidget:
         """For a totals cell clicked: its list, and Percentile's number."""
         widgets = [QLabel(f"Totals row {k}, {self._header(name)}:", textFormat=Qt.PlainText), self._total_list(k, name)]
         cell = self.settings["totals_rows"][k - 1].get(name, {})
         if cell.get("metric") == "percentile":
-            widgets.append(_spin(cell.get("p", PERCENTILE), 0, 100, lambda p: self._set_total(
-                k, name, {"metric": "percentile", "p": int(p) if p.is_integer() else p}), "", decimals=2))
+            widgets.append(self.holding(_spin(cell.get("p", PERCENTILE), 0, 100, lambda p: self._set_total(
+                k, name, {"metric": "percentile", "p": int(p) if p.is_integer() else p}), "", decimals=2),
+                "totals_rows", [(k - 1, name)]))
             widgets[-1].setAccessibleName("Percentile")
         return _line(*widgets)
 
@@ -1616,7 +1664,7 @@ class RuleEditor(QGroupBox):
         lines = check_table_lines(self.rule)
         if self.rule.get("kind") == "sql":
             condition = _text_box(_in_box(self.rule.get("sql", "")), lambda text: self.put("sql", text.strip() or None))
-            form.addRow("Condition:", condition)
+            form.addRow("Condition:", self._holding(condition, "sql"))
             form.addRow("", _muted("A line of SQL, as Check Table's: the rule styles the cells (or rows) where it is "
                                    "true. Pick another kind to go back to picking."))
         else:
@@ -1652,8 +1700,10 @@ class RuleEditor(QGroupBox):
         return button
 
     def put(self, key: str, value):
-        self.editor.change("rules", lambda rules: rules[self.i].pop(key, None) if value is None
-                           else rules[self.i].__setitem__(key, value))
+        self.editor.put("rules", (self.i, key), value)
+
+    def _holding(self, box, key: str):
+        return self.editor.holding(box, "rules", [(self.i, key)])
 
     def _kind(self, kind: str):
         if kind == "sql":
@@ -1685,7 +1735,7 @@ class RuleEditor(QGroupBox):
                         lambda on, key=key, start=start: self.put(key, start if on else None))
             box = _text_box(_in_box(typed) if typed is not None else data[1] if data else "",
                             lambda text, key=key: self._typed_value(key, text), enabled=typed is not None)
-            form.addRow(label, _line(pick, at, box))
+            form.addRow(label, _line(pick, at, self._holding(box, key)))
         form.addRow("Reads:", QLabel(f"<b>{html.escape(sentence(rule, columns))}</b>", wordWrap=True))
         strip = QLabel()
         strip.setPixmap(_scale_strip(colours))
@@ -1708,8 +1758,9 @@ class RuleEditor(QGroupBox):
         if kind == "is_one_of":
             values = _rule_values(self.rule)
             held = {_in_box(v): v for v in values}  # (one not typed again stays as the file has it)
-            form.addRow("Values:", _text_box(", ".join(map(_in_box, values)), lambda text: self.put(
-                "values", [held.get(v.strip(), _typed(v)) for v in text.split(",")]), placeholderText="a, b, c"))
+            box = _text_box(", ".join(map(_in_box, values)), lambda text: self.put(
+                "values", [held.get(v.strip(), _typed(v)) for v in text.split(",")]), placeholderText="a, b, c")
+            form.addRow("Values:", self._holding(box, "values"))
         elif kind in ("above", "below", "equal_to"):
             form.addRow("Value:", _line(*self._end("a", kind != "equal_to")))
         elif kind == "between":
@@ -1717,7 +1768,8 @@ class RuleEditor(QGroupBox):
 
     def _end(self, key: str, ticked: bool) -> list[QWidget]:
         value = self.rule.get(key)
-        box = _text_box("" if value is None else _in_box(value), lambda text: self._typed_value(key, text))
+        box = self._holding(_text_box("" if value is None else _in_box(value),
+                                      lambda text: self._typed_value(key, text)), key)
         return [box, _tick("included", bool(self.rule.get(f"{key}_in")), lambda on: self.put(f"{key}_in", on or None))
                 ] if ticked else [box]
 

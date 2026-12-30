@@ -18,8 +18,10 @@ from test_field_undo import (BLOCKS, CONNECTIONS, WINDOWS, fields_in, flow_now, 
                              ready_for_windows, replace, shown, shown_in_properties, takes_typing, three_values, undo)
 from test_paths_editor_editing import PYTHON, clean, flow_file, menu, select_only, settle
 from test_save_and_commit import needs_git
-from test_stylizer_form_any_number import let_go
+from test_stylizer_form_any_number import BASE, let_go, parts
 from test_table_look import click_cell, look_bar, look_more
+from test_table_stylizer_editor import flow as stylizer_flow
+from test_table_stylizer_editor import opened as stylizer_opened
 
 git_config, taskloom_home = walked.git_config, walked.taskloom_home  # autouse fixtures
 win = walked.win
@@ -112,6 +114,22 @@ def test_a_blocks_properties_drawn_again_while_you_type(win, tmp_path, type_id):
         reached |= fresh
         clean(win)
         win.close_tab(tab)
+    assert not wrong, "\n".join(wrong)
+
+
+@UN1
+def test_the_table_stylizers_form_drawn_again_while_you_type(win, tmp_path):
+    """In each field of its form: as it opens, with More… open for each thing it styles, and in each rule."""
+    path = stylizer_flow(tmp_path / "table.yaml", "output = [{'a': 1, 'b': 2}]", copy.deepcopy(BASE))
+    tab = stylizer_opened(win, path)
+    drawn = ways(win, tab)
+    del drawn["another block"]  # (that closes More… and the rule)
+    wrong, reached = [], set()
+    for part, roots in parts(win):
+        names = set(fields_in(*roots()))
+        wrong += drawn_again(part, roots, drawn, flow_put_back(win, "stylize"), lambda: flow_now(tab),
+                             but=reached if part.startswith("More") else ())
+        reached |= names if part.startswith("More") else set()
     assert not wrong, "\n".join(wrong)
 
 
