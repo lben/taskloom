@@ -185,8 +185,9 @@ def results_table(dialog) -> QTableWidget:
 def click_row(table, row, double=False):
     at = table.visualItemRect(table.item(row, 0)).center()
     QTest.mouseClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, at)
-    if double:  # (QTest's double-click is only the second click)
+    if double:  # (QTest's double-click is only the second click, and leaves the button down, also for the next tests)
         QTest.mouseDClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, at)
+        QTest.mouseRelease(table.viewport(), Qt.LeftButton, Qt.NoModifier, at)
     QApplication.processEvents()
 
 
