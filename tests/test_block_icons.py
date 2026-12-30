@@ -111,9 +111,15 @@ def pixels(image: QImage) -> np.ndarray:
 
 
 def ink(rgb: np.ndarray, color: str) -> np.ndarray:
-    """How much of a white drawing on `color` covers each pixel (0 where there is none, or no `color` around it)."""
+    """How much of a white drawing on `color` covers each pixel (0 where there is none, or no `color` around it), in the
+    square of `color`, the widest thing that has it: the name beside it is no drawing, though the edges of its letters
+    can have about the same colour (light letters on dark, and the grey of Files)."""
     g = np.array(QColor(color).getRgb()[:3], float)
     on = np.abs(rgb - g).max(axis=2) <= 10
+    runs = np.flatnonzero(np.diff(on.any(axis=0), prepend=False, append=False)).reshape(-1, 2)  # (from, to: columns)
+    if len(runs):
+        left, right = max(runs, key=np.ptp)
+        on[:, :left] = on[:, right:] = False
 
     def seen(mask, axis):  # the colour is somewhere before this pixel along that axis
         return np.logical_or.accumulate(mask, axis=axis)
