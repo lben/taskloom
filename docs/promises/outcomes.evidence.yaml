@@ -52,17 +52,18 @@ RL-14:
     after a failure, a run anew and a crash; no check tries every flow.
 RL-15:
   enforced: >-
-    _Runner._ending: a block failed for good whose last try may have happened, not safe to repeat and its error
-    output going to no block, or one of whose items needs you, ends "needs you" (rounds.NEEDS_YOU), the run staying
-    failed, and the Log says what for and when (engine._needs_you: when sending began, else when the try started).
-    A group's error output lists it with needs_you (_Group.entry, _Group.why, _Group.needs_said, engine._first_of),
-    and a Loop counts it with ! (_Runner._tell_items). Kept on disk from a try's start (_Runner._context,
-    Context.began_sending), so a crash or Stop leaves it as may have happened (engine.outcomes). The canvas shows it in
-    purple with what and when (FlowScene.show_result, canvas._needs_you_shown), also from Run History and Load run
-    state (MainWindow._needs_you). Trying again by hand: taskloom run --only or --from with --inputs-from refuses,
-    naming each with what and when, until --repeat or --no-repeat says (engine._by_hand, may_repeat, _where);
-    --no-repeat leaves them needing you (_Runner._leave, _Runner._leave_items). The editor asks one question first,
-    Cancel the default (MainWindow._repeat_question, from rerun_block and run_block_with_inputs).
+    _Runner._ending: a block failed for good whose last try may have happened, not safe to repeat and its error output
+    going to no block, or one of whose items needs you, ends "needs you" (rounds.NEEDS_YOU), the run staying failed, and
+    the Log says what for and when (engine._needs_you: when sending began, else when the try started). A group's error
+    output lists it with needs_you (_Group.entry, _Group.why, _Group.needs_said, engine._first_of), and a Loop counts it
+    with ! (_Runner._tell_items). Kept on disk from a try's start (_Runner._context, Context.began_sending) until what
+    the block gave is kept (_Runner._run_one), so a crash, a full disk or Stop leaves it as may have happened
+    (engine.outcomes). The canvas shows it in purple with what and when (FlowScene.show_result,
+    canvas._needs_you_shown), also from Run History and Load run state (MainWindow._needs_you). Trying again by hand:
+    taskloom run --only or --from with --inputs-from refuses, naming each with what and when, until --repeat or
+    --no-repeat says (engine._by_hand, may_repeat, _where); --no-repeat leaves them needing you (_Runner._leave,
+    _Runner._leave_items). The editor asks one question first, Cancel the default (MainWindow._repeat_question, from
+    rerun_block and run_block_with_inputs).
   not_green: >-
     Tests show needs you on the canvas, from Run History and after a crash, and answer the question with Yes, No and
     Cancel in each way of running again, and on the command line with and without --repeat; the model keeps needs you

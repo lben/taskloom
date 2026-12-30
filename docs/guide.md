@@ -799,7 +799,10 @@ edges:
   gets may have changed (with Overwrite off it replaces the files it put there itself, never
   one that was there before). Any other of these blocks that was still at work when Taskloom
   crashed or the PC lost power counts as may have happened from the start of that try (`send
-  may already have done its work`, or the block's own words once it began to send). A
+  may already have done its work`, or the block's own words once it began to send), until what
+  it gave is kept. When the disk is full as a run keeps what a block gave, the run fails and
+  names the file (`... outputs.pickle could not be saved: No space left on device`): make room,
+  then run from that block or its Loop, which goes on from what was kept before. A
   scheduled run and a whole run of the flow never ask.
 - **Run Query's Timeout** is the time limit for the query itself (none unless set). Stop or
   the Timeout cancels the query at the database, and a cancelled query writes no result. Past

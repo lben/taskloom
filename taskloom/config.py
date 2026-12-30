@@ -87,24 +87,30 @@ def before_now(number: int, unit: str) -> dt.datetime:
 
 def _write_whole(path: Path, text: str):
     """Writes the file whole: written beside it first, then put in its place in one step, so a reader sees it as it was
-    or as it is now. On Windows a file another program has open just then cannot be replaced: it tries again for a
-    second, then raises OSError saying so (the file is as it was)."""
+    or as it is now (_put_in_place)."""
     import tempfile
-    import time
 
     fd, part = tempfile.mkstemp(dir=path.parent, prefix=f"{path.name}.", suffix=".part")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
-        for attempt in range(20):
-            try:
-                os.replace(part, path)
-                return
-            except PermissionError:  # (Windows: open in another program this instant)
-                time.sleep(0.05)
-        raise OSError(f"{path} could not be saved: another program kept it open; nothing was changed, try again")
+        _put_in_place(part, path)
     finally:
         Path(part).unlink(missing_ok=True)
+
+
+def _put_in_place(part: str | Path, path: Path, seconds: float = 1.0):
+    """The finished file `part` takes the place of `path`, in one step. On Windows a file another program has open just
+    then cannot be replaced: it tries again for `seconds`, then raises OSError saying so (the file is as it was)."""
+    import time
+
+    for attempt in range(round(seconds * 20)):
+        try:
+            os.replace(part, path)
+            return
+        except PermissionError:  # (Windows: open in another program this instant)
+            time.sleep(0.05)
+    raise OSError(f"{path} could not be saved: another program kept it open; nothing was changed, try again")
 
 
 def _unreadable(e: yaml.YAMLError, text: str) -> str:

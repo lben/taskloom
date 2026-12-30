@@ -31,7 +31,7 @@ from .flow import (API_REQUEST, AS_FINISHED, AT_ONCE, ERROR_PORT, GIVE_UP_AFTER,
                    LOOP, MERGER, ONE_AFTER_ANOTHER, RESULT, RESULTS, RUNS_AGAIN, SPLITTER, TRIES, WAIT, Flow, FlowError,
                    _start_blocks, _taking_part, at_level, block_config, containers, from_inside, line_runs, lines_run,
                    order, per_line, per_line_of, run_clock, splitter_lines, validate)
-from .config import REVEALED, Seen, before_now, kept_runs, runs_kept_since
+from .config import REVEALED, Seen, _put_in_place, before_now, kept_runs, runs_kept_since
 from .credentials import CredentialError
 from .history import History, hole_line
 from .registry import for_flow
@@ -766,8 +766,9 @@ class _Group:
         """Run the group to its end: each try the model gives starts (launch(j)); between rounds the run's clock waits
         (at work: the run goes on), for tries to end the thread is idle. A Merger's lines arrive as it goes: arrive()
         adds the ones that arrived and gives tell(starting) (its Log lines), None if none did; arriving() says whether
-        one has since. Stopped, once the tries under way ended, one line says which items were stopped and which never
-        ran."""
+        one has since. Stopped, once the tries under way ended (also one whose block's own Retry waited: it keeps its
+        item's record, and nothing is written once the group has ended), one line says which items were stopped and which
+        never ran."""
         runner, first = self.runner, True
         while True:
             with self.lock:
@@ -780,7 +781,7 @@ class _Group:
                 self.trying.update(starting)
                 given_up = self._given_up()  # (the give-up time came as items waited: they are done with now)
                 said = (told(starting) if told else []) + given_up
-                over, due = self.rounds.over(), None
+                over, due = self.rounds.over() and not (runner.cancel.is_set() and self.trying), None
                 if not (over or starting or told):
                     due = None if self.trying else self.rounds.due()
                     if due is None and not first:  # (not before its first progress is out)
@@ -1477,8 +1478,13 @@ class _Runner:
             told = runner._failed_why(runner.unhandled(), group.names[j] if group.noun == "run" else None)
         except BaseException as e:  # a bug of Taskloom's: the run fails with it
             self.crashed.append(e)
-        finally:
+        try:
             group.ended(j, status, record=record, **told)
+        except BaseException as e:  # (e.g. the disk is full: its record was not kept)
+            with group.lock:
+                self.crashed.append(e)
+                group.version += 1
+                group.lock.notify_all()
 
     def _failed_why(self, failed: list[str], line: str | None = None) -> dict:
         """How a try failed (`failed`: the failures it answers for that are not handled), as _Group.ended takes it:
@@ -1855,6 +1861,9 @@ class _Runner:
         self._keep_outputs(block_id, produced if records is None else
                            {**produced, ITEM_RESULTS: records, MADE: _saved(self.workspace, block_id).get(MADE)},
                            status=status)
+        if status == "success":  # (kept now, and not before: should the run end first, it may have happened, RL-15)
+            self._keep_outcome(block_id, None)
+            _forget(self.workspace / block_id / KEPT_EARLIER)  # (all it wrote is from a try that worked)
         if status == "failed":
             self.failures.add(block_id)
             if set(produced) <= {ERROR_PORT}:  # (nothing passed on: the blocks after it do not run, nor those it
@@ -2049,9 +2058,7 @@ class _Runner:
             kept[TYPED] = typed
         if came:
             kept[CAME] = came
-        folder = self.workspace / block_id
-        folder.mkdir(parents=True, exist_ok=True)
-        (folder / (file or KEPT_OUTPUTS)).write_bytes(pickle.dumps(kept))
+        _write_record(self.workspace / block_id / (file or KEPT_OUTPUTS), pickle.dumps(kept))
 
     def _input_ports(self, spec) -> dict:
         cls = self.registry.get(spec.type)
@@ -2192,11 +2199,8 @@ class _Runner:
         return any(e.src == block_id and e.src_port == ERROR_PORT and e.dst in self.taking_part for e in self.flow.edges)
 
     def _worked(self, spec, cls, config: dict):
-        """Block `spec` worked: no outcome is kept for it, nor the steps of an earlier run (all it wrote is from a try
-        that worked), and one that changes something outside is never run again in a try again of its item or line
-        (kept_out)."""
-        self._keep_outcome(spec.id, None)
-        _forget(self.workspace / spec.id / KEPT_EARLIER)
+        """Block `spec` worked: its steps are over, and one that changes something outside is never run again in a try
+        again of its item or line (kept_out). Its outcome is over once what it gave is kept (_run_one)."""
         self.steps.pop(spec.id, None)
         if cls.changes_outside(config):
             self.kept_out.add(spec.id)
@@ -2209,10 +2213,9 @@ class _Runner:
 
         path = self.workspace / block_id / KEPT_OUTCOME
         if outcome and outcome["outcome"] in (failkind.PART_DONE, failkind.MAY_HAVE):
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(outcome), encoding="utf-8")  # (escaped, as its steps: _add_step)
+            _write_record(path, json.dumps(outcome).encode("utf-8"))  # (escaped, as its steps: _add_step)
         else:
-            path.unlink(missing_ok=True)
+            _forget(path)
         _forget(path.parent / KEPT_STEPS)
 
     def _not_run(self, spec, error: BaseException) -> BaseException:
@@ -2263,8 +2266,8 @@ class _Runner:
                 jar = owner.jars[spec.session] = http.cookiejar.CookieJar()
                 if owner.inputs_from is not None:
                     kept, run = owner.workspace / spec.id / KEPT_COOKIES, f"run #{owner.inputs_from}"  # (carried over)
-                    if kept.exists():
-                        for cookie in pickle.loads(kept.read_bytes()):
+                    if (data := _read_record(kept)) is not None:
+                        for cookie in pickle.loads(data):
                             jar.set_cookie(cookie)
                         said = (f"session {spec.session}'s cookies come from {run}, as they were after the newest run "
                                 f"of the blocks before {spec.id}: {_cookie_names(_held(jar))}")
@@ -2276,9 +2279,7 @@ class _Runner:
         return jar
 
     def _keep_cookies(self, block: str, held: list):
-        folder = self.workspace / block
-        folder.mkdir(parents=True, exist_ok=True)
-        (folder / KEPT_COOKIES).write_bytes(pickle.dumps(held))
+        _write_record(self.workspace / block / KEPT_COOKIES, pickle.dumps(held))
 
     def pass_cookies_on(self):
         """After a run of only one block: the requests after it in a Session it sent requests in, which did not run,
@@ -2419,6 +2420,7 @@ MADE = "__made__"  # beside them: what each item's result was made of (_made_of)
 RAN_IN = "__ran_in__"  # the run (its number) that gave a block's kept outputs, which later runs carry over
 KEPT_INPUTS = "inputs.pickle"  # what a block run on its own got: its inputs then, not what came before it
 KEPT_COOKIES = "cookies.pickle"  # an API Request inside a Session: the cookies it starts with when run on its own
+RECORD_SECONDS = 10.0  # how long the writing of one of these waits for a program that has it open (Windows)
 # (the Session's just before it ran, or as a request before it left them when that one ran on its own since)
 STATUS = "__status__"  # how the block ended: success | failed | BLOCKED
 BLOCKED = "blocked"  # skipped because something before it failed
@@ -2626,9 +2628,43 @@ def _then_and_now(run_dir: Path | RunFolder) -> tuple:
     return (run_dir.path, run_dir.now) if isinstance(run_dir, RunFolder) else (run_dir, str)
 
 
+def _write_record(path: Path, data: bytes):
+    """Write a record a run keeps (KEPT_OUTPUTS, KEPT_INPUTS, KEPT_COOKIES, KEPT_OUTCOME), in its folder (made if need
+    be). It is whole at any moment, as it was or as it is now, whoever reads it (_read_record), also when the run's
+    process dies meanwhile: it is written beside it first, then takes its place in one step. OSError: it is as it was,
+    e.g. the disk is full, or (on Windows) another program kept it open for RECORD_SECONDS."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name(f"{path.name}.{threading.get_native_id()}.part")  # (each thread its own)
+    try:
+        try:
+            part.write_bytes(data)
+        except OSError as e:
+            raise OSError(f"{path} could not be saved: {e.strerror or e}") from e
+        _put_in_place(part, path, RECORD_SECONDS)
+    except OSError:
+        with contextlib.suppress(OSError):
+            part.unlink()
+        raise
+
+
+def _read_record(path: Path) -> bytes | None:
+    """What a record a run keeps (_write_record) holds; None: it is not there. On Windows one taking its place this
+    instant cannot be read, or is not found though it is there: it is read again for a second, then PermissionError (or
+    FileNotFoundError)."""
+    if not path.exists():
+        return None
+    for attempt in range(20):
+        try:
+            return path.read_bytes()
+        except (PermissionError, FileNotFoundError):
+            if attempt == 19:
+                raise
+            time.sleep(0.05)
+
+
 def _saved(run_dir: Path | RunFolder, block: str) -> dict:
-    path = run_dir / block / KEPT_OUTPUTS
-    return pickle.loads(path.read_bytes()) if path.exists() else {}
+    data = _read_record(run_dir / block / KEPT_OUTPUTS)
+    return {} if data is None else pickle.loads(data)
 
 
 def _earlier_items(run_dir: Path | RunFolder, group: str, items: list) -> dict:
@@ -2710,7 +2746,7 @@ def _gave_same(then: Path, now: Path, port: str) -> bool:
     """Whether a block gave the same by `port` in two runs, as its files `then` and `now` keep it; no, when one of them
     was not kept, or is gone."""
     try:
-        return _same(*(_map_marks(pickle.loads(file.read_bytes())[port], Table) for file in (then, now)))
+        return _same(*(_map_marks(pickle.loads(_read_record(file))[port], Table) for file in (then, now)))
     except Exception:
         return False
 
@@ -2726,13 +2762,12 @@ def not_kept(run_dir: Path, block: str) -> dict[str, str]:
 
 
 def _kept_outcome(folder: Path) -> dict | None:
-    """The outcome kept in a block's folder (KEPT_OUTCOME); None: none, or it cannot be read."""
+    """The outcome kept in a block's folder (KEPT_OUTCOME); None: none. One that cannot be read raises (_read_record):
+    going on without it would do again, unasked, what may already have happened."""
     import json
 
-    try:
-        return json.loads((folder / KEPT_OUTCOME).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    data = _read_record(folder / KEPT_OUTCOME)
+    return None if data is None else json.loads(data)
 
 
 def _add_step(path: Path, step: dict):
@@ -2797,8 +2832,8 @@ def _as_earlier(folder: Path):
 def _begin_anew(folder: Path):
     """An item that is another one than there was in its `folder` begins: no result kept there is its own, nor what the
     blocks did there, but as earlier steps (_as_earlier)."""
-    for path in folder.rglob(KEPT_OUTPUTS):
-        path.write_bytes(pickle.dumps({}))  # (not removed: Windows does not let a file open elsewhere be)
+    for path in list(folder.rglob(KEPT_OUTPUTS)):
+        _write_record(path, pickle.dumps({}))
     for parts in _outcome_folders(folder):
         _as_earlier(folder.joinpath(*parts))
 
@@ -2916,8 +2951,8 @@ def _block_inputs(flow: Flow, registry, home, only: str, run_id: int) -> tuple[d
         return Table(path)
 
     ran = _saved(run_dir, only).get(STATUS) in ("success", "failed", "cancelled")  # it got its inputs
-    if ran and (run_dir / only / KEPT_INPUTS).exists():
-        kept = _sources_now(pickle.loads((run_dir / only / KEPT_INPUTS).read_bytes()), _then_and_now(run_dir)[1])
+    if ran and (data := _read_record(run_dir / only / KEPT_INPUTS)) is not None:
+        kept = _sources_now(pickle.loads(data), _then_and_now(run_dir)[1])
         missing = {port: f"{only}.{port} {_why_not_kept(kept, port)}, so it was not kept"
                    for port in kept.pop(WITHHELD, [])}
         typed, came, _ = kept.pop(TYPED, {}), kept.pop(CAME, {}), kept.pop(PASSWORDS, None)
@@ -3460,10 +3495,10 @@ def _carry_over(old: Path | RunFolder, new: Path, start: str, after_only: set[st
         was, now = old.joinpath(*then), new.joinpath(*parts)
         now.mkdir(parents=True, exist_ok=True)
         for name in [name for name in (KEPT_OUTCOME, KEPT_STEPS, KEPT_EARLIER) if (was / name).exists()]:
-            data = (was / name).read_bytes()
+            data = _read_record(was / name)
             # Steps: their whole lines only. A last line a crash cut short (_read_steps leaves it out) would join the
             # first step the try going on keeps (_add_step), and that step would be lost.
-            (now / name).write_bytes(data if name == KEPT_OUTCOME else data[:data.rfind(b"\n") + 1])
+            _write_record(now / name, data if name == KEPT_OUTCOME else data[:data.rfind(b"\n") + 1])
         if parts[0] in anew:
             _as_earlier(now)
     kept_files = [*old.glob(f"*/{KEPT_OUTPUTS}"), *old.glob(f"*/{KEPT_COOKIES}"),
@@ -3486,15 +3521,14 @@ def _carry_over(old: Path | RunFolder, new: Path, start: str, after_only: set[st
                 shutil.copy2(source, target)
             return {"__table__": str(target)}
 
-        kept = _map_marks(pickle.loads(kept_file.read_bytes()), relink)
+        kept = _map_marks(pickle.loads(_read_record(kept_file)), relink)
         if kept_file.name == KEPT_INPUTS:
             kept = _sources_now(kept, name_now)
         if (block == start or block in after_only) and kept_file.name == KEPT_OUTPUTS:
             # Made before this run by the block that runs now (should the run end before it does, the blocks after it
             # must not take them), or by a block after it from those.
             kept[STALE] = True
-        (new / folder).mkdir(parents=True, exist_ok=True)
-        (new / folder / kept_file.name).write_bytes(pickle.dumps(kept))
+        _write_record(new / folder / kept_file.name, pickle.dumps(kept))
 
 
 def run_part(flow: Flow, registry, trigger: str | None = None, only: str | None = None,

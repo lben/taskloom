@@ -87,7 +87,8 @@ RL-8:
     Stop sets the run's cancel, which wakes every wait on the run's clock (rounds.Clock.wait: the rounds' waits in
     _Group.drive, a block's own Retry in _Runner._retry_wait, Context.wait); a block that does not end gets
     STOP_GRACE_SECONDS (1.5 s) in _Runner._attempt. Rounds.stop and Rounds.stopped make the unfinished items stopped
-    or not run, never failed, and the Log says which (_Group._stopped).
+    or not run, never failed, and the Log says which (_Group._stopped). The run ends once the thread of each item under
+    way, also one that waited, has kept its item's record (_Group.drive).
   not_green: >-
     The model's NothingWaitsAfterStop and StoppedNotFailed hold in every state of its bounds, as a test; tests press
     Stop during a round, the wait between rounds and a block's own Retry wait, and time the run's end on the real
@@ -133,16 +134,18 @@ RL-12:
 RL-17:
   enforced: >-
     A Loop's items' records are kept as each ends (_Group.ended), so engine.unfinished_items counts the items done,
-    failed, stopped and not run after a crash too. MainWindow._which_items asks "carry on", "run all again" or
-    Cancel before Run from this block on; carrying on, _carry_over brings each item's kept results and
-    _Runner._saved_tries goes on from the block where each stopped (_Runner._saved_try); --all-items runs all again,
-    and so does Run only this block when every item finished (runs_all_again). The question also says how many items
-    keep results made with what a block outside gave before it ran again (carries_on_older).
+    failed, stopped and not run after a crash too. A record is whole at any moment, as it was or as it is now
+    (engine._write_record); one that cannot be written (e.g. the disk is full) fails the run (_Runner._try).
+    MainWindow._which_items asks "carry on", "run all again" or Cancel before Run from this block on; carrying on,
+    _carry_over brings each item's kept results and _Runner._saved_tries goes on from the block where each stopped
+    (_Runner._saved_try); --all-items runs all again, and so does Run only this block when every item finished
+    (runs_all_again). The question also says how many items keep results made with what a block outside gave before it
+    ran again (carries_on_older).
     A crashed run shows as failed (History.mark_crashed) and Load run state opens it (MainWindow._not_loadable).
   not_green: >-
-    Tests end a Loop's run by a crash during an item, at once in several items and in the wait between rounds, by a
-    failure and by Stop, and answer each choice in the editor and on the command line; no check tries every moment
-    of a crash.
+    Tests end a Loop's run by a crash during an item, at once in several items, in the wait between rounds and half-way
+    through writing a record, by a full disk, by a failure and by Stop, and answer each choice in the editor and on the
+    command line; no check tries every moment of a crash.
 RL-18:
   enforced: >-
     PropertiesPanel.refresh shows no Retry or Timeout for a Merger, in either mode; Validate warns when a flow file

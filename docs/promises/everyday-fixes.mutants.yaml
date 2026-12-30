@@ -3,7 +3,8 @@
 # drive does not answer, or its path can hold no file (FX-3, FX-4); the Table Stylizer's form opens with any number
 # (FX-5, FX-6, FX-10); a tab shows a run of its flow whoever started it (FX-7); parameters written wrongly are said with
 # their line and an example (FX-8), in a red that can be read in either theme; a refused Run only this block says where
-# to run from (FX-9).
+# to run from (FX-9). What a run keeps of its blocks is whole at any moment, also when the run is killed or the disk is
+# full as it is written (RL-15 and RL-17: found on CI in this stage).
 # scope: what the bugs are planted in, the functions the change added or mostly rewrote, in groups: each group's bugs
 # run the tests that can see them (each line of tests: is one pytest run, a file or several, with -k words or without;
 # the quick ones first). A function in which the change touched a line or a few, among much that was there before, is
@@ -239,6 +240,17 @@ scope:
         - tests/test_outcomes_hand.py
         - tests/test_outcomes_reliable_io_mutants.py -k "carrying or only_the_block or part_done_again or no_repeat"
         - tests/test_outcomes_engine_mutants.py -k "part_done_copy or starts_afresh"
+    # what a run keeps of its blocks: whole at any moment, whoever reads it, on a full disk or a kill too
+    - mutate:
+        - taskloom/config.py _put_in_place
+        - taskloom/engine.py _write_record
+        - taskloom/engine.py _read_record
+        - taskloom/engine.py _saved
+        - taskloom/engine.py _kept_outcome
+      tests:
+        - tests/test_run_records_whole.py
+        - tests/test_rerun_same_item.py
+        - tests/test_scheduler_mutants_ends.py -k told_once_by_its_own_name
     # parameters written wrongly: what is wrong, on which line, and an example
     - mutate:
         - taskloom/flow.py param_line
@@ -334,12 +346,18 @@ scope:
         - taskloom/editor/window.py MainWindow._join_runs
         - taskloom/editor/window.py MainWindow._leave_ended
         - taskloom/editor/window.py MainWindow._refresh_statuses
+        - taskloom/config.py _write_whole
         - taskloom/engine.py _only_inputs
+        - taskloom/engine.py _Group.drive
         - taskloom/engine.py _Group.ended
         - taskloom/engine.py _Runner._run_one
         - taskloom/engine.py _Runner._run_loop
         - taskloom/engine.py _Runner._run_per_line
         - taskloom/engine.py _Runner._keep_outputs
+        - taskloom/engine.py _Runner._keep_outcome
+        - taskloom/engine.py _Runner._keep_cookies
+        - taskloom/engine.py _Runner._session_cookies
+        - taskloom/engine.py _Runner._worked
         - taskloom/engine.py _Runner._try
         - taskloom/engine.py _Runner._saved_tries
         - taskloom/engine.py _Runner._lines_arriving
@@ -353,6 +371,7 @@ scope:
         - taskloom/engine.py blocks_from
         - taskloom/engine.py _after
         - taskloom/engine.py _carry_over
+        - taskloom/engine.py _block_inputs
         - taskloom/params.py coerce
         - taskloom/params.py resolve
         - taskloom/flow.py load_flow
@@ -524,13 +543,21 @@ not_tested:
   taskloom/engine.py _only_inputs: >-
     The stage changed two lines: a refusal also says from which block to run (_run_first, tested here), checked by
     test_run_only_this_block_names_the_block_before_it_that_never_ran.
+  taskloom/config.py _write_whole: >-
+    The stage moved the putting in place of the finished file out of it, to _put_in_place, tested here.
+  taskloom/engine.py _Group.drive: >-
+    The stage added one condition: a group that was stopped ends once each item under way has kept its record, checked
+    by test_nothing_is_written_once_a_stopped_run_has_ended_so_its_record_says_how_it_ended. All is as
+    reliable-io.mutants.yaml tests it.
   taskloom/engine.py _Group.ended: >-
     The stage changed two lines: what an item's result was made of is kept beside it (_made_of, tested here), checked by
     test_the_advice_followed_to_the_letter_gives_what_a_run_of_the_whole_flow_gives. The rest is as
     reliable-io.mutants.yaml tests it.
   taskloom/engine.py _Runner._run_one: >-
     The stage changed one line: what the items' results were made of stays beside them as the group ends, checked by
-    test_the_advice_followed_to_the_letter_gives_what_a_run_of_the_whole_flow_gives. The rest is as
+    test_the_advice_followed_to_the_letter_gives_what_a_run_of_the_whole_flow_gives. It added three: the outcome of a
+    block that worked is over once what it gave is kept (they were in _worked), checked by
+    test_a_run_that_ended_while_what_a_block_sent_was_written_down_asks_before_it_sends_again. The rest is as
     reliable-io.mutants.yaml, outcomes.mutants.yaml and typed-values.mutants.yaml test it.
   taskloom/engine.py _Runner._run_loop: >-
     The stage changed three lines: _earlier_items is called as the function it now is, items typed or chosen go on
@@ -546,11 +573,23 @@ not_tested:
     reliable-io.mutants.yaml tests it.
   taskloom/engine.py _Runner._keep_outputs: >-
     The stage added two lines: the run that gave a block's outputs is kept with them, checked by
-    test_the_advice_followed_to_the_letter_gives_what_a_run_of_the_whole_flow_gives. The rest is as
-    credentials.mutants.yaml and load-state.mutants.yaml say.
+    test_the_advice_followed_to_the_letter_gives_what_a_run_of_the_whole_flow_gives, and it writes by _write_record,
+    tested here. The rest is as credentials.mutants.yaml and load-state.mutants.yaml say.
+  taskloom/engine.py _Runner._keep_outcome: >-
+    The stage changed two lines: it writes by _write_record, tested here, and removes by _forget. All is as
+    outcomes.mutants.yaml tests it.
+  taskloom/engine.py _Runner._keep_cookies: >-
+    The stage changed what writes the file, now _write_record, tested here. All is as reruns.mutants.yaml tests it.
+  taskloom/engine.py _Runner._session_cookies: >-
+    The stage changed two lines: the cookies kept are read by _read_record, tested here. The rest is as
+    reruns.mutants.yaml says.
+  taskloom/engine.py _Runner._worked: >-
+    The stage moved two lines out of it, to _run_one: see there. All is as outcomes.mutants.yaml tests it.
   taskloom/engine.py _Runner._try: >-
     The stage changed two lines: what an item begins with, and what its result will be made of, are kept as it begins,
-    checked by test_an_item_carried_on_after_a_typed_value_changed_is_still_made_with_the_old_one. All is as
+    checked by test_an_item_carried_on_after_a_typed_value_changed_is_still_made_with_the_old_one. It added what a run
+    does when an item's record cannot be written: it fails with it, checked by
+    test_a_run_that_ended_while_an_items_record_was_written_is_carried_on_from_the_items_kept. All is as
     reliable-io.mutants.yaml tests it.
   taskloom/engine.py _Runner._saved_tries: >-
     The stage added the question whether the item is the same (_began_with and _begin_anew, tested here), checked by
@@ -595,8 +634,12 @@ not_tested:
     test_running_from_a_block_that_feeds_the_runs_of_a_merger_runs_them_once_per_line. All is
     as outcomes.mutants.yaml tests it.
   taskloom/engine.py _carry_over: >-
-    The stage moved what is done with the steps of a block that runs anew out of it, to _as_earlier, tested here. All is
-    as reliable-io.mutants.yaml tests it.
+    The stage moved what is done with the steps of a block that runs anew out of it, to _as_earlier, tested here, and
+    what it reads and writes goes by _read_record and _write_record, tested here. All is as reliable-io.mutants.yaml
+    tests it.
+  taskloom/engine.py _block_inputs: >-
+    The stage changed two lines: the inputs kept are read by _read_record, tested here. The rest is as
+    reruns.mutants.yaml, load-state.mutants.yaml and panels-in-context.mutants.yaml say.
   taskloom/params.py coerce: >-
     The stage changed two lines: a list or a mapping where a number is expected is refused in words, checked by
     test_parameters_written_wrongly_are_said_with_their_line_and_an_example_that_works.
