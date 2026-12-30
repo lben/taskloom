@@ -427,6 +427,13 @@ def chain(win, folder: Path, *names: str):
     return win.open_flow(flow_file(folder / "orders.yaml", blocks, edges))
 
 
+def add(win, tab, name: str, block: dict, y: int):
+    """You put a new block on the canvas and call it `name` in Properties."""
+    new = tab.doc.add_block(block["type"], 380, y, block["config"])
+    select_only(tab, new)
+    type_in(field(win, "Name"), name)
+
+
 def sells(folder: Path, number: int):
     (folder / "sales.txt").write_text(str(number))
 
@@ -476,9 +483,7 @@ def test_run_only_this_block_names_the_block_before_it_that_never_ran(win, qtbot
     sells(tmp_path, 10)
     tab = chain(win, tmp_path, "report")
     assert run_now(win, qtbot, tab).status == "success"
-    new = tab.doc.add_block("logic.python", 380, 150, step("clean", 0)["config"])
-    select_only(tab, new)
-    type_in(field(win, "Name"), "clean")
+    add(win, tab, "clean", step("clean", 0), 150)
     tab.doc.connect("sales", "output", "clean", "value")
     tab.doc.connect("clean", "output", "report", "value")
 
@@ -603,6 +608,40 @@ def test_run_only_this_block_with_several_inputs_missing_names_the_first_block(w
     refused_then_run_from(win, qtbot, tab, "report", "sales")
 
     assert received(tmp_path, "report") == ["10", "1000 1000 10"]
+
+
+@pytest.mark.invariant("FX-9")
+@pytest.mark.parametrize("south_comes", ["straight_to_report", "through_clean"])
+def test_run_only_a_block_that_running_from_no_one_block_can_feed_says_to_run_the_whole_flow(win, qtbot, tmp_path,
+                                                                                            south_comes):
+    """After a run you add two blocks, north and south, that both lead to report: south straight, or through clean, new
+    too. Run only report is refused. Running from north would be refused for want of south, and from south for want of
+    north, so it says neither: it names both blocks without a result (for south: it or clean, which brings its result)
+    and says to run the whole flow. Run now gives report everything at the first try."""
+    sells(tmp_path, 10)
+    tab = chain(win, tmp_path, "report")
+    assert run_now(win, qtbot, tab).status == "success"
+    for y, (name, number) in enumerate((("north", 20), ("south", 30)), 1):
+        add(win, tab, name, python(f"output = {number}", ()), 150 * y)
+        tab.doc.connect("begin", "start", name, "after")
+    tab.doc.set_block_value("report", "code", "open('report_got.txt', 'a').write(f'{value} {north} {south}\\n')")
+    tab.doc.set_block_value("report", "outputs", [])
+    tab.doc.set_block_value("report", "inputs", ["value", "north", "south"])
+    if south_comes == "through_clean":
+        add(win, tab, "clean", step("clean", 0), 450)
+        tab.doc.connect("south", "output", "clean", "value")
+    tab.doc.connect("north", "output", "report", "north")
+    tab.doc.connect("clean" if south_comes == "through_clean" else "south", "output", "report", "south")
+
+    said = refused(win, qtbot, tab, "report")
+
+    assert re.search(r"\bnorth\b", said), f"north has no result: {said}"
+    assert re.search(r"\b(south|clean)\b" if south_comes == "through_clean" else r"\bsouth\b", said), \
+        f"south has no result either: {said}"
+    assert re.search(r"\brun the whole flow\b", said, re.IGNORECASE), said
+    assert not re.search(r"\brun from\b", said, re.IGNORECASE), f"running from there is refused again: {said}"
+    assert run_now(win, qtbot, tab).status == "success"
+    assert received(tmp_path, "report") == ["10", "10 20 30"]
 
 
 @pytest.mark.invariant("FX-9")
