@@ -3071,12 +3071,14 @@ class _TextBox(QPlainTextEdit):
 
 
 class PreviewPanel(QWidget):
-    """What the selected block produced in the run on screen: tables as a grid, anything else as text; or a message
-    of the Log, whole. A failed block's error, and why a table cannot be shown, are text in the box too, never in the
-    label: the window cannot be narrower than a label's text, so a long error there made it wider than the screen."""
+    """What the selected block produced in the run on screen, or in an earlier run you clicked in Run history, which it
+    then names: tables as a grid, anything else as text; or a message of the Log, whole. A failed block's error, and
+    why a table cannot be shown, are text in the box too, never in the label: the window cannot be narrower than a
+    label's text, so a long error there made it wider than the screen."""
 
     PREVIEW_ROWS = 200
     HINT = "Select a block to see what it produced in the last run (run the flow first)."
+    leave_run = Signal()  # Back to the latest was pressed
 
     def __init__(self, toggles: FindToggles):
         super().__init__()
@@ -3087,8 +3089,14 @@ class PreviewPanel(QWidget):
         self.label = QLabel(self.HINT)
         self.ports = QComboBox()
         self.ports.hide()
-        bar.addWidget(self.label)
-        bar.addWidget(self.ports)
+        self.of_run = QLabel(objectName="of-run")  # the earlier run it is of
+        self.of_run.setStyleSheet(
+            "#of-run { border: 1px solid palette(accent); border-radius: 3px; padding: 1px 7px; }")
+        self.back = QToolButton()
+        self.back.clicked.connect(self.leave_run)
+        for widget in (self.label, self.ports, self.of_run, self.back):
+            bar.addWidget(widget)
+        self._show_run(None)
         bar.addStretch()
         layout.addLayout(bar)
         self.view = QTableView()
@@ -3107,9 +3115,18 @@ class PreviewPanel(QWidget):
         self.block_id, self.old_note = None, ""  # the block shown; " (old)" for the label (see show_outputs)
         self.ports.currentTextChanged.connect(self._load)
 
-    def show_outputs(self, block_id, info: dict | None, old: bool = False):
-        """`old`: the result was made before a block before it ran again; the label says so after its name."""
+    def _show_run(self, earlier: str | None, back: str = ""):
+        """Name the earlier run it is of (`earlier`), with the button `back`, which leaves it; None: neither."""
+        self.of_run.setText(f"From <b>{earlier}</b>")
+        self.back.setText(back)
+        for widget in (self.of_run, self.back):
+            widget.setVisible(earlier is not None)
+
+    def show_outputs(self, block_id, info: dict | None, old: bool = False, earlier: str | None = None, back: str = ""):
+        """`old`: the result was made before a block before it ran again; the label says so after its name. `earlier`
+        and `back`: see _show_run."""
         info = info or {}
+        self._show_run(earlier, back)
         self.block_id, self.old_note = block_id, " (old)" if old else ""
         self.tables, self.previews = info.get("tables") or {}, info.get("previews") or {}
         names = list(self.tables) + [p for p in self.previews if p not in self.tables]
@@ -3138,6 +3155,7 @@ class PreviewPanel(QWidget):
         message, block = entry.get("message", ""), entry.get("block")
         lines = message.count("\n") + 1
         self.block_id = None  # no block's outputs are in it now (MainWindow._on_block_clicked brings them back)
+        self._show_run(None)
         self.ports.hide()
         self._show_text(message, fold=True)
         self.label.setText(f"Log message{f' of {block}' if block else ''}, {entry.get('ts', '')[11:19]}: "
@@ -3183,13 +3201,25 @@ def _took(started: str | None, finished: str | None) -> str:
     return f"{seconds:.1f} s" if seconds < 120 else f"{math.floor(seconds / 60)} min {seconds % 60:.0f} s"
 
 
+def _last_to_end(tag: str) -> str:
+    """Which end of a block that ran once per item its row says, by the last item's tag ([item 5/12]): (last of 12
+    items); by that of a line of a Merger, [line load_sales]: (last to end: line load_sales)."""
+    items = re.search(r"\[item \d+/(\d+)\]$", tag)
+    if items is None:
+        return f"(last to end: {tag.rpartition('[')[2].removesuffix(']')})"
+    return f"(last of {items[1]} item{'' if items[1] == '1' else 's'})"
+
+
 class HistoryPanel(QWidget):
-    """The flow's runs; with one block selected, the runs that block took part in, with its own status, duration, tries
-    and error."""
+    """The flow's runs; with one block selected, the runs that block took part in, with its own status, duration, tries,
+    what came into it, what went out of it, and its error."""
 
     COLUMNS = ["Run", "Started", "Started by", "Status", "Duration", "Parameters"]
-    BLOCKS_COLUMNS = [*COLUMNS[:5], "Tries", "Error"]
+    BLOCKS_COLUMNS = [*COLUMNS[:5], "Tries", "Inputs", "Outputs", "Error"]
+    HINT = "Double-click a run to show it on the canvas."
+    BLOCKS_HINT = "Click a run to see what it gave in Data preview; double-click it to show it on the canvas."
     open_run = Signal(int)
+    look_at_run = Signal(int)  # a click on a run of the selected block
     filter_cleared = Signal()  # Show all was pressed
 
     def __init__(self, toggles: FindToggles):
@@ -3202,6 +3232,7 @@ class HistoryPanel(QWidget):
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)  # one run, kept selected as runs come in
+        self.table.setWordWrap(False)  # (a line per hole, however narrow the column)
         mark(self.table, "history")
         self.runs: list[dict] = []  # as listed
         self.block: str | None = None  # the block whose runs they are; None: the flow's
@@ -3210,9 +3241,9 @@ class HistoryPanel(QWidget):
         self.showing = QLabel()
         self.clear_filter = QToolButton(text="Show all")
         self.clear_filter.clicked.connect(self.filter_cleared)
-        hint = QLabel("Double-click a run to show it on the canvas.")
-        hint.setStyleSheet("color: palette(placeholder-text); padding: 2px 6px;")
-        for widget in (self.showing, self.clear_filter, hint):
+        self.hint = QLabel(self.HINT)
+        self.hint.setStyleSheet("color: palette(placeholder-text); padding: 2px 6px;")
+        for widget in (self.showing, self.clear_filter, self.hint):
             bar.addWidget(widget)
         bar.addStretch()
         layout.addLayout(bar)
@@ -3221,7 +3252,8 @@ class HistoryPanel(QWidget):
         layout.addWidget(self.table)
         self.find_bar = FindBar(self.table, toggles)
         layout.addWidget(self.find_bar)
-        self.table.cellDoubleClicked.connect(lambda row, _: self.open_run.emit(int(self.table.item(row, 0).text())))
+        self.table.cellDoubleClicked.connect(lambda row, _: self.open_run.emit(self.runs[row]["id"]))
+        self.table.cellClicked.connect(lambda row, _: self.block and self.look_at_run.emit(self.runs[row]["id"]))
 
     def _set_columns(self, names: list[str]):
         self.table.setColumnCount(len(names))
@@ -3236,7 +3268,10 @@ class HistoryPanel(QWidget):
                _took(run["started"] if self.block is None else run["began"], run["finished"])]
         if self.block is None:
             return [*row, " ".join(f"{k}={v}" for k, v in yaml.safe_load(run["params"] or "{}").items())]
-        return [*row, str(run["attempts"] or ""), " ".join((run["error"] or "").split())]
+        came = "not kept" if run["inputs"] is None else run["inputs"] or "–"  # (None: a run from before they were)
+        if run.get("items"):
+            came += "\n" + _last_to_end(run["items"]["last"])
+        return [*row, str(run["attempts"] or ""), came, run["outputs"] or "–", " ".join((run["error"] or "").split())]
 
     def show_runs(self, runs: list[dict], block: str | None = None):
         """`runs`: the flow's (History.runs); with `block`, those it took part in (History.block_runs)."""
@@ -3247,6 +3282,7 @@ class HistoryPanel(QWidget):
             self.showing.setText(f"Showing <b>{html.escape(block)}</b>" if block is not None else "")
             self.showing.setVisible(block is not None)
             self.clear_filter.setVisible(block is not None)
+            self.hint.setText(self.HINT if block is None else self.BLOCKS_HINT)
         # Refilled, the list keeps the run you selected (by its number) and the run at the top of the view, unless
         # it was at the top: then each new run shows at the top.
         table, bar = self.table, self.table.verticalScrollBar()
@@ -3265,9 +3301,13 @@ class HistoryPanel(QWidget):
                 item = QTableWidgetItem(text)
                 if col == 3:
                     item.setIcon(status_icon(run["status"]))
+                if col == 6 and run["inputs"] is None:  # (a block's Inputs: not kept)
+                    item.setForeground(QColor(GREY))
                 self.table.setItem(row, col, item)
         for column in range(self.table.columnCount() - 1):  # (the last one takes the rest of the width)
             self.table.resizeColumnToContents(column)
+        if block is not None:  # (as high as its lines)
+            self.table.resizeRowsToContents()
         place = {run["id"]: row for row, run in enumerate(runs)}  # each run's row now
         if selected in place:  # (a run Keep runs removed leaves nothing selected)
             table.setAutoScroll(False)  # (else the list scrolls to it, now or when it shows next)

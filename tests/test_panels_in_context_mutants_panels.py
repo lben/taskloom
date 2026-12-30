@@ -85,7 +85,7 @@ def test_run_historys_rows_say_how_long_who_and_with_what_and_its_columns_fit_th
     under(win, qtbot, tab, "job")
     show_history(win)
     assert [table.horizontalHeaderItem(c).text() for c in range(table.columnCount())] == [
-        "Run", "Started", "Started by", "Status", "Duration", "Tries", "Error"]
+        "Run", "Started", "Started by", "Status", "Duration", "Tries", "Inputs", "Outputs", "Error"]
     assert table.rowCount() == 1
     columns_fit(win)
     assert [b for b in win.history_panel.findChildren(QAbstractButton) if b.text() == "Show all" and b.isVisible()]

@@ -419,7 +419,7 @@ def test_a_flow_that_never_ran_shows_empty_panels_after_one_that_did(win, qtbot,
 
 # --- CX-2: Run history ------------------------------------------------------------------------------------------------
 
-BLOCKS_COLUMNS = ["Run", "Started", "Started by", "Status", "Duration", "Tries", "Error"]
+BLOCKS_COLUMNS = ["Run", "Started", "Started by", "Status", "Duration", "Tries", "Inputs", "Outputs", "Error"]
 
 
 def block_record(win, run: int, block: str) -> tuple[str, str, str]:
@@ -471,7 +471,7 @@ def test_run_history_lists_the_selected_blocks_runs_with_its_own_status_time_tri
     (cleans,) = listed["clean"]
     assert "no sales today" in cleans.pop("Error")
     assert cleans == {"Run": str(first), "Started": began, "Started by": "start", "Status": "failed", "Duration": took,
-                      "Tries": tries} and tries == "2"
+                      "Tries": tries, "Inputs": "input: 1", "Outputs": "–"} and tries == "2"
     assert [(row["Status"], row["Started by"], row["Duration"], row["Tries"], row["Error"]) for row in listed["load"]] \
         == [("success", "only load", block_record(win, third, "load")[1], "1", ""),
             ("success", "start", block_record(win, first, "load")[1], "1", "")]

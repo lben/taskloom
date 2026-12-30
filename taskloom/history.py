@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -39,11 +40,28 @@ CREATE INDEX IF NOT EXISTS carried_on_later ON carried_on (carried_on_from);
 
 RUN_COLUMNS = ("id", "flow", "flow_path", "params", "status", "started", "finished", "started_by")
 CRASHED = "crashed: the run process stopped unexpectedly"  # the error of the blocks a run's crash ended (mark_crashed)
+HOLE_CHARS = 60  # how much of what came into a hole of a block, or went out of it, Run history shows
 
 
 def run_label(run_id: int, started: str | None) -> str:
     """'run #12 · 2026-10-15 14:03:22': a run's number and when it started."""
     return f"run #{run_id}" + (f" · {started.replace('T', ' ')[:19]}" if started else "")
+
+
+def hole_line(hole: str, text: str) -> str:
+    """'note: First line Second line': what came into a hole of a block, or went out of it, as Run history shows it: on
+    one line, and over HOLE_CHARS characters its first ones and "…"."""
+    line = " ".join(text.split(maxsplit=HOLE_CHARS))  # (that many words are more than that many characters)
+    return f"{hole}: {line if len(line) <= HOLE_CHARS else line[:HOLE_CHARS] + '…'}"
+
+
+def _outputs_from(summary: str | None, status: str) -> str:
+    """The lines (hole_line) of what a block gave in a run of before the history kept them: from the summary it has of
+    them, "rows: 3 rows × 2 columns; note: 'Prices of March'" (of a skipped block, that says why)."""
+    if not summary or status != "success":
+        return ""
+    lines = [hole_line(*part.partition(": ")[::2]) for part in re.split(r"; (?=\w+: )", summary)]
+    return "\n".join(re.sub(r": (?=[\d,]+ rows × [\d,]+ columns$)", ": table, ", line) for line in lines)
 
 
 def connect(path: Path) -> sqlite3.Connection:
@@ -79,15 +97,17 @@ class History:
         # for, the version of the flow file they ran, when they began, for which schedule the scheduler service started
         # them, where they were started from, before log lines said how the Log shows them, before blocks kept the query
         # they sent, or how a block inside a Loop ended over its items, or before a run said which blocks take part in
-        # it and what each does while it runs, or before a block noted where its tables' line goes among the run's log
-        # lines: it gets the column (a run from before has no version, nor where it was started from: NULL).
+        # it and what each does while it runs, before a block noted where its tables' line goes among the run's log
+        # lines, or before it kept what came into its holes and went out of them: it gets the column (a run from before
+        # has no version, nor where it was started from, nor those: NULL).
         for table, name, kind in (("runs", "pid", "INTEGER"), ("runs", "started_by", "TEXT NOT NULL DEFAULT ''"),
                                   ("runs", "counts_for", "TEXT NOT NULL DEFAULT ''"), ("runs", "version", "TEXT"),
                                   ("runs", "began", "REAL"), ("runs", "schedule", "TEXT"),
                                   ("runs", "started_from", "TEXT"),
                                   ("logs", "show", "TEXT"), ("blocks", "query", "TEXT"), ("blocks", "items", "TEXT"),
                                   ("runs", "blocks", "TEXT NOT NULL DEFAULT ''"), ("blocks", "doing", "TEXT"),
-                                  ("blocks", "said", "INTEGER NOT NULL DEFAULT 0")):
+                                  ("blocks", "said", "INTEGER NOT NULL DEFAULT 0"),
+                                  ("blocks", "inputs", "TEXT"), ("blocks", "outputs", "TEXT")):
             if name not in columns[table]:
                 try:
                     self._db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
@@ -156,24 +176,26 @@ class History:
         kind, run_id, ts = event["event"], event["run_id"], event["ts"]
         if kind == "block_started":
             self._exec(
-                "INSERT INTO blocks (run_id, block, status, started, attempts, doing) VALUES (?, ?, 'running', ?, ?, ?)"
-                " ON CONFLICT (run_id, block) DO UPDATE SET status='running', attempts=excluded.attempts, "
-                "doing=excluded.doing",
-                (run_id, event["block"], ts, event["attempt"], self._now_doing(event)),
+                "INSERT INTO blocks (run_id, block, status, started, attempts, doing, inputs, outputs) "
+                "VALUES (?, ?, 'running', ?, ?, ?, ?, '') "
+                "ON CONFLICT (run_id, block) DO UPDATE SET status='running', attempts=excluded.attempts, "
+                "doing=excluded.doing, inputs=excluded.inputs, outputs=excluded.outputs",
+                (run_id, event["block"], ts, event["attempt"], self._now_doing(event), event.get("inputs", "")),
             )
         elif kind == "block_finished":  # (a block inside a Loop: once per item, then over its items, with items)
             doing = self._now_doing(event)
             status = "running" if self._doing[run_id, event["block"]].get("items") else event["status"]
             self._exec(
                 "INSERT INTO blocks (run_id, block, status, finished, attempts, error, summary, tables, previews, "
-                "items, doing, said) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                "items, doing, said, outputs, inputs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, '')) "
                 "ON CONFLICT (run_id, block) DO UPDATE SET status=excluded.status, finished=excluded.finished, "
                 "attempts=excluded.attempts, error=excluded.error, summary=excluded.summary, tables=excluded.tables, "
-                "previews=excluded.previews, items=excluded.items, doing=excluded.doing, said=excluded.said",
+                "previews=excluded.previews, items=excluded.items, doing=excluded.doing, said=excluded.said, "
+                "outputs=excluded.outputs, inputs=COALESCE(?, inputs)",  # (None: as when it started)
                 (run_id, event["block"], status, ts, event.get("attempts", 0), event.get("error"),
                  event.get("summary"), json.dumps(event.get("tables") or {}), json.dumps(event.get("previews") or {}),
                  json.dumps(event["items"], ensure_ascii=False) if event.get("items") else None, doing,
-                 self._said.get(run_id, 0)),
+                 self._said.get(run_id, 0), event.get("outputs", ""), event.get("inputs"), event.get("inputs")),
             )
         elif kind in ("waiting", "progress"):
             self._exec("UPDATE blocks SET doing=? WHERE run_id=? AND block=?",
@@ -330,12 +352,22 @@ class History:
     def block_runs(self, flow_path: str, kept_by: str, limit: int = 200) -> list[dict]:
         """The runs of the flow file that the block with the id `kept_by` took part in, newest first: the run's id,
         started and started_by; the block's own status, began, finished (None: not yet, or it did not run), attempts
-        and error."""
-        names = ("id", "started", "started_by", "status", "began", "finished", "attempts", "error")
-        rows = self._exec("SELECT r.id, r.started, r.started_by, b.status, b.started, b.finished, b.attempts, b.error "
-                          f"FROM {BLOCKS_OF_RUNS} WHERE r.flow_path=? AND {KEPT_BY}=? ORDER BY r.id DESC LIMIT ?",
+        and error; what came into its holes (inputs) and went out of them (outputs), a line for each (hole_line; "":
+        nothing; inputs None: a run from before they were kept); and of a block inside a Loop items (see blocks)."""
+        names = ("id", "started", "started_by", "status", "began", "finished", "attempts", "error", "inputs", "outputs")
+        rows = self._exec("SELECT r.id, r.started, r.started_by, b.status, b.started, b.finished, b.attempts, b.error, "
+                          f"b.inputs, b.outputs, b.items, b.summary FROM {BLOCKS_OF_RUNS} "
+                          f"WHERE r.flow_path=? AND {KEPT_BY}=? ORDER BY r.id DESC LIMIT ?",
                           (flow_path, kept_by, limit))
-        return [dict(zip(names, row)) for row in rows]
+        found = []
+        for *row, items, summary in rows:
+            run = dict(zip(names, row))
+            if items:
+                run["items"] = json.loads(items)
+            if run["outputs"] is None:
+                run["outputs"] = _outputs_from(summary, run["items"]["status"] if items else run["status"])
+            found.append(run)
+        return found
 
     def last_success(self, flow_path: str, kept_by: str, before: int) -> dict | None:
         """The result of the block with the id `kept_by` in the latest run of the flow file before run `before` in

@@ -371,6 +371,7 @@ class FlowTab(QWidget):
         self.earlier = False  # Earlier runs too
         self.cleared = Cleared()  # what Run history held as you last cleared the Log: it does not come back into it
         self.block_info = ByBlock(doc)  # block -> status, tables, …, run_id: the result it shows
+        self.looked_at: int | None = None  # the run you clicked in Run history: Data preview shows its results instead
         self.shown_run: RunProcess | None = None  # the run going whose events the canvas shows
         self.waits = ByBlock(doc)  # Wait block -> when its wait ends (a datetime), while it waits in that run
         self.run_blocks: list[ById] = []  # the blocks that run takes part in
@@ -488,9 +489,7 @@ class MainWindow(QMainWindow):
         delete_block.setShortcutContext(Qt.WidgetShortcut)
         delete_block.triggered.connect(lambda: self.delete_user_block(blocks_list.currentItem()))
         blocks_list.addAction(delete_block)
-        self.history_panel.open_run.connect(self.show_history_run)
-        self.history_panel.table.setContextMenuPolicy(Qt.CustomContextMenu)
-        self.history_panel.table.customContextMenuRequested.connect(self._run_menu)
+        self._connect_history()
         for panel in (self.log, self.history_panel):
             panel.filter_cleared.connect(lambda: self.current and self.current.scene.clearSelection())
         self.log.runs_chosen.connect(self._choose_runs)
@@ -1023,9 +1022,32 @@ class MainWindow(QMainWindow):
         if block_id != self.history_panel.block:
             self._refresh_history(tab)
 
+    def _connect_history(self):
+        """What a click, a double-click and a right-click on a run in Run history do, and Data preview's way back."""
+        self.history_panel.look_at_run.connect(lambda run_id: self._look_at_run(self.current, run_id))
+        self.preview.leave_run.connect(lambda: self._look_at_run(self.current, None))
+        self.history_panel.open_run.connect(self.show_history_run)
+        self.history_panel.table.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.history_panel.table.customContextMenuRequested.connect(self._run_menu)
+
+    def _look_at_run(self, tab: FlowTab, run_id: int | None):
+        """Data preview shows what the flow's blocks gave in run `run_id`, whatever the canvas shows, until a new run
+        begins or you leave it (None)."""
+        tab.looked_at = None if run_id == tab.result_run(tab.selected) else run_id
+        self._preview_block(tab, tab.selected)
+
     def _preview_block(self, tab: FlowTab, block_id: str | None):
-        """Data preview: the block's outputs as the canvas shows them; None: nothing."""
-        self.preview.show_outputs(block_id, tab.block_info.get(block_id), block_id in tab.scene.old)
+        """Data preview: the block's outputs as the canvas shows them, or in the run you look at (_look_at_run); None:
+        nothing."""
+        if block_id is None or tab.looked_at in (None, tab.result_run(block_id)):
+            self.preview.show_outputs(block_id, tab.block_info.get(block_id), block_id in tab.scene.old)
+            return
+        with closing(self._history()) as history:
+            label, kept_by = history.label(tab.looked_at), tab.doc.kept_by(block_id)
+            info = next(({**info, "run_id": tab.looked_at, "block": then}
+                         for then, info in history.blocks(tab.looked_at).items() if info["id"] == kept_by), None)
+        self.preview.show_outputs(block_id, self._needs_you(info) if info else {"status": "did not run"}, earlier=label,
+                                  back=f"Back to the {'latest' if tab.following_latest else 'run on the canvas'}")
 
     def _on_block_clicked(self, tab: FlowTab, block_id: str):
         """A click on the block that is already the selected one (the selection does not change): its outputs in
@@ -1969,7 +1991,7 @@ class MainWindow(QMainWindow):
     def _run_begun(self, tab: FlowTab, run_id: int):
         """Run `run_id` of the flow has started: if it is a new one, what the run before gave leaves Data preview."""
         if run_id > tab.begun_up_to:
-            tab.begun_up_to = run_id
+            tab.begun_up_to, tab.looked_at = run_id, None
             if tab is self.current:
                 self._preview_block(tab, None)
 
@@ -2591,7 +2613,7 @@ class MainWindow(QMainWindow):
 
     def _clear_results(self, tab: FlowTab):
         """The canvas and Data preview show no block's result: others come."""
-        tab.block_info = ByBlock(tab.doc)
+        tab.block_info, tab.looked_at = ByBlock(tab.doc), None
         tab.scene.clear_statuses()
         if tab is self.current:
             self._preview_block(tab, tab.selected)

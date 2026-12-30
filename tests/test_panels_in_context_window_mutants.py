@@ -349,7 +349,8 @@ def test_a_block_selected_in_a_flow_never_run_gives_run_history_of_that_block_wi
     table = win.history_panel.table
     columns = [table.horizontalHeaderItem(c).text() for c in range(table.columnCount())]
 
-    assert columns == ["Run", "Started", "Started by", "Status", "Duration", "Tries", "Error"]
+    assert columns == ["Run", "Started", "Started by", "Status", "Duration", "Tries", "Inputs", "Outputs",
+                       "Error"]
     assert win.history_panel.showing.text().replace("<b>", "").replace("</b>", "") == "Showing job"
     assert table.rowCount() == 0
 

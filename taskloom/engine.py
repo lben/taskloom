@@ -30,7 +30,7 @@ from .flow import (API_REQUEST, AS_FINISHED, AT_ONCE, ERROR_PORT, GIVE_UP_AFTER,
                    order, per_line, per_line_of, run_clock, splitter_lines, validate)
 from .config import REVEALED, Seen, before_now, kept_runs, runs_kept_since
 from .credentials import CredentialError
-from .history import History
+from .history import History, hole_line
 from .registry import for_flow
 from .table import Table
 
@@ -432,6 +432,19 @@ def _summary(produced: dict, previews: dict) -> str:
         text = value.summary() if isinstance(value, Table) else redact(repr(value))  # scrub, then cut
         parts.append(f"{port}: {_label(text, 200, len(previews[port]))}")
     return "; ".join(parts)
+
+
+def _hole_lines(values: dict, texts: dict | None = None) -> str:
+    """What came into a block's input holes, or went out of its output holes ({hole: value}), as Run history shows it: a
+    line for each (hole_line), but `after` and `done`, which only set the order. `texts`: each value's whole text
+    (preview), if already made; its secrets are scrubbed before the line is cut (a cut secret is no longer found)."""
+    def said(hole: str, value) -> str:
+        if value is None:
+            return "nothing"
+        if isinstance(value, Table):
+            return f"table, {value.summary()}"
+        return texts[hole] if texts else preview(value)
+    return "\n".join(hole_line(hole, said(hole, value)) for hole, value in values.items() if hole not in (AFTER, DONE))
 
 
 def run_flow(flow: Flow, registry, home, overrides: dict | None = None, sinks=(), cancel: threading.Event | None = None,
@@ -1272,7 +1285,7 @@ class _Runner:
         carrying, resuming = loop in (self.only, self.run_from) and not self.all_items, loop in self.resuming
         kept = self._earlier_items(loop, items) if carrying or resuming else {}
         records: list = [(redact(items[k]), "success", *kept[k]) if k in kept else None for k in range(n)]
-        self.emit({"event": "block_started", "block": loop, "attempt": 1})
+        self.emit({"event": "block_started", "block": loop, "attempt": 1, "inputs": self._came_in(spec, inputs)})
         self.emit({"event": "log", "block": loop, "level": "INFO",
                    "message": self._loop_said(n, config[AT_ONCE], kept, resuming)})
         source = next((e for e in self.flow.edges if e.dst == loop and e.dst_port == RESULT), None)
@@ -1365,8 +1378,7 @@ class _Runner:
             not_run = sum(group.rounds.state(j) == rounds.NOT_RUN for j in range(len(group.keys)))
             return self._fail(spec, 1, Failed(error + (f"; {not_run} not run" if not_run else "")), inputs,
                               needs=needs)
-        status, failed = self._fail(spec, 1, Failed(error, failed=listed), inputs, needs=needs)
-        return status, {**failed, **produced}
+        return self._fail(spec, 1, Failed(error, failed=listed), inputs, needs=needs, passed_on=produced)
 
     def _launch(self, group: _Group, j: int):
         """Start a try of item j of a Loop's or a Merger's group (_try), in a thread of its own."""
@@ -1436,13 +1448,14 @@ class _Runner:
         self.taking_part = {b for b in self.taking_part if b in again or at_level(self.flow, b, self.loop) in again}
         self.resuming, self.steps = again, dict(last.steps)
 
-    def _succeeded(self, block_id: str, produced: dict, started: float):
-        """A Loop's or a Merger's end, over its runs: success, with what it passes on."""
+    def _succeeded(self, block_id: str, produced: dict, started: float, **came):
+        """A Loop's or a Merger's end, over its runs: success, with what it passes on (`came`:
+        {"inputs": what came into it}, for one whose start could not say)."""
         previews = {p: preview(v) for p, v in produced.items()}
         self.emit({"event": "block_finished", "block": block_id, "status": "success", "attempts": 1,
                    "duration": round(time.monotonic() - started, 3), "summary": _summary(produced, previews),
                    "tables": {where: path for p, v in produced.items() for where, path in _table_files(v, p).items()},
-                   "previews": previews})
+                   "previews": previews, "outputs": _hole_lines(produced, previews), **came})
 
     def _item_runner(self, block: str, tag: str, number: int, given: dict, part: set, tally: dict,
                      place: tuple | None = None, last: "_Runner | None" = None) -> "_Runner":
@@ -1450,12 +1463,17 @@ class _Runner:
         directly inside it, see run), or a line of the Merger `block` set to each line as it finishes (the blocks after
         it). They get `given` (the item and its index, or the line's output) and what the blocks before them hold (each
         block its own copy); the run's Log lines and events carry its tag (`tag`: [item 2/5], [line load_sales]); each
-        block's end goes into `tally`, for _tell_items. `place`: its group and its number there (_retry_wait); `last`:
-        the runner of its try before, which this one goes on from (_resume)."""
+        block's end goes into `tally`, with what came into it here, for _tell_items. `place`: its group and its number
+        there (_retry_wait); `last`: the runner of its try before, which this one goes on from (_resume)."""
         loop = self.flow.blocks[block].type == LOOP
+        came: dict = {}  # what came into each block started here (one that failed before its try did not start)
 
         def emit(event: dict):
             event = dict(event)
+            if event["event"] == "block_started":
+                came[event["block"]] = event["inputs"]
+            elif event["event"] == "block_finished":  # (its row may have another item's, running at the same time)
+                event.setdefault("inputs", came.get(event["block"], ""))
             if event["event"] == "log":
                 event["message"] = f"{tag} {event['message']}"
             elif event.get("block"):
@@ -1483,7 +1501,8 @@ class _Runner:
         marks = {rounds.NEEDS_YOU: "!", "success": "✓", "failed": "✕", "skipped": "skipped", "cancelled": "cancelled"}
         for block, ends in tally.items():
             statuses, last = [e["status"] for e in ends], ends[-1]
-            self.emit({**{k: last[k] for k in ("attempts", "summary", "error", "tables", "previews") if k in last},
+            self.emit({**{k: last[k] for k in ("attempts", "summary", "error", "tables", "previews", "inputs",
+                                               "outputs") if k in last},
                        "event": "block_finished", "block": block,
                        "status": next(s for s in (rounds.NEEDS_YOU, "failed", "cancelled", "success", "skipped")
                                       if s in statuses),
@@ -1597,7 +1616,7 @@ class _Runner:
         kept = self._earlier_items(merger, [values.get(k, NO_VALUE) for k in range(n)]) \
             if given is not None or merger in self.resuming else {}
         records: list = [(redact(values[k]), "success", *kept[k]) if k in kept else None for k in range(n)]
-        self.emit({"event": "block_started", "block": merger, "attempt": 1})
+        self.emit({"event": "block_started", "block": merger, "attempt": 1, "inputs": ""})  # (its lines come later)
         said = (f"{n} line{'s' if n != 1 else ''}, each passed on as it finishes: the blocks after it run once per "
                 f"line, {config[AT_ONCE]} at the same time")
         if kept:
@@ -1677,12 +1696,14 @@ class _Runner:
         """How a Merger set to each line as it finishes ends once its lines were dealt with: stopped; as when it joins
         (no line delivered); failed, listing the lines and runs that failed (_group_failed); or done."""
         merger, n, records = spec.id, len(edges), group.records
+        inputs = given or ({LINES: {f"{edges[k].src}.{edges[k].src_port}": values[k] for k in sorted(values)}}
+                           if values else {})
         if self.cancel.is_set():
             self.emit({"event": "block_finished", "block": merger, "status": "cancelled", "attempts": 1})
             return "cancelled", {}, records
         if not values:  # as when it joins: it fails naming the lines that failed, or is skipped saying why
             verdict = self._gather(merger) if given is None else Failed("lines: no line's output arrived")
-            return (None, {}, None) if verdict is None else (*self._fail(spec, 1, verdict, given or {}), records)
+            return (None, {}, None) if verdict is None else (*self._fail(spec, 1, verdict, inputs), records)
         ran = [k for k in range(n) if records[k] is not None and records[k][1] == "success"]
         produced = {"value": PerLine((names[k], values[k]) for k in sorted(values))}  # (the Merger's output)
         lines = [(k, why) for k in range(n) if k not in values and (why := self._failed_lines([edges[k]]))]
@@ -1693,11 +1714,11 @@ class _Runner:
             if group.mode != rounds.STOP:
                 self._pass_on_runs(merger, group.part, ran, leaving, names, records)
             error = "; ".join(self._failed_lines(edges) + [group.why(k) for _, k in failed])
-            return (*self._group_failed(spec, group, error, listed, produced, given or {}), records)
+            return (*self._group_failed(spec, group, error, listed, produced, inputs), records)
         self._pass_on_runs(merger, group.part, ran, leaving, names, records)
         self.emit({"event": "log", "block": merger, "level": "INFO",
                    "message": f"{n} line{'s' if n != 1 else ''} done"})
-        self._succeeded(merger, produced, started)
+        self._succeeded(merger, produced, started, inputs=self._came_in(spec, inputs))
         return "success", produced, records
 
     def _pass_on_runs(self, merger: str, part: set, ran: list, leaving: list, names: list, records: list):
@@ -1863,7 +1884,7 @@ class _Runner:
         output, and passes on the outputs of the others ({line name: output}). Their failures are its own now: its
         error output handles them."""
         merger, gone = spec.id, self.gone[spec.id]
-        self.emit({"event": "block_started", "block": merger, "attempt": 1})
+        self.emit({"event": "block_started", "block": merger, "attempt": 1, "inputs": self._came_in(spec, inputs)})
         edges = [f"{e.src}.{e.src_port}" for e in self.flow.edges if e.dst == merger and e.dst_port == LINES]
         names, got = line_names(edges), inputs.get(LINES) or {}
         value = {names[k]: got[edge] for k, edge in enumerate(edges) if edge in got}
@@ -1874,9 +1895,8 @@ class _Runner:
             whys.append(group.why(key))
             with self.changed:
                 self.failures.difference_update(self.units[(group.block, key)])
-        status, failed = self._fail(spec, 1, Failed("; ".join(whys), failed=listed), inputs,
-                                    needs=_first_of([entry["needs_you"] for entry in listed if "needs_you" in entry]))
-        return status, {**failed, "value": value}
+        return self._fail(spec, 1, Failed("; ".join(whys), failed=listed), inputs, passed_on={"value": value},
+                          needs=_first_of([entry["needs_you"] for entry in listed if "needs_you" in entry]))
 
     def _failed_lines(self, incoming: list) -> list[str]:
         """For a Merger: the failures, which no error output handles, of the lines it waits for that delivered nothing
@@ -1956,6 +1976,13 @@ class _Runner:
         except Exception:
             return {}  # the block reports its config problem when it runs
 
+    def _came_in(self, spec, inputs: dict) -> str:
+        """What came into the block's input holes, in their order (_hole_lines): a connected one that got nothing says
+        so (but a Loop's result, which the blocks inside it reach)."""
+        connected = {e.dst_port for e in self.flow.edges if e.dst == spec.id and not from_inside(self.flow, e)}
+        return _hole_lines({hole: inputs.get(hole) for hole in self._input_ports(spec)
+                            if hole in inputs or hole in connected})
+
     def _run_block(self, spec, inputs) -> tuple[str, dict]:
         cls = self.registry.get(spec.type)
         try:
@@ -1972,13 +1999,14 @@ class _Runner:
             for name, port in in_ports.items():
                 if port.kind == "table" and name in inputs and not isinstance(inputs[name], Table):
                     raise TypeError(f"input '{name}' expects a table, got {type(inputs[name]).__name__}")
+            came = self._came_in(spec, inputs)  # (as it came: the block may change it)
         except Exception as e:
             self.reasons[spec.id] = failkind.SETTINGS
             return self._fail(spec, 0, self._not_run(spec, e), inputs)
 
         jar = self._session_cookies(spec) if spec.session and spec.type == API_REQUEST else None
         for attempt in range(1, spec.retry.max_attempts + 1):
-            self.emit({"event": "block_started", "block": spec.id, "attempt": attempt})
+            self.emit({"event": "block_started", "block": spec.id, "attempt": attempt, "inputs": came})
             attempt_cancel = threading.Event()
             ctx = self._context(spec, cls, config, attempt, attempt_cancel, jar)
             started = time.monotonic()
@@ -2014,7 +2042,7 @@ class _Runner:
                        "duration": round(time.monotonic() - started, 3), "summary": summary,
                        "tables": {where: path for p, v in produced.items()
                                   for where, path in _table_files(v, p).items()},
-                       "previews": previews})
+                       "previews": previews, "outputs": _hole_lines(produced, previews)})
             if has_done_output(cls, out_ports):
                 produced[DONE] = True  # for blocks connected done -> after
             return "success", produced
@@ -2178,10 +2206,10 @@ class _Runner:
                     self._keep_cookies(block, _held(jar))
 
     def _fail(self, spec, attempts, error, inputs, outcome: dict | None = None,
-              needs: str | None = None) -> tuple[str, dict]:
-        """Block `spec` failed with `error` after `attempts` attempts: the Log and its error output, which also carries
-        the last try's `outcome` (_outcome) when it has one. It ends "failed" or "needs you" (_ending; `needs`: what a
-        group's item needs you for)."""
+              needs: str | None = None, passed_on: dict | None = None) -> tuple[str, dict]:
+        """Block `spec` failed with `error` after `attempts` attempts (0: before it read its inputs): the Log and its
+        error output, which also carries the last try's `outcome` (_outcome) when it has one. It ends "failed" or "needs
+        you" (_ending; `needs`: what a group's item needs you for). `passed_on`: what its other outputs still give."""
         block_id = spec.id
         cls = self.registry.get(spec.type)
         # Scrubbed here too: the error goes on to error handlers, which may email it.
@@ -2212,11 +2240,14 @@ class _Runner:
             report.append(tb)
         self.errors[block_id] = message
         self.emit({"event": "log", "block": block_id, "level": "ERROR", "message": redact("\n".join(report))})
+        passed_on = passed_on or {}
+        failed = {ERROR_PORT: {"block": block_id, "error": message, "traceback": tb, "attempts": attempts,
+                               **redact(getattr(error, "carried", {})), **({"outcome": outcome} if outcome else {})}}
         self.emit({"event": "block_finished", "block": block_id, "status": self._ending(spec, outcome, needs),
-                   "attempts": attempts, "error": message})
-        return "failed", {ERROR_PORT: {"block": block_id, "error": message, "traceback": tb, "attempts": attempts,
-                                       **redact(getattr(error, "carried", {})),
-                                       **({"outcome": outcome} if outcome else {})}}
+                   "attempts": attempts, "error": message,
+                   "outputs": _hole_lines({**passed_on, **(failed if self._handled(block_id) else {})}),
+                   **({"inputs": self._came_in(spec, inputs)} if attempts and block_id in self.each_line else {})})
+        return "failed", {**failed, **passed_on}
 
     def _ending(self, spec, outcome: dict | None, needs: str | None) -> str:
         """How block `spec`, failed for good, ends (RL-15): "needs you" when its error output goes to no block and its

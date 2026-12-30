@@ -242,9 +242,20 @@ taskloom editor examples/daily-sales-report.yaml
   a new output, or you select a block again. And
   **Run history** lists every run of the flow as its own row, newest first, whoever started
   it (Run now, the scheduler service, a terminal). With a block selected, it lists the runs
-  that block took part in, with the block's own **Status**, **Duration**, **Tries** and
-  **Error** (a skipped block has no duration and no tries); **Show all**, or a click on an
-  empty spot of the canvas, lists the flow's runs again. A run started while the flow is open
+  that block took part in, with the block's own **Status**, **Duration**, **Tries**,
+  **Inputs**, **Outputs** and **Error** (a skipped block has no duration and no tries);
+  **Show all**, or a click on an empty spot of the canvas, lists the flow's runs again.
+  **Inputs** and **Outputs** have a line for each hole, with what came in or went out of it:
+  `rows: table, 1,204 rows × 8 columns`, or the first 60 characters of any other value. A
+  connected input that got nothing says `nothing`; a dash means that nothing came in, or
+  nothing went out (a block that failed before it read its inputs, or was skipped). A block
+  in a Loop shows its last item to end, and says so (`(last of 12 items)`), and passwords
+  show as `***`. A run from before Taskloom kept its inputs says `not kept`. **Click a run**
+  to see what the block gave in it in Data preview, which then names that run (`From run #12
+  · 2026-12-19 14:03:22`); the canvas stays as it is, and the other blocks you select show
+  what they gave in that run too, until you press **Back to the latest** beside its name
+  (**Back to the run on the canvas**, while the canvas shows an older one) or a new run
+  starts. A run started while the flow is open
   comes in as it goes, also while an older run is shown or one of yours is going. The run you
   select (click its row) stays selected as runs come in and finish (with Ctrl+F open, the
   current match stays on its run and the count follows), and the list stays where
