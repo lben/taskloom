@@ -12,16 +12,16 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, Qt  # noqa: E402
 from PySide6.QtGui import QCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLineEdit, QListWidget  # noqa: E402
+from PySide6.QtWidgets import QAbstractSlider, QApplication, QLineEdit, QListWidget  # noqa: E402
 
 from tests.test_canvas_hand_and_view import (GRABS, AsItWas, assert_view, assert_whole_flow,  # noqa: E402
-                                             grab_point, hand, large_flow, look_at, near, nightly, on_canvas,
+                                             click_fit, grab_point, hand, large_flow, look_at, near, nightly, on_canvas,
                                              open_wide, pointer, started_again, tab_of, view_of)
 from tests.test_local_blocks import SHOUT  # noqa: E402
 from tests.test_local_blocks_editor import RENAMED, greetings, status_bar  # noqa: E402
 from tests.test_paste_at_cursor import ctrl_v  # noqa: E402
 from tests.test_paths_editor_editing import menu, saved  # noqa: E402
-from tests.test_shapes import PLAIN  # noqa: E402
+from tests.test_shapes import PLAIN, grab, handle  # noqa: E402
 from tests.test_typed_values import typed  # noqa: E402
 from tests.test_typed_values_editor import (TYPE_LIST, VALUE_FIELD, box_for, filter_flow, open_box,  # noqa: E402
                                             open_in, part, settle, zoom)
@@ -145,6 +145,62 @@ def test_the_closed_hand_stays_for_the_whole_drag(win, tmp_path, what, on, butto
     assert not on or pointer(tab) == Qt.OpenHandCursor, "after a turn of the wheel"
 
 
+AN_ARROW = {"shape": "arrow", "x": 620, "y": -170, "width": 120, "height": 60}
+# The mouse pointer over each with the hand off (the text and the arrow are selected: they show their handles).
+OWN = {"a line": Qt.ArrowCursor, "a text": Qt.ArrowCursor, "a Loop's title": Qt.ArrowCursor,
+       "a Loop's corner": Qt.SizeFDiagCursor, "the corner of a selected text": Qt.SizeFDiagCursor,
+       "the end of a selected arrow": Qt.SizeAllCursor}
+WAYS = {"the + button": lambda tab, at: QTest.mouseClick(tab.view.zoom_bar.plus, Qt.LeftButton),
+        "the minus button": lambda tab, at: QTest.mouseClick(tab.view.zoom_bar.minus, Qt.LeftButton),
+        "the wheel": lambda tab, at: wheel(tab.view, True, at),
+        "a scroll bar": lambda tab, at: tab.view.verticalScrollBar().triggerAction(QAbstractSlider.SliderSingleStepAdd),
+        "the Fit button": lambda tab, at: click_fit(tab)}
+
+
+@pytest.mark.invariant("PN-1")
+@pytest.mark.parametrize("way", WAYS)
+@pytest.mark.parametrize("what", OWN)
+def test_with_the_hand_on_the_pointer_is_the_hand_whatever_moves_the_canvas(win, tmp_path, what, way):
+    """Rest the mouse on a thing on the canvas, turn the hand on, and zoom or scroll, before and after you move the
+    mouse to the thing again: the mouse pointer is an open hand, with no other for a moment. With the hand off, before
+    and after, it is the thing's own, also once the canvas moved."""
+    flow = nightly(tmp_path)
+    data = saved(flow)
+    data["notes"]["note_2"] = AN_ARROW
+    flow.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+    tab = open_wide(win, flow)
+    tab.view.zoom_to(80)
+
+    def rest_on_it() -> QPoint:
+        at = on_canvas(tab, handle(AN_ARROW, "end") if "arrow" in what else grab_point(tab, what))
+        for spot in (at + QPoint(30, 30), at):  # (from beside it: Qt tells nothing of a move to where the mouse is)
+            QTest.mouseMove(tab.view.viewport(), spot)
+            settle()
+        return at
+
+    if "selected" in what:
+        at = on_canvas(tab, grab(AN_ARROW) if "arrow" in what else grab_point(tab, "a text"))
+        QTest.mouseClick(tab.view.viewport(), Qt.LeftButton, Qt.NoModifier, at)
+        settle()
+        assert len(tab.scene.selected_note_ids()) == 1
+
+    at = rest_on_it()
+    assert pointer(tab) == OWN[what]
+    hand(tab, True)
+    shown, before = Pointers(tab), view_of(tab)
+    for again in (False, True):
+        at = rest_on_it() if again else at
+        WAYS[way](tab, at)
+        settle()
+        assert set(shown.seen) == {Qt.OpenHandCursor}, f"{way} with the mouse on {what}{' again' * again}"
+        assert again or view_of(tab) != before, f"{way} moved nothing"
+    hand(tab, False)
+    WAYS[way](tab, rest_on_it())
+    settle()
+    rest_on_it()
+    assert pointer(tab) == OWN[what]
+
+
 @pytest.mark.invariant("PN-1")
 @pytest.mark.parametrize("on, button", [(True, Qt.LeftButton), (False, Qt.MiddleButton)], ids=["hand on", "hand off"])
 def test_the_wheel_zooms_around_the_mouse_with_the_hand_on_as_with_it_off(win, tmp_path, on, button):
@@ -172,8 +228,9 @@ def test_the_wheel_zooms_around_the_mouse_with_the_hand_on_as_with_it_off(win, t
 
 # --- a kept zoom at which nothing can be seen -------------------------------------------------------------------------
 
+# Both shorter than 170.0: Qt sees no change of a file in the millisecond it was written if its size is the same.
 @pytest.mark.invariant("PN-2")
-@pytest.mark.parametrize("percent", ["0.001", "0.9"])
+@pytest.mark.parametrize("percent", ["0.01", "0.9"])
 def test_a_flow_kept_at_a_zoom_that_shows_nothing_opens_whole(win, qtbot, tmp_path, percent):
     """Leave a flow and quit; in the line `views` of editor.ini its zoom is then so small that no block could be seen.
     Taskloom started again opens the flow showing all of it."""

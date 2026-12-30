@@ -1117,6 +1117,7 @@ class FlowScene(QGraphicsScene):
         self._in_mouse_event = False
         self._in_selection = False  # telling others what is selected (they may change the flow meanwhile)
         self._rebuild_pending = False
+        self.hand = False  # the mouse pointer over the canvas is a hand (FlowView._show_hand)
         self.setSceneRect(-5000, -5000, 10000, 10000)
         self.selectionChanged.connect(self._on_selection)
         doc.changed.connect(self.rebuild)
@@ -1485,6 +1486,8 @@ class FlowScene(QGraphicsScene):
 
     @_mouse
     def mouseMoveEvent(self, event):
+        if self.hand:  # (Qt sends this as the canvas scrolls or zooms under the mouse too)
+            return  # no item hears of the mouse: a Loop's title or corner would show its own pointer
         if self._drag_from is not None:
             a, b = self._drag_from.anchor(), event.scenePos()
             self._drag_line.setPath(_curve(a, b) if self._drag_from.is_output else _curve(b, a))
@@ -1924,15 +1927,7 @@ class FlowView(QGraphicsView):
         factor = 1.15 if event.angleDelta().y() > 0 else 1 / 1.15
         zoom = self.transform().m11() * factor
         if (zoom <= 3) if factor > 1 else (zoom >= 0.2):
-            at = event.position().toPoint()
-            spot, across, down = self.mapToScene(at), self.horizontalScrollBar(), self.verticalScrollBar()
-            self.setInteractive(self._pan_from is None and not self.zoom_bar.hand.isChecked())  # (see mouseMoveEvent)
             self.scale(factor, factor)
-            if not self.isInteractive():  # (Qt zoomed around where the items last heard of the mouse)
-                moved = self.mapFromScene(spot) - at
-                across.setValue(across.value() + moved.x())
-                down.setValue(down.value() + moved.y())
-            self.setInteractive(True)
             self._show_zoom()
 
     def _start_pan(self, event) -> bool:
@@ -1948,10 +1943,11 @@ class FlowView(QGraphicsView):
     def _show_hand(self):
         """The mouse pointer over the canvas: a closed hand while it is dragged, an open one while the hand button is
         on."""
-        if self._pan_from is not None or self.zoom_bar.hand.isChecked():
+        self.scene().hand = self._pan_from is not None or self.zoom_bar.hand.isChecked()
+        self.setDragMode(QGraphicsView.ScrollHandDrag)  # (as it begins Qt forgets the pointer it would give back after
+        self.setDragMode(QGraphicsView.RubberBandDrag)  # an item's own; as it ends the canvas has the usual one)
+        if self.scene().hand:
             self.viewport().setCursor(Qt.OpenHandCursor if self._pan_from is None else Qt.ClosedHandCursor)
-        else:
-            self.viewport().unsetCursor()
 
     def mousePressEvent(self, event):
         self._click = event.position() if event.button() != Qt.RightButton else None
@@ -1969,17 +1965,12 @@ class FlowView(QGraphicsView):
         if (self._click is not None
                 and (event.position() - self._click).manhattanLength() >= QApplication.startDragDistance()):
             self._click = None
-        # While the canvas is dragged or the hand is on, the items hear nothing of the mouse (a Loop's title or corner
-        # would show its own pointer: Qt tells them of the mouse at each scroll and zoom too).
-        self.setInteractive(self._pan_from is None and not self.zoom_bar.hand.isChecked())
         if self._pan_from is not None:
             _, start, across, down = self._pan_from
             moved = (event.position() - start).toPoint()
             self.horizontalScrollBar().setValue(across - moved.x())
             self.verticalScrollBar().setValue(down - moved.y())
-        else:
-            super().mouseMoveEvent(event)
-        self.setInteractive(True)
+        super().mouseMoveEvent(event)
 
     def mouseReleaseEvent(self, event):
         if self._click is not None:
