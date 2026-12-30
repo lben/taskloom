@@ -22,7 +22,7 @@ ASKED = ("“On data preview I see leaks of previews of other flows.” — “L
          "already has an output on its bottom, probably from the latest run I did. New blocks are meant to be new. "
          "I am afraid other blocks may suffer from whatever is causing this, and this needs a root fix across the "
          "app.”")
-COLUMNS = ["Run", "Started", "Started by", "Status", "Duration", "Tries", "Error"]
+COLUMNS = ["Run", "Started", "Started by", "Status", "Duration", "Tries", "Inputs", "Outputs", "Error"]
 
 
 def shop_flow(name: str) -> dict:
@@ -49,10 +49,10 @@ def run_it(win, qtbot, tab, n: int) -> int:
     return run
 
 
-def bottom(win, widget, lines: int = 8) -> QRect:
+def bottom(win, widget, lines: int = 8, width: int = 760) -> QRect:
     """The start of a panel under the canvas, for a close-up."""
     area = in_window(win, widget)
-    return QRect(area.topLeft(), area.topLeft()).adjusted(0, 0, 760, min(area.height(), lines * 32) - 1)
+    return QRect(area.topLeft(), area.topLeft()).adjusted(0, 0, width, min(area.height(), lines * 32) - 1)
 
 
 def add_inspect(win, tab) -> str:
@@ -74,8 +74,8 @@ def test_the_panels_show_the_block_you_selected_and_a_new_block_is_new(proof, wi
     p = proof("Data preview and Run history show the block you selected, and a new block is new", ASKED)
     p.idea("Data preview shows only what the selected block of the flow you look at gave. With no block selected, or "
            "on the tab of another flow, it is empty. When a new run starts, what the run before gave leaves it.")
-    p.idea("With a block selected, Run history lists that block's runs, with the block's own status, duration, tries "
-           "and error. With no block selected, it lists the runs of the flow, as before.")
+    p.idea("With a block selected, Run history lists that block's runs, with the block's own status, duration, tries, "
+           "inputs, outputs and error. With no block selected, it lists the runs of the flow, as before.")
     p.idea("A block you just put on the canvas has no output, no status, no Log lines and no runs, whatever its name, "
            "for every type of block. A block you rename keeps all of them.")
     p.why_simplest("Data preview had no rule for “no block is selected”: it kept what it showed. Now each change of "
@@ -152,7 +152,8 @@ def test_the_panels_show_the_block_you_selected_and_a_new_block_is_new(proof, wi
                 "failed, with its error. ④ The run in which it was skipped, as load_sales found no file: it did not "
                 "run, so it has no duration and no tries.",
            highlight=["check_rows", [win.history_panel.showing, win.history_panel.clear_filter],
-                      (table, 2), (table, 1)], badges=True, zoom=bottom(win, win.history_panel))
+                      (table, 2), (table, 1)], badges=True,
+           zoom=bottom(win, win.history_panel, width=1060))  # (as far as the end of the error)
     p.check("Run history has the block's own columns (CX-2)", list(listed[0]) == COLUMNS)
     p.check("Each run has the block's own status: success, skipped, failed, success (CX-2)",
             [(int(row["Run"]), row["Status"]) for row in listed]

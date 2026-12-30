@@ -560,9 +560,9 @@ def test_a_block_of_your_own_deleted_from_the_blocks_list(proof, win, qtbot, tmp
             not region_file.exists() and sorted(blocks_dir.glob("*.py")) == [])
     p.check("The Blocks list has no User Created group any more",
             not any(g.startswith("User Created") for g in groups(win)))
-    end = rows(win, group(win, "Debug"), group(win, "Notes").child(0))
-    p.shot(win, "① At the end of the Blocks list, Debug is now followed by Notes: the User Created group is gone, as "
-                "no block of your own is left.", highlight=[end], badges=True, zoom=end)
+    end = rows(win, group(win, "Debug"), group(win, "Annotations").child(0))
+    p.shot(win, "① At the end of the Blocks list, Debug is now followed by Annotations: the User Created group is "
+                "gone, as no block of your own is left.", highlight=[end], badges=True, zoom=end)
 
     p.step(f"Make a block of your own again: right-click load_sales on the canvas, choose Create reusable block…, name "
            f"it {NEW_NAME}, say what it does, and press OK.")
@@ -579,8 +579,8 @@ def test_a_block_of_your_own_deleted_from_the_blocks_list(proof, win, qtbot, tmp
     p.check(f"The group User Created is back, with {NEW_NAME}",
             groups(win).count("User Created  (1)") == 1 and in_group(win, "User Created") == [NEW_NAME]
             and new_file.exists())
-    end = rows(win, group(win, "Debug"), group(win, "Notes").child(0))
-    p.shot(win, f"① The group User Created is back, with {NEW_NAME}, between Debug and Notes.",
+    end = rows(win, group(win, "Debug"), group(win, "Annotations").child(0))
+    p.shot(win, f"① The group User Created is back, with {NEW_NAME}, between Debug and Annotations.",
            highlight=[whole_group(win, "User Created")], badges=True, zoom=end)
 
     # --- 6. a file that cannot be deleted --------------------------------------------------------------------

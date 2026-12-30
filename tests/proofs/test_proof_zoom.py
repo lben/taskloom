@@ -207,7 +207,7 @@ def test_ctrl_plus_and_minus_zoom_the_pane_under_the_pointer_wherever_the_focus_
            "keys. On macOS it is Cmd. Over a text pane, Ctrl and the mouse wheel do the same as the keys: a notch up "
            "is Ctrl +, a notch down is Ctrl -.")
     p.idea("The panes are the code boxes, the Log, Data preview, Run history, the Blocks list, the documentation and "
-           "the canvas. The canvas zooms by its zoom bar's step, and keeps its zoom only until you close the flow.")
+           "the canvas. The canvas zooms by its zoom bar's step, and each flow keeps its own zoom for the next time.")
     p.idea("Only the size changes: the text, the selection, the top line in view and the find bar's highlights stay "
            "as they were.")
     p.why_simplest("One watcher, on the whole editor, sees each Ctrl +, -, = and 0 and each turn of the wheel with "
@@ -440,7 +440,7 @@ def test_ctrl_plus_and_minus_zoom_the_pane_under_the_pointer_wherever_the_focus_
     p.shot(picture_of(picture),
            f"The editor started again. ① The Log is at {seen['points']['Log']:g} points, ② the code box at "
            f"{seen['points']['code box']:g}, ③ the Blocks list at {seen['points']['Blocks list']:g}: each as you left "
-           f"it. ④ The canvas shows the flow at {seen['canvas'][1]} again.",
+           f"it. ④ The canvas shows the flow at {seen['canvas'][1]}, as you left it too.",
            highlight=[parts["Log"], parts["code box"], parts["Blocks list"], parts["zoom bar"]], badges=True,
            zoom=[QRect(log_part.left(), log_part.top(), min(700, log_part.width()), min(300, log_part.height()))])
     preview_part = parts["Data preview"]
@@ -456,6 +456,6 @@ def test_ctrl_plus_and_minus_zoom_the_pane_under_the_pointer_wherever_the_focus_
         p.check(f"{said_as} shows at the size it had when the editor closed: {kept_pts[name]:g} points, its lines as "
                 "high and as wide (ZM-3)",
                 seen["sizes"][name] == list(kept[name]) and seen["points"][name] == kept_pts[name])
-    p.check(f"④ The canvas shows the flow at {seen['canvas'][1]}, as it opened before, not at the "
-            f"{zoomed_canvas[0]:g}% it had: the canvas keeps its zoom only until the flow is closed (ZM-3)",
-            seen["canvas"] == [opened_at[0], f"{opened_at[0]:g}%"] and zoomed_canvas != opened_at)
+    p.check(f"④ The canvas shows the flow at the {zoomed_canvas[0]:g}% it had when the editor closed, not at the "
+            f"{opened_at[0]:g}% it first opened at (ZM-3)",
+            seen["canvas"] == [zoomed_canvas[0], f"{zoomed_canvas[0]:g}%"] and zoomed_canvas != opened_at)

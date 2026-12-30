@@ -215,7 +215,7 @@ def group_color(registry, block_type: str) -> str:
 def folder_color(folder) -> str:
     """The colour of a group of the Blocks list."""
     group = folder.text(0).split("  (")[0]
-    return NOTES if group == "Notes" else USER_CREATED if group == "User Created" else GROUP_COLORS[group]
+    return NOTES if group == "Annotations" else USER_CREATED if group == "User Created" else GROUP_COLORS[group]
 
 
 def square(image: QImage, color: str, pad: int) -> QRect:
@@ -505,22 +505,23 @@ def test_every_block_shows_its_own_icon(proof, win, qtbot, tmp_path, monkeypatch
     p.check(f"① Each of the {len(folders)} groups shows a plain square of its colour, with no drawing on it"
             + (f" (not: {plain})" if plain else ""), plain == [])
     p.check("② Each of the 32 blocks in the flow shows, in the list, the icon it shows on the canvas"
-            + (f" (not: {wrong})" if wrong else ""), len(listed) == 36 and wrong == [])
+            + (f" (not: {wrong})" if wrong else ""), len(listed) == 38 and wrong == [])
 
     p.step("Scroll the Blocks list down to its end.")
     tree.scrollToBottom()
     QApplication.processEvents()
-    text = groups["Notes"][0]
+    text = groups["Annotations"][0]
     first = next(f for f in folders if tree.viewport().rect().contains(tree.visualItemRect(f)))
     p.shot(win, f"The rest of the groups, then ① {MINE_TITLE}, under User Created, with the puzzle piece, and ② Text, "
-                "under Notes: not a block but words you put on the canvas, with Tt.",
+                "under Annotations: not a block but words you put on the canvas, with Tt. Below it are the two shapes, "
+                "Arrow and Box.",
            highlight=[list_row(win, item), list_row(win, text)], badges=True,
-           zoom=[item_rect(win, first), item_rect(win, text)])
+           zoom=[item_rect(win, first), item_rect(win, groups["Annotations"][-1])])
     distance = unlike_listed(item, USER_CREATED, icons)
     p.check(f"① {MINE_TITLE} shows the puzzle piece: the icon {MINE} shows on the canvas",
             min(distance, key=distance.get) == MINE)
     distance = unlike_listed(text, NOTES, icons)
-    p.check("② Text shows Tt, an icon of its own on the Notes colour, like none of the blocks' icons",
+    p.check("② Text shows Tt, an icon of its own on the Annotations colour, like none of the blocks' icons",
             has_icon(listed["Text"], 2.0) and min(distance.values()) > 0.05)
 
     # --- Dark ---------------------------------------------------------------------------------------------------------

@@ -17,7 +17,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QLabel, QMessageBox, QP
 
 from proofs.conftest import choose, menu_item
 from taskloom.editor.canvas import HEADER_H, NODE_W
-from tests.test_paths_editor_editing import clean, field, save_as
+from tests.test_paths_editor_editing import clean, field, menu, save_as
 from tests.test_reusable_block import text_box
 from tests.test_save_and_commit import (GIT, authored, blob, commit, conflicting_merge, count, fill, git, git_bytes,
                                         intro, lines, new_repo, prefilled, shown, slashes, snapshot, status, subjects)
@@ -189,9 +189,9 @@ def test_save_and_commit_and_save_as_keeps_the_history(proof, win, qtbot, tmp_pa
     p.fits("Save & Commit saves through the editor's own Save, with what follows a save (the flow's schedule, the "
            "list of flows you have open). Save, and the saves that Run, Validate and closing make, never commit: "
            "saved does not mean committed, so Save & Commit compares the file with its last commit.")
-    p.fits("Save as works as before: the copy is saved first and its tab shows it. The Git step after it only adds "
-           "commits (and a repository, in a folder that has none), or says why it could not; it never changes the "
-           "saved copy or the original's file.")
+    p.fits("Save as saves the copy first and opens it in a tab of its own, beside the original's. The Git step after "
+           "it only adds commits (and a repository, in a folder that has none), or says why it could not; it never "
+           "changes the saved copy or the original's file.")
     p.fits("The name and email are kept with the editor's other preferences, in your Taskloom folder: Taskloom never "
            "writes your Git settings. Flow files are written with Unix line ends on every system, so Git on Windows "
            "sees no change that is not there.")
@@ -370,7 +370,7 @@ def test_save_and_commit_and_save_as_keeps_the_history(proof, win, qtbot, tmp_pa
     eu = folder / "daily-report-eu.yaml"
     save_as(monkeypatch, eu)
     menu_item(file_menu, "Save as…").trigger()
-    said = win.statusBar().currentMessage()
+    said, eu_tab = win.statusBar().currentMessage(), win.current
     p.shot(win, "① The status bar: daily-report-eu.yaml was saved with the Git history of daily-report.yaml, 2 "
                 "commits, and the change since daily-report.yaml's last commit is not committed yet.",
            highlight=[status_message(win)], badges=True, zoom=[status_message(win)])
@@ -378,9 +378,10 @@ def test_save_and_commit_and_save_as_keeps_the_history(proof, win, qtbot, tmp_pa
             "commit is not committed yet",
             said == "Saved daily-report-eu.yaml with the Git history of daily-report.yaml (2 commits). Changes since "
                     "daily-report.yaml's last commit are not committed yet.")
-    p.check("The copy holds your change, and its tab shows it; daily-report.yaml is as it was",
-            tab.doc.path == eu and not tab.doc.dirty and "sales-eu.csv" in eu.read_text(encoding="utf-8")
-            and flow.read_bytes() == original)
+    p.check("The copy holds your change, in a tab of its own; daily-report.yaml is as it was, and its tab still holds "
+            "your change, not saved",
+            eu_tab.doc.path == eu and not eu_tab.doc.dirty and "sales-eu.csv" in eu.read_text(encoding="utf-8")
+            and flow.read_bytes() == original and tab.doc.path == flow and tab.doc.dirty)
     p.check("One more commit, which adds the copy as daily-report.yaml was last committed, and names that commit",
             count(folder) == 3 and subjects(folder, "daily-report-eu.yaml") == [COPY]
             and blob(folder, "daily-report-eu.yaml") == blob(folder, "daily-report.yaml")
@@ -420,11 +421,13 @@ def test_save_and_commit_and_save_as_keeps_the_history(proof, win, qtbot, tmp_pa
     p.check("The original's history is still its own two commits", subjects(folder, "daily-report.yaml")
             == [SECOND, FIRST] == subjects(folder, "daily-report.yaml", follow=True))
 
-    p.step(f"Open daily-report.yaml again, change it, and Save & Commit it: a commit on the original, made after the "
-           f"copy. {BEN.split()[0]} is still at the editor. Click the block save and type out/daily-totals.csv as its "
-           f"Path, then choose Save & Commit… in the File menu, type “{THIRD}” and click Save & Commit.")
-    reopened = open_flow(win, monkeypatch, file_menu, flow)
-    set_path(win, reopened, "save", "out/daily-totals.csv")
+    p.step(f"Go back to the daily-report.yaml tab, change it, and Save & Commit it: a commit on the original, made "
+           f"after the copy. {BEN.split()[0]} is still at the editor. Edit > Undo takes back sales-eu.csv, which was "
+           f"for the copy; click the block save and type out/daily-totals.csv as its Path, then choose Save & Commit… "
+           f"in the File menu, type “{THIRD}” and click Save & Commit.")
+    click_tab(win, tab)
+    menu(win, "Undo").trigger()
+    set_path(win, tab, "save", "out/daily-totals.csv")
     by = []
 
     def commit_the_original(window):
@@ -446,7 +449,7 @@ def test_save_and_commit_and_save_as_keeps_the_history(proof, win, qtbot, tmp_pa
             by == [(slashes(f"Saves daily-report.yaml and commits it, and only it, to the Git repository in {folder}, "
                             f"on branch {branch}."), (BEN, BEN_EMAIL))])
     p.check(f"The original's change is committed by {BEN}, on top of its two commits; notes.txt is still staged",
-            said.startswith("Saved and committed daily-report.yaml to ") and not reopened.doc.dirty
+            said.startswith("Saved and committed daily-report.yaml to ") and not tab.doc.dirty
             and subjects(folder, "daily-report.yaml") == [THIRD, SECOND, FIRST]
             and git(folder, "log", "-1", "--format=%an|%ae").strip() == f"{BEN}|{BEN_EMAIL}"
             and status(folder) == ["A  notes.txt", "?? sales.csv"])

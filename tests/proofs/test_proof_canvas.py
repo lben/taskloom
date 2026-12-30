@@ -479,8 +479,8 @@ def test_the_zoom_can_be_typed_and_its_buttons_are_clearer(proof, win, qtbot, tm
     QApplication.processEvents()
     before, width_before = view.zoom_percent(), width_on_screen(tab, "read_sales")
     middle = view.mapToScene(view.viewport().rect().center())  # the point of the flow in the middle
-    p.shot(win, f"① The zoom control: a magnifier, the zoom ({bar.percent.text()}), +, the step that + and − zoom "
-                f"by ({bar.step.text()}), and −.",
+    p.shot(win, f"① The zoom control: a hand that moves the canvas, a magnifier, the zoom ({bar.percent.text()}), +, "
+                f"the step that + and − zoom by ({bar.step.text()}), −, and Fit, which shows the whole flow.",
            highlight=[bar], badges=True, zoom=[bar])
     p.check(f"The canvas is at {round(before)}%, and the box says so", bar.percent.text() == f"{round(before)}%")
 
