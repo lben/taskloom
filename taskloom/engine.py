@@ -2880,6 +2880,26 @@ class _Now:
             return "blocked", f"{block} would not run: something before it failed"
         return ("ready" if ready else "skipped"), ports
 
+    def lacking(self, block: str) -> list[str]:
+        """The blocks connected into `block` (or, a Loop, into the blocks inside it) whose part of its inputs is old or
+        missing; not those an input that takes any of its connections does without."""
+        def gives(edge) -> bool:
+            kind, saved, _ = self.state(edge.src)
+            if edge.dst_port == AFTER:  # (the value it brings is not used: one not kept will do)
+                return kind == "absent" or (kind in ("ran", "failed")
+                                            and edge.src_port in {*saved, *saved.get(WITHHELD, [])})
+            return kind in ("ran", "failed") and edge.src_port in saved
+
+        def spare(edge) -> bool:
+            port = input_ports(self.flow, self.registry, edge.dst).get(edge.dst_port)
+            return (edge.dst, edge.dst_port) in there and getattr(port, "any_of", False) and (
+                self.state(edge.src)[0] in ("ran", "skipped", "absent"))
+
+        incoming = [e for e in self.flow.edges if block in (e.dst, *containers(self.flow, e.dst))
+                    and block not in (e.src, *containers(self.flow, e.src))]
+        there = {(e.dst, e.dst_port) for e in incoming if gives(e)}
+        return list(dict.fromkeys(e.src for e in incoming if not gives(e) and not spare(e)))
+
 
 def blocks_from(flow: Flow, registry, block: str) -> set[str]:
     """What running from `block` on runs: it, and the blocks after it (with the blocks inside a Loop among them) that
@@ -2933,6 +2953,33 @@ def _from_before(flow: Flow, registry, home, part: set, run_id: int | None, star
     return outputs, blocked, unhandled, absent
 
 
+def _run_first(flow: Flow, registry, home, only: str, run_id: int) -> str:
+    """What to do about `only` lacking inputs from run `run_id`: to run from the nearest block before it from which
+    running gives it all it needs; when none does (it would be refused again), the blocks whose results it lacks."""
+    now = _Now(flow, registry, run_folder(home, run_id, flow.result_ids()), run_id)
+    again, todo, seen = [], [only], {only}  # again: the blocks whose results are old or missing, and that could run now
+    while todo:
+        block = todo.pop(0)
+        lacking = now.lacking(block) if block == only or now.state(block)[0] not in ("ran", "failed") else []
+        if block != only and not lacking:
+            again.append(block)
+        todo += [src for src in lacking if src not in seen]
+        seen.update(lacking)
+    sections = per_line(flow, registry)
+    for block in reversed(order(flow, {only})) if again else ():
+        part = blocks_from(flow, registry, block)
+        if (block == only or not part.issuperset(again) or containers(flow, block) or per_line_of(sections, block)
+                or block in _start_blocks(flow, registry)):  # (running from a start block is running the flow)
+            continue
+        try:
+            if not _block_inputs(flow, registry, home, block, run_id)[1]:
+                _from_before(flow, registry, home, part, run_id, block)
+                return f'run from {block} ("Run from this block on" in its menu, or --from {block}); otherwise: '
+        except ValueError:
+            pass  # refused from there too
+    return f"what it needs from {', '.join(again[:-1])} and {again[-1]} is old or missing: " if len(again) > 1 else ""
+
+
 def _unhandled_failures(flow: Flow, now: "_Now", block: str) -> set[str]:
     """`block` failed, or did not run because blocks before it failed: the failed blocks among those whose
     error reached no block that ran (an error handler that was skipped, or is off, handled nothing)."""
@@ -2980,7 +3027,8 @@ def _only_inputs(flow: Flow, registry, home, only: str, run_id: int | None, give
     unresolved = [why for port, why in missing.items() if port not in fresh and not (given and port == AFTER)]
     if unresolved:
         instead = "run the whole flow instead"  # (a block before it that did not run: its reason ends so already)
-        raise ValueError(f"{unresolved[0].removesuffix(': ' + instead)}: {instead}, or choose its inputs")
+        first = _run_first(flow, registry, home, only, run_id)
+        raise ValueError(f"{unresolved[0].removesuffix(': ' + instead)}: {first}{instead}, or choose its inputs")
     values = {k: v for k, v in {**values, **given}.items() if v is not NO_VALUE}
     try:
         values |= _typed(now, params, values, set(in_ports) - {AFTER},

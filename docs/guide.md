@@ -365,7 +365,10 @@ taskloom editor examples/daily-sales-report.yaml
   one keeps its ✕), and **(old)** in Data preview; hovering it says which block ran again,
   in which run. Retry the old blocks in the flow's order, or choose **Run from this block
   on** on the first of them: retrying a block past an old one is refused, and Taskloom says
-  which block to retry first.
+  which block to retry first. When nothing reached one of its inputs, the refusal names the
+  block to run from instead, the nearest one before it that gives it all it needs: for a block an If
+  skipped, the If; for one after a Loop, the Loop. When no one block does, it names the blocks whose
+  results are old or missing and says to run the whole flow.
 - **Test a block with values you choose:** right-click it → **Run only this block, with
   inputs I choose…**. Each input is filled in with what reached it in the same run as
   above: the newest among the results of the block and the blocks before it, or the newest
