@@ -15,8 +15,9 @@
 #     test_the_box_stays_beside_its_hole_and_in_view_when_the_canvas_changes_size,
 #     test_the_box_hides_with_its_hole_and_comes_back_with_it, test_the_box_closes_when_undo_takes_its_block_away and
 #     test_the_box_opens_where_the_canvas_has_room.
-#   canvas.py FlowView._show_hand, the mouse pointer as an open or a closed hand (as the hand button is pressed): no
-#     test looks at the mouse pointer.
+#   canvas.py FlowView._show_hand, the mouse pointer as an open or a closed hand (as the hand button is pressed):
+#     checked by test_the_mouse_pointer_over_the_canvas_is_a_hand_while_the_hand_is_on and
+#     test_the_mouse_pointer_is_a_closed_hand_while_the_middle_button_drags.
 # FlowView.center_on_flow is called so too, but only by a click on Fit: it is tested by the flows that open showing all
 # of it, and the three tests that click Fit are in no line of tests: below
 # (test_fit_shows_the_whole_flow_at_100_percent_at_most_and_changes_nothing, test_fit_shows_all_of_a_flow_of_only_shapes
@@ -29,8 +30,7 @@
 # Left out because they start programs of their own and no bug planted here is seen by them alone:
 # test_a_new_process_shows_the_flow_at_the_zoom_and_place_you_left_it, and that a shape changes nothing in a run (DR-2:
 # the runs of a terminal and of the scheduler service with and without shapes).
-# The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants it explains) or
-# one by one, once a run on CI has listed them.
+# The mutants the tests let through are explained at the end, by kind (kinds: a kind, its why, the mutants it explains).
 # parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). About 1,670
 # mutants, most with 10 to 25 seconds of editor tests: about 280 a part, so about an hour each in 6 parts, two at
 # most. To be set again from the first run's minutes.
@@ -47,6 +47,7 @@ scope:
         - taskloom/editor/canvas.py FlowView.hideEvent
       tests:
         - tests/test_typed_values_editor.py -k "enter_keeps_the_typed or opens_the_same_box or esc_closes_the_box"
+        - tests/test_typed_values_editor.py -k offers_no_set_value
         - tests/test_value_box_stays.py -k "wherever_the_focus or go_to_another_flow or undo_takes or hidden_with"
         - tests/test_value_box_stays.py -k "not wherever_the_focus and not go_to_another and not undo_takes and not
           hidden_with"
@@ -68,13 +69,18 @@ scope:
         - tests/test_canvas_paste_and_reuse.py -k zoom
         - tests/test_canvas_hand_and_view.py -k "never_opened or only_a_text or smaller_window or first_time"
         - tests/test_shapes.py -k left_at_a_shape
+        - tests/test_canvas_mutants_view.py -k "empty_flow or higher_than or in_it_in_the"
         - tests/test_canvas_hand_and_view.py -k "opens_with_the_zoom or did_not_look or shows_nothing_now or save_as"
+        - tests/test_canvas_hand_and_view.py -k written_wrongly_in_the_settings
+        - tests/test_canvas_mutants_view.py -k "largest_and_the_smallest or million_px or closed_again"
+        - tests/test_canvas_faults.py -k "opens_whole or small_zoom_you_left"
     # the icons left of the zoom, in the theme's colour
     - mutate:
         - taskloom/editor/canvas.py ZoomBar._draw_icons
       tests:
         - tests/test_zoom.py -k hand_magnifier
         - tests/test_theme.py -k the_zoom_bar_and_scheduler
+        - tests/test_canvas_mutants_view.py -k magnifier
     # the canvas moved with the hand button or the middle button
     - mutate:
         - taskloom/editor/canvas.py FlowView._start_pan
@@ -87,6 +93,9 @@ scope:
         - tests/test_canvas_hand_and_view.py -k "hand_on_a_drag or hand_on_a_click or hand_on_right_clicks"
         - tests/test_shapes.py -k with_the_hand_on
         - tests/test_value_box_stays.py -k "click_anywhere or double_click_on or shows_an_error or zooms_or_scrolls"
+        - tests/test_canvas_mutants_view.py -k "trembles or comes_up"
+        - tests/test_canvas_faults.py -k closed_hand_stays
+        - tests/test_canvas_mutants_shapes.py -k says_which_way
     # an arrow and a Box as they are painted, clicked, and dragged by their handles
     - mutate:
         - taskloom/editor/canvas.py note_item
@@ -112,6 +121,10 @@ scope:
         - tests/test_shapes.py -k "each_handle or a_drag_moves or each_side or stands_out"
         - tests/test_shapes.py -k "dragged_to_nothing or no_size_in or line_under_an_arrow or painted_behind"
         - tests/test_shapes.py -k "come_back_the_same or no_line_is_drawn or left_at_a_shape or inside_a_box_the"
+        - tests/test_canvas_mutants_shapes.py -k "says_which_way or says_how_to or stays_to_the_pixel or across_a_loops"
+        - tests/test_canvas_mutants_shapes.py -k "boxs_frame or handles_are_painted or is_grabbed"
+        - tests/test_canvas_mutants_moving.py -k "arrows_end or right_button or two_pixels"
+        - tests/test_canvas_mutants_shapes.py -k "to_its_end or thick_arrows_head or too_short"
     # what a Box or a Loop takes along when it moves
     - mutate:
         - taskloom/editor/canvas.py NoteItem.drawn_rect
@@ -124,6 +137,7 @@ scope:
         - tests/test_loop_container.py -k "dragged_into_the_box or moving_the_box"
         - tests/test_paths_editor_editing.py -k "dragging_a_text or dragging_selected_blocks"
         - tests/test_shapes.py -k "a_drag_moves or leaves_what_is_inside or go_together or no_line_is_drawn"
+        - tests/test_canvas_mutants_moving.py -k "not arrows_end and not right_button"
     # a text or a shape in the flow file: put there, changed, and written wrongly by hand
     - mutate:
         - taskloom/editor/document.py _is_number
@@ -143,6 +157,7 @@ scope:
         - tests/test_paths_editor_editing.py -k "texts_words or empty_spot"
         - tests/test_shapes.py -k "properties_changes or come_back_the_same or a_drag_moves"
         - tests/test_shapes.py -k written_wrongly
+        - tests/test_canvas_mutants_words.py -k "you_drop or add_text_here or red_line or are_right or log_says"
     # the look of a text or a shape in Properties
     - mutate:
         - taskloom/editor/panels.py PropertiesPanel._note_form
@@ -154,6 +169,7 @@ scope:
         - tests/test_docs_help.py -k row_of_a_text
         - tests/test_paths_editor_editing.py -k texts_words
         - tests/test_shapes.py -k written_wrongly
+        - tests/test_canvas_mutants_words.py -k "heading_of or the_look or colour_picked or going_through or red_line"
     # the list of blocks, with its Annotations
     - mutate:
         - taskloom/editor/panels.py Palette.show_blocks
@@ -163,6 +179,7 @@ scope:
         - tests/test_paths_editor_editing.py -k "searching_the_blocks or double_clicking_a_block or dropped_from or
           of_your_own_is_in"
         - tests/test_loop_container.py -k added_from_the_blocks_list
+        - tests/test_canvas_mutants_words.py -k "cards_of or groups_of"
     # the canvas's menu, and a Loop's anywhere inside it
     - mutate:
         - taskloom/editor/canvas.py FlowScene.contextMenuEvent
@@ -173,6 +190,7 @@ scope:
         - tests/test_canvas_hand_and_view.py -k "loops_menu or anywhere_inside_a_loop or keep_their_own or a_session"
         - tests/test_shapes.py -k right_click_on_a_shape
         - tests/test_typed_values_editor.py -k "opens_the_same_box or offers_set_value"
+        - tests/test_canvas_mutants_words.py -k add_text_here
     # where a copy is put
     - mutate:
         - taskloom/editor/canvas.py FlowView.paste_corner
@@ -226,9 +244,10 @@ not_tested:
     The change renamed one call: the icons are drawn again when the colours change. The magnifier is checked by
     test_the_zoom_bar_and_scheduler_button_icons_are_drawn_in_the_theme_chosen; no test looks at the hand's colour.
   taskloom/editor/canvas.py TypedValueBox.__init__: >-
-    The change added one line, whether the box had the focus when it hid, checked by
-    test_the_box_hides_with_its_hole_and_comes_back_with_it. The rest of the box is as typed-values.mutants.yaml tests
-    it.
+    The change added three lines: whether the box had the focus when it hid, checked by
+    test_the_box_hides_with_its_hole_and_comes_back_with_it, and that a click on a type leaves you in the value field,
+    checked by test_a_click_on_a_type_leaves_you_in_the_value_field. The rest of the box is as
+    typed-values.mutants.yaml tests it.
   taskloom/editor/canvas.py TypedValueBox.keep: >-
     The change touched one line: a value kept closes the box, checked by
     test_double_clicking_a_hole_opens_the_box_beside_it_and_enter_keeps_the_typed_value. The rest is as
@@ -306,9 +325,11 @@ not_tested:
     The change moved the canvas's two items to _canvas_items (tested here); that they are in this menu is checked by
     test_right_clicking_an_empty_spot_offers_add_text_here_and_puts_a_text_there.
   taskloom/editor/window.py MainWindow.paste_blocks: >-
-    The change added three lines: where notes in the flow file is something else than a list of texts and shapes,
-    copied ones are not put there and the status bar says why. No test pastes into such a flow. That copied shapes
-    come is checked by test_a_shape_copied_into_another_flow_is_the_same_there.
+    The change added a few lines: where notes in the flow file is something else than a list of texts and shapes,
+    copied ones are not put there and the status bar says why, checked by
+    test_where_notes_is_written_wrongly_no_shape_is_added_and_you_are_told, together with the new name of a Local block
+    if it got one, checked by test_a_paste_says_both_that_a_block_got_a_new_name_and_that_notes_is_wrong. That copied
+    shapes come is checked by test_a_shape_copied_into_another_flow_is_the_same_there.
   taskloom/editor/document.py FlowDocument.new_note_id: >-
     The change touched one line, for a file whose notes are empty; the undo of text fields has since rewritten most of
     it. That each new text or shape gets a name of its own is checked by
@@ -331,3 +352,162 @@ not_tested:
   taskloom/editor/panels.py PropertiesPanel._set_note_values: >-
     The change added one line: what is wrong with a shape's lines is said again after each change, checked by
     test_a_shape_written_wrongly_by_hand_opens_with_the_default_there_and_says_how_to_write_it.
+kinds:
+  - kind: Nothing for Qt to do with the event
+    why: >-
+      The handler of Qt that gets None in place of the event does nothing with it: showing measures the canvas
+      anew, hiding and the mouse over an item do nothing, and a filter of Qt's own lets every event through.
+    mutants:
+      - taskloom.editor.canvas.xǁFlowViewǁshowEvent__mutmut_1
+      - taskloom.editor.canvas.xǁFlowViewǁhideEvent__mutmut_1
+      - taskloom.editor.canvas.xǁShapeItemǁhoverMoveEvent__mutmut_15
+      - taskloom.editor.canvas.xǁTypedValueBoxǁeventFilter__mutmut_5
+      - taskloom.editor.canvas.xǁTypedValueBoxǁeventFilter__mutmut_6
+  - kind: An Esc that nothing else uses
+    why: >-
+      The box hears an Esc that everything in the window has already let pass, and closes; handed on, it reaches
+      the window itself, which does nothing with it.
+    mutants:
+      - taskloom.editor.canvas.xǁTypedValueBoxǁeventFilter__mutmut_4
+  - kind: What a closed box still hears
+    why: >-
+      The box is deleted as it closes, and a filter that is deleted hears nothing more. The canvas's own signal
+      for each change of it has only the open box as its listener, so taking them all away is taking this one
+      away.
+    mutants:
+      - taskloom.editor.canvas.xǁFlowViewǁclose_value_box__mutmut_3
+      - taskloom.editor.canvas.xǁFlowViewǁclose_value_box__mutmut_4
+  - kind: As soon as the canvas shows
+    why: >-
+      The canvas takes its place again just after it shows: at once, a millisecond later, or without the canvas
+      named as the timer's owner, which matters only for a canvas that is deleted between the two, faster than
+      anyone can close it. That it opens at the right place is tested
+      (test_a_flow_opens_for_the_first_time_as_it_always_did and those of the place you left).
+    mutants:
+      - taskloom.editor.canvas.xǁFlowViewǁshowEvent__mutmut_4
+      - taskloom.editor.canvas.xǁFlowViewǁshowEvent__mutmut_7
+      - taskloom.editor.canvas.xǁFlowViewǁshowEvent__mutmut_9
+  - kind: A text added while the mouse is held on the canvas
+    why: >-
+      What add_note_at does later, when the canvas could not draw the new text at once: while one of its own
+      mouse events is under way. Nothing adds a text or a shape in one: a drop, a double-click in the list of
+      blocks and the canvas's menu are none, so the text is always there at once and these lines do not run.
+    mutants:
+      - taskloom.editor.canvas.xǁFlowSceneǁadd_note_at__mutmut_22
+      - taskloom.editor.canvas.xǁFlowSceneǁadd_note_at__mutmut_23
+      - taskloom.editor.canvas.xǁFlowSceneǁadd_note_at__mutmut_24
+      - taskloom.editor.canvas.xǁFlowSceneǁadd_note_at__mutmut_25
+      - taskloom.editor.canvas.xǁFlowSceneǁadd_note_at__mutmut_26
+      - taskloom.editor.canvas.xǁFlowSceneǁadd_note_at__mutmut_27
+      - taskloom.editor.canvas.xǁFlowSceneǁadd_note_at__mutmut_28
+      - taskloom.editor.canvas.xǁFlowSceneǁadd_note_at__mutmut_29
+      - taskloom.editor.canvas.xǁFlowSceneǁadd_note_at__mutmut_30
+      - taskloom.editor.canvas.xǁFlowSceneǁadd_note_at__mutmut_31
+      - taskloom.editor.canvas.xǁFlowSceneǁadd_note_at__mutmut_32
+      - taskloom.editor.canvas.xǁFlowSceneǁadd_note_at__mutmut_33
+  - kind: One line only
+    why: >-
+      Where nothing can be put in notes, notes in the flow file is no list at all, and that is one line: there is
+      nothing to put between.
+    mutants:
+      - taskloom.editor.canvas.xǁFlowSceneǁadd_note_at__mutmut_4
+  - kind: The same number by another way
+    why: >-
+      The result is the same number: multiplied or divided by 1 or -1; a size at exactly its least, times 1; an
+      arrow's end is (1, 1) or any other pair that is not 0 (an arrow's handles all have the same pointer, and pull
+      asks only for 0 or not).
+    mutants:
+      - taskloom.editor.canvas.xǁShapeItemǁpull__mutmut_7
+      - taskloom.editor.canvas.xǁShapeItemǁpull__mutmut_14
+      - taskloom.editor.canvas.xǁShapeItemǁ_large_enough__mutmut_20
+      - taskloom.editor.canvas.xǁShapeItemǁhandles__mutmut_48
+      - taskloom.editor.canvas.xǁShapeItemǁhandles__mutmut_49
+  - kind: Room round a shape that nothing fills
+    why: >-
+      How far round a shape Qt looks for it. One px more than its handles, its line and its head need is as good
+      as two; a Box's head of 1 px is less than its handles; and none of them changes as the shape is selected,
+      so there is nothing to say to Qt then (it paints the shape anew by itself).
+    mutants:
+      - taskloom.editor.canvas.xǁShapeItemǁboundingRect__mutmut_11
+      - taskloom.editor.canvas.xǁShapeItemǁ_head__mutmut_1
+      - taskloom.editor.canvas.xǁShapeItemǁitemChange__mutmut_1
+  - kind: Behind everything, by one more
+    why: >-
+      A Box is behind everything at -2 as at -3: the Loops begin at -1, the texts and the lines are above them.
+    mutants:
+      - taskloom.editor.canvas.xǁShapeItemǁ__init____mutmut_36
+  - kind: A name nobody asks
+    why: >-
+      The pasted blocks and texts are made here only to be measured, and are thrown away: their names are not
+      asked. That no spot had to be found for a text is asked only as yes or no.
+    mutants:
+      - taskloom.editor.canvas.xǁFlowViewǁpaste_corner__mutmut_3
+      - taskloom.editor.canvas.xǁFlowViewǁpaste_corner__mutmut_10
+      - taskloom.editor.canvas.xǁFlowViewǁpaste_corner__mutmut_66
+  - kind: What to do for a case that does not come up
+    why: >-
+      Each block on the canvas is one of the flow's; a block that leaves a Loop has a line that says so; the
+      editor hands over None for a look that is taken away, and leaves an empty text as it was, so nothing is
+      ever set to an empty text; the canvas always says which hole was right-clicked, or that none was (None
+      becomes that on the way: the signal is for a text).
+    mutants:
+      - taskloom.editor.canvas.xǁFlowSceneǁ_keep_moved__mutmut_6
+      - taskloom.editor.canvas.xǁFlowSceneǁ_keep_moved__mutmut_8
+      - taskloom.editor.document.xǁFlowDocumentǁmove_blocks__mutmut_26
+      - taskloom.editor.document.xǁFlowDocumentǁset_note_values__mutmut_9
+      - taskloom.editor.window.xǁMainWindowǁ_block_menu__mutmut_1
+      - taskloom.editor.canvas.xǁFlowSceneǁcontextMenuEvent__mutmut_28
+  - kind: Every block has a place
+    why: >-
+      What a block's x and y are where the flow has none. Opening a flow gives each block that lacks one of them
+      both, and what you add, paste or drag has them, so there is always one to compare with. (A text or a shape
+      can lack one; that is tested by test_a_click_writes_no_place_for_a_text_without_one_and_a_drag_does.)
+    mutants:
+      - taskloom.editor.canvas.xǁFlowSceneǁ_keep_moved__mutmut_15
+      - taskloom.editor.canvas.xǁFlowSceneǁ_keep_moved__mutmut_17
+      - taskloom.editor.canvas.xǁFlowSceneǁ_keep_moved__mutmut_20
+      - taskloom.editor.canvas.xǁFlowSceneǁ_keep_moved__mutmut_22
+      - taskloom.editor.canvas.xǁFlowSceneǁ_keep_moved__mutmut_24
+      - taskloom.editor.canvas.xǁFlowSceneǁ_keep_moved__mutmut_27
+  - kind: Words under the card of the row
+    why: >-
+      What the button Colour would say by itself of an arrow or a Box without a colour, where the mouse rests on
+      it: the card of the row Colour is what shows there, on the button too, and takes the place of these words.
+    mutants:
+      - taskloom.editor.panels.xǁPropertiesPanelǁ_shape_rows__mutmut_70
+      - taskloom.editor.panels.xǁPropertiesPanelǁ_shape_rows__mutmut_75
+      - taskloom.editor.panels.xǁPropertiesPanelǁ_shape_rows__mutmut_96
+      - taskloom.editor.panels.xǁPropertiesPanelǁ_shape_rows__mutmut_97
+  - kind: Done again right after, or the same to begin with
+    why: >-
+      The list of blocks is searched anew at the end of show_blocks, which opens every group that has blocks to
+      show; and a group's font before it is made bold is the same in its second column, which it has not.
+    mutants:
+      - taskloom.editor.panels.xǁPaletteǁshow_blocks__mutmut_46
+      - taskloom.editor.panels.xǁPaletteǁshow_blocks__mutmut_99
+      - taskloom.editor.panels.xǁPaletteǁshow_blocks__mutmut_145
+      - taskloom.editor.panels.xǁPaletteǁshow_blocks__mutmut_183
+  - kind: Half a pixel
+    why: >-
+      The room left round a flow is 30 px on each side; 31 on one of them moves the middle by half a px of the
+      flow, and the zoom by less than one part in a hundred.
+    mutants:
+      - taskloom.editor.canvas.xǁFlowViewǁcenter_on_flow__mutmut_21
+      - taskloom.editor.canvas.xǁFlowViewǁcenter_on_flow__mutmut_23
+      - taskloom.editor.canvas.xǁFlowViewǁcenter_on_flow__mutmut_24
+      - taskloom.editor.canvas.xǁFlowViewǁcenter_on_flow__mutmut_25
+  - kind: Nothing kept, said in another way
+    why: >-
+      With no line views in editor.ini, what is read is None or no JSON in place of an empty list of views:
+      _views gives an empty one for each.
+    mutants:
+      - taskloom.editor.zoom.x__views__mutmut_4
+      - taskloom.editor.zoom.x__views__mutmut_6
+      - taskloom.editor.zoom.x__views__mutmut_9
+  - kind: The tick Dashed has no name beside it
+    why: >-
+      A row without a name, and one whose name is empty, look the same, and the card of the tick is on the tick
+      itself: it is put there as the row's name or as its input.
+    mutants:
+      - taskloom.editor.panels.xǁPropertiesPanelǁ_shape_rows__mutmut_148
+      - taskloom.editor.panels.xǁPropertiesPanelǁ_shape_rows__mutmut_156

@@ -31,8 +31,8 @@ PN-1:
     takes that way whether the button is on or off. Each flow has its own button, off as it opens; it is kept nowhere.
   not_green: >-
     Tests drag, click and double-click with the hand on from a block, a hole, a line, a text, a Loop and the empty
-    canvas, and drag from a shape, and compare the flow. The mouse pointer (an open or a closed hand) is looked at by
-    no test. A touch screen or a trackpad's two fingers are not tried.
+    canvas, and drag from a shape, and compare the flow; and look at the mouse pointer, an open hand while the button
+    is on and a closed one while the canvas is dragged. A touch screen or a trackpad's two fingers are not tried.
 PN-2:
   enforced: >-
     As a flow's tab or Taskloom closes, its zoom and the middle of what is in view are written to editor.ini under the
@@ -42,9 +42,10 @@ PN-2:
     editor.ini counts as none (kept_view).
   not_green: >-
     Tests close and open the flow, start Taskloom again and start a newer version of it, also in a process of its own
-    and in a smaller window. Only the places of the flows closed last are kept, and a flow file moved to another folder
-    has none: it opens whole. An editor that is killed, or that ends in a power cut, keeps the place of the time before;
-    no test tries it. A place written wrongly in editor.ini has no test.
+    and in a smaller window; and with a place in editor.ini that is written wrongly, or at the ends of what counts as
+    one and past them. Only the places of the flows closed last are kept, and a flow file moved to another folder has
+    none: it opens whole. An editor that is killed, or that ends in a power cut, keeps the place of the time before; no
+    test tries it.
 PN-3:
   enforced: >-
     FlowScene.contextMenuEvent (taskloom/editor/canvas.py) opens the Loop's menu where nothing else is under the mouse
@@ -71,9 +72,10 @@ DR-1:
     (taskloom/editor/canvas.py) paints it.
   not_green: >-
     Tests put, move, resize, copy, delete, save and open both shapes, change each row of their look, and write each line
-    of them wrongly by hand. A shape put on the canvas or pasted in a flow file whose notes: is something else than
-    texts and shapes is refused with why in the status bar: no test does either. The help cards of an arrow's and a
-    Box's rows in Properties, and the mouse pointer over their handles, have no test.
+    of them wrongly by hand; put and paste them in a flow file whose notes: is something else than texts and shapes,
+    where they are refused with why in the status bar; and measure what is painted, in each direction, thickness and
+    size, and the mouse pointer over the handles. The help cards of an arrow's and a Box's rows in Properties have no
+    test.
 DR-2:
   enforced: >-
     A shape is only under notes: in the flow file, which the engine, taskloom validate and the scheduler service do not
@@ -90,8 +92,9 @@ DR-3:
     with it; as the button is let go, all of it is one change of the flow (_keep_moved), so one Undo takes it back.
   not_green: >-
     Tests click, double-click, right-click, drag and draw on each kind of thing inside a Box, and move Boxes with
-    blocks, a text, an arrow, a Box, and a Loop in them, one inside a Loop, and one with a block sticking out. More
-    Boxes in each other than two, and a Box with hundreds of blocks, are not tried.
+    blocks, a text, an arrow, a Box, and a Loop in them, one inside a Loop, one into a Loop and out of it, and one with
+    a block, or the edge of a thick line, sticking out. More Boxes in each other than two, and a Box with hundreds of
+    blocks, are not tried.
 
 # The checker of this feature: mutation testing of the functions the change touched, which are the scope in
 # canvas.mutants.yaml. CI runs it in the checkers-features job (.github/workflows/build.yml).
