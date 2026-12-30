@@ -25,6 +25,9 @@ asked:
     words: "new blocks are meant to be new, why a new inspect block comes with data; [...] this needs a root fix across the app"
   - date: 2026-12-20
     words: "approve the promises"
+  - date: 2026-12-29
+    # A block's Inputs and Outputs in Run history (CX-2, and RH-1 of run-values.yaml).
+    words: "A for all the rest"
 # The proofs on screen of this feature: the modules in tests/proofs whose names start so.
 proofs: [test_proof_panels_in_context]
 rows:
@@ -57,7 +60,8 @@ rows:
     several, after a click on the empty canvas and after a change of tab, it shows nothing of another block or flow.
   CX-2: >-
     With a block selected, Run history lists that block's runs only: Run, Started, Started by, and the block's own
-    Status, Duration, Tries and Error. With none, it lists the flow's runs. It follows the selection at once.
+    Status, Duration, Tries, Inputs, Outputs and Error. With none, it lists the flow's runs. It follows the selection
+    at once.
   CX-3: >-
     With two flows open that have run, no place of the window that shows a run's results ever shows a line, an output
     or a run of another flow or block, whichever tab and block you go to. One test knows every such place; one that is

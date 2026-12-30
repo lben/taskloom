@@ -1,0 +1,52 @@
+# What must always be true of moving and zooming the canvas, of the box in which you type an input's value on it (the
+# value box), and of the shapes you put on it, as agreed with the maintainer in chat on 2026-12-29 (stage 8d, 0.49.0).
+# Each row is checked by the tests marked @pytest.mark.invariant("<row>"); the proof's ledger is built from their
+# results. Changing a row's words needs the maintainer's approval first.
+feature: Moving on the canvas, and shapes
+agreed: 2026-12-29
+# The maintainer's own words that led to these rows, with the date they were said.
+asked:
+  - date: 2026-12-15
+    words: "Add a pan button (hand icon) to the left of the zoom controls, off by default so that I can select when pan is off but can pan over the canvas when pan is on (similar to mouse middle button click)"
+  - date: 2026-12-15
+    words: "Remember the zoom(s) amounts across app restarts (including updates) across the whole app"
+  - date: 2026-12-15
+    words: "I expect that if I hit Esc or if I click outside it on the canvas it needs to dissapear. Also if I move around the canvas or resize it doesn't move alongside its block, it should be by the blocks side at any time its open"
+  - date: 2026-12-19
+    words: "Add drawing tools like arrows under the Notes group"
+  - date: 2026-12-29
+    # The rows as posted that day, with the recommended answer to each question but those below.
+    words: "A for all the rest"
+  - date: 2026-12-29
+    # The shapes of DR-1: of a box, an ellipse and a box with rounded corners.
+    words: "My bad, remove box and ellipse and just keep rounded box from those 3"
+# The proofs on screen of this feature: the modules in tests/proofs whose names start so.
+proofs: [test_proof_canvas]
+rows:
+  VB-1: >-
+    The box stays beside its hole while the canvas is moved, zoomed or resized and while its block moves. With the
+    hole out of view it hides, and comes back with it.
+  VB-2: >-
+    Esc closes it wherever the focus is in the window; a click anywhere on the canvas closes it. Both change nothing:
+    what you typed and did not keep with Enter is dropped.
+  PN-1: >-
+    A hand button left of the zoom controls, off when a flow opens. On: dragging with the left button moves the canvas
+    and changes nothing in the flow. Off: as today. Dragging with the middle button moves the canvas either way, as
+    today.
+  PN-2: >-
+    Each flow opens with the zoom and at the place you left it, across restarts and updates. If nothing would be seen
+    there, or the flow was never opened, it opens showing the whole flow.
+  PN-3: >-
+    A right-click anywhere inside a Loop's box, not on a block, line, text or shape in it, opens the Loop's menu,
+    which also has "Add text here" and "Paste".
+  PN-4: >-
+    A Fit button beside the zoom shows the whole flow.
+  DR-1: >-
+    The group has Arrow and Box beside Text; a Box has rounded corners. Each is put on the canvas by drag or
+    double-click like a block, is kept in the flow file, and comes back the same after save and reopen, copy and
+    paste, Undo and Redo.
+  DR-2: >-
+    A shape never runs, never takes a line, and changes nothing in what the flow does.
+  DR-3: >-
+    A Box is behind the blocks and is grabbed by its frame: clicks inside it reach what is there. Moving it moves what
+    lies wholly inside.

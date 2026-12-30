@@ -1,0 +1,44 @@
+# What must always be true of the things that stage 8c found wrong beside its own work, as agreed with the maintainer
+# in chat on 2026-12-29 (stage 8d, 0.49.0). Each row is checked by the tests marked @pytest.mark.invariant("<row>");
+# the proof's ledger is built from their results. Changing a row's words needs the maintainer's approval first.
+feature: Fixes of what stage 8c found
+agreed: 2026-12-29
+# The maintainer's own words that led to these rows, with the date they were said.
+asked:
+  - date: 2026-12-28
+    # The follow-ups found while stage 8c was built.
+    words: "Add them to 8d"
+  - date: 2026-12-29
+    # The rows as posted that day, with the recommended answer to each question but those below.
+    words: "A for all the rest"
+# The proofs on screen of this feature: the modules in tests/proofs whose names start so.
+proofs: [test_proof_everyday_fixes]
+rows:
+  FX-1: >-
+    On Windows CI, a run that prints 9,000 lines at once has all of them in Run history within 10 s (40-60 s today),
+    each within 1 s of being printed, in order.
+  FX-2: >-
+    A run that ends, is stopped or is killed keeps every line it printed before that. Only a power cut may lose the
+    last ones.
+  FX-3: >-
+    The editor answers within 0.5 s while a scheduled flow's file is on a drive that does not answer; that flow shows
+    as cannot be read now. (Not covered: such a flow open in a tab.)
+  FX-4: >-
+    A scheduled flow whose path no system can hold is listed as cannot be read, with why, and never stops the other
+    scheduled flows.
+  FX-5: >-
+    The Table Stylizer's form opens whatever number a flow file holds; a value a box cannot show stays in the file as
+    written, and the box says so.
+  FX-6: >-
+    "Back to Taskloom's own look" on a colour scale's colour button puts Taskloom's own colour back.
+  FX-7: >-
+    A tab's icon shows a run going in its flow whoever started it, within 3 s of its start and of its end.
+  FX-8: >-
+    `params:` written wrongly shows in the Parameters panel and in Validate as an error naming the line, with an
+    example of how to write it; what the file holds is not lost.
+  FX-9: >-
+    When Run only this block refuses because nothing reached an input, the refusal names the block before it whose
+    result is old or missing and says to run from there.
+  FX-10: >-
+    A padding written `true` in a flow file never shows as "0 px, every side": the box says what the file holds. (The
+    import already does it right.)

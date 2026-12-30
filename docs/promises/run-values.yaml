@@ -1,0 +1,41 @@
+# What must always be true of a block's inputs and outputs in Run history, and of HTML in Data preview, as agreed with
+# the maintainer in chat on 2026-12-29 (stage 8d, 0.49.0). Each row is checked by the tests marked
+# @pytest.mark.invariant("<row>"); the proof's ledger is built from their results. Changing a row's words needs the
+# maintainer's approval first.
+feature: What came in and what went out
+agreed: 2026-12-29
+# The maintainer's own words that led to these rows, with the date they were said.
+asked:
+  - date: 2026-12-19
+    words: "Let's include input(s) and output(s) columns to the \"Run history\" tab for all relevant blocks"
+  - date: 2026-12-19
+    words: "The data preview of html text should ideally be the rendered html"
+  - date: 2026-12-29
+    # Of a page over 200 KB, which opens as Source (HP-1).
+    words: "A but give the option to open the page and wait anyway"
+  - date: 2026-12-29
+    # So the switch is that option, with no button beside it.
+    words: "a user can switch between Page and Source tabs at will"
+  - date: 2026-12-29
+    # The rows as posted that day, with the recommended answer to each question but those below.
+    words: "A for all the rest"
+# The proofs on screen of this feature: the modules in tests/proofs whose names start so.
+proofs: [test_proof_run_values]
+rows:
+  RH-1: >-
+    With a block selected, each run's row shows what came into each input hole and what went out of each output hole,
+    for every block type (one test walks them all). No inputs or no outputs: a dash. A run of before this release:
+    "not kept" for its inputs. In a Loop: the last item to end, and it says so.
+  RH-2: >-
+    Nothing a password setting or secret() gave shows in those columns or is stored for them. (As in the Log: inside a
+    longer text, a secret under 4 characters cannot be found and hidden.)
+  RH-3: >-
+    A click on a run's row fills Data preview with that run's outputs, marked with the run and with a way back to the
+    latest. You stay on Run history.
+  HP-1: >-
+    A text output that is HTML shows as a page in Data preview, and as its code with the switch on Source. Other text
+    shows as today. Over 200 KB it opens as Source and says why, with its size and that Page still draws it, which can
+    take several seconds in which Taskloom does not answer.
+  HP-2: >-
+    Showing a page never reaches the internet or a file, and never runs a script. A grey box stands where a picture
+    would be.

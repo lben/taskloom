@@ -1,0 +1,23 @@
+# What must always be true of Ctrl+Z in a text field, as agreed with the maintainer in chat on 2026-12-29 (stage 8d,
+# 0.49.0). Each row is checked by the tests marked @pytest.mark.invariant("<row>"); the proof's ledger is built from
+# their results. Changing a row's words needs the maintainer's approval first.
+feature: Undo while you type
+agreed: 2026-12-29
+# The maintainer's own words that led to these rows, with the date they were said.
+asked:
+  - date: 2026-12-29
+    # Of UN-1, which had said: as long as its block stays selected.
+    words: "it works on any escenario, the only reason why it may forget the previous states is because taskloom was removed from memory"
+  - date: 2026-12-29
+    # The rows as posted that day, with the recommended answer to each question but those below.
+    words: "A for all the rest"
+# The proofs on screen of this feature: the modules in tests/proofs whose names start so.
+proofs: [test_proof_field_undo]
+rows:
+  UN-1: >-
+    In every text field of the window and its dialogs, Ctrl+Z undoes and Ctrl+Y or Ctrl+Shift+Z redoes your typing,
+    step by step, until Taskloom itself is closed: also after going to another field, block, tab or window, and after
+    closing the flow or the dialog and opening it again. A change made to the same value from elsewhere (the canvas,
+    an Undo there) is one more step. One test walks every text field.
+  UN-2: >-
+    The one exception: a password's typing is forgotten once you leave its field, so that no password stays in memory.

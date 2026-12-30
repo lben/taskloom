@@ -11,6 +11,9 @@ asked:
   - date: 2026-11-16
     # The rows below, and Ctrl + mouse wheel doing the same as the keys over a text pane (ZM-1).
     words: "Approve all"
+  - date: 2026-12-29
+    # The canvas's zoom and place, kept for each flow (ZM-3, and PN-2 of canvas.yaml).
+    words: "A for all the rest"
 # The proofs on screen of this feature: the modules in tests/proofs whose names start so.
 proofs: [test_proof_zoom]
 rows:
@@ -21,8 +24,8 @@ rows:
   ZM-2: >-
     Over anything else the keys do nothing: the plain fields of the Properties form, menus, toolbars.
   ZM-3: >-
-    Each kind of pane keeps its size when Taskloom is closed and opened again. The canvas keeps its zoom per flow until
-    the flow is closed, as before.
+    Each kind of pane keeps its size when Taskloom is closed and opened again. The canvas keeps its zoom and
+    place for each flow, too (PN-2).
   ZM-4: >-
     There is a smallest and a largest size; at either end nothing more happens.
   ZM-5: >-

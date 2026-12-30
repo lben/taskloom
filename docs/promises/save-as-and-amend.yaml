@@ -1,0 +1,37 @@
+# What must always be true of Save as and of amending a commit in Save & Commit, as agreed with the maintainer in chat
+# on 2026-12-29 (stage 8d, 0.49.0). Each row is checked by the tests marked @pytest.mark.invariant("<row>"); the
+# proof's ledger is built from their results. Changing a row's words needs the maintainer's approval first.
+feature: Save as in its own tab, and Amend
+agreed: 2026-12-29
+# The maintainer's own words that led to these rows, with the date they were said.
+asked:
+  - date: 2026-12-15
+    words: "If I use \"save as\" over an existing block it should open the new saved as file alongside the original flow"
+  - date: 2026-12-15
+    words: "Save and commit should have a checkbox for amend just like how Pycharm does it, if I check it it means I want to amend the latest commit and brings its commit message back to edit it if needed"
+  - date: 2026-12-29
+    # The rows as posted that day, with the recommended answer to each question but those below.
+    words: "A for all the rest"
+# The proofs on screen of this feature: the modules in tests/proofs whose names start so.
+proofs: [test_proof_save_as_and_amend]
+rows:
+  SA-1: >-
+    Save as writes the copy, opens it in a new tab and shows it. The original's tab keeps its file, its unsaved
+    changes, its undo steps and its results.
+  SA-2: >-
+    A new flow that has no file yet: Save as gives it its first file, in the same tab. There is no original to keep,
+    so no second tab opens.
+  SA-3: >-
+    Two tabs never hold the same file. Saving onto a file open in another tab is refused, naming that tab.
+  SA-4: >-
+    A copy never runs by itself until you say so: its Schedule blocks have Active unticked, and a line says so. The
+    original stays scheduled.
+  AM-1: >-
+    Save & Commit has an Amend box. Ticked, the last commit's message comes into Message to edit, and the window names
+    the commit and what changes in it; unticked, what you had typed comes back.
+  AM-2: >-
+    Amending replaces the branch's last commit: the same commit before it, the same author, the new message, this
+    flow's file as saved, its other files unchanged. What you staged in Git stays staged.
+  AM-3: >-
+    Amend is grey with the reason when there is no commit yet or the last one is already on a remote branch this
+    computer knows of.
