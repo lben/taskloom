@@ -7,20 +7,22 @@ SA-1:
     FlowDocument.save_copy (taskloom/editor/document.py) writes a deep copy of the flow as it is now to the new file and
     gives it back as a document of its own; the original's document, file and tab are not touched, so its unsaved
     changes, undo steps and results stay. add_tab opens the copy in a new tab and shows it; it takes no run that the
-    file had before. _carry_history gives the copy the original's Git history, or says why not. When the file cannot be
-    written, _cannot_save says what to check, and no tab opens.
+    file had before, and its icon and tooltip leave out those that had ended by then (FlowTab.is_own). _carry_history
+    gives the copy the original's Git history, or says why not. When the file cannot be written, _cannot_save says what
+    to check, and no tab opens.
   not_green: >-
     Tests save a copy with unsaved changes and undone steps, while a run goes on, with an earlier run shown or loaded,
-    while you type in a field or in a text on the canvas, with Commit History open, after an abrupt end, cancelled, and
-    in a folder you may not write to. No test saves a copy over the file of a flow that has runs in its history, nor on
-    a full or disconnected drive.
+    while you type in a field or in a text on the canvas, with Commit History open, after an abrupt end, cancelled, in
+    a folder you may not write to, and over the file of a flow that has run or still runs. No test saves a copy on a
+    full or disconnected drive.
 SA-2:
   enforced: >-
     MainWindow.save goes to _save_copy only for a flow that has a file already. One without takes the file chosen as its
-    own, in its own tab, as Save does: its schedule stays Active.
+    own, in its own tab, as Save does: its schedule stays Active. The runs which that file had, but for the end of one
+    still going, are left out of the tab's icon and tooltip (_leave_out_runs), as for a copy.
   not_green: >-
-    One test, with one new flow that has a Schedule block; a new flow with a run going on as it gets its file is not
-    tried.
+    Tests give a file to a new flow that has a Schedule block, and to one with or without its Manual Start over the file
+    of a flow that has run or still runs; a new flow with a run of its own going on as it gets its file is not tried.
 SA-3:
   enforced: >-
     Every way to choose a flow's file goes through MainWindow._ask_path, which compares its real path (real_path) with

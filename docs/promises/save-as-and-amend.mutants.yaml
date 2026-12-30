@@ -1,18 +1,26 @@
 # Mutation testing of Save as, which opens the copy in a tab of its own, and of Amend in Save & Commit, stage 8d (read
 # by packaging/mutants.py --explained). scope: what the bugs are planted in, the functions the change added or mostly
 # rewrote, in groups: each group's bugs run the tests that can see them (each line of tests: is one pytest run, a file
-# with -k words or without). Beside them, two older functions that this change gave much to do are tested whole:
+# with -k words or without). Beside them, three older functions that this change gave much to do are tested whole:
 # commit_flow and the Save & Commit window as it is built (CommitDialog.__init__), so tests of a commit without Amend
-# run on them too. A function in which the change touched a line or two, among much that was there before, is under
-# not_tested: its bugs are planted and counted (the last group), not run, and its reason names the tests that check the
-# changed lines. The change's other lines are not functions of their own, so nothing is planted in them: git.py's
-# LastCommit, dialogs.py's MESSAGE_HEIGHT and the imports.
-# Left out because they wait long and no bug planted here is seen by them alone: the tests of Save as that start runs
+# run on them too, and how a start block's line last ended (History.last_run), with a test of it in any flow. A
+# function in which the change touched a line or a few, among much that was there before, is under not_tested: its bugs
+# are planted and counted (the last group), not run, and its reason names the tests that check the changed lines. The
+# change's other lines are not functions of their own, so nothing is planted in them: git.py's LastCommit, dialogs.py's
+# MESSAGE_HEIGHT and the imports.
+# CommitDialog._amend (the Amend box ticked or unticked: the two messages change places) is left out: Qt calls it with
+# the box's new state, which mutmut's wrapper of a function it plants in would pass on, so Amend would fail with no bug
+# planted. Its lines are checked by
+# test_ticked_the_last_commits_message_comes_and_the_window_names_the_commit_and_what_changes,
+# test_unticked_what_you_had_typed_comes_back_also_the_second_time and
+# test_a_message_of_several_lines_comes_and_goes_back_as_it_was_written.
+# Left out because they wait long and no bug planted here is seen by them alone: two tests of Save as that start runs
 # (an earlier run shown, a run going on) and the one that ends an editor abruptly: they guard the original's tab, which
-# these functions leave alone.
+# these functions leave alone. The tests of a copy, or a new flow, over the file of a flow that has run wait for runs
+# too: they run on the three functions that tell those runs from the flow's own.
 # The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants it explains) or
 # one by one, once a run on CI has listed them.
-# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). About 640 mutants, most with 8 to
+# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). About 660 mutants, most with 8 to
 # 20 seconds of editor tests: about an hour and a half in one job, so 2 parts. To be set again from the first run's
 # minutes.
 parts: 2
@@ -25,9 +33,17 @@ scope:
         - taskloom/editor/window.py MainWindow._carry_history
       tests:
         - tests/test_save_as.py -k "not earlier_run and not run_going_on and not abrupt_end and not own_file and not
-          another_tab"
+          another_tab and not has_run and not going_as_a"
         - tests/test_save_and_commit.py -k "test_save_as or copy_of_a_copy"
         - tests/test_canvas_hand_and_view.py -k copy_made_by_save_as
+    # over the file of a flow that has run: the runs of that flow, which the tab leaves out
+    - mutate:
+        - taskloom/editor/window.py FlowTab.is_own
+        - taskloom/editor/window.py MainWindow._leave_out_runs
+        - taskloom/history.py History.last_run
+      tests:
+        - tests/test_lines.py -k latest_result_is_on
+        - tests/test_save_as.py -k "names_no_result_until or going_as_a"
     # the file chosen, and the one that cannot be written
     - mutate:
         - taskloom/editor/window.py MainWindow._ask_path
@@ -55,7 +71,6 @@ scope:
     # the Save & Commit window
     - mutate:
         - taskloom/editor/dialogs.py CommitDialog.__init__
-        - taskloom/editor/dialogs.py CommitDialog._amend
         - taskloom/editor/dialogs.py CommitDialog._say
       tests:
         - tests/test_amend_commit.py -k "ticked or emptied or several_lines or does_not_hold or signed or grey"
@@ -64,7 +79,9 @@ scope:
     # counted, not run: not_tested
     - mutate:
         - taskloom/editor/git.py _advance
+        - taskloom/editor/window.py FlowTab.__init__
         - taskloom/editor/window.py MainWindow.add_tab
+        - taskloom/editor/window.py MainWindow._load_last_run
         - taskloom/editor/window.py MainWindow.save
         - taskloom/editor/window.py MainWindow.save_and_commit
       tests:
@@ -76,17 +93,29 @@ not_tested:
     moves is checked by test_a_mistake_in_the_commit_you_just_made_is_put_right_with_no_git_program, and that it does
     not while another program uses the repository by
     test_an_amend_while_another_program_uses_the_repository_changes_nothing_in_it_and_works_after.
+  taskloom/editor/window.py FlowTab.__init__: >-
+    The change added two lines: at first no run is left out, and none has ended. A copy over the file of a flow that has
+    run sets both (MainWindow._leave_out_runs), checked by
+    test_the_tab_of_a_copy_over_the_file_of_a_flow_that_has_run_names_no_result_until_the_copy_runs.
   taskloom/editor/window.py MainWindow.add_tab: >-
-    A flow in a tab of its own, in which this change touched one line: a copy just saved does not show the latest run of
-    its file. It matters only over a file that has runs, which no test of Save as tries yet;
+    A flow in a tab of its own, in which this change touched a few lines: a copy just saved does not show the latest
+    run of its file, checked by test_a_copy_over_the_file_of_a_flow_that_has_run_shows_no_results_of_that_flow, and its
+    tab leaves out the runs of that file that had ended (_leave_out_runs, tested above).
     test_the_original_goes_on_showing_an_earlier_run_and_the_copy_shows_no_results reads the copy of a flow that has
     runs, and test_a_copy_made_by_save_as_begins_with_the_originals_view_and_then_has_its_own its view.
+  taskloom/editor/window.py MainWindow._load_last_run: >-
+    How the flow's latest runs ended, in which this change touched two lines: what the tab shows leaves out the runs
+    that had ended before the flow was saved over the file, checked by
+    test_the_tab_of_a_copy_over_the_file_of_a_flow_that_has_run_names_no_result_until_the_copy_runs. The rest is as
+    panels-in-context.mutants.yaml tests it.
   taskloom/editor/window.py MainWindow.save: >-
-    Save, in which this change touched three places: Save as makes a copy
+    Save, in which this change touched four places: Save as makes a copy
     (test_the_copy_holds_the_unsaved_changes_and_the_original_keeps_them_unsaved_with_its_undo_and_redo_steps), but not
     of a new flow (test_save_as_of_a_new_flow_gives_it_its_first_file_in_the_same_tab) nor onto the flow's own file
-    (test_save_as_onto_the_flows_own_file_is_a_plain_save), and a file that cannot be written is said by _cannot_save
-    (test_a_place_you_may_not_write_to_is_an_error_that_says_what_to_check_and_nothing_changes).
+    (test_save_as_onto_the_flows_own_file_is_a_plain_save); a file that cannot be written is said by _cannot_save
+    (test_a_place_you_may_not_write_to_is_an_error_that_says_what_to_check_and_nothing_changes); and a new flow's tab
+    leaves out the runs that its first file had
+    (test_a_new_flow_over_the_file_of_a_flow_that_has_run_names_no_result_until_it_runs).
   taskloom/editor/window.py MainWindow.save_and_commit: >-
     File → Save & Commit… from its window to the commit, in which this change touched three places. It hands the last
     commit to the window (test_ticked_the_last_commits_message_comes_and_the_window_names_the_commit_and_what_changes)
