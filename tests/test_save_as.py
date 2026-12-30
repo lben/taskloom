@@ -575,6 +575,33 @@ def test_a_copy_over_the_file_of_a_scheduled_flow_takes_that_file_off_the_schedu
     assert saved(old)["blocks"]["nightly"]["config"]["active"] is False
 
 
+@pytest.mark.invariant("SA-4")
+@pytest.mark.parametrize("schedules", [[], ["nightly"]], ids=["alone", "beside a Schedule block"])
+def test_the_copy_of_a_flow_with_a_triggers_list_written_by_hand_is_without_it_and_a_line_says_so(
+        win, tmp_path, monkeypatch, schedules):
+    """A flow scheduled by a `triggers:` list written by hand in its file (it has no Active box), alone or beside a
+    Schedule block: Save as writes the copy without the list, a line says so, and only the original is scheduled, its
+    file and its list untouched; also after you change and save the copy."""
+    path, triggers = tmp_path / "copy.yaml", [{"schedule": {"cron": "0 7 * * MON-FRI"}}]
+    original = flow_file(tmp_path / "original.yaml", {**{name: copy.deepcopy(YEARLY) for name in schedules},
+                                                      "work": PYTHON},
+                         [f"{name}.start -> work.after" for name in schedules], triggers=triggers)
+    tab = win.open_flow(original)
+    menu(win, "Save").trigger()
+    before = original.read_bytes()
+    assert win.home.scheduled_flows() == [original.resolve()] and "triggers:" not in status_bar(win)
+
+    copied = save_a_copy(win, monkeypatch, path)
+
+    assert "triggers:" in status_bar(win), f"nothing says that the list is left out: {status_bar(win)!r}"
+    assert bool(told_of_active(win)) == bool(schedules), status_bar(win)
+    assert "triggers" not in saved(path) and win.home.scheduled_flows() == [original.resolve()]
+    assert original.read_bytes() == before and tab.doc.data["triggers"] == triggers
+    add(win, copied, "logic.python")
+    menu(win, "Save").trigger()
+    assert win.home.scheduled_flows() == [original.resolve()]
+
+
 @needs_git
 @pytest.mark.invariant("SA-4")
 def test_the_line_on_active_is_also_seen_when_the_copy_gets_the_originals_git_history(win, tmp_path, monkeypatch,

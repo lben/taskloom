@@ -827,6 +827,7 @@ def test_save_as_then_reopen_keeps_the_local_blocks_and_the_copy_runs_with_no_ot
     menu(win, "Save as…").trigger()
     settle()
 
+    tab = win.current  # (the copy's)
     assert tab.doc.path.resolve() == moved.resolve()
     assert saved(win, tab)["local_blocks"] == {"shout": SHOUT}
     menu(win, "Close flow").trigger()

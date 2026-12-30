@@ -1536,6 +1536,7 @@ def test_save_as_writes_a_new_file_the_tab_then_saves_to(win, tmp_path, monkeypa
     (tmp_path / "copy").mkdir()
 
     assert win.save(tab, ask=True)
+    tab = win.current  # (the copy's)
     assert first.read_text(encoding="utf-8") == original  # left as it was
     assert win.tabs.tabText(win.tabs.indexOf(tab)) == "second.yaml" and not tab.doc.dirty
     tab.doc.move_blocks({"python": (20, 20)})

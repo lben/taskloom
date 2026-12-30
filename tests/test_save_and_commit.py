@@ -669,7 +669,7 @@ def test_save_as_in_the_same_folder_gives_the_copy_the_original_history_with_one
     assert status_bar(win) == ("Saved b.yaml with the Git history of a.yaml (3 commits). Changes since a.yaml's "
                                "last commit are not committed yet.")
 
-    edit(tab, 1000)
+    edit(win.current, 1000)
     save_and_commit(win, **ANA, message="b1")  # on b.yaml
     a_tab = win.open_flow(a)
     edit(a_tab, 1100)
@@ -781,10 +781,10 @@ def test_a_copy_of_a_copy_carries_the_copy_commits_and_the_original_commits(win,
     known_identity(git_config)
     folder = new_repo(tmp_path / "flows")
     a = write_flow(folder / "a.yaml")
-    tab, _ = versions(win, a, MESSAGES)
+    versions(win, a, MESSAGES)
     save_as_copy(win, monkeypatch, folder / "b.yaml")
-    edit(tab, 700)
-    assert win.save(tab)
+    edit(win.current, 700)
+    assert win.save(win.current)
     commit(folder, "b1", "b.yaml")
     other = tmp_path / "copies"
     other.mkdir()
@@ -809,9 +809,10 @@ def test_save_as_of_a_flow_in_no_repository_only_saves_the_copy(win, tmp_path, m
 
     save_as_copy(win, monkeypatch, copy)
 
-    assert saved_x(copy) == 200 and b"\r" not in copy.read_bytes() and not tab.doc.dirty
+    assert saved_x(copy) == 200 and b"\r" not in copy.read_bytes() and not win.current.doc.dirty
     assert list(tmp_path.rglob(".git")) == []
     assert win.message_boxes == [] and "Git" not in status_bar(win)
+    clean(win)  # (the original's change is still unsaved)
 
 
 @needs_git
@@ -834,6 +835,7 @@ def test_save_as_of_a_flow_never_committed_only_saves_the_copy(win, tmp_path, mo
     assert not (copy.parent / ".git").exists()
     assert count(folder) == 1 and status(folder) == ["?? a.yaml"]
     assert win.message_boxes == [] and "Git" not in status_bar(win)
+    clean(win)  # (the original's change is still unsaved)
 
 
 @needs_git
@@ -881,6 +883,7 @@ def test_save_as_with_no_name_and_email_known_saves_the_copy_without_history_unt
                     "email to commit with yet: give them once in File → Save & Commit…, then Save as… again.")
     assert saved_x(copy) == 300 and not (copies / ".git").exists()
 
+    win.close_tab(win.current)  # (a file open in another tab is not saved over)
     win.open_flow(a)
     save_and_commit(win, **ANA, message="Nothing changed")  # a.yaml is as in its last commit
     assert status_bar(win) == "Saved a.yaml. Nothing new to commit: it is the same as in its last commit."

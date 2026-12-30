@@ -156,6 +156,23 @@ class FlowDocument(QObject):
         self.dirty = False
         self.changed.emit()
 
+    def save_copy(self, path: Path) -> tuple["FlowDocument", list[str]]:
+        """Save as: the flow as it is now, saved as the file `path`; this document stays as it is. The copy does not run
+        by itself: Active is unticked in its Schedule blocks, and a `triggers:` list (written by hand, it has no Active)
+        is left out. Returns the copy's document and, in words, which of the two it took."""
+        copied, off = FlowDocument(copy.deepcopy(self.data)), []
+        schedules = [spec for spec in copied.blocks.values() if spec.get("type") == "trigger.schedule"]
+        for spec in schedules:
+            config = spec.get("config") or {}
+            if isinstance(config, dict):  # (another value, written by hand, schedules nothing)
+                spec["config"] = {**config, "active": False}
+        if schedules:
+            off.append("Active is unticked in its Schedule blocks")
+        if copied.data.pop("triggers", None):
+            off.append("the triggers: list is left out")
+        copied.save(path)
+        return copied, off
+
     @property
     def registry(self):
         """The block types of the flow as it is now (None until a tab shows it): the blocks folder's and the flow's own

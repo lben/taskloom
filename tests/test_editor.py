@@ -1286,7 +1286,9 @@ def test_save_as_over_a_flow_you_saw_does_not_replay_its_runs(win, tmp_path, mon
 
     win.save(fresh, ask=True)
 
-    assert fresh.scene.nodes["python"].status is None and not fresh.entries
+    copied = win.current
+    assert copied.doc.path == seen.resolve()
+    assert copied.scene.nodes["python"].status is None and not copied.entries
 
 
 def test_a_size_field_left_unchanged_keeps_a_dragged_size(win):

@@ -217,7 +217,7 @@ def test_save_as_takes_the_ids_along_and_leaves_the_runs_with_the_file_they_ran_
 
     assert ids(copy) == ids(flow) and set(ids(copy)) == {"tidy", pasted}
     assert flow.read_bytes() == original
-    tab = opened_again(win, tab, copy)
+    tab = opened_again(win, win.current, copy)
     assert {block: shows(win, tab, block) for block in ("load", "tidy")} == {"load": NOTHING, "tidy": NOTHING}
     again = run_now(win, qtbot, tab)
     assert shows(win, tab, "tidy") == ran(again, text="clean")

@@ -649,7 +649,9 @@ class MainWindow(QMainWindow):
     def tabs_list(self) -> list[FlowTab]:
         return [self.tabs.widget(i) for i in range(self.tabs.count())]
 
-    def add_tab(self, doc: FlowDocument) -> FlowTab:
+    def add_tab(self, doc: FlowDocument, copy: bool = False) -> FlowTab:
+        """A flow in a tab of its own, shown. `copy`: just saved by Save as: it shows nothing of the runs of a flow that
+        its file held before."""
         tab = FlowTab(doc, self.registry)
         tab.scene.block_selected.connect(lambda block_id, chosen, t=tab: self._on_block_selected(t, block_id, chosen))
         tab.scene.block_clicked.connect(lambda block_id, t=tab: self._on_block_clicked(t, block_id))
@@ -663,7 +665,8 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(tab, doc.title)
         self._refresh_schedule(tab)
         self._load_last_run(tab)
-        self._take_latest(tab)
+        if not copy:
+            self._take_latest(tab)
         if doc.path is not None and (loaded := self.settings.value(_flow_key("state", doc.path))) is not None:
             self._restore_state(tab, int(loaded))
         self.flow_status.update_tab(tab)
@@ -748,8 +751,8 @@ class MainWindow(QMainWindow):
         return self.add_tab(doc)
 
     def save(self, tab: FlowTab | None, ask: bool = False, path: Path | None = None) -> bool:
-        """Save the flow (`ask`: as the file you choose; `path`: as that file). After Save as, the copy gets the
-        original's Git history."""
+        """Save the flow (`ask`: Save as, the file you choose: a copy if the flow has a file, see _save_copy; `path`: as
+        that file)."""
         if tab is None:
             return False
         self._finish_editing(tab)
@@ -759,10 +762,12 @@ class MainWindow(QMainWindow):
             if path is None:
                 return False
         before = tab.doc.path
+        if ask and before is not None and path != before:
+            return self._save_copy(tab, path)
         try:
             tab.doc.save(real_path(path))
-        except OSError as e:  # e.g. a read-only file, or a folder you may not write to
-            QMessageBox.warning(self, "Cannot save flow", f"{e}\n\nThe changes are not saved.")
+        except OSError as e:
+            self._cannot_save(path, e)
             return False
         if tab.brought_back and tab.doc.in_effect(tab.brought_back[1]):
             tab.brought_back = None  # (saved; while undone, Redo still brings it back unsaved)
@@ -773,15 +778,44 @@ class MainWindow(QMainWindow):
         self._load_last_run(tab)
         self._sync_schedule(tab)
         self._save_session()
-        if ask and before is not None and tab.doc.path != before:
-            self._carry_history(before, tab.doc.path)
         return True
 
+    def _save_copy(self, tab: FlowTab, path: Path) -> bool:
+        """Save as: the flow as it is now, saved as the file `path` and shown in a tab of its own, with the original's
+        Git history. The original's tab and file stay as they are. The copy is not scheduled, and the status bar says
+        so."""
+        try:
+            doc, off = tab.doc.save_copy(path)
+        except OSError as e:
+            self._cannot_save(path, e)
+            return False
+        self._sync_schedule(self.add_tab(doc, copy=True))  # (its file may be one that was scheduled until now)
+        told = [f"{path.name} does not run by itself: {' and '.join(off)}."] if off else []
+        told += self._carry_history(tab.doc.path, path)
+        if told:
+            self.statusBar().showMessage("  ".join(told), 30000)
+        return True
+
+    def _cannot_save(self, path: Path, e: OSError):
+        """E.g. a read-only file, a folder you may not write to, a full disk."""
+        QMessageBox.warning(self, "Cannot save flow", f"{e}\n\nThe flow is not saved. Check that the folder "
+                            f"{path.parent} is there, has room and lets you write to it, and that {path.name} is not "
+                            "read-only or open in another program; or save it in another place (File → Save as…).")
+
     def _ask_path(self, tab: FlowTab) -> Path | None:
-        """The file to save the flow as, chosen in the "Save flow" dialog (None: cancelled)."""
+        """The file to save the flow as, chosen in the "Save flow" dialog (None: cancelled, or refused: a file open in
+        another tab, as two tabs never hold one file)."""
         suggested = str(tab.doc.path or Path.cwd() / f"{tab.doc.data.get('name') or 'flow'}.yaml")
         chosen, _ = QFileDialog.getSaveFileName(self, "Save flow", suggested, FLOW_FILTER)
-        return real_path(chosen) if chosen else None
+        if not chosen:
+            return None
+        path = real_path(chosen)
+        if any(other is not tab and other.doc.path == path for other in self.tabs_list()):
+            QMessageBox.warning(self, "Cannot save flow", f"{path.name} is open in another tab, so this flow is not "
+                                f"saved over it:\n{path}\n\nChoose another file, or close the tab {path.name} first, "
+                                "then save again.")
+            return None
+        return path
 
     def _remembered_identity(self) -> tuple[str, str]:
         """The name and email last typed in Save & Commit ("" each: none yet)."""
@@ -857,16 +891,16 @@ class MainWindow(QMainWindow):
                                        "with its outputs, restore one" if saved else
                                        "Save the flow first: Commit History shows the Git history of its file")
 
-    def _carry_history(self, original: Path, copy: Path):
-        """After Save as: the copy gets the original's Git history (see git.carry_history), or you are told why not."""
+    def _carry_history(self, original: Path, copy: Path) -> list[str]:
+        """After Save as: the copy gets the original's Git history (see git.carry_history), or you are told why not.
+        What the status bar is to say of it."""
         try:
             said = git.carry_history(original, copy, *self._remembered_identity())
         except Exception as e:  # e.g. a merge going on there, or no name and email known yet
             QMessageBox.warning(self, "Saved, history not copied",
                                 f"{copy.name} is saved, but without the Git history of {original.name}: {e}.")
-            return
-        if said:
-            self.statusBar().showMessage(said, 15000)
+            return []
+        return [said] if said else []
 
     def edit_connections(self):
         dialogs.open_dialog(self, ConnectionsDialog, self.home)
