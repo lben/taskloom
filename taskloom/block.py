@@ -6,6 +6,8 @@ import itertools
 import re
 from types import SimpleNamespace
 
+from .params import written
+
 IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 # Input of every block but a start block: it waits for what is connected there (any output of another block, or a
 # start block's `start`) and does not use its value.
@@ -104,7 +106,7 @@ class fields:
             if has_placeholders(value):
                 return _placeholders_in(self, value, "whole number")
             if isinstance(value, bool) or not isinstance(value, (int, str)):
-                raise ValueError(f"expected an integer, got {value!r}")
+                raise ValueError(f"expected an integer, got {written(value)}")
             value = int(value)
             if self.minimum is not None and value < self.minimum:
                 raise ValueError(f"expected {self.minimum} or more, got {value}")

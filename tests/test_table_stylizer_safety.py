@@ -9,6 +9,7 @@ What the tests take as given: past `<setting label>: ` (and the column's data na
 wording of `<where>` (a key "by its form wording") is not settled, so only the label, the column and the value refused
 are checked; a currency without decimals set shows 2, with thousands separators, the symbol before with no space."""
 
+import datetime
 import math
 
 import pytest
@@ -126,6 +127,80 @@ def test_validate_refuses_a_placeholder_in_only_the_first_n_rows_which_takes_non
 
     label = f"{STYLIZE}: Only the first N rows"
     assert any(e.startswith(label) for e in errors), f"no error starting {label!r}: {errors}"
+
+
+RULE = {"columns": ["Stores"], "kind": "above", "a": 1}
+SCALE = {"columns": ["Stores"], "kind": "colour_scale", "colours": ["#000000", "#ffffff", "#ff0000"]}
+# id: (the settings, holding true where Validate takes no true (null for a name: a flow file's name true is a text),
+#      what each error starts with)
+TRUE = {
+    "a whole number": ({"table": {"padding_top": True}}, "Table: padding_top: true is not a whole number from 0 to 50"),
+    "a number": ({"table": {"letter_spacing": True}},
+                 "Table: letter_spacing: true is not a number from 0 to 20 with at most one decimal"),
+    "a colour": ({"table": {"color": True}}, "Table: color: true is not a colour: write #rrggbb"),
+    "a fill": ({"header": {"fill": True}}, "Header: fill: true is not a colour: write #rrggbb or none"),
+    "a font": ({"table": {"font": True}}, "Table: font: true is not a font from the list ("),
+    "a choice": ({"table": {"borders": True}}, "Table: borders: true is not one of grid, rows, outside, none"),
+    "a border": ({"table": {"border": True}}, "Table: border: true is not a map of settings"),
+    "a setting's name": ({"table": {None: 5}}, "Table: unknown setting null"),
+    "the columns": ({"columns": True}, "Columns: true is not a map of the columns' names to their settings"),
+    "a column's name": ({"columns": {None: {"bold": 1}}},
+                        "Columns: null is not a column name: write it as a text", "Columns: null: bold: 1 is not true"),
+    "a header text": ({"columns": {"Stores": {"header": True}}}, "Columns: Stores: header: true is not a text"),
+    "a custom format": ({"columns": {"Stores": {"number": {"format": "custom", "custom": True}}}},
+                        "Columns: Stores: number: custom: true is not a text"),
+    "the order": ({"order": True}, "Order: true is not a list of column names"),
+    "the rules": ({"rules": True}, "Rules: true is not a list of rules"),
+    "a rule": ({"rules": [True]}, "Rules: rule 1: true is not a map of settings"),
+    "a rule's columns": ({"rules": [{**RULE, "columns": True}]},
+                         "Rules: rule 1 (above): columns: true is not a list of column names, at least one"),
+    "a rule's kind": ({"rules": [{**RULE, "kind": True}]}, "Rules: rule 1 (true): kind: true is not one of above, "),
+    "a rule's value": ({"rules": [{**RULE, "a": True}]}, "Rules: rule 1 (above): a: true is not a number or a text"),
+    "a rule's second value": ({"rules": [{**RULE, "kind": "between", "b": True}]},
+                              "Rules: rule 1 (between): b: true is not a number"),
+    "a rule's list of values": ({"rules": [{"columns": ["Stores"], "kind": "is_one_of", "values": True}]},
+                                "Rules: rule 1 (is_one_of): values: true is not a list of numbers or texts, at least "),
+    "a scale's colours": ({"rules": [{**SCALE, "colours": True}]},
+                          "Rules: rule 1 (colour_scale): colours: true is not a list of 2 or 3 colours"),
+    "a scale's lowest": ({"rules": [{**SCALE, "low": True}]},
+                         "Rules: rule 1 (colour_scale): low: true is not a number"),
+    "the totals rows": ({"totals_rows": True}, "Totals rows: true is not a list of totals rows"),
+    "a totals row": ({"totals_rows": [True]},
+                     "Totals rows: row 1: true is not a map of the columns' names to their cells"),
+    "a totals row's column": ({"totals_rows": [{None: {"text": 5}}]},
+                              "Totals rows: row 1: null is not a column name: write it as a text",
+                              "Totals rows: row 1, null: text: 5 is not a text"),
+    "a percentile": ({"totals_rows": [{"Stores": {"metric": "percentile", "p": True}}]},
+                     "Totals rows: row 1, Stores: p: true is not a number from 0 to 100"),
+    "the rows shown": ({"first_rows": True}, "Only the first N rows: expected an integer, got true"),
+}
+# id: (a value in place of the table's text size, as the flow file has it)
+WRITTEN = {
+    "false": (False, "false"), "nothing": (None, "null"), "a decimal": (1e-05, "1.0e-05"), "nan": (math.nan, ".nan"),
+    "a list": ([1, "north", True, None], "[1, north, true, null]"), "a map": ({"px": False}, "{px: false}"),
+    "a date": (datetime.date(2026, 12, 30), "2026-12-30"), "a text, in quotes": ("true", "'true'"),
+}
+
+
+@pytest.mark.invariant("TS-6")
+@pytest.mark.parametrize("settings, expected", [
+    *(pytest.param(settings, expected, id=case) for case, (settings, *expected) in TRUE.items()),
+    *(pytest.param({"table": {"size": value}}, [f"Table: size: {text} is not a whole number from 6 to 72"], id=case)
+      for case, (value, text) in WRITTEN.items()),
+    pytest.param({"rules": [{**RULE, "kind": "between", "a": 2.5, "b": 1e-05}]},
+                 ["Rules: rule 1 (between): a (2.5) is above b (1.0e-05)"], id="a between's two values"),
+    pytest.param({"rules": [{**SCALE, "low": 2.5, "mid": 7e-05, "high": 1e-05}]},
+                 ["Rules: rule 1 (colour_scale): low (2.5) is above high (1.0e-05)",
+                  "Rules: rule 1 (colour_scale): mid (7.0e-05) is outside the typed low and high"],
+                 id="a scale's ends")])
+def test_validate_names_a_refused_value_as_the_flow_file_has_it(env, settings, expected):
+    """TS-6 (Validate refuses any other value and names the setting): a value written by hand where Validate does not
+    take it, padding_top: true among them, is named as the flow file has it (true, false, null, 1.0e-05, [1, north,
+    true]), never as Python would write it (True, None, 1e-05), so you find it in the file; a text stays in quotes."""
+    errors = problems(env, settings)
+
+    missing = [line for line in expected if not any(e.startswith(f"{STYLIZE}: {line}") for e in errors)]
+    assert not missing, f"no error starting {missing}: {errors}"
 
 
 ACCEPTED = {

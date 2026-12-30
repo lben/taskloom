@@ -323,7 +323,7 @@ def kinds_flow(env, settings: str):
 
 WRONG_KINDS = {
     "whole number: a fraction": ("label: x, count: 2.5", "count", "expected an integer, got 2.5"),
-    "whole number: true": ("label: x, count: true", "count", "expected an integer, got True"),
+    "whole number: true": ("label: x, count: true", "count", "expected an integer, got true"),
     "whole number: a word": ("label: x, count: many", "count", "'many'"),
     "whole number: below its minimum": ("label: x, count: 0", "count", "expected 1 or more, got 0"),
     "number: true": ("label: x, ratio: true", "ratio", "expected a number, got True"),

@@ -48,7 +48,7 @@ def shown(win) -> set[str]:
 # --- Tries and Give up after: which values are taken (RL-7) ---------------------------------------------------------
 
 @pytest.mark.invariant("RL-7")
-@pytest.mark.parametrize("written, said", [(2.5, "2.5"), (True, "True")])
+@pytest.mark.parametrize("written, said", [(2.5, "2.5"), (True, "true")])
 def test_tries_written_as_a_fraction_or_as_true_in_a_flow_file_is_refused_saying_it_expects_a_whole_number(
         env, written, said):
     """RL-7: Tries is a whole number of tries. A flow file whose Loop has tries: 2.5 or tries: true (not 2, not 1) is

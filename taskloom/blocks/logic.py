@@ -450,7 +450,7 @@ class _Tries(fields.Int):
 
     def coerce(self, value):
         if isinstance(value, bool) or not isinstance(value, (int, str)):
-            raise ValueError(f"expected an integer, got {value!r}")
+            raise ValueError(f"expected an integer, got {P.written(value)}")
         tries = int(value) if str(value).strip() else 0
         if tries < 1:
             raise ValueError(f"write a whole number, 1 or more {NEVER_ENDS}")

@@ -11,7 +11,8 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import Qt  # noqa: E402
-from PySide6.QtWidgets import QAbstractButton, QAbstractSpinBox, QComboBox, QLabel  # noqa: E402
+from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QComboBox, QLabel, QLineEdit,  # noqa: E402
+                               QTableView)
 
 from tests.test_field_undo import leave_for_another, redo, replace, shown, steps, undo  # noqa: E402
 from tests.test_field_undo_rest import into_it, set_at  # noqa: E402
@@ -19,10 +20,10 @@ from tests.test_load_state import TODAY, load_state  # noqa: E402
 from tests.test_paths_editor_editing import clean, settle  # noqa: E402
 from tests.test_table_stylizer_clicks import bar, click_sample, in_more, more, on_text, ran, set_scope  # noqa: E402
 from tests.test_table_stylizer_editor import (body, choose, click, config_of, flow, group, lines_shown,  # noqa: E402
-                                              one, open_rule, opened, plain, row, rule_box, run_now, table_code,
-                                              table_settings, visible)
+                                              more_for, one, open_rule, opened, plain, row, rule_box, rule_items,
+                                              run_now, table_code, table_settings, visible)
 from tests.test_table_stylizer_editor_8b import not_sideways  # noqa: E402
-from tests.test_table_stylizer_totals import bar_list  # noqa: E402
+from tests.test_table_stylizer_totals import bar_list, in_form  # noqa: E402
 
 TEAMS = table_code({"team": ["a", "b", "c"], "n": [5, 50, 500]})
 
@@ -60,6 +61,59 @@ def test_what_the_file_has_for_the_first_rows_is_shown_as_written_in_the_room_be
     room = said.parentWidget().width() - said.x()
     assert room > needs + 20, f"the test's Properties: {room} px beside the box, the text is {needs} px long"
     assert said.width() >= needs, f"the text is wrapped in {said.width()} px; one line takes {needs} px"
+
+
+# --- what the file holds in place of a text ---------------------------------------------------------------------------
+
+def texts_shown(win) -> list[str]:
+    """Every text of the form a user reads: its labels, its text boxes and lists, its tables' cells."""
+    form = body(win)
+    models = [view.model() for view in form.findChildren(QTableView) if visible(view)]
+    return [*(plain(w) for w in form.findChildren(QLabel) if visible(w)),
+            *(w.displayText() for w in form.findChildren(QLineEdit) if visible(w)),
+            *(str(model.index(r, c).data() or "") for model in models for r in range(model.rowCount())
+              for c in range(model.columnCount()))]
+
+
+@pytest.mark.invariant("FX-5")
+def test_a_true_written_by_hand_where_the_form_shows_a_text_reads_true_as_in_the_file(
+        win, qtbot, monkeypatch, tmp_path):
+    """true written by hand in the flow file for the table's font, a column's font, its place, its currency's symbol
+    and its own format, a rule's fill, text colour and line, and a totals cell's text: each part of the form shows it
+    as the file has it, true, as Validate's red lines do; never as True, which is not in the file. The flow had run
+    before, and that run is loaded, so the form knows the table's columns."""
+    file, code = tmp_path / "flow.yaml", table_code({"n": [5], "own": [50], "day": [500]})
+    tab = opened(win, flow(file, code, {}), select=None)
+    run_now(win, qtbot, tab)
+    run = tab.runs[-1].run_id
+    assert win.close_tab(tab)
+    flow(file, code, {
+        "table": {"font": True},
+        "columns": {"n": {"font": True, "align": True, "number": {"format": "currency", "symbol": True}},
+                    "own": {"number": {"format": "custom", "custom": True}},
+                    "day": {"number": {"format": "date", "date": "custom", "date_custom": True}}},
+        "rules": [{"columns": ["n"], "kind": "above", "a": 1, "fill": True, "color": True, "line": True},
+                  {"columns": ["own"], "kind": "above", "a": 1, "bold": True}],
+        "totals_rows": [{"n": {"text": True}}]})
+    opened(win, file, select=None)
+    load_state(win, qtbot, run, TODAY, monkeypatch)
+    opened(win, file)
+    wrong = "Table: font: true is not a font from the list"
+    assert any(wrong in text for text in texts_shown(win)), f"no line has {wrong!r}: {texts_shown(win)}"
+    assert one(table_settings(win, "Font:"), QComboBox).currentText() == "true"
+    assert rule_items(win)[0].endswith("→ fill true, text true, true")
+    assert in_form(win, 1, "n").currentText() == "true"
+    assert texts_shown(win).count("true") == 3, texts_shown(win)  # (with the column's place, in the Columns list)
+    open_rule(win, 0)
+    assert any("(Currency true, 2 decimals, rounded)" in text for text in texts_shown(win)), texts_shown(win)
+    seen = texts_shown(win)
+    open_rule(win, 1)
+    assert any("(Custom true, rounded)" in text for text in texts_shown(win)), texts_shown(win)
+    for name in ("n", "own", "day"):
+        more_for(win, name, name)
+        seen += texts_shown(win)
+    as_python = [text for text in seen if "True" in text]
+    assert not as_python, f"shown as Python has it: {as_python}"
 
 
 # --- a rule Validate refuses ------------------------------------------------------------------------------------------

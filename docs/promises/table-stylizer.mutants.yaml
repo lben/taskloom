@@ -297,6 +297,8 @@ scope:
   mutate:
     # Validate: each setting checked against its fixed list, each rule against its kind (TS-7, TS-9, TS-13, TS-14).
     - mutate:
+        - taskloom/blocks/stylizer.py _as_written
+        - taskloom/blocks/stylizer.py _quoted
         - taskloom/blocks/stylizer.py _whole
         - taskloom/blocks/stylizer.py _one_of
         - taskloom/blocks/stylizer.py _bool
@@ -521,7 +523,7 @@ scope:
         - tests/test_table_stylizer_odd_numbers.py
         - tests/test_table_stylizer_editor_8b.py -k "a_scale_before_a_run or a_scale_after_a_run"
         - tests/test_everyday_mutants_stylizer.py
-        - tests/test_table_stylizer_mutants_8d.py -k check_table_line
+        - tests/test_table_stylizer_mutants_8d.py -k "check_table_line or true_written_by_hand"
         - tests/test_field_undo_rest.py -k "number_format or shown_by_a_choice or borders_width or totals_cell or from_a_currency"
         - tests/test_field_undo_rest.py -k "(row_added_after or the_other_row) and Stylizer"
         - tests/test_field_undo.py -k stylizers_form
@@ -630,6 +632,7 @@ scope:
       tests:
         - tests/test_table_stylizer_totals.py
         - tests/test_table_stylizer_odd_numbers.py
+        - tests/test_table_stylizer_safety.py -k names_a_refused_value
         - tests/test_table_stylizer_scales.py
         - tests/test_table_stylizer_editor_8b.py -k "totals_rows_form or totals_rows_outline or picked_in_the_scope_box or written_by_hand or typed_by_hand"
         - tests/test_table_stylizer_engine_8b.py -k "validate_says or a_run_says or totals_show_counts or outside_border"
@@ -659,6 +662,7 @@ scope:
       tests:
         - tests/test_table_stylizer_scales.py
         - tests/test_table_stylizer_odd_numbers.py
+        - tests/test_table_stylizer_safety.py -k names_a_refused_value
         - tests/test_table_stylizer_editor.py -k "sentence or edit_sql or users_example"
         - tests/test_table_stylizer_editor_8b.py -k "a_scale_before_a_run or a_scale_after_a_run"
         - tests/test_table_stylizer_engine_8b.py -k "validate_says or a_run_says or scale_gives"
@@ -2418,12 +2422,13 @@ kinds:
       reads 50 px or 0 px, neither of them the 60 px the flow holds, so neither reading is one to keep.
     mutants:
       - taskloom.editor.stylizer.xǁStylizerEditorǁ_padding__mutmut_28
-  - kind: The padding sentence's stretch, or that of the words after the number of rows, 2 instead of 1
+  - kind: The stretch of the padding sentence, the words after the number of rows or the note beside the import, 2 for 1
     why: >-
-      It is the only part of its row with a stretch, so 2 and 1 give it the same share, all the room the boxes leave: it
-      takes the row's width either way (the tests of the padding sentence and of what the file has for the first rows
-      check that).
+      It is the only part of its row with a stretch, so 2 and 1 give it the same share, all the room the boxes or the
+      button leave: it takes the row's width either way (the tests of the padding sentence, of what the file has for the
+      first rows and of the note beside the import check that).
     mutants:
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_import_line__mutmut_34
       - taskloom.editor.stylizer.xǁStylizerEditorǁ_padding__mutmut_80
       - taskloom.editor.stylizer.xǁStylizerEditorǁ_rows_box__mutmut_97
   - kind: The padding's sides marked as no true or false, in place of true or false

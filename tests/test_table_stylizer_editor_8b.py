@@ -17,7 +17,7 @@ import yaml
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QPoint, Qt, QTimer  # noqa: E402
-from PySide6.QtGui import QImage  # noqa: E402
+from PySide6.QtGui import QFont, QImage  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QComboBox, QDialog,  # noqa: E402
                                QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFormLayout, QLabel, QListWidget,
@@ -401,6 +401,35 @@ def test_an_import_from_properties_scrolled_down_leaves_it_scrolled_as_it_was(wi
                  lambda: f"Properties scrolled to {scroll.verticalScrollBar().value()} px, from {at} px")
     finally:
         clean(win)
+
+
+@pytest.mark.invariant("TS-12")
+@pytest.mark.parametrize("size", [1, 1.5], ids=["text at 100%", "text at 150%"])
+def test_the_note_beside_import_in_properties_wraps_only_where_the_line_has_no_room(win, tmp_path, size):
+    """TS-12: the note beside Import look from file… takes all the room there is on its line. In Properties as it opens
+    it wraps rather than make Properties scroll sideways (at the usual text size: larger, other lines are too wide);
+    with Properties made 1100 px wide it reads on one line, at the usual text size and at one and a half times it."""
+    app = QApplication.instance()
+    usual = app.font()
+    larger = QFont(usual)
+    larger.setPointSizeF(usual.pointSizeF() * size)
+    try:
+        app.setFont(larger)
+        open_flow(win, tmp_path)
+        if size == 1:
+            not_sideways(win.properties, "Properties")
+        win.resize(2000, 1000)
+        win.resizeDocks([win.inspector], [1100], Qt.Horizontal)
+        settle()
+        button = import_button(win)
+        note = one([w for w in button.parentWidget().findChildren(QLabel) if visible(w)], QLabel)
+        needs, room = note.fontMetrics().horizontalAdvance(note.text()), note.parentWidget().width() - note.x()
+        assert note.text() == IDLE and room > needs + 20, f"the test's Properties: {room} px for {needs} px of text"
+        assert note.width() >= needs, f"the note is wrapped in {note.width()} px; one line takes {needs} of {room} px"
+        assert button.width() == button.sizeHint().width(), "the button is stretched over the line"
+    finally:
+        clean(win)
+        app.setFont(usual)
 
 
 @pytest.mark.invariant("TS-12")

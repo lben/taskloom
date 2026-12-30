@@ -345,7 +345,7 @@ def _total_cell(text: str, names: dict) -> dict | None:
 # --- rules in words ---------------------------------------------------------------------------------------------------
 
 def _in_box(value) -> str:
-    """A rule's value in the box it is typed in: a text as it is, another value as the file has it."""
+    """A value in the box it is typed in, or in a line of words: a text as it is, another value as the file has it."""
     return value if isinstance(value, str) else _written(value)
 
 
@@ -400,9 +400,10 @@ def header(name: str, columns: dict) -> str:
 
 
 def effect(rule: dict) -> str:
-    parts = [f"fill {rule['fill']}" if "fill" in rule else "", f"text {rule['color']}" if "color" in rule else "",
+    parts = [f"fill {_in_box(rule['fill'])}" if "fill" in rule else "",
+             f"text {_in_box(rule['color'])}" if "color" in rule else "",
              "bold" if rule.get("bold") else "", "italic" if rule.get("italic") else "",
-             str(rule["line"]) if rule.get("line", "none") != "none" else ""]
+             _in_box(rule["line"]) if rule.get("line", "none") != "none" else ""]
     return ("whole row " if rule.get("row") else "") + (", ".join(p for p in parts if p) or "no change yet")
 
 
@@ -414,10 +415,10 @@ def format_summary(number: dict) -> str:
     if form in ("number", "percent"):
         return f"{FORMATS[form]}, {places}"
     if form == "currency":
-        return f"Currency {number.get('symbol', '$')}, {places}"
+        return f"Currency {_in_box(number.get('symbol', '$'))}, {places}"
     if form == "custom":
-        return f"Custom {number.get('custom', '{:,.2f}')}, {ends}"
-    return FORMATS.get(form, str(form))
+        return f"Custom {_in_box(number.get('custom', '{:,.2f}'))}, {ends}"
+    return FORMATS.get(form, _in_box(form))
 
 
 def _of_kind(rule: dict, kind: str) -> dict:
@@ -1002,7 +1003,7 @@ class StylizerEditor(QWidget):
             layout.addWidget(_imported(self.state["imported"], self._imported_seen))
         form = QFormLayout()
         layout.addLayout(form)
-        font = _fonts(str(self._look("table", "font")), lambda name: self.put("table", ("font",), name))
+        font = _fonts(_in_box(self._look("table", "font")), lambda name: self.put("table", ("font",), name))
         size = _spin(self._look("table", "size"), 6, 72, lambda v: self.put("table", ("size",), v))
         form.addRow("Font:", _line(self.holding(font, "table", [("font",)]), self.holding(size, "table", [("size",)])))
         form.addRow("Text:", _line(colour_button("Colour", self._look("table", "color"),
@@ -1040,8 +1041,11 @@ class StylizerEditor(QWidget):
         importing = self.state.get("importing")
         button.setEnabled(not importing)
         button.clicked.connect(self._import)
-        return _line(button, _muted(f"Importing the look of {importing}…" if importing else
-                                    ".css, .html, .eml or .msg: read once, never again"))
+        said = _muted(f"Importing the look of {importing}…" if importing else
+                      ".css, .html, .eml or .msg: read once, never again")
+        line = _line(button, said)
+        line.layout().setStretchFactor(said, 1)
+        return line
 
     def _import(self):
         path, _ = QFileDialog.getOpenFileName(self, "Import look from file", "",
@@ -1109,7 +1113,7 @@ class StylizerEditor(QWidget):
         show.setCheckState(Qt.Checked if column.get("show", True) else Qt.Unchecked)
         items = [show, QTableWidgetItem(f"{name} ({NOT_HERE})" if missing else name),
                  QTableWidgetItem(header(name, self.settings["columns"])),
-                 QTableWidgetItem(str(column.get("align", self._look("body", "align", name)))),
+                 QTableWidgetItem(_in_box(column.get("align", self._look("body", "align", name)))),
                  QTableWidgetItem(next((t for k, t in FORMATS.items() if k == column.get("number", {}).get(
                      "format")), "")),
                  QTableWidgetItem("one line" if column.get("wrap") == "one_line" else "wrap"),
@@ -1205,7 +1209,7 @@ class StylizerEditor(QWidget):
     def _text_rows(self, form: QFormLayout):
         style = lambda key: lambda v: self._style({key: v})  # noqa: E731
         form.addRow(QLabel("<b>Text</b>"))
-        font = _fonts(str(self._now("font")), style("font"))
+        font = _fonts(_in_box(self._now("font")), style("font"))
         form.addRow("Font:", self._styling(font, "font"))
         form.addRow("Size:", self._styling(_spin(self._now("size"), 6, 72, style("size")), "size"))
         italic = QToolButton(text="I", checkable=True, checked=bool(self._now("italic")), accessibleName="Italic",
@@ -1302,12 +1306,12 @@ class StylizerEditor(QWidget):
             form.addRow(label, widget)
 
     def _symbol(self, number: dict, chosen) -> QComboBox:
-        box = _typed_list("$€£¥", str(number.get("symbol", "$")), lambda s: chosen(s.strip() or None))
+        box = _typed_list("$€£¥", _in_box(number.get("symbol", "$")), lambda s: chosen(s.strip() or None))
         return self._styling(box, ("number", "symbol"), rebuild=False)
 
     def _custom(self, number: dict, put) -> QLineEdit:
         key = "date_custom" if number.get("format") == "date" else "custom"
-        box = QLineEdit(str(number.get(key, "")), placeholderText="{:%d %b %Y, %H:%M}" if key == "date_custom"
+        box = QLineEdit(_in_box(number.get(key, "")), placeholderText="{:%d %b %Y, %H:%M}" if key == "date_custom"
                         else "{:,.2f} kg")
         box.editingFinished.connect(lambda: put(key)(box.text() or None))
         return self._styling(box, ("number", key))
@@ -1525,7 +1529,7 @@ class StylizerEditor(QWidget):
         cell = self.settings["totals_rows"][k - 1].get(name, {})
         percentile = f"Percentile {_short(cell.get('p', PERCENTILE))}" if cell.get("metric") == "percentile" else None
         box = _typed_list([NOTHING, *names.values()],
-                          percentile or names.get(cell.get("metric")) or str(cell.get("text", NOTHING)),
+                          percentile or names.get(cell.get("metric")) or _in_box(cell.get("text", NOTHING)),
                           lambda text: text == percentile or self._set_total(k, name, _total_cell(text, names)))
         box.setAccessibleName(f"Totals row {k}, {self._header(name)}")
         return self.holding(box, "totals_rows", [(k - 1, name)])
