@@ -1,6 +1,7 @@
 """Users never meet internal names: a block's settings are named in messages as Properties shows them; Copy, Move and
 Delete Files show for each path whether it is on this computer or on a server (chosen from your SSH connections);
-and the Connections window fills in a JDBC driver's class from the driver jar you choose.
+the Connections window fills in a JDBC driver's class from the driver jar you choose; and the headings of the tables
+in Settings and Connections are shown whole.
 
 Run for real: `taskloom validate | run | check`, the offscreen editor (Properties, Validate, Run, the Connections
 window) and a real SSH server."""
@@ -15,8 +16,10 @@ import zipfile
 import pytest
 import yaml
 from PySide6.QtCore import QPoint, QTimer
+from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFormLayout, QGroupBox, QInputDialog, QLabel,
-                               QLineEdit, QListView, QMessageBox, QPushButton, QToolButton, QWidget)
+                               QLineEdit, QListView, QListWidget, QMessageBox, QPushButton, QTableWidget, QToolButton,
+                               QWidget)
 
 POSIX = pytest.mark.skipif(sys.platform == "win32", reason="the test SSH server runs commands in /bin/sh")
 THIS_COMPUTER = "This computer"
@@ -569,3 +572,56 @@ def test_a_driver_class_you_typed_is_replaced_only_when_you_say_so(win, tmp_path
     assert asked and driver_class(dialog) == "org.example.jdbc.Driver"
     press(dialog, "Save")
     assert saved_driver(win) == "org.example.jdbc.Driver"
+
+
+# --- 4. the headings of the tables in Settings and Connections ------------------------------------------------------
+
+def headings_cut(dialog) -> list[tuple[str, int, int]]:
+    """The headings of `dialog`'s tables that cannot be read whole: (the heading, the room it needs, the room it has in
+    its column and in sight)."""
+    settle()
+    tables = [table for table in dialog.findChildren(QTableWidget) if table.isVisible()]
+    assert tables, dialog.windowTitle()
+    cut = []
+    for table in tables:
+        header = table.horizontalHeader()
+        for col in range(table.columnCount()):
+            text, start = table.horizontalHeaderItem(col).text(), header.sectionViewportPosition(col)
+            needs = header.fontMetrics().horizontalAdvance(text)
+            has = min(header.sectionSize(col), header.viewport().width() - start)
+            if needs > has:
+                cut.append((text, needs, has))
+    return cut
+
+
+@pytest.mark.parametrize("size", [1, 1.5], ids=["text as here", "text at 150 %"])
+def test_each_heading_of_the_tables_in_settings_and_connections_is_shown_whole(win, size):
+    """In Settings, the table of servers whose scheduler this computer keeps running, and in Connections, the driver
+    settings of a database and the headers of a web API: at the window's normal size each heading can be read whole,
+    also with larger text."""
+    from taskloom.editor.dialogs import ConnectionsDialog, SettingsDialog
+
+    write(win.home.root / "settings.yaml",
+          "keeper:\n- {connection: appserver, command: ~/taskloom/taskloom, home: ~/.taskloom}\n")
+    write(win.home.root / "connections.yaml",
+          "sales_db: {kind: jdbc, url: 'jdbc:h2:mem:db'}\nweather: {kind: api, url: 'https://example.com'}\n")
+    app = QApplication.instance()
+    font = app.font()
+    larger = QFont(font)
+    larger.setPointSizeF(font.pointSizeF() * size)
+    app.setFont(larger)
+    try:
+        settings = SettingsDialog(win.home, win)
+        settings.show()
+        assert headings_cut(settings) == []
+        settings.reject()
+        connections = ConnectionsDialog(win.home, win)
+        connections.show()
+        listed = connections.findChild(QListWidget)
+        assert [listed.item(row).text() for row in range(listed.count())] == ["sales_db", "weather"]
+        for row in range(listed.count()):
+            listed.setCurrentRow(row)
+            assert headings_cut(connections) == []
+        connections.reject()
+    finally:
+        app.setFont(font)

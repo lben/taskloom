@@ -15,6 +15,7 @@ Python patch of colorScheme() and the offscreen platform the tests run on ignore
 headings and for icons (WCAG's bar for large text and for graphics), measured on what the editor paints, where it
 paints it (and, for every widget, on the colours it gives the widget)."""
 
+import ast
 import json
 import os
 import subprocess
@@ -31,15 +32,15 @@ from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt  # noqa: E402
 from PySide6.QtGui import (QColor, QGuiApplication, QHelpEvent, QImage, QPalette, QRegion, QStyleHints,  # noqa: E402
                            QTextCursor)
 from PySide6.QtWidgets import (QApplication, QComboBox, QLabel, QPushButton, QRadioButton, QStyle,  # noqa: E402
-                               QStyleFactory, QToolButton, QToolTip, QWidget)
+                               QStyleFactory, QToolButton, QToolTip, QVBoxLayout, QWidget)
 
-from taskloom.editor.canvas import CATEGORY_COLORS, FOOTER_H  # noqa: E402
+from taskloom.editor.canvas import CATEGORY_COLORS, FOOTER_H, WRONG, WrongLabel  # noqa: E402
 from tests.test_code_editor import background, clean, code_box, color, duckdb, python  # noqa: E402
 from tests.test_docs_help import dismiss, hide_native_tips, hover, row_named  # noqa: E402
 from tests.test_inspect_mermaid import SMALL, contrast, entry, fence, images, near, show_log, unique  # noqa: E402
 from tests.test_inspect_mermaid_theme import assert_drawn_on_the_logs_background  # noqa: E402
 from tests.test_paths_editor_editing import (flow_file, labelled, menu, press, select_only,  # noqa: E402
-                                             when_dialog_shows)
+                                             type_in, when_dialog_shows)
 
 REPO = Path(__file__).resolve().parents[1]
 THEMES = ["System", "Light", "Dark"]
@@ -740,15 +741,20 @@ def test_what_the_panels_say_is_wrong_is_readable_in_the_theme_chosen(win, tmp_p
         clean(win)
 
 
-def text_contrast(widget, rect: QRect) -> tuple[float, QColor]:
-    """The contrast of the text in `rect` of `widget` with what is behind it, and the colour behind it, as its window
-    paints them: here four times as large, so that thin letters show their colour whole."""
+def painted(widget, rect: QRect) -> Counter:
+    """The colours in `rect` of `widget`, each with its number of pixels, as its window paints them: here four times as
+    large, so that thin letters show their colour whole."""
     settle()
     top, rect = widget.window(), rect.intersected(widget.rect())
     image = QImage(rect.size() * 4, QImage.Format_RGB32)
     image.setDevicePixelRatio(4)
     top.render(image, QPoint(), QRegion(QRect(widget.mapTo(top, rect.topLeft()), rect.size())))
-    colours = Counter(image.pixel(x, y) for y in range(image.height()) for x in range(image.width()))
+    return Counter(image.pixel(x, y) for y in range(image.height()) for x in range(image.width()))
+
+
+def text_contrast(widget, rect: QRect) -> tuple[float, QColor]:
+    """The contrast of the text in `rect` of `widget` with what is behind it, and the colour behind it."""
+    colours = painted(widget, rect)
     behind = QColor.fromRgb(colours.most_common(1)[0][0])
     return max(contrast(QColor.fromRgb(c), behind) for c in colours), behind
 
@@ -831,6 +837,91 @@ def test_what_is_painted_red_as_wrong_is_readable_in_the_theme_chosen(win, tmp_p
             assert seen >= TEXT, f"{now}: {seen:.2f} on {behind.name()}"
     finally:
         clean(win)
+
+
+def written_in(label: QLabel) -> list[str]:
+    """The colour `label` is written in, as painted: "red" as what is wrong in the theme now, or "as any text"."""
+    theme = {"red": WRONG[is_dark(QApplication.palette().window().color())],
+             "as any text": QApplication.palette().windowText().color()}
+    colours = [QColor.fromRgb(c) for c in painted(label, label.rect())]
+    return [name for name, colour in theme.items() if any(near(c, QColor(colour)) for c in colours)]
+
+
+@pytest.mark.parametrize("theme, other", [("Light", "Dark"), ("Dark", "Light")])
+@pytest.mark.parametrize("place, reason", [("When", "Next: "), ("Flow", "Next scheduled run")])
+def test_a_schedule_put_right_is_no_longer_written_in_red(win, tmp_path, place, reason, theme, other):
+    """What is said under a Schedule's When, and of it on the Flow tab, is red only while the schedule is wrong: once
+    you type a right one it is written as any text, also when the theme changed while it was wrong or changes later,
+    and so is a schedule that was right when its block was selected."""
+    choose(win, theme)
+    tab = win.open_flow(flow_file(tmp_path / "nightly.yaml", {
+        "load": {"type": "trigger.manual"},
+        "nightly": {"type": "trigger.schedule", "config": {"cron": "61 * * * *"}, "ui": {"x": 320, "y": 0}}}, []))
+    panel = {"When": win.properties, "Flow": win.flow_settings}[place]
+
+    def said(reason: str) -> list[str]:
+        win.right_tabs.setCurrentWidget(panel)
+        settle()
+        (label,) = [w for w in panel.findChildren(QLabel) if w.isVisible() and reason in w.text()]
+        return written_in(label)
+
+    def put(cron: str):
+        win.right_tabs.setCurrentWidget(win.properties)
+        settle()
+        type_in(labelled(win.properties, "Cron line"), cron)
+
+    try:
+        select_only(tab, "nightly")
+        for now in (theme, other, theme):
+            choose(win, now)
+            assert said("is out of range for the minute field") == ["red"], now
+        put("0 2 * * *")
+        assert said(reason) == ["as any text"]
+        menu(win, "Undo").trigger()
+        assert said("is out of range for the minute field") == ["red"]
+        put("0 2 * * *")
+        for now in (theme, other, theme):
+            choose(win, now)
+            assert said(reason) == ["as any text"], now
+        select_only(tab, "load")
+        select_only(tab, "nightly")
+        assert said(reason) == ["as any text"]
+    finally:
+        clean(win)
+
+
+@pytest.mark.parametrize("theme, other", [("Light", "Dark"), ("Dark", "Light")])
+def test_whatever_label_says_what_is_wrong_is_no_longer_red_once_it_is_right(win, theme, other):
+    """Each label of the editor that says what is wrong, made as its panel or window makes it (as written in the code,
+    so that one added later is tried too), is red while something is wrong, and else written as any text: in a window
+    and in a box on the canvas, in both themes and after a change of theme."""
+    makes = [ast.unparse(node) for path in sorted((REPO / "taskloom" / "editor").glob("*.py"))
+             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "WrongLabel"]
+    assert len(makes) > 1
+    choose(win, theme)
+    window = QWidget()
+    layout, labels = QVBoxLayout(window), {}
+    for place, behind in (("in a window", QPalette.Window), ("on the canvas", QPalette.Base)):
+        box = QWidget(autoFillBackground=True)
+        box.setBackgroundRole(behind)
+        column = QVBoxLayout(box)
+        for make in makes:
+            label = labels[place, make] = eval(make, {"WrongLabel": WrongLabel, "Qt": Qt})
+            column.addWidget(label)
+            label.setText("What it says")
+        layout.addWidget(box)
+    window.show()
+    try:
+        for now, wrong in ((theme, True), (theme, False), (other, False), (other, True), (theme, True), (theme, False)):
+            choose(win, now)
+            for label in labels.values():
+                label.set_wrong(wrong)
+            expected = ["red" if wrong else "as any text"]
+            assert [where for where, label in labels.items() if written_in(label) != expected] == [], (now, wrong)
+    finally:
+        window.close()
+        window.deleteLater()
 
 
 # --- 3: System follows the operating system, Light and Dark do not -------------------------------------------------

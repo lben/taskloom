@@ -229,11 +229,9 @@ def test_the_keeper_replaces_a_hung_server_scheduler_and_stops_no_other_process(
             table, row = dialog.keeper, dialog.keeper.rowCount() - 1
             table.item(row, 0).setText("appserver")
             typed.extend(table.item(row, column).text() for column in range(3))
-            table.resizeColumnsToContents()  # as you would widen them, to read them whole
             heading = next(w for w in dialog.findChildren(QLabel) if w.text().startswith("Servers whose scheduler"))
             p.shot(dialog, "① This computer keeps appserver's scheduler running: the Taskloom command there is "
-                           "~/taskloom/taskloom, for its Taskloom folder ~/.taskloom. (The table's columns are "
-                           "widened, to show them whole.)",
+                           "~/taskloom/taskloom, for its Taskloom folder ~/.taskloom.",
                    highlight=[[heading, table]], badges=True)
             next(b for b in dialog.findChildren(QPushButton) if b.text().replace("&", "") == "Save").click()
 

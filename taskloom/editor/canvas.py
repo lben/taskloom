@@ -89,6 +89,7 @@ class WrongLabel(QLabel):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.setForegroundRole(QPalette.WindowText)  # (on the canvas a label is written in another: Text)
         self._redden()
 
     def changeEvent(self, event):
@@ -102,9 +103,10 @@ class WrongLabel(QLabel):
         self._redden()
 
     def _redden(self):
-        red = f"color: {WRONG[is_dark()]};" if self.wrong else ""
-        if self.styleSheet() != red:  # (setting it changes the palette too)
-            self.setStyleSheet(red)
+        colours = QPalette()  # (not a style sheet: Qt keeps the red of one set before the label is in its window)
+        if self.wrong:
+            colours.setColor(QPalette.WindowText, QColor(WRONG[is_dark()]))
+        self.setPalette(colours)
 
 
 @cache

@@ -850,6 +850,7 @@ class SettingsDialog(QDialog):
         self.keeper = QTableWidget(0, 3)
         self.keeper.setHorizontalHeaderLabels(["SSH connection", "Taskloom command on the server", "Taskloom folder there"])
         self.keeper.horizontalHeader().setStretchLastSection(True)
+        self.keeper.resizeColumnsToContents()  # (no rows yet: each as wide as its heading)
         self.keeper.verticalHeader().hide()
         for entry in self.settings["keeper"] or []:
             self._add_keeper(entry.get("connection", ""), entry.get("command", ""), entry.get("home", "~/.taskloom"))

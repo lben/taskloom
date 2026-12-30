@@ -158,7 +158,8 @@ def drawn_as_plain_text(label: QLabel) -> bool:
     """Whether the label draws its text as written (word-wrapped at its width), angle brackets and all: as a twin of
     it beside it (same parent, font, size and colour) that is told to."""
     twin = QLabel(label.parentWidget(), text=label.text(), wordWrap=True, textFormat=Qt.PlainText)
-    twin.setStyleSheet(label.styleSheet())
+    twin.setForegroundRole(label.foregroundRole())
+    twin.setPalette(label.palette())
     twin.setFont(label.font())
     twin.setFixedSize(label.size())
     try:
