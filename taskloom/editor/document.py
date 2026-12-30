@@ -484,8 +484,11 @@ class FlowDocument(QObject):
                 for i, note in written.items() if not isinstance(note, dict)]
 
     def new_note_id(self) -> str:
+        """One that no text or shape has, nor had before a change (a new text's Ctrl+Z brings back no deleted text's
+        words: field_undo)."""
+        had = {note_id for data in (*self._undo, self.data) for note_id in data.get("notes") or {}}
         n = 1
-        while f"note_{n}" in (self.data.get("notes") or {}):
+        while f"note_{n}" in had:
             n += 1
         return f"note_{n}"
 

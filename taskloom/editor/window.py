@@ -55,6 +55,7 @@ from .commits import CommitHistory
 from .credentials_window import CredentialsDialog
 from .dialogs import AskDialog, ConnectionsDialog, OverlapDialog, PythonEnvDialog, RunDialog, SettingsDialog
 from .document import ByBlock, ById, FlowDocument
+from .field_undo import FieldUndo, redo_keys
 from .log_lines import (LINES_AT_ONCE, MAX_LOG_CHARACTERS, Cleared, RunSoFar, earlier_lines, event_line, run_lines,
                         with_ids)
 from .panels import (FindToggles, FlowSettingsPanel, FlowTabsStatus, HistoryPanel, LogPanel, Palette, ParametersPanel,
@@ -336,7 +337,7 @@ class FlowTab(QWidget):
 
     def __init__(self, doc: FlowDocument, registry):
         super().__init__()
-        self.doc = doc
+        self.doc = self.typing_of = doc  # (field_undo: whose text its fields hold)
         doc.block_types = registry  # (the flow's own Local blocks too: doc.registry)
         self.scene = FlowScene(doc)
         self.view = FlowView(self.scene)
@@ -484,6 +485,7 @@ class MainWindow(QMainWindow):
         self.output = self._dock("Output", self.bottom_tabs, Qt.BottomDockWidgetArea)
         self.histories: dict[FlowTab, CommitHistory] = {}  # each flow's Commit History window, while it is open
 
+        self.field_undo = FieldUndo(self)  # Ctrl+Z in a text field
         self._make_actions()
         self.tabs.currentChanged.connect(self._on_tab_changed)
         self.tabs.tabCloseRequested.connect(lambda i: self.close_tab(self.tabs.widget(i)))
@@ -629,7 +631,7 @@ class MainWindow(QMainWindow):
         act(m, "Quit", self.close, QKeySequence.Quit)
         m = bar.addMenu("&Edit")
         act(m, "Undo", lambda: self.current and self.current.doc.undo(), QKeySequence.Undo)
-        act(m, "Redo", lambda: self.current and self.current.doc.redo(), QKeySequence.Redo)
+        act(m, "Redo", lambda: self.current and self.current.doc.redo()).setShortcuts(redo_keys())
         m.addSeparator()
         # Only on the canvas: elsewhere (the Log, text fields) Ctrl+C and Ctrl+V copy and paste text.
         for action in (act(m, "Copy", self.copy_blocks, QKeySequence.Copy),
@@ -877,6 +879,7 @@ class MainWindow(QMainWindow):
         name, email = git.identity(path.parent, *self._remembered_identity())
         last, no_amend = git.last_commit(target)
         dialog = dialogs.CommitDialog(path.name, target, path.parent, name, email, last, no_amend, self)
+        dialog.typing_of = tab.doc
         if not dialogs.answered(dialog):
             return
         name, email = dialog.name.text().strip(), dialog.email.text().strip()
@@ -1005,6 +1008,7 @@ class MainWindow(QMainWindow):
         if tab.doc.path is not None and (view := tab.view.left_at()) is not None:
             keep_view(self.settings, tab.doc.path, view)
         self._close_history(tab)
+        self.field_undo.closed(tab.doc)
         tab.autosave.stop()
         self.safety.drop_copy(tab.tab_id)
         self.tabs.removeTab(self.tabs.indexOf(tab))
@@ -1257,6 +1261,7 @@ class MainWindow(QMainWindow):
                 QMessageBox.warning(self, "Parameters", str(e))
                 return
             dialog = RunDialog(flow.name, flow.params, computed, self)
+            dialog.typing_of = tab.doc
             if not dialogs.answered(dialog):
                 return
             overrides = dialog.overrides()
@@ -1511,6 +1516,7 @@ class MainWindow(QMainWindow):
             return
         dialog = dialogs.ReusableBlockDialog(lambda title: self._reusable_name_problem(title, tab.doc.registry), self,
                                              block=block_id, flow=tab.doc.title)
+        dialog.typing_of = tab.doc
         if not dialogs.answered(dialog):
             return
         title, what, expects = (dialog.name.text().strip(), dialog.what.toPlainText().strip(),
@@ -1558,6 +1564,7 @@ class MainWindow(QMainWindow):
 
         if problem(title):
             dialog = dialogs.ReusableBlockDialog(problem, self, taken=(title, what, expects))
+            dialog.typing_of = tab.doc
             if not dialogs.answered(dialog):
                 return
             title, what, expects = (dialog.name.text().strip(), dialog.what.toPlainText().strip(),
@@ -1756,6 +1763,7 @@ class MainWindow(QMainWindow):
             typed.pop(hole, None)
         dialog = dialogs.ChooseInputsDialog(block_id, names, values, missing,
                                             self._run_label(run_id) if run_id is not None else None, self, typed)
+        dialog.typing_of = tab.doc, tab.doc.kept_by(block_id)
         if not dialogs.answered(dialog):
             return
         args = ["--from" if on else "--only", block_id]
@@ -1879,7 +1887,7 @@ class MainWindow(QMainWindow):
     def _on_event(self, tab: FlowTab, run: RunProcess, e: dict):
         kind = e.get("event")
         if kind == "ask":  # questions are answered whichever run is on screen
-            self._ask(run, e)
+            self._ask(tab, run, e)
             return
         if kind == "ask_closed":  # the run no longer waits for the answer (its Log says why)
             self._close_question(run, e["ask_id"])
@@ -2099,10 +2107,11 @@ class MainWindow(QMainWindow):
             if (block in old) != (block in was):  # Data preview's label says it too
                 self._preview_block(tab, block)
 
-    def _ask(self, run: RunProcess, e: dict):
+    def _ask(self, tab: FlowTab, run: RunProcess, e: dict):
         dialog = AskDialog(e.get("block", ""), e.get("prompt", ""), e.get("kind", "text"),
                            e.get("options") or [], e.get("default"), self)
         dialog.setObjectName("ask-dialog")
+        dialog.typing_of = tab.doc, e.get("block", "")
         dialog.finished.connect(lambda result: run.answer(e["ask_id"], dialog.value if result else None))
         run.asking[e["ask_id"]] = dialog
         dialog.show()  # not modal: Stop can be clicked while it waits (and closes it); it is above the editor

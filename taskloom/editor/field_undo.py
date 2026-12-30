@@ -1,0 +1,582 @@
+"""Undo in every text field of the window and its dialogs (docs/promises/field-undo.yaml), for as long as Taskloom runs.
+Whatever field the keyboard goes into passes here (QApplication.focusChanged), so a field added later has it too, with
+nothing to write for it. What is typed is kept as steps, in memory only; a password's never is.
+
+A field is known by where it is: the boxes it is in, each by its title or the label before it, up to its window. That is
+all of it where a box always shows the same thing. One that shows now this, now that (Properties: the chosen block) says
+which in its attribute `typing_of`: a value, or a method that gives it (what it is called anew: `renamed`); a flow in it
+is the same flow once its file is opened again. A box that is one of several rows has a method `typing_row`: what gives
+the rows' names, which of them it is, and which box of the row. A text that is no password box and still a secret says
+so with `typing_secret = True`."""
+
+from __future__ import annotations
+
+import itertools
+import sys
+from weakref import WeakKeyDictionary
+
+from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer
+from PySide6.QtGui import QKeySequence, QTextCursor
+from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QApplication, QComboBox, QDockWidget, QGraphicsItem,
+                               QGraphicsTextItem, QGraphicsView, QInputDialog, QLabel, QLineEdit, QMenu, QPlainTextEdit,
+                               QTableWidget, QTextEdit)
+from shiboken6 import isValid
+
+from .document import FlowDocument
+
+STEPS = 1000  # kept for a field; the oldest go first
+ROOM = 32 * 1024 * 1024  # bytes for all the fields' together; the field left longest ago goes first
+LARGE = 100_000  # characters changed at once, after which the room is looked at before the field is left
+
+
+def redo_keys() -> list[QKeySequence]:
+    """The system's own, then Ctrl+Y and Ctrl+Shift+Z: each redoes on every system (Qt's Ctrl is Cmd on a Mac)."""
+    keys = [*QKeySequence.keyBindings(QKeySequence.Redo), QKeySequence("Ctrl+Y"), QKeySequence("Ctrl+Shift+Z")]
+    return list(dict.fromkeys(keys))
+
+
+# --- the steps of a field --------------------------------------------------------------------------------------------
+
+def _alike(most: int, same) -> int:
+    """The largest n up to `most` with same(n), which holds for every smaller one."""
+    least = 0
+    while least < most:
+        n = (least + most + 1) // 2
+        least, most = (n, most) if same(n) else (least, n - 1)
+    return least
+
+
+def _difference(old: str, new: str, cursor: int) -> tuple[int, str, str]:
+    """(where, what went, what came) between two texts; `cursor`, in the new one, tells which of two equal letters."""
+    after = _alike(min(len(old), max(len(new) - cursor, 0)), lambda n: old[len(old) - n:] == new[len(new) - n:])
+    before = _alike(min(len(old), len(new)) - after, lambda n: old[:n] == new[:n])
+    return before, old[before:len(old) - after], new[before:len(new) - after]
+
+
+def _units(text: str) -> int:
+    """Its length as Qt counts (an emoji is 2)."""
+    return len(text) if text.isascii() else len(text.encode("utf-16-le", "surrogatepass")) // 2
+
+
+class Steps:
+    """What a field holds, and its changes: (where, what went, what came). Letters typed one after another are one
+    change, and so are letters deleted so; a new line, a paste over something and a letter elsewhere begin another."""
+
+    def __init__(self, text: str):
+        self.text, self.changes = text, []
+        self.at = 0  # how many of the changes are in the text: Redo has the rest
+        self.going_on = False  # the last change is still being typed
+        self.over = False  # it began by typing over selected text
+
+    def add(self, where: int, went: str, came: str, over: bool = False):
+        """The next change, if it is one (`over`: a letter typed over selected text)."""
+        if not went and not came:
+            return
+        del self.changes[self.at:]
+        self.text = self.text[:where] + came + self.text[where + len(went):]
+        place, gone, new = self.changes[-1] if self.changes and self.going_on and not over else (None, "", "")
+        if place is None:
+            letter = deleted = False
+        else:
+            letter = not went and len(came) == 1 and came != "\n" and where == place + len(new) and (new or self.over)
+            deleted = not came and not new and not self.over and place in (where, where + len(went))
+        if letter:
+            where, went, came = place, gone, new + came
+        elif deleted:  # (by Delete, or by Backspace)
+            went = gone + went if place == where else went + gone
+        else:
+            self.over = over
+        if letter or deleted:
+            self.changes.pop()
+        self.changes.append((where, went, came))
+        del self.changes[:-STEPS]
+        self.at, self.going_on = len(self.changes), True
+
+    def ends(self, text: str):
+        """The change being typed ends in `text`: Qt completed the word."""
+        self.move(-1)
+        del self.changes[self.at:]
+        self.add(*_difference(self.text, text, len(text)), over=True)
+
+    def move(self, by: int) -> tuple[int, str, str] | None:
+        """A step back (-1) or forward (1): the change that makes it (None: no step is left)."""
+        nth = self.at + min(by, 0)
+        if not 0 <= nth < len(self.changes):
+            return None
+        where, went, came = self.changes[nth]
+        if by < 0:
+            went, came = came, went
+        self.at += by
+        self.text = self.text[:where] + came + self.text[where + len(went):]
+        self.going_on = False
+        return where, went, came
+
+    def size(self) -> int:
+        return sys.getsizeof(self.text) + sum(200 + sys.getsizeof(went) + sys.getsizeof(came)
+                                              for _, went, came in self.changes)
+
+
+# --- the field the keyboard is in ------------------------------------------------------------------------------------
+
+class _Line:
+    """A line of text, or the one in a box for a number, a date or a list that takes typing too."""
+
+    def __init__(self, edit: QLineEdit, box):
+        self.edit, self.box, self.watched = edit, box, {edit, box}
+        self.untold = False  # the number put is not told to its program yet
+
+    def listen(self, on: bool, told):
+        (self.edit.textChanged.connect if on else self.edit.textChanged.disconnect)(told)
+
+    def text(self) -> str:
+        return self.edit.text()
+
+    def by_hand(self) -> bool:
+        """Whether its text now was typed (or put by Undo), not set by the program."""
+        return self.edit.isModified()
+
+    def selected(self) -> bool:
+        return self.edit.hasSelectedText()
+
+    def completes(self) -> bool:
+        return self.edit.completer() is not None
+
+    def tell(self):
+        """On Enter and on leaving, as Qt tells a number typed."""
+        if self.untold and self.edit.text() == self.box.specialValueText():
+            self.box.valueChanged.emit(self.box.value())
+        self.untold = False
+
+    def difference(self, old: str) -> tuple[int, str, str]:
+        return _difference(old, self.edit.text(), self.edit.cursorPosition())
+
+    def put(self, text: str, where: int, went: str, came: str):
+        """As if typed: the box takes it, and its program is told when it would be of a text typed."""
+        self.untold = bool(text) and isinstance(self.box, QAbstractSpinBox) and text == self.box.specialValueText()
+        if self.untold:
+            self.box.blockSignals(True)
+            self.box.setValue(self.box.minimum())  # (typed, Qt takes such a word, e.g. "unlimited", for no number)
+            self.box.blockSignals(False)
+            return
+        self.edit.setProperty("undone", True)  # (panels._refuses_empty)
+        self.edit.selectAll()
+        self.edit.insert(text)
+        self.edit.setCursorPosition(_units(text[:where + len(came)]))
+
+
+class _Page:
+    """A text of many lines: a box, or a text written on the canvas."""
+
+    def __init__(self, edit, watched: set):
+        self.edit, self.watched, self.document = edit, watched, edit.document()
+
+    def listen(self, on: bool, told):
+        (self.document.contentsChange.connect if on else self.document.contentsChange.disconnect)(told)
+
+    def text(self) -> str:
+        return self.edit.toPlainText()
+
+    def by_hand(self) -> bool:
+        return self.document.isModified()
+
+    def selected(self) -> bool:
+        return self.edit.textCursor().hasSelection()
+
+    def completes(self) -> bool:
+        return False
+
+    def tell(self):
+        pass
+
+    def difference(self, old: str, where: int | None = None, went: int = 0, came: int = 0) -> tuple[int, str, str]:
+        """Looks only at what Qt says changed: with a long text, reading all of it for each letter would be felt."""
+        length = self.document.characterCount() - 1
+        # (Not so for a letter that Qt counts as two, nor for a whole new text, of which it says one letter too many.)
+        if where is not None and len(old) - went + came == length and where + came <= length:
+            cursor = QTextCursor(self.document)
+            cursor.setPosition(where)
+            cursor.setPosition(where + came, QTextCursor.KeepAnchor)
+            new = cursor.selectedText()
+            for mark, plain in (("\u2029", "\n"), ("\u2028", "\n"), ("\xa0", " ")):  # (as toPlainText has them)
+                new = new.replace(mark, plain)
+            if len(new) == came:
+                inside, gone, new = _difference(old[where:where + went], new, came)
+                return where + inside, gone, new
+        return _difference(old, self.edit.toPlainText(), self.edit.textCursor().position())
+
+    def put(self, text: str, where: int, went: str, came: str):
+        cursor, start = self.edit.textCursor(), _units(text[:where])
+        cursor.setPosition(start)
+        cursor.setPosition(start + _units(went), QTextCursor.KeepAnchor)
+        cursor.insertText(came)
+        self.edit.setTextCursor(cursor)
+
+
+def _takes_typing(widget) -> _Line | _Page | None:
+    """`widget`, which has the keyboard, as a field; None if it is none."""
+    if isinstance(widget, QGraphicsView):
+        item = widget.scene() and widget.scene().focusItem()
+        writing = isinstance(item, QGraphicsTextItem) and item.textInteractionFlags() & Qt.TextEditable
+        return _Page(item, {widget, widget.viewport()}) if writing else None
+    inner = widget.lineEdit() if isinstance(widget, QAbstractSpinBox | QComboBox) else widget
+    if not isinstance(inner, QLineEdit | QPlainTextEdit | QTextEdit) or inner.isReadOnly():
+        return None
+    return _Line(inner, widget) if isinstance(inner, QLineEdit) else _Page(inner, {inner, inner.viewport()})
+
+
+# --- which field it is -----------------------------------------------------------------------------------------------
+
+def _in_order(layout, widgets: list, at: tuple = ()) -> dict:
+    """Those of `widgets` that are in a layout or in the layouts in it, each with its place there. (Never by
+    layout.itemAt: PySide is not told when Qt deletes such an item, and crashes once a new object has its address.)"""
+    places = {w: (*at, i) for w in widgets if (i := layout.indexOf(w)) >= 0}
+    for inner in layout.children():
+        places |= _in_order(inner, widgets, (*at, layout.indexOf(inner)))
+    return places
+
+
+def _called(widget, before) -> tuple[str, str]:
+    """What tells a widget from those beside it: its title, else the label before it, else its names."""
+    for text in ("title", None, "objectName", "accessibleName", "placeholderText"):
+        said = (before.text() if isinstance(before, QLabel) else "") if text is None else getattr(widget, text, str)()
+        if said:
+            return type(widget).__name__, said
+    return type(widget).__name__, ""
+
+
+def _name(widget) -> tuple:
+    """`widget` among those of its box: how it is called, and which of those called the same it is."""
+    box = widget.parentWidget()
+    beside = [child for child in box.children() if child.isWidgetType()]
+    places = _in_order(box.layout(), beside) if box.layout() is not None else {}
+    if widget in places:
+        beside = sorted(places, key=places.get)
+    names = [_called(w, before) for before, w in zip([None, *beside], beside)]
+    at = beside.index(widget)
+    return *names[at], names[:at].count(names[at])
+
+
+def renamed(box, old: str, new: str):
+    """FieldUndo.renamed, of the editor window that `box` belongs to."""
+    window = box
+    while window is not None and not hasattr(window, "field_undo"):
+        window = window.parentWidget()
+    if window is not None:
+        window.field_undo.renamed(box, old, new)
+
+
+class FieldUndo(QObject):
+    """The editor window's: Undo and Redo in its text fields and its dialogs'."""
+
+    def __init__(self, window):
+        super().__init__(window)
+        self.window, self.redo_keys = window, redo_keys()
+        self.kept: dict[tuple, Steps] = {}  # by field; the one left last at the end
+        # Where the keyboard is (steps None: a secret's), and the boxes it is in, from it to the window: held as long as
+        # it is there (PySide lets go of a box that Qt made, and of all in it, with the last who holds it) and no
+        # longer (Qt may put its next box where the last one was).
+        self.field = self.key = self.steps = self.scene = self._row = None
+        self.boxes: list = []
+        self.shown = ""  # the text the field showed when last looked at
+        self._set = False  # the program changed it since (_changed)
+        self._over = False  # the letter being typed goes over selected text
+        self._moving = False  # Undo or Redo is putting its text in the field
+        self._numbers = itertools.count()
+        self._flows = WeakKeyDictionary()  # each flow's number
+        self._files: dict = {}  # and by its file, once it was closed
+        self._first: dict[tuple, str] = {}  # the first name of what was renamed in its window
+        self._rows: dict[tuple, int] = {}  # each table row's number, by its names until now
+        self._row_names: dict[int, tuple] = {}  # and its name now
+        QApplication.instance().focusChanged.connect(self._moved)
+        window.tabs.currentChanged.connect(self._look_whose, Qt.QueuedConnection)  # (the panels show another flow)
+
+    def closed(self, doc: FlowDocument):
+        """The flow's tab closes: its steps are those of its file, for when it is opened again."""
+        if doc.path is not None and doc in self._flows:
+            self._files[doc.path] = self._flows[doc]
+
+    def renamed(self, box, old: str, new: str):
+        """What `box` shows (its typing_of) is called `new` from now on, or still `old` if its window is cancelled: the
+        steps are there under both."""
+        kind = type(box).__name__
+        self._first[kind, new] = self._first.get((kind, old), old)
+
+    # --- going from field to field ---------------------------------------------------------------
+
+    def _moved(self, _old, now):
+        self._leave()
+        if self.scene is not None and isValid(self.scene):
+            self.scene.focusItemChanged.disconnect(self._writes)
+        self.scene, self.boxes = None, []
+        if now is None:
+            return
+        self._enter(now)
+        if self.boxes and isinstance(now, QGraphicsView) and now.scene() is not None:
+            self.scene = now.scene()
+            self.scene.focusItemChanged.connect(self._writes)
+
+    def _writes(self, *_):
+        """On the canvas, writing in a text began or ended."""
+        self._leave()
+        view = QApplication.focusWidget()
+        if isinstance(view, QGraphicsView):
+            self._enter(view)
+
+    def _enter(self, widget):
+        self.boxes = [widget]
+        while self.boxes[-1] is not self.window:
+            if (box := self.boxes[-1].parentWidget()) is None:  # (another editor window's)
+                self.boxes = []
+                return
+            self.boxes.append(box)
+        self.field = field = _takes_typing(widget)
+        if field is None:
+            return
+        for w in field.watched:
+            w.installEventFilter(self)
+        self.key, self.steps, self._set = None, None, False
+        edit = field.edit
+        if isinstance(edit, QLineEdit) and edit.echoMode() != QLineEdit.Normal or getattr(edit, "typing_secret", False):
+            return
+        self.key, self.shown = self._where(), field.text()
+        self.steps = self.kept.pop(self.key, None) or Steps(self.shown)
+        self.kept[self.key] = self.steps
+        self.steps.going_on = False
+        if self.steps.text != self.shown:  # changed elsewhere: one more step
+            self.steps.add(*_difference(self.steps.text, self.shown, len(self.shown)))
+            self.steps.going_on = False
+        field.listen(True, self._changed)
+
+    def _leave(self):
+        if self.field is not None and isValid(self.field.edit):
+            self._look(leaving=True)
+        field, self.field = self.field, None
+        if field is None or not isValid(field.edit):
+            return
+        for w in field.watched:
+            if isValid(w):
+                w.removeEventFilter(self)
+        if self.steps is None:  # a secret: Qt keeps what was typed in it, until its text is set
+            field.edit.blockSignals(True)
+            field.edit.setText(field.edit.text())
+            field.edit.blockSignals(False)
+            return
+        field.listen(False, self._changed)
+        if not self.steps.changes:
+            del self.kept[self.key]
+        self._row_left()
+        self._row = None
+        self._make_room()
+
+    # --- typing ----------------------------------------------------------------------------------
+
+    def _changed(self, *where):
+        """The field's text changed (`where`: of a long text, the place, and how much went and came)."""
+        if self._moving or self.field is None:
+            return
+        if self.field.by_hand():
+            self._add(*where)
+        else:  # set by the program, maybe emptied first and filled again: one change, looked at before the next key
+            self._set = True
+
+    def _add(self, *where):
+        field = self.field
+        change = field.difference(self.steps.text, *(where if isinstance(field, _Page) and not self._set else ()))
+        self._set = False
+        self.steps.add(*change, over=self._over)
+        if len(change[1]) + len(change[2]) > LARGE:
+            self._make_room()
+        if isinstance(field, _Line):
+            self.shown = field.text()
+            field.edit.setProperty("undone", False)
+
+    def _look(self, leaving: bool = False):
+        """What the program changed. (A number's and a date's box does not even tell: its arrows, the wheel, a day
+        picked.)"""
+        if self.steps is not None and (self._set or isinstance(self.field, _Line) and self.field.text() != self.shown):
+            if self._look_whose() or self._offered() and not leaving:
+                return
+            if self._set and self.steps.going_on and self.field.completes():
+                self.steps.ends(self.field.text())
+                self._set, self.shown = False, self.field.text()
+            else:
+                self._add()
+
+    def _offered(self) -> bool:
+        """Qt completes the word you type (a font's): the rest of it is there, selected, for the next letter to replace.
+        It is no text of yours yet."""
+        edit = self.field.edit
+        return self._set and self.field.completes() and edit.text() == self.steps.text + edit.selectedText()
+
+    def _look_whose(self, *_) -> bool:
+        """The box the field is in may show another thing now, while the keyboard stayed: then it is another field."""
+        if self.field is None or self.steps is None or self._where() == self.key:
+            return False
+        self.shown, self._set = self.field.text(), False  # (what it shows is the other's already)
+        self._leave()
+        self._enter(self.boxes[0])
+        return True
+
+    def _move(self, by: int):
+        """Undo (-1) or Redo (1) in the field; a step whose text the field does not show (it writes it another way, or
+        refuses it) is passed over. With none left, nothing happens."""
+        self._look()
+        self._look_whose()
+        field, steps = self.field, self.steps
+        if steps is None:  # (Qt's own; asked first, as its Undo in a password empties the box even with none left)
+            if by < 0 and field.edit.isUndoAvailable():
+                field.edit.undo()
+            elif by > 0:
+                field.edit.redo()
+            return
+        while (change := steps.move(by)) is not None:
+            before = self.shown
+            self._moving = True
+            try:
+                field.put(steps.text, *change)
+            finally:
+                self._moving = False
+            if self.field is not field:  # (its box was built again: the keyboard may be in the new one)
+                return
+            self.shown = field.text()
+            if isinstance(field, _Page) or self.shown != before or change[1] == change[2]:  # (the same typed again)
+                return
+
+    def eventFilter(self, watched, event):
+        kind = event.type()
+        if self.field is None or watched not in self.field.watched:
+            return False
+        if kind in (QEvent.ShortcutOverride, QEvent.KeyPress):
+            redo = QKeySequence(event.keyCombination()) in self.redo_keys
+            by = -1 if event.matches(QKeySequence.Undo) else 1 if redo else 0
+            if by:
+                if kind == QEvent.KeyPress:
+                    self._move(by)
+                event.accept()
+                return True
+        if kind in (QEvent.KeyPress, QEvent.Wheel, QEvent.MouseButtonPress):
+            self._look()
+            self._over = kind == QEvent.KeyPress and bool(event.text()) and event.text().isprintable() \
+                and self.field.selected() and not self._offered()
+        if kind == QEvent.FocusOut or kind == QEvent.KeyPress and event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            self.field.tell()
+        elif kind == QEvent.ContextMenu:
+            QTimer.singleShot(0, self, self._menu)  # (once it is open)
+        return False
+
+    def _menu(self):
+        """The field's right-click menu: its Undo and Redo are these too, not Qt's own."""
+        menu = QApplication.activePopupWidget()
+        if self.steps is None or self.field is None or not isinstance(menu, QMenu):
+            return
+        self._look()
+        left = {"edit-undo": (-1, self.steps.at), "edit-redo": (1, len(self.steps.changes) - self.steps.at)}
+        for action in menu.actions():
+            if action.objectName() in left:
+                by, steps = left[action.objectName()]
+                action.triggered.disconnect()
+                action.triggered.connect(lambda _=False, by=by: self._move(by))
+                action.setEnabled(steps > 0)
+
+    def _make_room(self):
+        sizes = {key: steps.size() for key, steps in self.kept.items()}
+        over = sum(sizes.values()) - ROOM
+        for key, size in sizes.items():
+            if over <= 0:
+                return
+            if self.kept[key] is not self.steps:
+                del self.kept[key]
+                over -= size
+        steps = self.steps  # the field you are in, or left last: its last step always stays
+        while over > 0 and steps is not None and steps.at > 1:
+            _, went, came = steps.changes.pop(0)
+            steps.at -= 1
+            over -= sys.getsizeof(went) + sys.getsizeof(came)
+
+    # --- which field it is -----------------------------------------------------------------------
+
+    def _where(self) -> tuple:
+        """The field's name: the boxes it is in, from the inside out, up to its window."""
+        names = [self._is(self.field.edit)] if isinstance(self.field.edit, QGraphicsItem) else []
+        self._row = row = None
+        for i, widget in enumerate(self.boxes):
+            last = widget.isWindow() or isinstance(widget, QDockWidget)
+            around = self.boxes[i + 2] if len(self.boxes) > i + 2 else None
+            if hasattr(widget, "typing_of"):
+                names.append(self._is(widget))
+            elif isinstance(widget, QInputDialog):  # (the new name of one is not another's: by the name it began with)
+                if widget.property("typing_of") is None:
+                    widget.setProperty("typing_of", widget.textValue())
+                names.append((widget.windowTitle(), widget.property("typing_of")))
+            elif last:
+                names.append((type(widget).__name__, "" if widget is self.window else widget.windowTitle()))
+            elif isinstance(around, QAbstractItemView) and around.viewport() is self.boxes[i + 1]:
+                row, at = _cell(around, widget), len(names)
+                names.append(())  # (known by the table's own place too: below)
+            elif hasattr(widget, "typing_row"):
+                row, at = (widget, *widget.typing_row()), len(names)
+                names.append(())
+            else:
+                names.append(_name(widget))
+            if last:
+                break
+        if row is not None:
+            names[at] = self._in_row(*row, tuple(names[at + 1:]))
+        return tuple(names)
+
+    def _is(self, box) -> tuple:
+        """What the box says it shows; a flow by its number."""
+        kind, of = type(box).__name__, box.typing_of() if callable(box.typing_of) else box.typing_of
+        return kind, *(self._flow(part) if isinstance(part, FlowDocument) else self._first.get((kind, part), part)
+                       for part in (of if isinstance(of, tuple) else (of,)))
+
+    def _flow(self, doc: FlowDocument) -> int:
+        if doc not in self._flows:
+            number = self._files.get(doc.path) if doc.path is not None else None
+            self._flows[doc] = next(self._numbers) if number is None else number
+        return self._flows[doc]
+
+    def _in_row(self, box, rows, nth: int, cell, place: tuple) -> tuple:
+        """The `nth` of the rows that `rows()` names now. It is the one with that name, also once another row was
+        deleted or it was renamed."""
+        names = _apart(rows())
+        if not 0 <= nth < len(names):
+            return nth, cell
+        name = (place, *names[nth])
+        number = self._rows.get(name)
+        if number is None or self._row_names[number] != name and self._row_names[number][1:] in names:
+            number = next(self._numbers)  # (or a new row with a name that another one had)
+        self._rows[name], self._row_names[number] = number, name
+        self._row = box, rows, nth, number, place
+        return number, cell
+
+    def _row_left(self):
+        """The row's name may have been changed in the field just left."""
+        if self._row is not None and isValid(self._row[0]):
+            _, rows, nth, number, place = self._row
+            names = _apart(rows())
+            if nth < len(names):
+                name = (place, *names[nth])
+                self._rows[name], self._row_names[number] = number, name
+
+
+def _cell(table, widget) -> tuple:
+    """A table's cell: the table, what names its rows, which row, and which of the row's cells."""
+    index = table.currentIndex()
+    if table.indexWidget(index) is not widget:  # (a box that is always there, not one a double-click opens)
+        index = table.indexAt(QPoint(max(widget.x(), 0) + 2, max(widget.y(), 0) + 2))
+    return table, lambda: _row_names(table), index.row(), (index.column(), *_called(widget, None))
+
+
+def _row_names(table) -> list[str]:
+    """Each row's name: the text of its first cell that has one."""
+    if not isinstance(table, QTableWidget):
+        return []
+    model, columns = table.model(), range(table.columnCount())  # (not table.item: as with layout.itemAt above)
+    rows = [[model.index(r, c).data() for c in columns] for r in range(table.rowCount())]
+    return [next((str(text) for text in row if text not in (None, "")), "") for row in rows]
+
+
+def _apart(names: list[str]) -> list[tuple[str, int]]:
+    """Each name, and which of those that are the same it is."""
+    return [(name, names[:i].count(name)) for i, name in enumerate(names)]

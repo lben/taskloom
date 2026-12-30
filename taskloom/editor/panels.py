@@ -909,6 +909,11 @@ def _unknown_type(type_id: str, problems: dict) -> str:
 A_CONNECTION = "Write it like app1: {kind: ssh, host: server01}\nIts kind is jdbc, ssh, smtp or api."
 
 
+def _refuses_empty(f, box: QLineEdit) -> bool:
+    """Whether the setting `f` cannot be left empty in its box: it can when Undo brings back that it was not set."""
+    return f.never_empty and not box.property("undone")
+
+
 class PropertiesPanel(QScrollArea):
     """Properties of the selected block, generated from its config fields."""
 
@@ -928,6 +933,9 @@ class PropertiesPanel(QScrollArea):
         self.stylizer_state = {}  # what is open in it, kept as Properties is built again (StylizerEditor)
         self.card = HelpCard(self)
         self.refresh()
+
+    def typing_of(self) -> tuple:  # (field_undo: whose text its fields hold)
+        return self.doc, self.note_id, self.block_id and self.doc.kept_by(self.block_id)
 
     def _help(self, label, inputs: list, title: str, what: str, values: str, href: str):
         RowHelp(self.card, ([label] if label is not None else []) + inputs, title, what, values, href)
@@ -1578,7 +1586,7 @@ class PropertiesPanel(QScrollArea):
                 value = convert(w.text())
                 # A value it cannot take (or an emptied box, if it refuses one) is told, naming this setting, before
                 # anything changes.
-                if value is not None or f.never_empty:
+                if value is not None or _refuses_empty(f, w):
                     f.coerce("" if value is None else value)
                 if isinstance(f, fields.Names):
                     self._set_names(key, f, value)
@@ -2078,7 +2086,7 @@ class ParametersPanel(QWidget):
         self.table.itemChanged.connect(lambda _: self._commit())
 
     def show_doc(self, doc):
-        self.doc = doc
+        self.doc = self.typing_of = doc
         self.refresh()
 
     def on_doc_changed(self):
@@ -2304,7 +2312,7 @@ class FlowSettingsPanel(QWidget):
             self.doc.set_flow_value(key, value)
 
     def show_doc(self, doc):
-        self.doc = doc
+        self.doc = self.typing_of = doc
         self.refresh()
 
     def _show_schedule(self):

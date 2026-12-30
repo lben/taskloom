@@ -27,6 +27,7 @@ from ..launch import ARGS_VARIABLE, runner_command
 from ..scheduler import ASK_OVER
 from ..table import Table
 from .canvas import STATUS_COLORS, WRONG, WrongLabel, is_dark
+from .field_undo import renamed
 from .panels import MONO, ConnectionList
 from .runs import on_not_started
 from .stylizer import LookWindow
@@ -532,6 +533,9 @@ class ConnectionsDialog(QDialog):
                 return True
         return False
 
+    def typing_of(self) -> str | None:  # (field_undo: whose text its fields hold)
+        return self.current
+
     def _select(self, name):
         self._store_current()
         self.current = name or None
@@ -614,6 +618,7 @@ class ConnectionsDialog(QDialog):
         if old in self.passwords:
             self.passwords[new] = self.passwords.pop(old)
         self.current = new
+        renamed(self, old, new)
         self.names.currentItem().setText(new)
         QMessageBox.information(self, "Renamed", f"Flows that use '{old}' need to be changed to '{new}'.")
 

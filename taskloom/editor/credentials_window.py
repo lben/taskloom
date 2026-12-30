@@ -17,6 +17,7 @@ from .. import credentials as C
 from ..flow import renamed_credentials
 from .canvas import STATUS_COLORS
 from .dialogs import answered
+from .field_undo import renamed
 
 SHORT = 4  # CR-6: a shorter value is not hidden in what a run tells (engine.forms_of)
 DOTS = "●" * 12  # every value whose eye is shut shows so, whatever its length (CR-2)
@@ -71,6 +72,7 @@ class Card:
 class ValueBox(QLineEdit):
     """A row's value: DOTS while its eye is shut, the value while it is open. Typed into with the eye shut, it starts
     empty and hides what is typed; what is typed is the row's value when you leave the box."""
+    typing_secret = True
 
     def __init__(self, line: RowLine):
         super().__init__(objectName="value")
@@ -165,6 +167,10 @@ class RowLine(QWidget):
             self.key.customContextMenuRequested.connect(lambda at: dialog.row_menu(self, at))
         self.refresh()
 
+    def typing_row(self) -> tuple:  # (field_undo: whose text its key is)
+        rows = self.card.rows
+        return lambda: [*(row.key for row in rows), ""], rows.index(self.row) if self.row else len(rows), ""
+
     def refresh(self):
         row = self.row
         self.value.show_value()
@@ -253,6 +259,9 @@ class CredentialsDialog(QDialog):
         else:
             self._choose(-1)
         self.opened_listed = self.listed()  # (Send to server… sends what is saved: a change not saved is said first)
+
+    def typing_of(self) -> str | None:  # (field_undo)
+        return self.card and self.card.name
 
     # --- what the window holds, as credentials.py reads it --------------------------------------------------------
 
@@ -359,6 +368,7 @@ class CredentialsDialog(QDialog):
         if rewrite is None:
             return
         old, card.name, card.rewrite = card.name, name, rewrite
+        renamed(self, old, name)
         for c in self.cards:  # (what takes from it or points at it follows)
             if c.uses and c.uses.casefold() == old.casefold():
                 c.uses = name

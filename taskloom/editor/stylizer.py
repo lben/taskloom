@@ -1129,6 +1129,7 @@ class StylizerEditor(QWidget):
         scope = self.state["scope"]
         title = ", ".join(map(self._header, self.state["cols"])) if scope == "columns" else SCOPES[scope].lower()
         frame = QFrame(frameShape=QFrame.StyledPanel, accessibleName="More")
+        frame.typing_of = scope, *(self.state["cols"] if scope == "columns" else ())
         layout = QVBoxLayout(frame)
         close = QToolButton(text="×", autoRaise=True, clicked=lambda: (self.state.update(more=False), self.rebuild()))
         layout.addWidget(_line(QLabel(f"<b>More for {html.escape(title)}</b>"), close))
@@ -1370,6 +1371,7 @@ class StylizerEditor(QWidget):
         """The bar under the sample for what its clicks selected (pictures 2 to 4)."""
         scope = self.state["scope"]
         bar = QFrame(frameShape=QFrame.StyledPanel, accessibleName="Style bar")
+        bar.typing_of = self.state.get("total")
         layout = QVBoxLayout(bar)
         choices = self._scopes()
         scopes = _combo(choices, scope, lambda s: self._pick(self.state.get("cols") or [], s))
@@ -1594,6 +1596,7 @@ class RuleEditor(QGroupBox):
         rules = editor.settings["rules"]
         super().__init__(f"Rule {i + 1} of {len(rules)}")
         self.editor, self.i, self.rule = editor, i, rules[i]
+        self.typing_of = i
         columns = editor.settings["columns"]
         form = QFormLayout(self)
         names = self.rule.get("columns") or []

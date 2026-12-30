@@ -762,7 +762,7 @@ class NoteItem(QGraphicsTextItem):
 
     def __init__(self, note_id: str, note: dict):
         super().__init__(str(note.get("text", "")))
-        self.note_id = note_id
+        self.note_id = self.typing_of = note_id
         note, _ = read_note(note)
         self.setFont(note_font(note))
         self.setDefaultTextColor(QApplication.palette().text().color())
@@ -1698,6 +1698,7 @@ class TypedValueBox(QFrame):
         self.setFrameShape(QFrame.StyledPanel)
         self.setAutoFillBackground(True)
         self.view, self.block_id, self.hole = view, block_id, hole
+        self.typing_of = view.scene().doc.kept_by(block_id), hole
         self._typing = False  # it had the focus when it was hidden
         stored = (view.scene().doc.blocks[block_id].get("inputs") or {}).get(hole)
         stored = stored if isinstance(stored, dict) else {}  # (none, or one written wrong by hand)

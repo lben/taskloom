@@ -295,6 +295,17 @@ taskloom editor examples/daily-sales-report.yaml
   opens no file and runs no script, and a click on a link opens nothing: a grey box stands
   where a picture or a chart would be (the email has them). A page has the look that Send
   Email gives it; an email program or a browser can place things a little differently.
+- **Ctrl+Z in a text field** (Cmd+Z on macOS) takes back what you typed in it, step by step:
+  letters typed one after another are one step, and so are letters deleted that way; a paste, a
+  new line or a letter somewhere else in the text begins another. **Ctrl+Y** or **Ctrl+Shift+Z**
+  brings it back. Every field of every block, flow and window (Settings, Connections, …) keeps
+  its own steps until you close Taskloom: also after you go to another field, block or tab, and
+  after you close the flow or the window and open it again. A value changed elsewhere meanwhile
+  (on the canvas, by an Undo there) is one more step. With nothing left to take back, nothing
+  happens. On the canvas the same keys undo and redo changes of the flow, where all you typed in
+  one visit to a field is one step. The one exception is a password: what you type in its field
+  is forgotten once you leave it. The steps are kept in memory only, up to 1,000 for a field and
+  32 MB for all of them (the oldest go first).
 - **Ctrl+F** (Cmd+F on macOS) in the Log, Data preview, Run history or a code box opens a find
   bar at its bottom (just under a code box) that counts (`3/12`) and highlights the matches of
   what you type, or of the text selected there, and steps through them with Enter and

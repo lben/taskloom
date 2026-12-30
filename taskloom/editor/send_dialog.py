@@ -50,6 +50,7 @@ def _said() -> QLabel:
 def _password(name: str) -> QLineEdit:
     edit = QLineEdit(objectName=name)
     edit.setEchoMode(QLineEdit.Password)
+    edit.typing_secret = True  # (field_undo: also while the eye shows it)
     return edit
 
 
