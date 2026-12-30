@@ -61,8 +61,7 @@ def click_block(win, tab, block: str):
 def test_save_as_opens_the_copy_beside_the_original(proof, win, qtbot, base, monkeypatch):
     p = proof("Save as opens the copy in a tab beside the original, which stays as it was", COPY_ASKED)
     p.idea("Save as… writes the flow as you see it to the file you choose, opens that copy in a new tab and shows it. "
-           "Before, the tab turned into the copy, and the original was gone from the window with what you had not "
-           "saved in it.")
+           "Before, the tab turned into the copy, and the original was no longer open.")
     p.idea("The original's tab stays as it was: its file, the changes you have not saved, the steps you can undo and "
            "the results of its last run.")
     p.idea("A copy never runs by itself until you say so: Active is unticked in its Schedule blocks, and the bar at "
@@ -111,10 +110,12 @@ def test_save_as_opens_the_copy_beside_the_original(proof, win, qtbot, base, mon
 
     p.step("Click the block every_night in the copy.")
     click_block(win, copy, "every_night")
-    p.shot(win, "① In the copy, Active is unticked: it runs only when you press ▶ Run now, until you tick Active and "
-                "save. ② Its blocks have no results: it has not run.",
+    QTest.qWait(1100)  # (the line on the Schedule block is written anew each second)
+    p.shot(win, "① In the copy, Active is unticked: it does not run by itself until you tick Active and save. ② Its "
+                "blocks have no results: it has not run.",
            highlight=[active_box(win), ["orders", "save"]], badges=True, zoom=[win.properties])
     p.check("① Active is unticked in the copy", not active_box(win).isChecked())
+    p.check("② No block of the copy has a result", not any(copy.block_info.get(name) for name in copy.doc.blocks))
     p.check("Only the original is on the list of scheduled flows", win.home.scheduled_flows() == [tab.doc.path])
 
     p.step("Click the original's tab, orders.yaml, and the block every_night there.")
@@ -132,7 +133,7 @@ def test_save_as_opens_the_copy_beside_the_original(proof, win, qtbot, base, mon
             and copy.doc.blocks["save"]["config"]["path"] == "out/test.csv")
 
     p.step("With the original in front, choose Save as… again, and the copy's file, orders-test.yaml.")
-    written, titles = copy.doc.path.read_bytes(), []
+    written, titles, texts = copy.doc.path.read_bytes(), [], []
 
     def warning(parent, title, *args, **kwargs):  # the real box, and its title, which the screenshot cannot show
         titles.append(title)
@@ -140,6 +141,7 @@ def test_save_as_opens_the_copy_beside_the_original(proof, win, qtbot, base, mon
 
     def look(box):
         text = next(label for label in box.findChildren(QLabel) if label.text() == box.text())
+        texts.append(box.text())
         p.shot(box, "Two tabs never hold the same file: it is refused, naming the tab that has it, and nothing is "
                     "written.", highlight=[text])
         QTest.mouseClick(box.button(QMessageBox.Ok), Qt.LeftButton)
@@ -147,8 +149,8 @@ def test_save_as_opens_the_copy_beside_the_original(proof, win, qtbot, base, mon
     with monkeypatch.context() as real:
         real.setattr(QMessageBox, "warning", warning)
         p.while_open(lambda: menu_item(file_menu, "Save as…").trigger(), look)
-    p.check("A box titled “Cannot save flow” refused it; both files and both tabs are as they were",
-            titles == ["Cannot save flow"] and copy.doc.path.read_bytes() == written
+    p.check("A box titled “Cannot save flow” refused it and names the tab; both files and both tabs are as they were",
+            titles == ["Cannot save flow"] and "orders-test.yaml" in texts[0] and copy.doc.path.read_bytes() == written
             and tab.doc.path.read_bytes() == kept and win.tabs.count() == 2)
 
     p.step("Choose New flow in the File menu, then Save as… and new-report.yaml.")
@@ -182,7 +184,8 @@ def test_amend_corrects_the_last_commit(proof, win, tmp_path, base, monkeypatch)
                   "Between the two the branch has lost a commit, and its message, author and other files have to be "
                   "put back by hand.")
     p.fits("The commit that was replaced is not lost: git reflog lists it, as after an amend with Git itself.")
-    p.fits("Taskloom still needs no Git program on the PC; this proof uses one only to look at the result.")
+    p.fits("Taskloom still needs no Git program on the PC; this proof uses one to make the commits before, to push, "
+           "and to look at the result.")
     assert GIT, "this proof reads what Taskloom wrote with the git program, which is not installed"
     file_menu = next(a.menu() for a in win.menuBar().actions() if a.text() == "&File")
     known_identity(tmp_path / "gitconfig")  # (the empty one of git_config, which stands in for yours)
@@ -213,6 +216,8 @@ def test_amend_corrects_the_last_commit(proof, win, tmp_path, base, monkeypatch)
         p.shot(window, f"① Amend the last commit is off as the window opens, with the commit it is about under it. "
                        f"② Your message: “{YOURS}”.",
                highlight=[[amend_box(window), window.about], text_box(window, "Message")], badges=True)
+        p.check("① Amend is not ticked, and the last commit is named under it",
+                not amend_box(window).isChecked() and last[:7] in window.about.text())
         p.step("Tick Amend the last commit.")
         tick(window)
         p.shot(window, "① The window now says that the commit takes the place of the last one, ② which one that is, "
@@ -232,14 +237,16 @@ def test_amend_corrects_the_last_commit(proof, win, tmp_path, base, monkeypatch)
         QTest.mouseClick(button(window, "Save & Commit"), Qt.LeftButton)
 
     p.while_open(lambda: menu_item(file_menu, SAVE_AND_COMMIT).trigger(), in_the_window)
+    QTest.qWait(1100)  # (the line on the Schedule block is written anew each second)
     p.shot(win, "① The bar at the bottom says that the last commit was amended, and the new commit's id.",
            highlight=[status_message(win)], badges=True, zoom=[status_message(win)])
     p.text("After, as Git shows it: still two commits, the last one with the corrected message, by the same author and "
            "with the same other files; todo.txt is still staged",
            transcript(folder, "log --format=\"%h %an  %s\"", "show --format= --name-only", "status --short"))
     p.text("The commit that was replaced can still be found", transcript(folder, "reflog -2"))
-    p.check("① The bar says it amended the last commit", re.search(r"\bamended\b", win.statusBar().currentMessage(),
-                                                                  re.IGNORECASE))
+    said = win.statusBar().currentMessage()
+    p.check("① The bar says it amended the last commit, and names the new one",
+            re.search(r"\bamended\b", said, re.IGNORECASE) and git(folder, "rev-parse", "HEAD")[:7] in said)
     p.check("It took the last commit's place: the same commit is before it", parents(folder) == [first])
     p.check("It has your corrected message, and the same author and date as before",
             message_of(folder) == RIGHT and author(folder) == who)

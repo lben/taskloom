@@ -1,6 +1,7 @@
 """Proof: Run history says what came into the block you selected and what went out of it, a click on an earlier run
 shows its results in Data preview, and a text that is HTML shows there as the page it is. See README.md here."""
 
+import numpy as np
 from PySide6.QtCore import QRect, Qt
 
 from proofs.test_proof_failure_inputs import finished, open_flow, press_run_now
@@ -9,7 +10,8 @@ from proofs.test_proof_preview_long_error import in_window
 from proofs.test_proof_scheduler_start import click_tab
 from tests import test_theme
 from tests.test_api_request import serving
-from tests.test_data_preview_html import KB, PAGE, SOURCE, buttons, look_at, page_of, press, reads, says, shows
+from tests.test_data_preview_html import (KB, PAGE, SOURCE, buttons, grey_box, look_at, page_of, picture, press, reads,
+                                          says, shows)
 from tests.test_lines import run_elsewhere
 from tests.test_log_in_context import under
 from tests.test_paths_editor_running import eventually, open_the_editor
@@ -51,8 +53,9 @@ def orders_flow() -> dict:
 
 def test_run_history_says_what_came_in_and_what_went_out(proof, win, qtbot, tmp_path, monkeypatch):
     p = proof("Run history says what came into a block and what went out of it", COLUMNS_ASKED)
-    p.idea("With a block selected, each of its runs has two more columns: Inputs, with a line for each input that got "
-           "a value, and Outputs, with a line for each output. A table is its size, a text its first 60 characters.")
+    p.idea("With a block selected, each of its runs has two more columns: Inputs, with a line for each input that is "
+           "connected or has a value typed in it, and Outputs, with a line for each output. A table is its size, a "
+           "text its first 60 characters.")
     p.idea("A click on a run's row shows that run's results in Data preview, which names the run and has a button back "
            "to the latest. You stay on Run history.")
     p.idea("A password, or a value that secret() gave, is *** in both columns, as in the Log.")
@@ -62,8 +65,9 @@ def test_run_history_says_what_came_in_and_what_went_out(proof, win, qtbot, tmp_
     p.alternative("Show what the blocks before it gave, in place of what came in",
                   "Nothing new would have to be kept. But a value typed on the input itself would be missing, and "
                   "after you change a connection an old run would show what never came in.")
-    p.alternative("Open the run's results on a second click only",
-                  "A first click that only marks the row would look as if nothing had happened.")
+    p.alternative("Show the run's results on a double-click only",
+                  "A double-click already shows the whole run on the canvas, and a click that only marks the row would "
+                  "look as if nothing had happened.")
     p.fits("With no block selected, Run history lists the runs of the flow as before, without these columns.")
     win.home.set_secret("SHOP.key", SECRET)
     data = tmp_path / "orders.csv"
@@ -114,8 +118,9 @@ def test_run_history_says_what_came_in_and_what_went_out(proof, win, qtbot, tmp_
     p.shot(win, f"Data preview after that click: ① it shows what clean gave in run {first}, says so with the run's "
                 "time, and ② has a button back to the latest run.",
            highlight=[win.preview, back], badges=True, zoom=bottom(win, win.preview, lines=7))
-    p.check(f"Data preview names run {first} and shows its table, without West (RH-3)",
-            previewed_run(win) == first and "West" not in preview_data(win) and "South" in preview_data(win))
+    p.check(f"① Data preview names run {first} with its time and shows its table, without West; ② the button is there "
+            "(RH-3)", previewed_run(win) == first and "West" not in preview_data(win) and "South" in preview_data(win)
+            and back is not None)
 
     p.step("Press Back to the latest.")
     press(win, "Back to the latest")
@@ -146,7 +151,7 @@ REPORT = """<h2 style="color: #1f4e79">Orders of 29 December</h2>
 
 
 def large_page() -> str:
-    """A list of prices as a page of about 330 KB."""
+    """A list of prices as a page well over the 200 KB from which one opens as Source."""
     lines = "\n".join(f"<tr><td>Article {n:05}</td><td>{n % 90 + 10}.50</td></tr>" for n in range(6_500))
     return f"<h2>All prices</h2>\n<table border=\"1\" cellpadding=\"3\">\n{lines}\n</table>\n"
 
@@ -193,34 +198,41 @@ def test_a_text_that_is_html_shows_as_the_page_it_is(proof, win, qtbot, tmp_path
         p.shot(win, "① What daily_report gave, as a page: its heading, its words and its table. The grey box stands "
                     "for the picture. ② The switch, on Page.",
                highlight=[page_of(win), switch], badges=True, zoom=page_close_up(win))
-        p.check("It opens as a page, with the words and the table (HP-1)",
-                shows(win) == PAGE and "one is late" in reads(win) and "North" in reads(win))
+        p.check("① It opens as a page, with the heading, the words and the table (HP-1)",
+                shows(win) == PAGE and all(words in reads(win) for words in (
+                    "Orders of 29 December", "one is late", "North", "312")) and "<h2" not in reads(win))
+        wide, high = grey_box(picture(page_of(win))) or (0, 0)
+        p.check("The grey box is as large as the page says the picture is, 180 × 48 (HP-2)",
+                abs(wide - 180) <= 4 and abs(high - 48) <= 4)
         p.check("The script wrote nothing (HP-2)", "Written by a script" not in reads(win))
 
         p.step("Click Source.")
         press(win, SOURCE)
-        p.shot(win, "The same text as ① its code, which is what the next block gets. ② The switch, on Source.",
+        p.shot(win, "The same text as ① the code that the block gave. ② The switch, on Source.",
                highlight=[win.preview.text, switch], badges=True, zoom=page_close_up(win))
-        p.check("Source shows the code as the block gave it (HP-1)",
-                shows(win) == SOURCE and '<h2 style="color: #1f4e79">' in reads(win))
+        p.check("① Source shows the code, with the picture's address and the script in it (HP-1)",
+                shows(win) == SOURCE and all(code in reads(win) for code in (
+                    '<h2 style="color: #1f4e79">', f'<img src="{api.base}/sign.png"', "<script>")))
 
         p.step("Tools → Settings…: choose the theme Dark. Click Page.")
         test_theme.choose(win, "Dark")
         look_at(win, qtbot, tab, "daily_report")
         press(win, PAGE)
-        p.shot(win, "In the dark theme ① the page stays white with dark words, as whoever gets it will see it.",
-               highlight=[page_of(win)], badges=True, zoom=page_close_up(win))
-        p.check("It is still a page (HP-1)", shows(win) == PAGE)
+        p.shot(win, "In the dark theme ① the page stays white with dark words.", highlight=[page_of(win)], badges=True,
+               zoom=page_close_up(win))
+        points = picture(page_of(win)).reshape(-1, 3)
+        p.check("① Most of the page is white, and there are dark words on it (HP-1)", shows(win) == PAGE
+                and np.all(points == 255, axis=1).mean() > 0.5 and bool((points.max(axis=1) < 96).any()))
         test_theme.choose(win, "Light")
 
-        p.step("Click the block price_list, whose page is over 300 KB.")
+        size = f"{len(large_page().encode()) / KB:.0f} KB"
+        p.step(f"Click the block price_list, whose page is {size} large.")
         look_at(win, qtbot, tab, "price_list")
         qtbot.wait(500)
-        p.shot(win, "A large page opens as its code. ① Over it stands why, with the page's size, and what Page does.",
-               highlight=[win.preview.large], badges=True, zoom=page_close_up(win))
-        size = len(large_page().encode())
-        p.check(f"It opens on Source and says “This page is large ({size / KB:.0f} KB)” (HP-1)",
-                shows(win) == SOURCE and f"This page is large ({size / KB:.0f} KB)" in says(win))
+        p.shot(win, "A large page opens as its code. ① Over it stands why, with the page's size, and that Page can "
+                    "take several seconds.", highlight=[win.preview.large], badges=True, zoom=page_close_up(win))
+        p.check(f"① It opens on Source and says that the page is large, {size}, and what Page can take (HP-1)",
+                shows(win) == SOURCE and all(words in says(win) for words in ("large", size, "several seconds")))
         p.step("Click Page all the same, and wait.")
         press(win, PAGE)
         drawn = eventually(qtbot, lambda: shows(win) == PAGE, 60_000)

@@ -6,7 +6,7 @@ import yaml
 from PySide6.QtCore import QPoint, QPointF, QRect, Qt
 from PySide6.QtGui import QContextMenuEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QLineEdit
+from PySide6.QtWidgets import QApplication, QCheckBox, QLabel, QLineEdit
 
 from proofs.conftest import choose, menu_item
 from proofs.test_proof_failure_inputs import finished, open_flow, press_run_now
@@ -59,6 +59,12 @@ def middle(tab, block: str) -> QPointF:
     return tab.scene.nodes[block].sceneBoundingRect().center()
 
 
+def on_screen(win, tab) -> dict:
+    """Where the middle of each block is in the window."""
+    corner = in_window(win, tab.view).topLeft()
+    return {name: corner + tab.view.mapFromScene(middle(tab, name)) for name in tab.doc.blocks}
+
+
 def test_the_value_box_stays_beside_its_input_and_closes(proof, win, qtbot, tmp_path, monkeypatch):
     p = proof("The box in which you type an input's value stays beside it, and closes with Esc or a click",
               "I expect that if I hit Esc or if I click outside it on the canvas it needs to dissapear. Also if I move "
@@ -69,8 +75,9 @@ def test_the_value_box_stays_beside_its_input_and_closes(proof, win, qtbot, tmp_
            "with it, with what you had typed.")
     p.idea("Esc closes it, wherever you were typing in the window, and so does a click anywhere on the canvas. What "
            "you typed and did not keep with Enter is then dropped.")
-    p.why_simplest("The box asks where its hole is each time the canvas draws something in another place, whatever "
-                   "moved it. So there is one rule, and no list of ways to move that could miss one.")
+    p.why_simplest("The box is put beside its hole again each time the canvas scrolls, zooms or changes its size, or "
+                   "something on it changes. That is one rule for every button, key and drag that moves the canvas or "
+                   "the block.")
     p.alternative("Close the box as soon as the canvas moves",
                   "You often move the canvas to look at another block for the value you are typing, and you would lose "
                   "it.")
@@ -145,8 +152,8 @@ def test_move_the_canvas_with_a_hand_and_find_it_as_you_left_it(proof, win, qtbo
     p.idea("Fit, beside it, shows the whole flow. A flow you never opened before opens so.")
     p.idea("Each flow opens with the zoom and at the place you left it, also after Taskloom is closed, started again "
            "or updated.")
-    p.idea("A right-click anywhere inside a Loop opens the Loop's menu, not only on its title, and that menu has Add "
-           "text here and Paste too, which put them where you clicked.")
+    p.idea("A right-click on any empty part inside a Loop opens the Loop's menu, not only on its title, and that menu "
+           "has Add text here and Paste too, which put the text, or what you copied, where you clicked.")
     p.why_simplest("The hand is off in every flow that opens, so a click never surprises you. The middle button moves "
                    "the canvas with the hand on and off.")
     p.why_simplest("The zoom and the place are kept by flow file with the editor's other settings, not in the flow: "
@@ -163,25 +170,24 @@ def test_move_the_canvas_with_a_hand_and_find_it_as_you_left_it(proof, win, qtbo
     kept = tab.doc.path.read_bytes()
 
     p.step("Open late.yaml, click the hand, and drag from the block load_orders to the left and up.")
-    was = places(tab)
+    was, seen = places(tab), on_screen(win, tab)
     p.check("The hand is off as the flow opens", not hand_button(tab).isChecked())
     hand(tab, True)
     start = tab.view.mapFromScene(middle(tab, "load_orders"))
-    before = in_window(win, tab.view).topLeft() + start
     drag(tab, start, start + QPoint(-110, -60))
     p.shot(win, "① The hand is on, left of the zoom. ② Dragging from load_orders moved the whole canvas: every block "
                 "went the same way, and none was moved in the flow or selected.",
            highlight=[hand_button(tab), "load_orders"], badges=True, zoom=[tab.view.zoom_bar])
-    after = in_window(win, tab.view).topLeft() + tab.view.mapFromScene(middle(tab, "load_orders"))
-    p.check("② load_orders is where the mouse took it on the screen, 110 pixels left and 60 up",
-            (after - before - QPoint(-110, -60)).manhattanLength() <= 4)
+    now = on_screen(win, tab)
+    p.check("② load_orders is where the mouse took it on the screen, 110 pixels left and 60 up, and every other block "
+            "went the same way", all((now[b] - seen[b] - QPoint(-110, -60)).manhattanLength() <= 4 for b in seen))
     p.check("Nothing in the flow changed, and nothing is selected",
             places(tab) == was and not tab.doc.dirty and tab.scene.selected_block_ids() == [])
 
     p.step("Click the hand again to turn it off, then Fit.")
     hand(tab, False)
     click_fit(tab)
-    p.shot(win, "① Fit shows the whole flow, as large as it can, up to 100%.", highlight=[fit_button(tab)], badges=True,
+    p.shot(win, "① Fit shows the whole flow: every block is in view.", highlight=[fit_button(tab)], badges=True,
            zoom=[tab.view.zoom_bar])
     canvas = tab.view.viewport().rect()
     p.check("① Every block is in view", all(
@@ -243,7 +249,7 @@ def test_an_arrow_and_a_box_explain_a_flow(proof, win, qtbot, tmp_path, monkeypa
     p.why_simplest("Shapes are kept where the texts were already kept, so copy, paste, Undo, Save and Commit History "
                    "treat them as they do a text.")
     p.alternative("A drawing mode, with a toolbar of its own",
-                  "One more mode to go into and out of, when dragging from the list is how everything else gets on "
+                  "One more mode to go into and out of, when dragging from the list is how a block or a text gets on "
                   "the canvas.")
     p.alternative("A Box that you grab anywhere inside",
                   "Every click on the empty canvas between the blocks in it would grab the Box instead.")
@@ -279,8 +285,12 @@ def test_an_arrow_and_a_box_explain_a_flow(proof, win, qtbot, tmp_path, monkeypa
                 "can set of it.",
            highlight=[listed, shown_at(win, tab, box), shown_at(win, tab, arrow), win.properties], badges=True,
            zoom=[listed])
-    p.check("② The Box has your colour, and the flow's blocks are where they were",
-            tab.doc.notes[box]["color"] == BLUE and places(tab) == was)
+    p.check("② The Box has your colour, lies behind the blocks, and those are where they were",
+            tab.doc.notes[box]["color"] == BLUE and places(tab) == was
+            and tab.scene.note_items[box].zValue() < tab.scene.nodes["clean"].zValue())
+    rows = {part.text() for kind in (QLabel, QCheckBox) for part in win.properties.findChildren(kind)}
+    p.check("③ The arrow is selected; ④ Properties has its heads, colour, thickness and Dashed",
+            tab.scene.note_items[arrow].isSelected() and {"Heads", "Colour", "Thickness", "Dashed"} <= rows)
 
     p.step("Click clean, inside the Box. Then drag the Box by the top of its frame, down.")
     QTest.mouseClick(tab.view.viewport(), Qt.LeftButton, Qt.NoModifier, tab.view.mapFromScene(middle(tab, "clean")))
@@ -305,14 +315,27 @@ def test_an_arrow_and_a_box_explain_a_flow(proof, win, qtbot, tmp_path, monkeypa
             {name: info["status"] for name, info in tab.block_info.items()} == dict.fromkeys(was, "success"))
 
     p.step("Choose Tools > Settings…, and Dark as the Theme.")
-    choose_theme(win, "Dark")
     tab.scene.clearSelection()
+    settle()
+    light = tones(win, shown_at(win, tab, arrow))
+    choose_theme(win, "Dark")
     settle()
     p.shot(win, "The dark theme: ① the Box keeps the blue you chose; ② the arrow, which has no colour of its own, is "
                 "drawn lighter, so it reads on the dark canvas.",
            highlight=[shown_at(win, tab, box), shown_at(win, tab, arrow)], badges=True)
+    dark = tones(win, shown_at(win, tab, arrow))
+    p.check("② The arrow was dark on a light canvas, and is light on the dark one",
+            light[0] > 160 and light[1] < 96 and dark[0] < 96 and dark[1] > 160)
     p.check("Neither shape changed in the flow", tab.doc.notes[box]["color"] == BLUE
             and "color" not in tab.doc.notes[arrow] and not tab.doc.dirty)
+
+
+def tones(win, place: QRect) -> tuple[int, int]:
+    """How light the canvas is in a part of the window, 0 to 255, and what is drawn there."""
+    image = win.grab(place).toImage()
+    seen = sorted(image.pixelColor(x, y).lightness() for x in range(image.width()) for y in range(image.height()))
+    canvas = seen[len(seen) // 2]
+    return canvas, max(seen[0], seen[-1], key=lambda tone: abs(tone - canvas))
 
 
 def shown_at(win, tab, note: str) -> QRect:

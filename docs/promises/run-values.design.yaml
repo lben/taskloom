@@ -1,14 +1,14 @@
 # The design decisions of a block's inputs and outputs in Run history and of HTML in Data preview, one line each (read
 # by packaging/proof_pdf.py): what was chosen, and when to look at it again.
-- chosen: Inputs and Outputs are two columns of the list a selected block has in Run history (agreed), a line for each hole that has a name, so what came in stands beside what went out of the same run.
+- chosen: Inputs and Outputs are two columns of the list a selected block has in Run history (agreed), a line for each hole but those that only set the order, so what came in stands beside what went out of the same run.
   revisit_if: people want them for all the blocks of a run at once, in one place.
-- chosen: The engine writes both lines down as the block runs, with the block's run, so a run by hand, by the scheduler service or in a terminal has them alike.
+- chosen: The engine writes both down as the block runs, with the block's run, so a run by hand, by the scheduler service or in a terminal has them alike.
   revisit_if: the run history grows so much by them that cleaning up takes long.
 - chosen: A line holds the size of a table, or a text's first 60 characters; the whole outputs stay where they were, in Data preview.
   revisit_if: people need the whole of what came in, which is what the block before it gave.
 - chosen: A run of before this release says "not kept" for its inputs rather than guessing them from the blocks before it (agreed); its outputs are read from the lines it kept.
   revisit_if: nobody has such runs any more, once Keep runs has deleted them.
-- chosen: In a Loop, the two columns hold the last item to end, and say so (agreed); each item is a list of its own.
+- chosen: In a Loop, the two columns hold the last item to end, and say so (agreed); each item would need a list of its own.
   revisit_if: people can open each item of a Loop's run, which is a stage of its own.
 - chosen: Secrets are hidden in the whole text before it is cut to 60 characters, by the code that hides them in the Log, so half a secret is never left.
   revisit_if: the Log learns another way to hide.
@@ -16,7 +16,7 @@
   revisit_if: people click a run and then look for its data on Run history.
 - chosen: HTML is drawn by the window's own reader of HTML, not by a browser, which would make the download several times as large and could run scripts.
   revisit_if: a page that people make every day looks wrong in it.
-- chosen: Page and Source are one switch over the text, always there to press; over 200 KB it opens on Source (agreed), as drawing the page keeps the window busy for seconds.
+- chosen: Page and Source are one switch over a text that is HTML, always there to press; over 200 KB it opens on Source (agreed), as drawing the page keeps the window busy for seconds.
   revisit_if: the page can be drawn beside the window, which then goes on answering.
 - chosen: A page loads nothing, from the internet or from a file (agreed); a grey box stands for each picture, also for one that is inside the page itself.
   revisit_if: people need to see a picture that is inside the page, which would ask nobody for anything.

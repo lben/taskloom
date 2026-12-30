@@ -7,7 +7,6 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QPushButton
 
 from proofs.conftest import menu_item
-from proofs.test_proof_editor_runs import tab_rect
 from proofs.test_proof_failure_inputs import open_flow
 from proofs.test_proof_scheduler_start import click_empty, click_tab
 from tests.test_field_undo import (CODE_FIELD, enter_code, fields_in, leave_for_another, password_field, redo, replace,
@@ -50,7 +49,8 @@ def test_undo_takes_back_typing_until_taskloom_closes(proof, win, tmp_path, monk
     p.idea("Each field keeps its steps while Taskloom is open: when you go to another field, block, flow or window, "
            "and also when you close the flow or the window and open it again. Before, clicking another block was "
            "enough to lose them.")
-    p.idea("A password is the one exception: what you typed is forgotten as soon as you leave its field.")
+    p.idea("A password, or another secret, is the one exception: what you typed is forgotten as soon as you leave its "
+           "field.")
     p.why_simplest("The steps are kept by what a field is of (this flow, this block, this setting), not by the box on "
                    "the screen, which is made anew each time you select a block. So nothing has to be carried from one "
                    "box to the next.")
@@ -63,7 +63,7 @@ def test_undo_takes_back_typing_until_taskloom_closes(proof, win, tmp_path, monk
     p.fits("A change made to the same value from elsewhere, e.g. an Undo on the canvas, is one more step in the field, "
            "so nothing is skipped.")
     p.fits("Up to 1,000 steps are kept for each field and 32 MB in all; the oldest go first.")
-    p.note("The keys are Ctrl+Z and Ctrl+Y on Windows and Linux, and Cmd+Z and Cmd+Shift+Z on macOS.")
+    p.note("On macOS the keys are Cmd+Z, and Cmd+Y or Cmd+Shift+Z.")
     win.home.root.mkdir(parents=True, exist_ok=True)
     (win.home.root / "connections.yaml").write_text(yaml.safe_dump(
         {"sales_db": {"kind": "jdbc", "url": "jdbc:h2:mem:db", "properties": {"user": "ana"}}}), encoding="utf-8")
@@ -104,9 +104,8 @@ def test_undo_takes_back_typing_until_taskloom_closes(proof, win, tmp_path, monk
     saved = shown()
     back = steps(undo, 3)
     p.shot(win, "The flow was closed and opened again, and still Ctrl+Z takes back what you typed before: ① the code "
-                "is the one from before your three changes, output = 1000. ② The flow has a change to save, as Undo "
-                "changed it.",
-           highlight=[code_box(win), tab_rect(win, win.tabs.indexOf(tab))], badges=True, zoom=[in_code(win)])
+                "is the one from before your three changes, output = 1000.",
+           highlight=[code_box(win)], badges=True, zoom=[in_code(win)])
     p.check("It opened with 1500, and Ctrl+Z went back through 1350 and 1200 to ① 1000",
             saved == CODES[2] and back == [CODES[1], CODES[0], "output = 1000"])
 
@@ -114,6 +113,8 @@ def test_undo_takes_back_typing_until_taskloom_closes(proof, win, tmp_path, monk
            "again.")
     redo()
     click_empty(tab)
+    p.check("What you took back in the field is a change of the flow like any other: its tab says that it is to be "
+            "saved (*)", win.tabs.tabText(win.tabs.indexOf(tab)) == "targets.yaml *")
     menu(win, "Undo").trigger()
     settle()
     enter_code(win, tab, "target")
