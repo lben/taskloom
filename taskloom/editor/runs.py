@@ -168,17 +168,25 @@ class RunProcess(QObject):
     def _on_finished(self, exit_code, exit_status):
         self._read_stdout()
         self._exit_code = exit_code
-        if not self._waiting:  # (else it has ended once the last of them is told)
+        if self._waiting:
+            self._record_crash()  # (at once: you may quit before its last lines are told)
+        else:
             self._end()
 
     def _end(self):
+        """Its process has ended and its last line is told."""
         exit_code, self._exit_code = self._exit_code, None
         if self.status is None:
+            self._record_crash()
             if self.run_id is not None:
-                # The process died before finishing (killed or crashed): record that.
-                history = History(self.home.history_db)
-                history.mark_crashed(self.run_id, dt.datetime.now().isoformat(timespec="milliseconds"))
-                history.close()
                 self.output.emit("ERROR", f"the run process stopped unexpectedly (exit code {exit_code})")
             self.status = "failed"
         self.finished.emit(self.status)
+
+    def _record_crash(self):
+        """If the process died before finishing (killed or crashed): record that. (If it finished, the run recorded its
+        end itself, and the line that says so may still wait.)"""
+        if self.status is None and self.run_id is not None:
+            history = History(self.home.history_db)
+            history.mark_crashed(self.run_id, dt.datetime.now().isoformat(timespec="milliseconds"))
+            history.close()
