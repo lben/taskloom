@@ -23,7 +23,7 @@ import itertools
 import sys
 from weakref import WeakKeyDictionary, ref
 
-from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTextBoundaryFinder, QTimer
 from PySide6.QtGui import QKeySequence, QTextCursor
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QApplication, QComboBox, QDockWidget,
                                QDoubleSpinBox, QGraphicsItem, QGraphicsTextItem, QGraphicsView, QInputDialog, QLabel,
@@ -54,9 +54,12 @@ def _alike(most: int, same) -> int:
     return least
 
 
-def _difference(old: str, new: str, cursor: int) -> tuple[int, str, str]:
-    """(where, what went, what came) between two texts; `cursor`, in the new one, tells which of two equal letters."""
-    after = _alike(min(len(old), max(len(new) - cursor, 0)), lambda n: old[len(old) - n:] == new[len(new) - n:])
+def _difference(old: str, new: str, cursor: int | None = None) -> tuple[int, str, str]:
+    """(where, what went, what came) between two texts, as Python counts. `cursor`, its place in the new one as Qt
+    counts (an emoji is 2; None: at the end), tells which of two equal letters."""
+    rest = "" if cursor is None else new.encode("utf-16-le", "surrogatepass")[2 * cursor:].decode(
+        "utf-16-le", "surrogatepass")
+    after = _alike(min(len(old), len(rest)), lambda n: old[len(old) - n:] == new[len(new) - n:])
     before = _alike(min(len(old), len(new)) - after, lambda n: old[:n] == new[:n])
     return before, old[before:len(old) - after], new[before:len(new) - after]
 
@@ -64,6 +67,11 @@ def _difference(old: str, new: str, cursor: int) -> tuple[int, str, str]:
 def _units(text: str) -> int:
     """Its length as Qt counts (an emoji is 2)."""
     return len(text) if text.isascii() else len(text.encode("utf-16-le", "surrogatepass")) // 2
+
+
+def _one_letter(text: str) -> bool:
+    """Is it one as you see it, also with its accent apart, or an emoji of several parts?"""
+    return QTextBoundaryFinder(QTextBoundaryFinder.Grapheme, text).toNextBoundary() == _units(text)
 
 
 class Steps:
@@ -89,7 +97,8 @@ class Steps:
         if place is None:
             letter = deleted = False
         else:
-            letter = not went and len(came) == 1 and came != "\n" and where == place + len(new) and (new or self.over)
+            letter = (not went and _one_letter(came) and came != "\n" and where == place + len(new)
+                      and (new or self.over))
             deleted = not came and not new and not self.over and place in (where, where + len(went))
         if letter:
             where, went, came = place, gone, new + came
@@ -109,7 +118,7 @@ class Steps:
         """The change being typed ends in `text`: Qt completed the word."""
         self.move(-1)
         del self.changes[self.at:]
-        self.add(*_difference(self.text, text, len(text)), typed=True, over=True)
+        self.add(*_difference(self.text, text), typed=True, over=True)
 
     def move(self, by: int) -> tuple[int, str, str] | None:
         """A step back (-1) or forward (1): the change that makes it (None: no step is left)."""
@@ -242,14 +251,8 @@ class _Page(_Field):
     def text(self) -> str:
         return self.edit.toPlainText()
 
-    def by_hand(self) -> bool:  # (a text set by the program empties Qt's steps; isModified tells the first one late)
-        return self.document.availableUndoSteps() > 0
-
     def selected(self) -> bool:
         return self.edit.textCursor().hasSelection()
-
-    def completes(self) -> bool:
-        return False
 
     def tell(self):
         pass
@@ -257,11 +260,11 @@ class _Page(_Field):
     def held(self):
         return None
 
-    def difference(self, old: str, where: int | None = None, went: int = 0, came: int = 0) -> tuple[int, str, str]:
+    def difference(self, old: str, where: int, went: int, came: int) -> tuple[int, str, str]:
         """Looks only at what Qt says changed: with a long text, reading all of it for each letter would be felt."""
         length = self.document.characterCount() - 1
         # (Not so for a letter that Qt counts as two, nor for a whole new text, of which it says one letter too many.)
-        if where is not None and len(old) - went + came == length and where + came <= length:
+        if len(old) - went + came == length and where + came <= length:
             cursor = QTextCursor(self.document)
             cursor.setPosition(where)
             cursor.setPosition(where + came, QTextCursor.KeepAnchor)
@@ -269,7 +272,7 @@ class _Page(_Field):
             for mark, plain in (("\u2029", "\n"), ("\u2028", "\n"), ("\xa0", " ")):  # (as toPlainText has them)
                 new = new.replace(mark, plain)
             if len(new) == came:
-                inside, gone, new = _difference(old[where:where + went], new, came)
+                inside, gone, new = _difference(old[where:where + went], new)
                 return where + inside, gone, new
         return _difference(old, self.edit.toPlainText(), self.edit.textCursor().position())
 
@@ -305,8 +308,9 @@ def _in_order(layout, widgets: list, at: tuple = ()) -> dict:
 
 
 def _called(widget, before) -> tuple[str, str]:
-    """What tells a widget from those beside it: its title, else the label before it, else its names."""
-    for text in ("title", None, "objectName", "accessibleName", "placeholderText"):
+    """What tells a widget from those beside it, or in its place later (a totals row's list, once a column is hidden):
+    its title, else the label before it, else the name a screen reader says."""
+    for text in ("title", None, "accessibleName"):
         said = (before.text() if isinstance(before, QLabel) else "") if text is None else getattr(widget, text, str)()
         if said:
             return type(widget).__name__, said
@@ -328,36 +332,32 @@ def _name(widget) -> tuple:
 def renamed(box, old: str | None, new: str):
     """In `box`, a window with a list, the one called `old` is called `new` from now on (`old` None: a new one, maybe
     with a name that one deleted or renamed had: its fields have no steps), once the window is saved: `saved(box)`."""
-    if (undo := _undo_of(box)) is not None:
-        undo.renamed(box, old, new)
+    _undo_of(box).renamed(box, old, new)
 
 
 def added(table):
     """The last row of the window's `table` is a new one: its fields have no steps."""
-    if (undo := _undo_of(table)) is not None:
-        names = _apart(_row_names(table))
-        undo.rows_are(table, [*names[:-1], None], names)
+    names = _apart(_row_names(table))
+    _undo_of(table).rows_are(table, [*names[:-1], None], names)
 
 
 def removed(table):
     """The row you are in, of the window's `table`, is about to go: the others take their steps along."""
-    if (undo := _undo_of(table)) is not None:
-        names, row = _row_names(table), table.currentRow()
-        undo.rows_are(table, [name for i, name in enumerate(_apart(names)) if i != row],
-                      _apart([name for i, name in enumerate(names) if i != row]))
+    names, row = _row_names(table), table.currentRow()
+    _undo_of(table).rows_are(table, [name for i, name in enumerate(_apart(names)) if i != row],
+                             _apart([name for i, name in enumerate(names) if i != row]))
 
 
 def saved(box):
     """The names in `box`'s list, as `renamed` told them, and in its tables stay once it is closed."""
-    if (undo := _undo_of(box)) is not None:
-        undo.saved(box)
+    _undo_of(box).saved(box)
 
 
-def _undo_of(box) -> FieldUndo | None:
+def _undo_of(box) -> FieldUndo:
     """That of the editor window `box` belongs to."""
-    while box is not None and not hasattr(box, "field_undo"):
+    while not hasattr(box, "field_undo"):
         box = box.parentWidget()
-    return None if box is None else box.field_undo
+    return box.field_undo
 
 
 class FieldUndo(QObject):
@@ -454,7 +454,7 @@ class FieldUndo(QObject):
         self.kept[self.key] = self.steps
         self.steps.going_on = False
         if self.steps.text != self.shown:  # changed elsewhere: one more step
-            self.steps.add(*_difference(self.steps.text, self.shown, len(self.shown)))
+            self.steps.add(*_difference(self.steps.text, self.shown))
         self.steps.held[self.steps.at] = field.held()
         field.listen(True, self._changed)
 
@@ -469,9 +469,7 @@ class FieldUndo(QObject):
         if not field.there():
             return
         if self.steps is None:  # a secret: Qt keeps what was typed in it, until its text is set
-            field.edit.blockSignals(True)
             field.edit.setText(field.edit.text())
-            field.edit.blockSignals(False)
             return
         field.listen(False, self._changed)
         if not self.steps.changes:
@@ -486,7 +484,7 @@ class FieldUndo(QObject):
         """The field's text changed (`where`: of a long text, the place, and how much went and came)."""
         if self._moving or self.field is None:
             return
-        if self.field.by_hand():
+        if isinstance(self.field, _Page) or self.field.by_hand():  # (no program sets a long text you are in)
             self._add(*where)
         elif not self._set:  # by the program, maybe emptied first and filled again: one change, looked at once done
             self._set = True
@@ -494,7 +492,7 @@ class FieldUndo(QObject):
 
     def _add(self, *where):
         field = self.field
-        change = field.difference(self.steps.text, *(where if isinstance(field, _Page) and not self._set else ()))
+        change = field.difference(self.steps.text, *(where if isinstance(field, _Page) else ()))
         self.steps.add(*change, typed=self._typed, over=self._over)
         self._set = self._typed = self._over = False
         if len(change[1]) + len(change[2]) > LARGE:
