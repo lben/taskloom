@@ -407,9 +407,13 @@ class FlowTab(QWidget):
         return (self.block_info.get(block) or {}).get("run_id")
 
     def list_status(self) -> tuple[str | None, str]:
-        if self.running:
-            done = sum(1 for b in self.run_blocks if (self.block_info.get(b) or {}).get("status") not in (None, "running"))
-            return "running", f"running · {done} of {len(self.run_blocks)} blocks done" if self.run_blocks else "running"
+        if self.running or self.elsewhere:  # (whoever started it: while one of its runs goes, the flow runs)
+            blocks, results = self.run_blocks, self.block_info
+            if not self.running:
+                run = self.elsewhere[max(self.elsewhere)]
+                blocks, results = run.part, {info["id"]: info for info in run.blocks.values()}
+            done = sum(1 for b in blocks if (results.get(b) or {}).get("status") not in (None, "running"))
+            return "running", f"running · {done} of {len(blocks)} blocks done" if blocks else "running"
         if self.line_results:  # one line per start block: how its line last ended (failed first, then stopped)
             ended = [run["status"] for _, run in self.line_results if run]
             return next((s for s in ("failed", "cancelled", "success") if s in ended), None), "\n".join(
@@ -1964,6 +1968,7 @@ class MainWindow(QMainWindow):
             show = tab.opened is not None and tab.following_latest
             tab.opened = None if show else tab.opened
             self._keep_latest(tab, show)
+            self.flow_status.update_tab(tab)
 
     def _leave_ended(self, tab: FlowTab):
         """Of the runs followed, those that have ended: all they said and did is shown."""
@@ -1975,6 +1980,8 @@ class MainWindow(QMainWindow):
             if tab.following_latest:
                 tab.going.discard(run_id)
                 self._mark_seen(tab, run_id)
+        if ended:
+            self.flow_status.update_tab(tab)
 
     def _show_blocks(self, tab: FlowTab, run: RunSoFar, afresh: bool = False):
         """The states of the blocks of a run started elsewhere, on the canvas; `afresh`: those it has not reached show
@@ -2190,6 +2197,7 @@ class MainWindow(QMainWindow):
             self._show_log(tab)
 
     def _refresh_statuses(self):
+        self._show_running_flows()  # (first: it records the runs whose process is gone as ended)
         self._look_elsewhere()
         for tab in self.tabs_list():
             self._refresh_schedule(tab)
@@ -2199,7 +2207,6 @@ class MainWindow(QMainWindow):
         if self.current is not None:  # each run as it comes, whoever started it, whatever the canvas shows
             self._refresh_history(self.current)
         self._show_scheduler_state(self.scheduler_on())
-        self._show_running_flows()
 
     def _show_running_flows(self, wait: float = 0):
         """The flows running now, wherever they were started, and the scheduled ones (`wait`: how long to wait for what

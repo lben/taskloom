@@ -225,8 +225,10 @@ taskloom editor examples/daily-sales-report.yaml
   schedule the copy too. A new flow that has no file yet gets its first one, in the same tab.
   A file open in another tab is never saved over: choose another file, or close that tab
   first.
-- Each open flow's tab shows its last result (a coloured dot; a red ✕ while any line's last
-  run failed, else a grey ✕ while one was stopped) and, when it is scheduled, a clock; hover
+- Each open flow's tab shows a turning circle while the flow runs, whoever started it (you, the
+  scheduler service, a terminal, another window), else its last result (a coloured dot; a red ✕
+  while any line's last run failed, else a grey ✕ while one was stopped) and, when it is
+  scheduled, a clock; hover
   the tab for how each start block's line last ended (e.g. `manual: ok 2026-10-20 10:28:20`;
   re-running a block counts for the lines it is in) and when it runs next. Bottom left, **2 running · 5 scheduled**
   counts the flows of this computer; hover it (or click it) for the list, and choose a flow to open it.
