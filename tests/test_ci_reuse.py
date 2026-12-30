@@ -648,11 +648,12 @@ def test_the_test_job_fetches_tlc_1_7_4_on_linux_and_checks_its_sha256(tmp_path,
 # The jobs each feature's mutation testing runs in at once (`parts:` in its mutants yaml; without it, 1): the
 # scheduler's 3 as before, and the three that took longest whole in stage 3's full runs, updates (168-178 minutes),
 # braces (76-99) and rows (77 and 103), and credentials' 4, server-credentials' 4, reliable-io's 12, outcomes' 8,
-# save-as-and-amend's 2 and everyday-fixes' 8, each set from its size before its first full run, and the table
-# stylizer's 80 since 8c (about 15,300 run: its mutants yaml says why). Every other feature: 1.
+# save-as-and-amend's 2, everyday-fixes' 8, canvas's 6 and run-values' 4, each set from its size before its first full
+# run, and the table stylizer's 80 since 8c (about 15,300 run: its mutants yaml says why). Every other feature: 1.
 SPLIT = {"scheduler": 3, "updates": 4, "braces": 2, "rows": 2, "credentials": 4, "server-credentials": 4,
          "reliable-io": 12, "outcomes": 8, "table-stylizer": 120, "panels-in-context": 6,
-         "running-flows": 4, "save-as-and-amend": 2, "everyday-fixes": 8}
+         "running-flows": 4, "save-as-and-amend": 2, "everyday-fixes": 8, "canvas": 6,
+         "run-values": 4}
 LISTING = re.compile(r"^\S+ \d+ (mutation|feature:\S+)\s*$", re.M)
 
 

@@ -1,0 +1,102 @@
+# How each agreed row of docs/promises/canvas.yaml is kept, and why a row is not green (read by packaging/ledger.py; the
+# reviewer checks these words against the code). A change of the editor has no model to check: its rows are amber,
+# checked by tests only, and not_green says what the tests leave out.
+VB-1:
+  enforced: >-
+    TypedValueBox.place (taskloom/editor/canvas.py) puts the box beside its hole as the hole is on the screen now, or
+    hides it while the hole is out of view. It runs at each change of what the canvas shows (a block moved, by you or
+    by Undo) and each time the canvas is scrolled, zoomed or resized (FlowView._place_value_box). What you typed stays
+    in the box while it is hidden, and you go on typing there when it comes back. It closes when its block is gone or
+    you go to another flow.
+  not_green: >-
+    Tests move the canvas and the block in each way there is: the zoom's keys, wheel and percent box, the scroll bars,
+    the middle button, the hand, Fit, the panels and the window made smaller, a drag of the block or of its Loop, Undo.
+    Mutation testing leaves TypedValueBox.place out: Qt gives it a value it does not take, which the wrapper of the
+    planted bugs would pass on. A window moved to a screen of another scale while the box is open is not tried.
+VB-2:
+  enforced: >-
+    While the box is open, an Esc that nothing in the window used first (a menu, the find bar) reaches
+    TypedValueBox.eventFilter (taskloom/editor/canvas.py), wherever the focus is, and closes it. A left button let go
+    on the canvas without a drag, and a right button pressed there, close it (FlowView.mouseReleaseEvent and
+    mousePressEvent). Closing writes nothing: only Enter does (TypedValueBox.keep).
+  not_green: >-
+    Tests press Esc with the focus in the box, in Properties, in the canvas's zoom, in the Log and in the list of
+    blocks, and with a menu or the find bar open, which close first; and click the empty canvas, a block, a line,
+    another hole and a Loop, also with an error in the box and with the box hidden. Esc from the other panels (Flow,
+    Run history, Data preview) takes the same way and is not tried.
+PN-1:
+  enforced: >-
+    While the button is on, FlowView (taskloom/editor/canvas.py) takes each left press for a drag of the canvas
+    (_start_pan) before the canvas's blocks, holes, lines and shapes see it, and a double-click too. The middle button
+    takes that way whether the button is on or off. Each flow has its own button, off as it opens; it is kept nowhere.
+  not_green: >-
+    Tests drag, click and double-click with the hand on from a block, a hole, a line, a text, a Loop and the empty
+    canvas, and drag from a shape, and compare the flow. The mouse pointer (an open or a closed hand) is looked at by
+    no test. A touch screen or a trackpad's two fingers are not tried.
+PN-2:
+  enforced: >-
+    As a flow's tab or Taskloom closes, its zoom and the middle of what is in view are written to editor.ini under the
+    flow file's path (keep_view, taskloom/editor/zoom.py), which an update leaves as it is. FlowView.open_here
+    (taskloom/editor/canvas.py) goes there as the flow is first shown, unless no block, Loop, text or shape is seen
+    there: then, and without a place kept, it shows the whole flow (center_on_flow). A place written wrongly in
+    editor.ini counts as none (kept_view).
+  not_green: >-
+    Tests close and open the flow, start Taskloom again and start a newer version of it, also in a process of its own
+    and in a smaller window. Only the places of the flows closed last are kept, and a flow file moved to another folder
+    has none: it opens whole. An editor that is killed, or that ends in a power cut, keeps the place of the time before;
+    no test tries it. A place written wrongly in editor.ini has no test.
+PN-3:
+  enforced: >-
+    FlowScene.contextMenuEvent (taskloom/editor/canvas.py) opens the Loop's menu where nothing else is under the mouse
+    but a Loop's box, the innermost one; MainWindow._block_menu (taskloom/editor/window.py) ends a Loop's menu with the
+    same two items as the empty canvas's (_canvas_items), each with the spot clicked.
+  not_green: >-
+    Tests right-click the middle and the sides of a Loop, a Loop in a Loop, one in a Session, and each kind of thing in
+    a Loop. The Menu key of the keyboard is not tried. A Session keeps the canvas's menu, as before.
+PN-4:
+  enforced: >-
+    FlowView.center_on_flow (taskloom/editor/canvas.py) zooms to the box around every block, Loop, text and shape, at
+    100 % at most, and goes to its middle.
+  not_green: >-
+    Tests click Fit in a flow with nothing, one block, many, only a text, only shapes and a Loop wider than the canvas,
+    from 300 % and from 20 %. How small a very large flow becomes is not said by the row: its blocks may be too small to
+    read. In mutation testing the bugs planted in center_on_flow are looked for by the flows that open whole, not by a
+    click on Fit (canvas.mutants.yaml says why).
+DR-1:
+  enforced: >-
+    An arrow or a Box is an entry of notes: in the flow file, as a text on the canvas is, with its place, its size and
+    what you changed of its look (FlowDocument.add_shape and set_note_values, taskloom/editor/document.py), so saving,
+    copying, Undo and Redo take it as they take a text. read_note reads it and puts what is usual in the place of a
+    line that is written wrongly or not there; the line itself stays in the file. ShapeItem
+    (taskloom/editor/canvas.py) paints it.
+  not_green: >-
+    Tests put, move, resize, copy, delete, save and open both shapes, change each row of their look, and write each line
+    of them wrongly by hand. A shape put on the canvas or pasted in a flow file whose notes: is something else than
+    texts and shapes is refused with why in the status bar: no test does either. The help cards of an arrow's and a
+    Box's rows in Properties, and the mouse pointer over their handles, have no test.
+DR-2:
+  enforced: >-
+    A shape is only under notes: in the flow file, which the engine, taskloom validate and the scheduler service do not
+    read. On the canvas it is no block and has no holes: a line begins and ends at a hole only.
+  not_green: >-
+    Tests compare a flow with a Loop and a Session with and without shapes, right and wrong ones: taskloom run (also
+    with --json-events), validate, the scheduler service, Run now, Run only this block, the history and the Log. An
+    older Taskloom that opens a flow with shapes is not started by a test.
+DR-3:
+  enforced: >-
+    ShapeItem.shape (taskloom/editor/canvas.py) makes only a Box's frame, not its inside, take the mouse, and a Box is
+    drawn under blocks, lines and texts; one wholly inside a Loop is drawn over the Loop's grey
+    (FlowScene._place_boxes). As its frame is pressed, FlowScene._goes_along finds what lies wholly inside, which moves
+    with it; as the button is let go, all of it is one change of the flow (_keep_moved), so one Undo takes it back.
+  not_green: >-
+    Tests click, double-click, right-click, drag and draw on each kind of thing inside a Box, and move Boxes with
+    blocks, a text, an arrow, a Box, and a Loop in them, one inside a Loop, and one with a block sticking out. More
+    Boxes in each other than two, and a Box with hundreds of blocks, are not tried.
+
+# The checker of this feature: mutation testing of the functions the change touched, which are the scope in
+# canvas.mutants.yaml. CI runs it in the checkers-features job (.github/workflows/build.yml).
+checkers:
+  - name: Mutation testing
+    kind: mutation
+    command: python packaging/mutants.py . --run --explained docs/promises/canvas.mutants.yaml --out {out}/mutants.json
+    key: '^(PASSED|FAILED): mutation score'

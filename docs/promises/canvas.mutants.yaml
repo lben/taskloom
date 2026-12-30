@@ -1,0 +1,333 @@
+# Mutation testing of moving on the canvas, of the box in which you type an input's value on it, and of the shapes you
+# put on it, stage 8d (read by packaging/mutants.py --explained): the box beside its hole (VB-1, VB-2); the hand button
+# (PN-1), each flow at the zoom and place you left it (PN-2), a Loop's menu anywhere inside it (PN-3), Fit (PN-4); an
+# arrow and a Box, how they look and move, and how they are kept in the flow file (DR-1 to DR-3).
+# scope: what the bugs are planted in, the functions the change added or mostly rewrote, in groups: each group's bugs
+# run the tests that can see them (each line of tests: is one pytest run, a file or several, with -k words or without;
+# the quick ones first). Two older functions of which the change took over a part are tested whole: the right-click on
+# the canvas (FlowScene.contextMenuEvent) and FlowDocument.move_blocks. A function in which the change touched a line or
+# a few, among much that was there before, is under not_tested: its bugs are planted and counted (the last group), not
+# run, and its reason names the tests that check the changed lines.
+# Two functions are left out: Qt calls them with a signal's value they do not take, which mutmut's wrapper of a function
+# would pass on, so every test in which that happens would fail with no bug planted:
+#   canvas.py TypedValueBox.place, where the box goes beside its hole, or that it hides (at each change of the canvas):
+#     checked by test_the_box_stays_beside_its_hole_when_the_canvas_zooms_or_scrolls_and_its_block_moves,
+#     test_the_box_stays_beside_its_hole_and_in_view_when_the_canvas_changes_size,
+#     test_the_box_hides_with_its_hole_and_comes_back_with_it, test_the_box_closes_when_undo_takes_its_block_away and
+#     test_the_box_opens_where_the_canvas_has_room.
+#   canvas.py FlowView._show_hand, the mouse pointer as an open or a closed hand (as the hand button is pressed): no
+#     test looks at the mouse pointer.
+# FlowView.center_on_flow is called so too, but only by a click on Fit: it is tested by the flows that open showing all
+# of it, and the three tests that click Fit are in no line of tests: below
+# (test_fit_shows_the_whole_flow_at_100_percent_at_most_and_changes_nothing, test_fit_shows_all_of_a_flow_of_only_shapes
+# and test_the_value_box_moves_with_its_hole_while_the_hand_moves_the_canvas).
+# The change's other lines are in no function that mutmut plants bugs in: FlowScene's mouse events (each under @_mouse),
+# checked by the tests that drag a shape, a handle, a Loop or a line; the properties FlowDocument.notes and takes_notes;
+# document.py's NOTE_KEYS, what each line of a shape may say, checked by
+# test_a_shape_written_wrongly_by_hand_opens_with_the_default_there_and_says_how_to_write_it; the blues SELECTED,
+# checked by test_what_is_selected_stands_out_in_both_themes; the texts of the help cards in docs.py; the imports.
+# Left out because they start programs of their own and no bug planted here is seen by them alone:
+# test_a_new_process_shows_the_flow_at_the_zoom_and_place_you_left_it, and that a shape changes nothing in a run (DR-2:
+# the runs of a terminal and of the scheduler service with and without shapes).
+# The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants it explains) or
+# one by one, once a run on CI has listed them.
+# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). About 1,670
+# mutants, most with 10 to 25 seconds of editor tests: about 280 a part, so about an hour each in 6 parts, two at
+# most. To be set again from the first run's minutes.
+parts: 6
+scope:
+  mutate:
+    # the box in which you type a value: Esc and a click close it, and it goes along with the canvas
+    - mutate:
+        - taskloom/editor/canvas.py TypedValueBox.eventFilter
+        - taskloom/editor/canvas.py FlowView.open_value_box
+        - taskloom/editor/canvas.py FlowView.close_value_box
+        - taskloom/editor/canvas.py FlowView._place_value_box
+        - taskloom/editor/canvas.py FlowView.scrollContentsBy
+        - taskloom/editor/canvas.py FlowView.hideEvent
+      tests:
+        - tests/test_typed_values_editor.py -k "enter_keeps_the_typed or opens_the_same_box or esc_closes_the_box"
+        - tests/test_value_box_stays.py -k "wherever_the_focus or go_to_another_flow or undo_takes or hidden_with"
+        - tests/test_value_box_stays.py -k "not wherever_the_focus and not go_to_another and not undo_takes and not
+          hidden_with"
+    # the zoom, and each flow at the zoom and place you left it
+    - mutate:
+        - taskloom/editor/zoom.py _views
+        - taskloom/editor/zoom.py keep_view
+        - taskloom/editor/zoom.py kept_view
+        - taskloom/editor/canvas.py FlowView.showEvent
+        - taskloom/editor/canvas.py FlowView._open
+        - taskloom/editor/canvas.py FlowView.open_here
+        - taskloom/editor/canvas.py FlowView.left_at
+        - taskloom/editor/canvas.py FlowView._shown
+        - taskloom/editor/canvas.py FlowView.zoom_to
+        - taskloom/editor/canvas.py FlowView._set_zoom
+        - taskloom/editor/canvas.py FlowView.center_on_flow
+      tests:
+        - tests/test_zoom.py -k "centre or percentage_points or stop_at or wide_flow or mouse_wheel"
+        - tests/test_canvas_paste_and_reuse.py -k zoom
+        - tests/test_canvas_hand_and_view.py -k "never_opened or only_a_text or smaller_window or first_time"
+        - tests/test_shapes.py -k left_at_a_shape
+        - tests/test_canvas_hand_and_view.py -k "opens_with_the_zoom or did_not_look or shows_nothing_now or save_as"
+    # the icons left of the zoom, in the theme's colour
+    - mutate:
+        - taskloom/editor/canvas.py ZoomBar._draw_icons
+      tests:
+        - tests/test_zoom.py -k hand_magnifier
+        - tests/test_theme.py -k the_zoom_bar_and_scheduler
+    # the canvas moved with the hand button or the middle button
+    - mutate:
+        - taskloom/editor/canvas.py FlowView._start_pan
+        - taskloom/editor/canvas.py FlowView.mousePressEvent
+        - taskloom/editor/canvas.py FlowView.mouseDoubleClickEvent
+        - taskloom/editor/canvas.py FlowView.mouseMoveEvent
+        - taskloom/editor/canvas.py FlowView.mouseReleaseEvent
+      tests:
+        - tests/test_canvas_hand_and_view.py -k "hand_off_again or middle_button or esc_while"
+        - tests/test_canvas_hand_and_view.py -k "hand_on_a_drag or hand_on_a_click or hand_on_right_clicks"
+        - tests/test_shapes.py -k with_the_hand_on
+        - tests/test_value_box_stays.py -k "click_anywhere or double_click_on or shows_an_error or zooms_or_scrolls"
+    # an arrow and a Box as they are painted, clicked, and dragged by their handles
+    - mutate:
+        - taskloom/editor/canvas.py note_item
+        - taskloom/editor/canvas.py ShapeItem.__init__
+        - taskloom/editor/canvas.py ShapeItem._large_enough
+        - taskloom/editor/canvas.py ShapeItem._rect
+        - taskloom/editor/canvas.py ShapeItem.drawn_rect
+        - taskloom/editor/canvas.py ShapeItem._head
+        - taskloom/editor/canvas.py ShapeItem.boundingRect
+        - taskloom/editor/canvas.py ShapeItem.handles
+        - taskloom/editor/canvas.py ShapeItem.handle_at
+        - taskloom/editor/canvas.py ShapeItem.pull
+        - taskloom/editor/canvas.py ShapeItem.where
+        - taskloom/editor/canvas.py ShapeItem._frame
+        - taskloom/editor/canvas.py ShapeItem.shape
+        - taskloom/editor/canvas.py ShapeItem.itemChange
+        - taskloom/editor/canvas.py ShapeItem.paint
+        - taskloom/editor/canvas.py ShapeItem.hoverMoveEvent
+        - taskloom/editor/canvas.py FlowScene._pull_handle
+        - taskloom/editor/canvas.py FlowScene.drawForeground
+      tests:
+        - tests/test_shapes.py -k "a_box_is_a_frame or an_arrow_has or a_dashed_line or theme_changes"
+        - tests/test_shapes.py -k "each_handle or a_drag_moves or each_side or stands_out"
+        - tests/test_shapes.py -k "dragged_to_nothing or no_size_in or line_under_an_arrow or painted_behind"
+        - tests/test_shapes.py -k "come_back_the_same or no_line_is_drawn or left_at_a_shape or inside_a_box_the"
+    # what a Box or a Loop takes along when it moves
+    - mutate:
+        - taskloom/editor/canvas.py NoteItem.drawn_rect
+        - taskloom/editor/canvas.py FlowScene._place_boxes
+        - taskloom/editor/canvas.py FlowScene._goes_along
+        - taskloom/editor/canvas.py FlowScene._keep_moved
+        - taskloom/editor/document.py FlowDocument.move_blocks
+      tests:
+        - tests/test_shapes.py -k "takes_along or around_a_loop or inside_a_loop_move or selected_together_move"
+        - tests/test_loop_container.py -k "dragged_into_the_box or moving_the_box"
+        - tests/test_paths_editor_editing.py -k "dragging_a_text or dragging_selected_blocks"
+        - tests/test_shapes.py -k "a_drag_moves or leaves_what_is_inside or go_together or no_line_is_drawn"
+    # a text or a shape in the flow file: put there, changed, and written wrongly by hand
+    - mutate:
+        - taskloom/editor/document.py _is_number
+        - taskloom/editor/document.py _pixels
+        - taskloom/editor/document.py read_note
+        - taskloom/editor/document.py _written
+        - taskloom/editor/document.py FlowDocument.wrong_notes
+        - taskloom/editor/document.py FlowDocument.add_note
+        - taskloom/editor/document.py FlowDocument.add_shape
+        - taskloom/editor/document.py FlowDocument._add_note
+        - taskloom/editor/document.py FlowDocument.set_note_value
+        - taskloom/editor/document.py FlowDocument.set_note_values
+        - taskloom/editor/canvas.py FlowScene.add_note_at
+      tests:
+        - tests/test_shapes.py -k "put_on_the_canvas or no_notes or line_missing"
+        - tests/test_editor.py -k "text_on_the_canvas or text_from_the_blocks_tree"
+        - tests/test_paths_editor_editing.py -k "texts_words or empty_spot"
+        - tests/test_shapes.py -k "properties_changes or come_back_the_same or a_drag_moves"
+        - tests/test_shapes.py -k written_wrongly
+    # the look of a text or a shape in Properties
+    - mutate:
+        - taskloom/editor/panels.py PropertiesPanel._note_form
+        - taskloom/editor/panels.py PropertiesPanel._shape_rows
+        - taskloom/editor/panels.py PropertiesPanel._set_thickness
+        - taskloom/editor/panels.py PropertiesPanel._show_wrong_note
+      tests:
+        - tests/test_shapes.py -k properties_changes
+        - tests/test_docs_help.py -k row_of_a_text
+        - tests/test_paths_editor_editing.py -k texts_words
+        - tests/test_shapes.py -k written_wrongly
+    # the list of blocks, with its Annotations
+    - mutate:
+        - taskloom/editor/panels.py Palette.show_blocks
+      tests:
+        - tests/test_shapes.py -k "list_of_blocks or put_on_the_canvas"
+        - tests/test_block_icons.py -k "blocks_list or list_icon"
+        - tests/test_paths_editor_editing.py -k "searching_the_blocks or double_clicking_a_block or dropped_from or
+          of_your_own_is_in"
+        - tests/test_loop_container.py -k added_from_the_blocks_list
+    # the canvas's menu, and a Loop's anywhere inside it
+    - mutate:
+        - taskloom/editor/canvas.py FlowScene.contextMenuEvent
+        - taskloom/editor/window.py MainWindow._canvas_items
+        - taskloom/editor/window.py MainWindow._block_menu
+      tests:
+        - tests/test_paths_editor_editing.py -k empty_spot
+        - tests/test_canvas_hand_and_view.py -k "loops_menu or anywhere_inside_a_loop or keep_their_own or a_session"
+        - tests/test_shapes.py -k right_click_on_a_shape
+        - tests/test_typed_values_editor.py -k "opens_the_same_box or offers_set_value"
+    # where a copy is put
+    - mutate:
+        - taskloom/editor/canvas.py FlowView.paste_corner
+      tests:
+        - tests/test_paste_at_cursor.py -k "pointer or the_spot or 40_px or centre_of or onto_a_block"
+        - tests/test_shapes.py -k "copied_into or go_together"
+        - tests/test_canvas_paste_and_reuse.py -k "text_alone or texts_selected or texts_and_blocks"
+    # counted, not run: not_tested
+    - mutate:
+        - taskloom/editor/canvas.py ZoomBar.__init__
+        - taskloom/editor/canvas.py ZoomBar.changeEvent
+        - taskloom/editor/canvas.py TypedValueBox.__init__
+        - taskloom/editor/canvas.py TypedValueBox.keep
+        - taskloom/editor/canvas.py TypedValueBox.keyPressEvent
+        - taskloom/editor/canvas.py FlowView.__init__
+        - taskloom/editor/canvas.py FlowView.resizeEvent
+        - taskloom/editor/canvas.py FlowView._show_zoom
+        - taskloom/editor/canvas.py FlowView.wheelEvent
+        - taskloom/editor/canvas.py note_font
+        - taskloom/editor/canvas.py NoteItem.__init__
+        - taskloom/editor/canvas.py NoteItem.paint
+        - taskloom/editor/canvas.py NodeItem.paint
+        - taskloom/editor/canvas.py LoopItem.paint
+        - taskloom/editor/canvas.py EdgeItem.paint
+        - taskloom/editor/canvas.py FlowScene.__init__
+        - taskloom/editor/canvas.py FlowScene.rebuild
+        - taskloom/editor/canvas.py FlowScene.drawBackground
+        - taskloom/editor/canvas.py FlowView.add_item
+        - taskloom/editor/window.py MainWindow.showEvent
+        - taskloom/editor/window.py MainWindow.add_tab
+        - taskloom/editor/window.py MainWindow._save_copy
+        - taskloom/editor/window.py MainWindow._remove_tab
+        - taskloom/editor/window.py MainWindow._canvas_menu_for
+        - taskloom/editor/window.py MainWindow.paste_blocks
+        - taskloom/editor/document.py FlowDocument.new_note_id
+        - taskloom/editor/document.py FlowDocument.paste_blocks
+        - taskloom/editor/document.py FlowDocument.remove
+        - taskloom/editor/docs.py _properties_page
+        - taskloom/editor/panels.py PropertiesPanel.show_note
+        - taskloom/editor/panels.py PropertiesPanel._text_rows
+        - taskloom/editor/panels.py PropertiesPanel._set_note_values
+      tests:
+        - tests/test_zoom.py -k hand_magnifier
+not_tested:
+  taskloom/editor/canvas.py ZoomBar.__init__: >-
+    The row of the zoom controls, to which the change added the hand button and Fit, checked by
+    test_the_hand_button_is_left_of_the_zoom_controls_and_off_in_each_flow_that_opens,
+    test_the_fit_button_is_right_beside_the_zoom_controls and
+    test_fit_shows_the_whole_flow_at_100_percent_at_most_and_changes_nothing. The tests of the zoom check the rest.
+  taskloom/editor/canvas.py ZoomBar.changeEvent: >-
+    The change renamed one call: the icons are drawn again when the colours change. The magnifier is checked by
+    test_the_zoom_bar_and_scheduler_button_icons_are_drawn_in_the_theme_chosen; no test looks at the hand's colour.
+  taskloom/editor/canvas.py TypedValueBox.__init__: >-
+    The change added one line, whether the box had the focus when it hid, checked by
+    test_the_box_hides_with_its_hole_and_comes_back_with_it. The rest of the box is as typed-values.mutants.yaml tests
+    it.
+  taskloom/editor/canvas.py TypedValueBox.keep: >-
+    The change touched one line: a value kept closes the box, checked by
+    test_double_clicking_a_hole_opens_the_box_beside_it_and_enter_keeps_the_typed_value. The rest is as
+    typed-values.mutants.yaml tests it.
+  taskloom/editor/canvas.py TypedValueBox.keyPressEvent: >-
+    The change touched one line: Esc typed in the box closes it, checked by
+    test_esc_closes_the_box_and_leaves_everything_as_it_was. The rest is as typed-values.mutants.yaml tests it.
+  taskloom/editor/canvas.py FlowView.__init__: >-
+    What the canvas knows as it is made. The change added the button that drags it with where that began, the zoom and
+    place at which it opens, and the box that is open on it, checked by
+    test_with_the_hand_on_a_drag_from_anywhere_moves_the_canvas_and_changes_nothing,
+    test_each_flow_opens_with_the_zoom_and_at_the_place_you_left_it and
+    test_a_double_click_on_another_hole_opens_that_holes_box_and_closes_the_first.
+  taskloom/editor/canvas.py FlowView.resizeEvent: >-
+    The change added one line: the box goes along when the canvas changes its size, checked by
+    test_the_box_stays_beside_its_hole_and_in_view_when_the_canvas_changes_size.
+  taskloom/editor/canvas.py FlowView._show_zoom: >-
+    The change added one line: the box goes along when the canvas is zoomed, checked by
+    test_the_box_stays_beside_its_hole_when_the_canvas_zooms_or_scrolls_and_its_block_moves.
+  taskloom/editor/canvas.py FlowView.wheelEvent: >-
+    The change touched one line: what the wheel zooms is said and followed as every other zoom is, checked by
+    test_percent_follows_the_mouse_wheel_and_the_buttons_go_on_from_there and
+    test_the_box_stays_beside_its_hole_when_the_canvas_zooms_or_scrolls_and_its_block_moves.
+  taskloom/editor/canvas.py note_font: >-
+    The change touched one line: the font of a text comes from what read_note makes of the file's lines, checked by
+    test_a_texts_words_bold_underline_font_and_size_are_saved_and_come_back.
+  taskloom/editor/canvas.py NoteItem.__init__: >-
+    The change touched three lines: a text's place and width come from what read_note makes of the file's lines,
+    checked by test_a_shape_written_wrongly_by_hand_opens_with_the_default_there_and_says_how_to_write_it, whose cases
+    have the place of a text too.
+  taskloom/editor/canvas.py NoteItem.paint: >-
+    The change touched one line: the blue of a selected text's frame and grips, checked by
+    test_what_is_selected_stands_out_in_both_themes.
+  taskloom/editor/canvas.py NodeItem.paint: >-
+    The change touched one line: the blue of a selected block's frame, checked by
+    test_what_is_selected_stands_out_in_both_themes.
+  taskloom/editor/canvas.py LoopItem.paint: >-
+    The change touched one line: the blue of a selected Loop's frame, checked by
+    test_what_is_selected_stands_out_in_both_themes.
+  taskloom/editor/canvas.py EdgeItem.paint: >-
+    The change touched one line: the blue of a selected line, checked by
+    test_what_is_selected_stands_out_in_both_themes.
+  taskloom/editor/canvas.py FlowScene.__init__: >-
+    What the canvas's content knows as it is made. The change added the handle being dragged and what goes along with a
+    drag, checked by test_each_handle_resizes_a_shape_and_leaves_the_opposite_one_where_it_is and
+    test_a_box_moved_takes_along_what_lies_wholly_inside_and_one_undo_takes_it_back.
+  taskloom/editor/canvas.py FlowScene.rebuild: >-
+    The canvas drawn again after each change of the flow, in which the change touched four lines: a shape is made
+    beside the texts, only a text stops being written in, a drag ends, and the Loops' boxes are placed by _place_boxes
+    (tested here). Checked by test_shapes_come_back_the_same_when_the_flow_is_saved_closed_and_opened_again and
+    test_text_from_the_blocks_tree_written_and_resized_on_the_canvas.
+  taskloom/editor/canvas.py FlowScene.drawBackground: >-
+    The dots of the canvas. The change counts them before it makes them, so that a canvas zoomed far out makes none.
+    test_a_shape_written_wrongly_by_hand_opens_with_the_default_there_and_says_how_to_write_it opens flows with a place
+    that would make a canvas without end; no test counts the dots.
+  taskloom/editor/canvas.py FlowView.add_item: >-
+    What is dropped from the list of blocks, or double-clicked there. The change added an arrow and a Box, checked by
+    test_an_arrow_and_a_box_are_put_on_the_canvas_from_the_list.
+  taskloom/editor/window.py MainWindow.showEvent: >-
+    The change took one line out: the flow is no longer centred as the window shows, because each canvas now opens at
+    its own place, checked by test_a_flow_you_did_not_look_at_keeps_its_place_for_the_next_start.
+  taskloom/editor/window.py MainWindow.add_tab: >-
+    A flow in a tab of its own. The change touched a few lines: at which zoom and place it opens
+    (test_each_flow_opens_with_the_zoom_and_at_the_place_you_left_it and
+    test_a_copy_made_by_save_as_begins_with_the_originals_view_and_then_has_its_own), and what is wrong with its shapes
+    is said in the Log (test_notes_that_are_no_notes_do_not_keep_the_flow_from_opening).
+  taskloom/editor/window.py MainWindow._save_copy: >-
+    The change touched one line: the copy opens at the original's zoom and place, checked by
+    test_a_copy_made_by_save_as_begins_with_the_originals_view_and_then_has_its_own.
+    save-as-and-amend.mutants.yaml tests the whole function.
+  taskloom/editor/window.py MainWindow._remove_tab: >-
+    The change added two lines: a flow's zoom and place are kept as its tab closes, checked by
+    test_each_flow_opens_with_the_zoom_and_at_the_place_you_left_it.
+  taskloom/editor/window.py MainWindow._canvas_menu_for: >-
+    The change moved the canvas's two items to _canvas_items (tested here); that they are in this menu is checked by
+    test_right_clicking_an_empty_spot_offers_add_text_here_and_puts_a_text_there.
+  taskloom/editor/window.py MainWindow.paste_blocks: >-
+    The change added three lines: where notes in the flow file is something else than a list of texts and shapes,
+    copied ones are not put there and the status bar says why. No test pastes into such a flow. That copied shapes
+    come is checked by test_a_shape_copied_into_another_flow_is_the_same_there.
+  taskloom/editor/document.py FlowDocument.new_note_id: >-
+    The change touched one line, for a file whose notes are empty; the undo of text fields has since rewritten most of
+    it. That each new text or shape gets a name of its own is checked by
+    test_shapes_and_blocks_selected_together_go_together, which pastes copies beside the ones copied.
+  taskloom/editor/document.py FlowDocument.paste_blocks: >-
+    The change touched the lines that paste the texts: shapes come too, each with its look, checked by
+    test_a_shape_copied_into_another_flow_is_the_same_there and
+    test_shapes_and_blocks_selected_together_go_together.
+  taskloom/editor/document.py FlowDocument.remove: >-
+    The change touched one line: what is deleted may be a shape, checked by
+    test_shapes_and_blocks_selected_together_go_together.
+  taskloom/editor/docs.py _properties_page: >-
+    The change added the words over the rows of an arrow and a Box on the documentation's page of Properties. No test
+    reads them.
+  taskloom/editor/panels.py PropertiesPanel.show_note: >-
+    The change touched its description only.
+  taskloom/editor/panels.py PropertiesPanel._text_rows: >-
+    The rows of a text, which were in _note_form before; the change touched three lines of them: the values shown come
+    from read_note. Checked by test_a_texts_words_bold_underline_font_and_size_are_saved_and_come_back.
+  taskloom/editor/panels.py PropertiesPanel._set_note_values: >-
+    The change added one line: what is wrong with a shape's lines is said again after each change, checked by
+    test_a_shape_written_wrongly_by_hand_opens_with_the_default_there_and_says_how_to_write_it.

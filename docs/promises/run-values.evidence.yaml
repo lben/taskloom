@@ -1,0 +1,66 @@
+# How each agreed row of docs/promises/run-values.yaml is kept, and why a row is not green (read by packaging/ledger.py;
+# the reviewer checks these words against the code). The run's order and its history have no model of what came into a
+# block, and what is drawn has none to check: its rows are amber, checked by tests only, and not_green says what the
+# tests leave out.
+RH-1:
+  enforced: >-
+    As a block runs, the engine tells what came into its input holes (_Runner._came_in, taskloom/engine.py) and, as it
+    ends, what went out of its output holes: a line for each hole (_hole_lines), a long text cut to its first 60
+    characters (hole_line, taskloom/history.py). The history stores both with the block's run, so a run by hand, by the
+    scheduler service or in a terminal has them alike; a run of before this release has none, and History.block_runs
+    says "not kept" for its inputs and reads its outputs from the lines it kept. In a Loop, the lines are the last
+    item's (_tell_items), and Run history says so (_last_to_end, taskloom/editor/panels.py).
+  not_green: >-
+    One test walks every block type; some there need a server that is down, and show only what came in. A run in a
+    terminal and one of the scheduler service are tried once each. A block whose process ends abruptly (killed, or out
+    of memory) says what had come into it by then: no test reads it in Run history.
+RH-2:
+  enforced: >-
+    The text of each value goes whole through the same redact as the Log's (preview, taskloom/engine.py), which puts
+    *** in the place of each secret of the run, before hole_line cuts it to its first 60 characters: half a secret is
+    never left. What a block tells goes through redact once more (emit) before the history, the Log and the window get
+    it.
+  not_green: >-
+    A test runs a flow with a password setting and a secret() and looks for both in the columns and in the history
+    file. Inside a longer text, a secret under 4 characters cannot be found and hidden, as in the Log. A block's own
+    change of a secret, as its letters backwards, is not known as one.
+RH-3:
+  enforced: >-
+    A click on a row makes that run the one Data preview shows (MainWindow._look_at_run and _preview_block,
+    taskloom/editor/window.py): its label and "Back to the latest" stand over the outputs (PreviewPanel._show_run,
+    taskloom/editor/panels.py). A new run, or the click on "Back to the latest", ends it. A run whose files were cleaned
+    up says so, and one that Keep runs removed gives way to the latest.
+  not_green: >-
+    Tests click older runs that worked, failed, gave nothing, were cleaned up and were removed, with a new run after
+    it. A click while the same flow runs is not tried.
+HP-1:
+  enforced: >-
+    PreviewPanel._show_html (taskloom/editor/panels.py) shows a text that is HTML as a page or, with the switch on
+    Source or over 200 KB (LARGE_PAGE), as its code, unchanged. A text is HTML when it begins, after white space and
+    comments, with a doctype, with a tag of HTML that is closed later in it, or with one that HTML never closes
+    (is_page, taskloom/editor/page.py); what HTML Template and Table Stylizer give always is.
+  not_green: >-
+    Tests give texts that only look like HTML, pages of a template, a report and a web server, and one over 200 KB. HTML
+    that begins with a tag Taskloom does not know shows as text. The page is drawn by the window's own reader of HTML,
+    not by a browser: some looks of an email or a website differ, and no test compares them. The seconds a page of 5
+    MB takes are measured on the test's computer only.
+HP-2:
+  enforced: >-
+    Whatever a page asks to load, its document gives nothing back (_Document.loadResource, taskloom/editor/page.py),
+    so no picture, style sheet or file is fetched or read. Each picture is a grey box
+    (_Pictures), also one whose data is in the page itself. The reader of HTML has no scripts, and a click on a link
+    opens nothing. Copy takes the words only.
+  not_green: >-
+    A test shows a page that names a resource of each kind on a web server of its own, in a file and on a share, and
+    finds that none was asked for. On Windows the time a file was last read does not tell, so there only the server and
+    the share are looked at; the share is this computer's own there, and is not there elsewhere. That copying from a
+    page takes the words only (Qt would open its pictures' files for more) has no test.
+
+# The checker of this feature: mutation testing of the functions the change touched, which are the scope in
+# run-values.mutants.yaml. CI runs it in the checkers-features job (.github/workflows/build.yml).
+checkers:
+  - name: Mutation testing
+    kind: mutation
+    command: >-
+      python packaging/mutants.py . --run --explained docs/promises/run-values.mutants.yaml --out {out}/mutants.json
+    key: '^(PASSED|FAILED): mutation score'

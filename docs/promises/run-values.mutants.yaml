@@ -1,0 +1,216 @@
+# Mutation testing of a block's inputs and outputs in Run history, and of HTML shown as a page in Data preview, stage 8d
+# (read by packaging/mutants.py --explained): each run's row says what came into each input hole and went out of each
+# output hole (RH-1), never a secret (RH-2); a click on a row shows that run's outputs in Data preview (RH-3); a text
+# that is HTML shows as a page, its code under Source (HP-1), and showing one fetches, reads and runs nothing (HP-2).
+# scope: what the bugs are planted in, the functions the change added or mostly rewrote, in groups: each group's bugs
+# run the tests that can see them (each line of tests: is one pytest run, a file or several, with -k words or without;
+# the quick ones first). A function in which the change touched a line or a few, among much that was there before, is
+# under not_tested: its bugs are planted and counted (the last group), not run, and its reason names the tests that
+# check the changed lines.
+# The change's other lines are in no function that mutmut plants bugs in: page.py's TAGS, NEVER_CLOSED, BEGINS and BOX,
+# checked by test_html_opens_as_a_page_and_source_shows_its_code_exactly_as_the_block_gave_it,
+# test_text_that_only_looks_like_html_shows_as_text_as_before and
+# test_a_grey_box_stands_where_a_picture_would_be_and_nothing_is_fetched_or_read; panels.py's LARGE_PAGE and the names
+# of the columns; the two columns in history.py's SCHEMA; the imports. That a secret is hidden in what is stored
+# is the redact of engine.py, which belongs to credentials.
+# Left out because they measure seconds that four runs at once would stretch, or wait for the scheduler service in a
+# process of its own, and no bug planted here is seen by them alone:
+# test_with_10_000_runs_run_history_opens_for_a_block_as_quickly_as_before,
+# test_with_a_page_of_5_mb_the_editor_keeps_answering and
+# test_runs_of_a_terminal_and_of_the_scheduler_service_say_the_same_as_yours.
+# What a copy from a page puts on the clipboard (PreviewPage.createMimeDataFromSelection: its words only) has no test
+# yet: the bugs planted there are let through.
+# The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants it explains) or
+# one by one, once a run on CI has listed them.
+# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). About 710
+# mutants, most with 20 to 100 seconds of editor tests, many of which start a run: about 180 a part, so one to one and
+# a half hours each in 4 parts. To be set again from the first run's minutes.
+parts: 4
+scope:
+  mutate:
+    # Data preview: which run's outputs it shows, and each as a table, a text, or a page with its code under Source
+    - mutate:
+        - taskloom/editor/panels.py PreviewPanel._show_run
+        - taskloom/editor/panels.py PreviewPanel._put
+        - taskloom/editor/panels.py PreviewPanel.show_outputs
+        - taskloom/editor/panels.py PreviewPanel.leave_output
+        - taskloom/editor/panels.py PreviewPanel._load
+        - taskloom/editor/panels.py PreviewPanel._pick
+        - taskloom/editor/panels.py PreviewPanel._show_html
+      tests:
+        - tests/test_data_preview_html.py -k "after_a_page or one_click_on or 200_kb or large_page or find_finds"
+        - tests/test_run_history_values.py -k "older_run or cleaned_up or gave_nothing"
+        - tests/test_editor.py -k data_preview_shows
+        - tests/test_preview_long_error.py -k "box_holds_the_error or file_is_gone or every_character"
+        - tests/test_result_time.py -k kept_from_an_earlier
+        - tests/test_panels_in_context_window_mutants.py -k output_you_chose
+        - tests/test_data_preview_html.py -k "source_once_picked or html_template_gives or looks_like_html"
+        - tests/test_panels_in_context.py -k "preview_empties or run_before_out or no_place_of"
+    # a click on a run's row, and the block whose outputs Data preview shows
+    - mutate:
+        - taskloom/editor/window.py MainWindow._connect_history
+        - taskloom/editor/window.py MainWindow._look_at_run
+        - taskloom/editor/window.py MainWindow._preview_block
+      tests:
+        - tests/test_run_history_values.py -k "older_run or cleaned_up or gives_way or gave_nothing or double_click"
+        - tests/test_data_preview_html.py -k "one_click_on or html_template_gives or earlier_runs_page"
+        - tests/test_result_time.py -k "kept_from_an_earlier or shows_the_times"
+        - tests/test_panels_in_context_mutants_history.py -k "as_far_back or newest_run_opened"
+        - tests/test_panels_in_context_window_mutants.py -k "data_preview and not refused"
+        - tests/test_panels_in_context.py -k "no_place_of or earlier_run_open or back_from_an_older or back_on_a or
+          opened_from_a_blocks or preview_empties"
+    # what came in and what went out: told by the run, stored in the history, read for Run history
+    - mutate:
+        - taskloom/engine.py _hole_lines
+        - taskloom/engine.py _Runner._came_in
+        - taskloom/engine.py _Runner._succeeded
+        - taskloom/history.py hole_line
+        - taskloom/history.py _outputs_from
+        - taskloom/history.py History.block_runs
+        - taskloom/editor/panels.py _last_to_end
+      tests:
+        - tests/test_run_history_values.py -k "line_each or 60_characters or last_item or before_it_read or
+          if_skipped or older_taskloom"
+        - tests/test_panels_in_context_mutants_history.py -k "as_far_back or newest_run_opened"
+        - tests/test_panels_in_context.py -k "lists_the_selected or earlier_run_open"
+        - tests/test_run_history_values.py -k secret_is_neither
+        - tests/test_run_history_values.py -k every_type_of_block
+    # which text is a page, and the page as it is drawn
+    - mutate:
+        - taskloom/editor/page.py is_page
+        - taskloom/editor/page.py _as_qt_reads
+        - taskloom/editor/page.py _as_an_email
+        - taskloom/editor/page.py _Document.loadResource
+        - taskloom/editor/page.py _Pictures.intrinsicSize
+        - taskloom/editor/page.py _Pictures.drawObject
+        - taskloom/editor/page.py Page.__init__
+        - taskloom/editor/page.py Page.show_page
+        - taskloom/editor/page.py PreviewPage.__init__
+        - taskloom/editor/page.py PreviewPage.show_page
+        - taskloom/editor/page.py PreviewPage.setFont
+        - taskloom/editor/page.py PreviewPage._zoom_sized
+        - taskloom/editor/page.py PreviewPage.createMimeDataFromSelection
+      tests:
+        - tests/test_data_preview_html.py -k "looks_like_html or html_opens_as or html_template_gives or error_page"
+        - tests/test_data_preview_html.py -k "grey_box or loads_none_of_it or click_on_a_link"
+        - tests/test_data_preview_html.py -k "dark_theme or page_zooms or find_finds or password_in_the_html"
+        - tests/test_table_stylizer_fixes.py -k "sample or one_line"
+        - tests/test_table_stylizer_sample.py
+    # counted, not run: not_tested
+    - mutate:
+        - taskloom/editor/panels.py PreviewPanel.__init__
+        - taskloom/editor/panels.py PreviewPanel.show_message
+        - taskloom/editor/panels.py PreviewPanel._show_text
+        - taskloom/editor/panels.py HistoryPanel.__init__
+        - taskloom/editor/panels.py HistoryPanel._row
+        - taskloom/editor/panels.py HistoryPanel.show_runs
+        - taskloom/editor/window.py FlowTab.__init__
+        - taskloom/editor/window.py MainWindow.__init__
+        - taskloom/editor/window.py MainWindow._run_begun
+        - taskloom/editor/window.py MainWindow._clear_results
+        - taskloom/editor/window.py MainWindow._on_tab_changed
+        - taskloom/engine.py _Runner._run_loop
+        - taskloom/engine.py _Runner._group_failed
+        - taskloom/engine.py _Runner._item_runner
+        - taskloom/engine.py _Runner._run_per_line
+        - taskloom/engine.py _Runner._per_line_end
+        - taskloom/engine.py _Runner._run_gone
+        - taskloom/engine.py _Runner._tell_items
+        - taskloom/engine.py _Runner._run_block
+        - taskloom/engine.py _Runner._fail
+        - taskloom/history.py History.__init__
+        - taskloom/history.py History.__call__
+        - taskloom/editor/stylizer.py Sample.__init__
+        - taskloom/editor/stylizer.py Sample.show_page
+        - taskloom/report.py email_document
+      tests:
+        - tests/test_data_preview_html.py -k one_click_on
+not_tested:
+  taskloom/editor/panels.py PreviewPanel.__init__: >-
+    Data preview as it is made. The change added the line that names an earlier run with "Back to the latest", the
+    switch between Page and Source, the page and the line over a large one's code, checked by
+    test_a_click_on_an_older_run_shows_its_outputs_and_a_way_back_and_you_stay_on_run_history and
+    test_a_page_over_200_kb_opens_as_source_says_why_and_page_still_draws_it.
+  taskloom/editor/panels.py PreviewPanel.show_message: >-
+    The change added one line: a message names no earlier run, checked by
+    test_a_new_run_empties_the_preview_of_an_older_run_and_then_shows_its_own. The rest is as
+    long-output.mutants.yaml tests it.
+  taskloom/editor/panels.py PreviewPanel._show_text: >-
+    The change touched one line: the text's box is brought up by _put (tested here), which hides the switch, checked by
+    test_after_a_page_a_table_a_file_an_error_and_a_log_message_show_as_before.
+  taskloom/editor/panels.py HistoryPanel.__init__: >-
+    Run history as it is made. The change added what a click on a row does, checked by
+    test_a_click_on_an_older_run_shows_its_outputs_and_a_way_back_and_you_stay_on_run_history, and the hint over a
+    block's runs, whose words no test reads.
+  taskloom/editor/panels.py HistoryPanel._row: >-
+    The change added the cells Inputs and Outputs, checked by
+    test_a_table_a_text_a_number_a_dictionary_and_nothing_have_a_line_each,
+    test_a_block_in_a_loop_shows_the_last_item_to_end_and_says_so and
+    test_a_run_of_an_older_taskloom_says_not_kept_for_its_inputs_and_shows_its_outputs. The rest is as
+    panels-in-context.mutants.yaml tests it.
+  taskloom/editor/panels.py HistoryPanel.show_runs: >-
+    The change added five lines: a block's runs have their own columns, checked by
+    test_a_blocks_run_history_has_inputs_and_outputs_before_the_error, and rows as high as their lines. The rest is as
+    panels-in-context.mutants.yaml tests it.
+  taskloom/editor/window.py FlowTab.__init__: >-
+    The change added one line, the run clicked in Run history: none as a flow opens, checked by
+    test_a_click_on_an_older_run_shows_its_outputs_and_a_way_back_and_you_stay_on_run_history.
+  taskloom/editor/window.py MainWindow.__init__: >-
+    The change moved three lines to _connect_history (tested here).
+  taskloom/editor/window.py MainWindow._run_begun: >-
+    The change touched one line: a new run takes the run clicked in Run history out of Data preview, checked by
+    test_a_new_run_empties_the_preview_of_an_older_run_and_then_shows_its_own.
+  taskloom/editor/window.py MainWindow._clear_results: >-
+    The change touched one line: with the results on the canvas goes the run clicked in Run history, checked by
+    test_a_double_click_on_a_run_shows_it_on_the_canvas_as_before.
+  taskloom/editor/window.py MainWindow._on_tab_changed: >-
+    The change added one line: in another flow's tab a page opens as a page again, also with Source picked before. No
+    test goes to another flow with Source picked;
+    test_source_once_picked_stays_through_new_runs_and_another_output_or_block_opens_as_a_page goes to another block.
+  taskloom/engine.py _Runner._run_loop: >-
+    The change touched one line: a Loop's row says what came into it, checked by
+    test_every_type_of_block_says_what_came_into_each_hole_and_what_went_out_of_each. The rest is as
+    reliable-io.mutants.yaml tests it.
+  taskloom/engine.py _Runner._group_failed: >-
+    The change touched one line: what a group that failed still passed on is said, checked for a Loop by
+    test_every_type_of_block_says_what_came_into_each_hole_and_what_went_out_of_each. The rest is as
+    reliable-io.mutants.yaml tests it.
+  taskloom/engine.py _Runner._item_runner: >-
+    The change touched a few lines: a block in a Loop ends with what came into it for that item, checked by
+    test_a_block_in_a_loop_shows_the_last_item_to_end_and_says_so. The rest is as reliable-io.mutants.yaml tests it.
+  taskloom/engine.py _Runner._run_per_line: >-
+    The change touched one line: a block run once for each line says at its start that nothing came in yet, checked by
+    test_every_type_of_block_says_what_came_into_each_hole_and_what_went_out_of_each. The rest is as
+    reliable-io.mutants.yaml tests it.
+  taskloom/engine.py _Runner._per_line_end: >-
+    The change touched a few lines: a block run once for each line says what came into it, checked by
+    test_every_type_of_block_says_what_came_into_each_hole_and_what_went_out_of_each. The rest is as
+    reliable-io.mutants.yaml tests it.
+  taskloom/engine.py _Runner._run_gone: >-
+    The change touched three lines: a block whose process ended abruptly says what had come into it. No test of Run
+    history ends one so. The rest is as reliable-io.mutants.yaml tests it.
+  taskloom/engine.py _Runner._tell_items: >-
+    The change touched three lines: a block in a Loop has the inputs and outputs of the last item to end, checked by
+    test_a_block_in_a_loop_shows_the_last_item_to_end_and_says_so. The rest is as outcomes.mutants.yaml tests it.
+  taskloom/engine.py _Runner._run_block: >-
+    The change touched three lines: what came in is read before the block runs, and told with what went out, checked by
+    test_a_table_a_text_a_number_a_dictionary_and_nothing_have_a_line_each.
+  taskloom/engine.py _Runner._fail: >-
+    A block that failed. The change touched the lines that tell what came in and what still went out of it, checked by
+    test_a_block_that_failed_before_it_read_its_input_shows_a_dash_and_its_error and
+    test_every_type_of_block_says_what_came_into_each_hole_and_what_went_out_of_each, whose blocks with a server that
+    is down fail.
+  taskloom/history.py History.__init__: >-
+    The change adds the two columns to the history of an earlier Taskloom, checked by
+    test_a_run_of_an_older_taskloom_says_not_kept_for_its_inputs_and_shows_its_outputs.
+  taskloom/history.py History.__call__: >-
+    The change stores what came in and what went out as a block starts and ends, checked by
+    test_a_table_a_text_a_number_a_dictionary_and_nothing_have_a_line_each.
+  taskloom/editor/stylizer.py Sample.__init__: >-
+    The change moved six lines to Page.__init__ (tested here). The rest is as table-stylizer.mutants.yaml tests it.
+  taskloom/editor/stylizer.py Sample.show_page: >-
+    The change touched one line: the page is shown by Page.show_page (tested here). The rest is as
+    table-stylizer.mutants.yaml tests it.
+  taskloom/report.py email_document: >-
+    The change touched two lines: the body's look has a name, BASE_STYLE, which the page of a piece of HTML uses too;
+    what an email looks like is as before, and is checked by the tests that table-styles.mutants.yaml runs.
