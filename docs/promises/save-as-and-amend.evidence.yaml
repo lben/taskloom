@@ -13,8 +13,8 @@ SA-1:
   not_green: >-
     Tests save a copy with unsaved changes and undone steps, while a run goes on, with an earlier run shown or loaded,
     while you type in a field or in a text on the canvas, with Commit History open, after an abrupt end, cancelled, in
-    a folder you may not write to, and over the file of a flow that has run or still runs. No test saves a copy on a
-    full or disconnected drive.
+    a folder you may not write to, and over the file of a flow that has run or still runs, once or twice at a time. No
+    test saves a copy on a full or disconnected drive.
 SA-2:
   enforced: >-
     MainWindow.save goes to _save_copy only for a flow that has a file already. One without takes the file chosen as its
@@ -50,8 +50,9 @@ AM-1:
     commit does not hold it, that the new one is not signed if the old one is. last_commit (taskloom/editor/git.py)
     reads all that from the repository, in the encoding the commit names. With no message, _ok says that one is missing.
   not_green: >-
-    Tests read commits in UTF-8 and Latin-1, signed and not, that hold this flow and that do not; other encodings are
-    not tried. The signature is a made-up one in the commit's header, not one made with a real key.
+    Tests read commits in UTF-8 and Latin-1 (one of them does not say so: the signs that cannot be read are marked),
+    signed and not, that hold this flow and that do not; other encodings are not tried. The signature is a made-up one
+    in the commit's header, not one made with a real key.
 AM-2:
   enforced: >-
     commit_flow (taskloom/editor/git.py) first checks that the last commit is still the one the window named
@@ -62,8 +63,9 @@ AM-2:
     read again. No git program is started.
   not_green: >-
     Tests read the result with the git program: a first commit, a merge, an empty commit, somebody else's commit with
-    other files, changes staged, a branch and a tag at the old commit, another program that commits or holds the
-    repository meanwhile. The moment between the check and the move of the branch is not hit on purpose in a test of the
+    other files, changes staged, a branch and a tag at the old commit, a flow that Git holds as executable, Git's log
+    of the branch, another program that commits, undoes its commits, changes the branch or holds the repository
+    meanwhile. The moment between the check and the move of the branch is not hit on purpose in a test of the
     window. A repository with several working folders, or with submodules, is not tried.
 AM-3:
   enforced: >-
@@ -74,7 +76,8 @@ AM-3:
   not_green: >-
     The remotes of the tests are folders on the same disk, not a server. As the promise says, only what this computer
     knows counts: a commit pushed from here is known, but a remote branch that got it another way is known only after a
-    fetch, and no test shows more.
+    fetch, and no test shows more. In a damaged repository, one with an old commit cut off and one without the list of
+    files before the last commit are tried.
 
 # The checker of this feature: mutation testing of the functions the change touched, which are the scope in
 # save-as-and-amend.mutants.yaml. CI runs it in the checkers-features job (.github/workflows/build.yml).

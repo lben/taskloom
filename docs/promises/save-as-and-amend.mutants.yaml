@@ -18,8 +18,9 @@
 # (an earlier run shown, a run going on) and the one that ends an editor abruptly: they guard the original's tab, which
 # these functions leave alone. The tests of a copy, or a new flow, over the file of a flow that has run wait for runs
 # too: they run on the three functions that tell those runs from the flow's own.
-# The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants it explains) or
-# one by one, once a run on CI has listed them.
+# The first run on CI (78.9 %) listed what the tests let through: tests/test_save_as_mutants.py and
+# tests/test_amend_commit_mutants.py were written for those a user would notice; the others are explained here, by kind
+# (kinds: a kind, its why, the mutants it explains).
 # parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). About 660 mutants, most with 8 to
 # 20 seconds of editor tests: about an hour and a half in one job, so 2 parts. To be set again from the first run's
 # minutes.
@@ -36,6 +37,7 @@ scope:
           another_tab and not has_run and not going_as_a"
         - tests/test_save_and_commit.py -k "test_save_as or copy_of_a_copy"
         - tests/test_canvas_hand_and_view.py -k copy_made_by_save_as
+        - tests/test_save_as_mutants.py -k "half_a_minute or history_cannot or cannot_be_written"
     # over the file of a flow that has run: the runs of that flow, which the tab leaves out
     - mutate:
         - taskloom/editor/window.py FlowTab.is_own
@@ -44,6 +46,7 @@ scope:
       tests:
         - tests/test_lines.py -k latest_result_is_on
         - tests/test_save_as.py -k "names_no_result_until or going_as_a"
+        - tests/test_save_as_mutants.py -k two_runs
     # the file chosen, and the one that cannot be written
     - mutate:
         - taskloom/editor/window.py MainWindow._ask_path
@@ -52,6 +55,7 @@ scope:
         - tests/test_save_as.py -k "own_file or another_tab or first_file or cancelled or may_not_write or
           holds_the_unsaved"
         - tests/test_save_and_commit.py -k cancel_saves
+        - tests/test_save_as_mutants.py -k "file_window or refusal_of or cannot_be_written"
     # Amend: the last commit read, whether it is pushed, and the commit in its place
     - mutate:
         - taskloom/editor/git.py last_commit
@@ -62,12 +66,14 @@ scope:
         - taskloom/editor/git.py _amended
       tests:
         - tests/test_amend_commit.py -k "not before_the_window"
+        - tests/test_amend_commit_mutants.py -k "not narrow and not executable"
     # a commit, new or in place of the last one
     - mutate:
         - taskloom/editor/git.py commit_flow
       tests:
         - tests/test_save_and_commit.py -k "creates_a_repository or bigger_repository or nothing_new or index_lock"
         - tests/test_amend_commit.py -k "not before_the_window and not remote_branch and not grey"
+        - tests/test_amend_commit_mutants.py -k "git_finds or executable"
     # the Save & Commit window
     - mutate:
         - taskloom/editor/dialogs.py CommitDialog.__init__
@@ -76,6 +82,7 @@ scope:
         - tests/test_amend_commit.py -k "ticked or emptied or several_lines or does_not_hold or signed or grey"
         - tests/test_save_and_commit.py -k "window_needs or name_and_email_come or creates_a_repository or
           bigger_repository or cancel_saves"
+        - tests/test_amend_commit_mutants.py -k "names_the_last or adds_the_flow or narrow or whole_sentence"
     # counted, not run: not_tested
     - mutate:
         - taskloom/editor/git.py _advance
@@ -89,8 +96,9 @@ scope:
 not_tested:
   taskloom/editor/git.py _advance: >-
     The branch moved to its new commit, to which this change added one value: what Git's own log of the branch (git
-    reflog) says of an amend, "commit (amend): ", as Git itself writes it. No test reads that log. That the branch
-    moves is checked by test_a_mistake_in_the_commit_you_just_made_is_put_right_with_no_git_program, and that it does
+    reflog) says of an amend, "commit (amend): ", as Git itself writes it. That log is read by
+    test_git_finds_a_first_commit_one_more_and_an_amend_as_it_would_write_them. That the branch moves is checked by
+    test_a_mistake_in_the_commit_you_just_made_is_put_right_with_no_git_program, and that it does
     not while another program uses the repository by
     test_an_amend_while_another_program_uses_the_repository_changes_nothing_in_it_and_works_after.
   taskloom/editor/window.py FlowTab.__init__: >-
@@ -123,3 +131,72 @@ not_tested:
     (test_a_mistake_in_the_commit_you_just_made_is_put_right_with_no_git_program); then each open Commit History that
     has the amended commit is read again (test_commit_history_shows_the_amended_commit_in_place_of_the_old_one and
     test_the_open_commit_history_of_another_flow_shows_the_amended_commit_too).
+kinds:
+  # Save as
+  - kind: What Save as answers, which nobody asks for
+    why: >-
+      Whether the copy was saved is the answer of the menu item Save as…, which drops it. Those that read a save's
+      answer (Run, Save & Commit, the question when a tab closes) save without asking for a file, so never come here.
+    mutants:
+      - taskloom.editor.window.xǁMainWindowǁ_save_copy__mutmut_7
+      - taskloom.editor.window.xǁMainWindowǁ_save_copy__mutmut_32
+  - kind: A thousandth of a second more
+    why: >-
+      The line in the status bar goes after 30.001 seconds instead of 30. That it goes, after about 30, is tested.
+    mutants:
+      - taskloom.editor.window.xǁMainWindowǁ_save_copy__mutmut_31
+  - kind: A value that is always given
+    why: >-
+      From which run on the latest one is looked for, when the caller does not say. The only caller
+      (MainWindow._load_last_run) always says it.
+    mutants:
+      - taskloom.history.xǁHistoryǁlast_run__mutmut_1
+  # the Save & Commit window
+  - kind: One pixel
+    why: >-
+      The window is 561 pixels wide instead of 560, or the space between the Amend box and the lines under it is 4
+      instead of 3. A height of 1 to begin with instead of 0 shows nothing: the window is made as high as its lines
+      need before it is shown.
+    mutants:
+      - taskloom.editor.dialogs.xǁCommitDialogǁ__init____mutmut_73
+      - taskloom.editor.dialogs.xǁCommitDialogǁ__init____mutmut_110
+      - taskloom.editor.dialogs.xǁCommitDialogǁ__init____mutmut_111
+  - kind: The same thing in other letters
+    why: >-
+      Qt reads a style in capitals, and <BR>, as it does in small letters, and makes no label of None as of an empty
+      text (the pictures of the three are the same, pixel by pixel). Python reads UTF-8 as utf-8.
+    mutants:
+      - taskloom.editor.dialogs.xǁCommitDialogǁ__init____mutmut_66
+      - taskloom.editor.dialogs.xǁCommitDialogǁ__init____mutmut_76
+      - taskloom.editor.dialogs.xǁCommitDialogǁ_say__mutmut_47
+      - taskloom.editor.git.x_last_commit__mutmut_51
+      - taskloom.editor.git.x__in_utf8__mutmut_4
+  - kind: The message of a last commit there is not
+    why: >-
+      With no last commit the Amend box is grey, for the reason that is under it, so it is never ticked and the
+      message it would bring is never shown.
+    mutants:
+      - taskloom.editor.dialogs.xǁCommitDialogǁ__init____mutmut_70
+  - kind: A line that has room
+    why: >-
+      What is missing is said in one of two short sentences ("Write what changed.", "Give your name and email for the
+      commit."). Both have room in one line of the window, so whether they may go on in the next makes no difference.
+    mutants:
+      - taskloom.editor.dialogs.xǁCommitDialogǁ__init____mutmut_92
+  # Git
+  - kind: An encoding that there is not
+    why: >-
+      A text whose commit names no encoding is read as one that Python does not know, and then taken as it is. Read
+      as UTF-8 and written as UTF-8 again, it is the same bytes; and where it is not UTF-8, it is taken as it is too.
+    mutants:
+      - taskloom.editor.git.x__in_utf8__mutmut_3
+  - kind: Another name of the same branch
+    why: >-
+      The branch to move is found from HEAD; its names on the way there are HEAD and its own. Dulwich follows the name
+      it is given to the end before it moves it and writes in its log, so an amend may give either. The first of the
+      two after HEAD is the last one, except where a branch is only a name for another branch: there too the same
+      branch moves.
+    mutants:
+      - taskloom.editor.git.x_commit_flow__mutmut_104
+      - taskloom.editor.git.x_commit_flow__mutmut_105
+      - taskloom.editor.git.x_commit_flow__mutmut_143
