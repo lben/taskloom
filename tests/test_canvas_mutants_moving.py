@@ -12,11 +12,11 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QPoint, QPointF, Qt  # noqa: E402
 
-from tests.test_canvas_hand_and_view import AsItWas, drag, on_canvas, rects, rewrite  # noqa: E402
+from tests.test_canvas_hand_and_view import AsItWas, drag, on_canvas, rewrite  # noqa: E402
 from tests.test_loop_container import inside  # noqa: E402
 from tests.test_paths_editor_editing import flow_file, menu  # noqa: E402
-from tests.test_shapes import (about, arrow, box, click, handle, ink, moved, one_step, orders,  # noqa: E402
-                               painted, picture, pull, select, show, side, title_of, whole, yard)
+from tests.test_shapes import (BLUE, ORANGE, about, arrow, box, click, handle, ink, moved, one_step,  # noqa: E402
+                               orders, painted, picture, pull, select, show, side, title_of, whole, yard)
 from tests.test_typed_values_editor import at, python, settle  # noqa: E402
 
 ANOTHER = QPointF(100, 420)  # (nothing is there in the flows of orders() and yard())
@@ -60,7 +60,7 @@ def test_a_click_writes_no_place_for_a_text_without_one_and_a_drag_does(win, tmp
 def test_a_loop_dropped_with_its_block_over_another_loop_keeps_its_block(win, tmp_path, boxed):
     """Drag a Loop so that its block comes to lie over a smaller Loop: the block is still in its own Loop, and nothing
     else moved. So it is with a Box around that block, which goes along."""
-    notes = {"box": box(230, 290, 260, 150)} if boxed else {}
+    notes = {"box": box(230, 290, 260, 170)} if boxed else {}
     flow = orders(tmp_path, notes)
 
     def add_loops(data):
@@ -69,6 +69,8 @@ def test_a_loop_dropped_with_its_block_over_another_loop_keeps_its_block(win, tm
 
     rewrite(flow, add_loops)
     tab = show(win, flow, QPointF(430, 380))
+    for item in tab.scene.note_items.values():
+        assert item.drawn_rect().contains(tab.scene.nodes["work"].drawn_rect()), "the block is not all in the Box"
     before, by = whole(win, tab), QPoint(0, 260)
     pull(tab, title_of(tab, "each"), by)
     middle = tab.scene.nodes["work"].drawn_rect().center()
@@ -205,9 +207,11 @@ def test_a_handle_dragged_with_the_right_button_changes_nothing(win, tmp_path):
 
 EACH = loop(280, 160, 260, 170)
 WORK = inside("each", {**python(["item"], "output = item"), **at(560, 250)})
+IN_EACH = {"note_1": {"text": "Nightly orders", "x": 320, "y": 210},
+           "note_2": arrow(320, 280, 120, 0, color=ORANGE, thickness=4)}
 
 
-def in_each_other(path, loops: int = 2):
+def in_each_other(path, loops: int = 2, **top):
     """`work` in the Loop `each`, which it makes wider than the file has it; `each` in the middle of the Loop `whole`;
     for more `loops`, `whole` in others. The flow file has the outer ones first, but `work` before all."""
     names = [f"around_{i}" for i in range(loops - 2)] + ["whole", "each"]
@@ -215,7 +219,7 @@ def in_each_other(path, loops: int = 2):
     for i, name in enumerate(names):
         spec = EACH if name == "each" else loop(80, 60, 700, 420)
         blocks[name] = inside(names[i - 1], spec) if i else spec
-    return flow_file(path, blocks, [])
+    return flow_file(path, blocks, [], **top)
 
 
 def patch(win, tab, left, top, right, bottom) -> np.ndarray:
@@ -229,19 +233,21 @@ def patch(win, tab, left, top, right, bottom) -> np.ndarray:
 @pytest.mark.parametrize("loops", [2, 12])
 def test_a_loop_in_a_loop_is_painted_over_it_and_the_outer_one_is_around_it(win, tmp_path, loops):
     """A Loop in another (and twelve in each other): the outer one's box is around all of the inner one, also where that
-    is larger than the flow file has it because of its block. The inner Loop's title and its block are painted as if
-    there were no Loop around them."""
+    is larger than the flow file has it because of its block. The inner Loop's title, its block, and a text and an
+    arrow in it are painted as if there were no Loop around them."""
     spot = QPointF(500, 260)
-    plain = show(win, flow_file(tmp_path / "alone.yaml", {"work": WORK, "each": EACH}, []), spot)
+    plain = show(win, flow_file(tmp_path / "alone.yaml", {"work": WORK, "each": EACH}, [], notes=IN_EACH), spot)
     block, title = plain.scene.nodes["work"].drawn_rect(), plain.scene.nodes["each"].drawn_rect()
     spots = {"its block": (block.left() + 12, block.top() + 2, block.right() - 12, block.bottom() - 2),
-             "its title": (title.left() + 10, title.top() + 4, title.right() - 10, title.top() + 26)}
+             "its title": (title.left() + 10, title.top() + 4, title.right() - 10, title.top() + 26),
+             "a text in it": (315, 205, 460, 245), "an arrow in it": (315, 265, 445, 295)}
     expected = {what: patch(win, plain, *where) for what, where in spots.items()}
+    assert all(len(np.unique(pixels)) > 1 for pixels in expected.values()), "there is nothing to compare"
 
-    tab = show(win, in_each_other(tmp_path / "nightly.yaml", loops), spot)
+    tab = show(win, in_each_other(tmp_path / "nightly.yaml", loops, notes=IN_EACH), spot)
     for what, where in spots.items():
         assert np.array_equal(patch(win, tab, *where), expected[what]), f"the inner Loop: {what} is painted otherwise"
-    drawn = rects(tab)
+    drawn = {name: node.drawn_rect() for name, node in tab.scene.nodes.items()}
     names = [name for name in tab.doc.blocks if name != "work"]
     for around, within in zip(names, [*names[1:], "work"]):
         assert drawn[around].adjusted(10, 10, -10, -10).contains(drawn[within]), f"{around} is not around {within}"
@@ -257,3 +263,21 @@ def test_a_box_in_a_loop_is_behind_the_blocks_there(win, tmp_path):
     assert len(painted(frame, 285, 344, block.left() - 12, 356)) > 300, "the Box in the Loop is not painted"
     over = painted(frame, block.left() + 1, block.top() + 1, block.right() - 1, block.bottom() - 1)
     assert not len(over), f"{len(over)} pixels of the block are painted over"
+
+
+@pytest.mark.invariant("DR-3")
+def test_a_box_in_a_loop_is_behind_the_arrows_and_the_loop_there(win, tmp_path):
+    """In a Loop, a Box whose frame passes under an arrow and into another Loop there: the frame is painted beside
+    them, the arrow over it, and nothing of it is seen in the inner Loop."""
+    over = arrow(120, 200, 120, 0, color=ORANGE, thickness=6)
+    bare = show(win, in_each_other(tmp_path / "bare.yaml", notes={"note_1": over}))
+    note = box(180, 130, 240, 120, color=BLUE, thickness=8)
+    tab = show(win, in_each_other(tmp_path / "nightly.yaml", notes={"note_1": over, "note_2": note}))
+    frame, inner = ink(win, tab, bare), tab.scene.nodes["each"].drawn_rect()
+    assert inner.contains(QPointF(420, 200)) and not inner.contains(QPointF(180, 200))
+    assert tab.scene.nodes["whole"].drawn_rect().contains(tab.scene.note_items["note_2"].drawn_rect())
+    assert len(painted(frame, 176, 145, 184, 190)) > 300, "the Box in the Loop is not painted"
+    crossing = painted(frame, 177, 198, 183, 202)
+    assert not len(crossing), f"{len(crossing)} pixels of the arrow are painted over"
+    hidden = painted(frame, inner.left() + 1, inner.top() + 1, inner.right() - 1, inner.bottom() - 1)
+    assert not len(hidden), f"{len(hidden)} pixels of the inner Loop are painted over"

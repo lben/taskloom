@@ -11,18 +11,20 @@ import pytest
 pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QPoint, QPointF, QSettings, QSize, Qt, QTimer  # noqa: E402
-from PySide6.QtGui import QContextMenuEvent, QImage, QPainter  # noqa: E402
+from PySide6.QtGui import QContextMenuEvent, QCursor, QImage, QPainter  # noqa: E402
 from PySide6.QtSvg import QSvgRenderer  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from taskloom.editor.canvas import ICONS  # noqa: E402
-from tests.test_canvas_hand_and_view import (assert_view, assert_whole_flow, hand_button, look_at,  # noqa: E402
-                                             nightly, one_block, open_wide, started_again, tab_of, view_of)
+from tests.test_canvas_hand_and_view import (assert_view, assert_whole_flow, hand_button, large_flow,  # noqa: E402
+                                             look_at, near, nightly, one_block, open_wide, started_again, tab_of,
+                                             view_of)
 from tests.test_paths_editor_editing import flow_file  # noqa: E402
 from tests.test_shapes import box  # noqa: E402
 from tests.test_typed_values_editor import SET, at, hole_point, open_box, python, settle, the_box, zoom  # noqa: E402
 from tests.test_value_box_stays import click_spot, open_flow, typed_text, typing  # noqa: E402
+from tests.test_zoom import assert_shows, wheel  # noqa: E402
 from tests.test_zoom_panes import closed  # noqa: E402
 
 
@@ -86,6 +88,40 @@ def test_the_largest_and_the_smallest_zoom_that_a_flow_opens_with_again(win, qtb
             assert_whole_flow(tab, f"the flow with {percent} % in editor.ini")
     finally:
         closed(again)
+
+
+@pytest.mark.invariant("PN-2")
+@pytest.mark.parametrize("left_at", [None, 4, 10, 19], ids=["never opened", "left at 4 %", "left at 10 %", "at 19 %"])
+def test_from_a_zoom_under_20_percent_the_wheel_zooms_in_a_step_at_a_time(win, tmp_path, left_at):
+    """A very large flow, opened showing all of it at 3 %, or at the small zoom and at its right end, where you left it.
+    With the mouse on the Loop at that end, turn the wheel down: nothing changes. Turn it up: the first turn zooms in by
+    the same step as anywhere, not at once to 20 %, and so does the next; the Loop stays under the mouse, to two
+    pixels."""
+    flow = large_flow(tmp_path / "large.yaml", 40_000)
+    tab = open_wide(win, flow)
+    if left_at is not None:
+        zoom(tab, left_at)
+        tab.view.horizontalScrollBar().setValue(tab.view.horizontalScrollBar().maximum())
+        assert win.close_tab(tab)
+        tab = open_wide(win, flow)
+    percent, middle = view_of(tab)
+    assert 1 < percent < 4 if left_at is None else percent == pytest.approx(left_at)
+    viewport, at_mouse = tab.view.viewport(), tab.view.mapFromScene(tab.scene.nodes["each"].drawn_rect().center())
+    assert viewport.width() * 0.6 < at_mouse.x() < viewport.width(), at_mouse  # (not the middle of the canvas)
+    QCursor.setPos(viewport.mapToGlobal(at_mouse))  # (where the system says the mouse is)
+    QTest.mouseMove(viewport, at_mouse)
+    settle()
+
+    wheel(tab.view, False, at_mouse)
+    settle()
+    assert_view(tab, (percent, middle), "the flow after a turn down")
+    for turn in (1, 2):
+        spot = tab.view.mapToScene(at_mouse)
+        wheel(tab.view, True, at_mouse)
+        settle()
+        assert_shows(tab.view, percent * 1.15 ** turn)
+        now = tab.view.mapFromScene(spot)
+        assert near(now, at_mouse, 2), f"turn {turn}: what was under the mouse is at {now}, not {at_mouse}"
 
 
 @pytest.mark.invariant("PN-2")

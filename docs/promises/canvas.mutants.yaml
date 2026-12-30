@@ -272,8 +272,9 @@ not_tested:
     The change added one line: the box goes along when the canvas is zoomed, checked by
     test_the_box_stays_beside_its_hole_when_the_canvas_zooms_or_scrolls_and_its_block_moves.
   taskloom/editor/canvas.py FlowView.wheelEvent: >-
-    The change touched one line: from a zoom under 20 %, at which a very large flow can open, the wheel zooms in too;
-    no test turns it there. That it keeps to 20 and 300 % is checked by
+    The change touched one line: from a zoom under 20 %, at which a very large flow can open, the wheel zooms in too,
+    a step at a time and around the mouse, and not out, checked by
+    test_from_a_zoom_under_20_percent_the_wheel_zooms_in_a_step_at_a_time. That it keeps to 20 and 300 % is checked by
     test_percent_follows_the_mouse_wheel_and_the_buttons_go_on_from_there, and that it zooms around the mouse, with the
     hand on too, by test_the_wheel_zooms_around_the_mouse_with_the_hand_on_as_with_it_off.
   taskloom/editor/canvas.py note_font: >-
@@ -440,9 +441,21 @@ kinds:
       - taskloom.editor.canvas.xǁShapeItemǁitemChange__mutmut_1
   - kind: Behind everything, by one more
     why: >-
-      A Box is behind everything at -2 as at -3: the Loops begin at -1, the texts and the lines are above them.
+      A Box is behind everything at -2 as at -3: the Loops begin at -1, the texts and the lines are above them. With
+      the Loops from -2 on, each Loop and each Box in one goes down by the same, still under the texts and the lines;
+      a Box in no Loop is at -2 as the outermost Loops then are, and stays behind them, because at one height Qt
+      paints what came to the canvas later on top, and the canvas puts the shapes there before the Loops each time
+      it draws the flow.
     mutants:
       - taskloom.editor.canvas.xǁShapeItemǁ__init____mutmut_36
+      - taskloom.editor.canvas.xǁFlowSceneǁ_place_boxes__mutmut_15
+  - kind: An icon with one picture only
+    why: >-
+      How many pixels of the hand's picture make one of the screen's. The button has this one picture and paints it at
+      the size it gives its icons, whatever the picture says of itself: the same pixels at 2 as at 3, compared at seven
+      sizes of screen from 100 to 300 %.
+    mutants:
+      - taskloom.editor.canvas.xǁZoomBarǁ_draw_icons__mutmut_69
   - kind: A name nobody asks
     why: >-
       The pasted blocks and texts are made here only to be measured, and are thrown away: their names are not
