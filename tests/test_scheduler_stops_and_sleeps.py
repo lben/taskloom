@@ -36,11 +36,12 @@ from taskloom import __version__  # noqa: E402
 from taskloom.config import Home  # noqa: E402
 from taskloom.history import History  # noqa: E402
 from taskloom.scheduler import Scheduler, runs_going  # noqa: E402
+from tests.test_scheduled_files_out_of_reach import SLOW_TO_LOAD  # noqa: E402
 from tests.test_scheduler_at_its_time import SLOW_LOAD  # noqa: E402
 from tests.test_scheduler_mistakes_and_counts import STAMP, headless, printed, told  # noqa: E402
-from tests.test_scheduler_new_promises import (HOURLY, FakeRuns, begins, drain, end_runs, flow_yaml,  # noqa: E402
-                                               going, history, hold_until, one_at_a_time, pump, says, schedule,
-                                               statuses, utc, wait_until, write)
+from tests.test_scheduler_new_promises import (HOURLY, FakeRuns, begins, drain, end_runs, ended,  # noqa: E402
+                                               flow_yaml, going, history, hold_until, one_at_a_time, pump, says,
+                                               schedule, statuses, utc, wait_until, write)
 from tests.test_scheduler_start_at import (checked_after, record_process_starts, run_processes,  # noqa: E402
                                            start_service, stop_service)
 from tests.test_scheduler_promises import on  # noqa: E402
@@ -200,33 +201,36 @@ def test_a_time_after_the_service_was_killed_is_missed_when_it_is_back_over_2_mi
 
 SHARED = [f"flow_{letter}" for letter in "abcdefghijklmnop"]  # (no digits: a flow's name in a message is never a count)
 TRIES = 3  # (whether two runs claim at the very same instant is chance: each try is another chance)
-# Here each run's program takes 8 s to load, not 4: the service must be killed while every one still loads, and on
-# Windows CI starting the sixteen and killing the service has taken 3.7 s from the first start.
-LOADS_FOR = 8
 
 
 def killed_while_they_load(env, folder: Path) -> tuple[dt.datetime, list[tuple[str, str]]]:
-    """In a Taskloom folder of its own (in `folder`), whose block file is slow to import (each run's program takes
-    LOADS_FOR s to load): the SHARED flows run every minute, all due at the same time T a few seconds away; the service
-    starts each one's run at T and is killed while their programs load. T, and the runs that began (flow, status) once
-    they have all loaded."""
+    """In a Taskloom folder of its own (in `folder`), whose block file is slow to import (each run's program loads
+    until the file `loaded` is there): the SHARED flows run every minute, all due at the same time T a few seconds away;
+    the service starts each one's run at T, however long this PC takes to start sixteen programs, and is killed while
+    all of them load. Then they have loaded, all at once. T, and the runs that began (flow, status) once each program
+    has ended."""
     place = types.SimpleNamespace(root=folder, home=folder / "home")
     place.home.mkdir(parents=True)
     place.env = {**env.env, "TASKLOOM_HOME": str(place.home)}
-    write(place.home / "blocks" / "slow_load.py", f"import time\n\ntime.sleep({LOADS_FOR})\n")
+    write(place.home / "blocks" / "slow_load.py", SLOW_TO_LOAD.format(folder=str(place.root)))
     starts = record_process_starts(place)
     flows = schedule(place.home, place.root, {name: flow_yaml(EVERY_MINUTE) for name in SHARED})
     due = next_time_in(place.home, 10)
     service = start_service(place, tray=False)
     try:
-        loading = run_processes(starts, flows, due, until=due + dt.timedelta(seconds=3))
-        assert set(loading) == set(SHARED), f"not every run for {due:%H:%M:%S} was started: {sorted(loading)}"
+        started = run_processes(starts, flows, due, until=due + dt.timedelta(seconds=40))  # (before T's next minute)
+        assert set(started) == set(SHARED), f"not every run for {due:%H:%M:%S} was started: {sorted(started)}"
         end_service(place, service, killed=True)
-        assert time.time() < min(loading.values()) + LOADS_FOR - 1, "killed too late: their programs may have loaded"
-        sleep_until(dt.datetime.fromtimestamp(max(loading.values())) + dt.timedelta(seconds=LOADS_FOR + 6))  # (loaded)
+        assert wait_until(lambda: len(list(place.root.glob("*.loading"))) == len(SHARED), 30), "not all of them load"
+        programs = [int(file.stem) for file in place.root.glob("*.loading")]
+        write(place.root / "loaded", "")
+        assert wait_until(lambda: all(map(ended, programs)), 30), "not every program has ended"
+        # (one that took 2 minutes to load does not begin for that reason: it would say nothing about the service)
+        assert time.time() < min(started.values()) + 110, "loaded too late to tell"
         return due, [(r["flow"], r["status"]) for r in history(place.home)]
     finally:
         stop_service(place, service)
+        write(place.root / "loaded", "")  # (no program still loads after the test)
         end_runs(place.home)
 
 
