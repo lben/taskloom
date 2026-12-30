@@ -1,0 +1,22 @@
+# The design decisions of moving on the canvas and of the shapes, one line each (read by packaging/proof_pdf.py): what
+# was chosen, and when to look at it again.
+- chosen: The hand is a button that stays on until you click it again, left of the zoom and off when a flow opens (agreed); it takes the way of the middle button's drag, which works as before with the hand on or off.
+  revisit_if: people leave the hand on and wonder why a click selects nothing, or ask for a key that is held down.
+- chosen: With the hand on, no press of the left button reaches a block, an input, a line or a shape, so a drag from anywhere moves the canvas and changes nothing.
+  revisit_if: people want to select with the hand on.
+- chosen: Each flow's zoom and place are kept in editor.ini on this computer, not in the flow file, so looking at a flow never changes it; the 200 flows closed last are kept.
+  revisit_if: people want a flow to open at the same place on another computer.
+- chosen: A flow whose kept place would show nothing opens whole, and so does one never opened; a zoom of its own is 100 % at most, as Fit's is.
+  revisit_if: people want to open every flow whole, whatever they left.
+- chosen: The value box is moved beside its input each time the canvas scrolls, zooms, changes its size or is drawn anew, rather than closed (agreed); out of view it hides with what you typed in it.
+  revisit_if: the box covers what people move the canvas to see.
+- chosen: Esc and a click on the canvas drop what you typed and did not keep with Enter (agreed), as Esc in the box did before.
+  revisit_if: people lose values by clicking away and expect them kept.
+- chosen: An arrow or a Box is an entry of the notes list in the flow file, as a text on the canvas is, so copy, paste, Undo, Redo and saving take it as they take a text; the engine reads none of them.
+  revisit_if: a shape gets a meaning for the run, e.g. a Box whose blocks run together.
+- chosen: Two shapes only, an arrow and a Box with rounded corners (agreed 2026-12-29), each with its colour, thickness and Dashed; an ellipse and a box with sharp corners are left out.
+  revisit_if: people draw something that neither can show.
+- chosen: Only a Box's frame takes the mouse; its inside lets it through to what is there, and the Box lies behind the blocks.
+  revisit_if: people click inside an empty Box and expect it selected.
+- chosen: What lies wholly inside a Box moves with it, worked out as you press its frame, not kept in the file; what sticks out stays.
+  revisit_if: people want blocks tied to a Box wherever they are.

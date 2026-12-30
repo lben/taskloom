@@ -1,0 +1,18 @@
+# The design decisions of Undo in the text fields, one line each (read by packaging/proof_pdf.py): what was chosen, and
+# when to look at it again.
+- chosen: One place for the whole application sees which field the keyboard goes into, so every text field has Undo, also one added later, and no panel or window has code of its own for it.
+  revisit_if: a field must have an Undo that is not the keyboard's, e.g. a drawing.
+- chosen: A field is known by where it is (its window, its label, the flow, block, card or connection it shows), not by the box on the screen, as Taskloom draws those anew; so its steps are there when it is shown again.
+  revisit_if: a field is moved to another place and people miss its steps there.
+- chosen: The steps are in memory only, until Taskloom is closed (agreed), and in no file, so what you typed and took back is written nowhere.
+  revisit_if: people want to undo in a flow they open again the next day; Commit History has its saved versions.
+- chosen: At most 1,000 steps a field and 32 MB for all fields together, the oldest first to go (agreed), so a day with large codes does not fill the memory.
+  revisit_if: people meet the end of the steps while they work.
+- chosen: Letters typed one after another are one step, as each box did by itself before; a paste, and what a button, a list or a calendar writes, is one alone.
+  revisit_if: one Undo takes back more, or less, than people expect.
+- chosen: A value changed elsewhere meanwhile (on the canvas, by an Undo there) is one more step in the field, so Undo in the field can go back past it and nothing is lost.
+  revisit_if: people undo in a field and wonder where a value came from.
+- chosen: Undo with the keyboard on the canvas stays the flow's, as before, one step for a whole visit to a field; Ctrl+Y and Ctrl+Shift+Z both redo, in the fields and on the canvas, on every system.
+  revisit_if: people press Ctrl+Z on the canvas and expect the last letter back.
+- chosen: A field that hides its text, or says it holds a secret, forgets its steps as you leave it (agreed), and its box is written anew, by which Qt forgets them too.
+  revisit_if: people delete a password by mistake and leave the field before they see it; Cancel still brings it back.

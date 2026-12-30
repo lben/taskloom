@@ -1,0 +1,22 @@
+# The design decisions of Save as in its own tab and of Amend, one line each (read by packaging/proof_pdf.py): what was
+# chosen, and when to look at it again.
+- chosen: Save as writes a copy of the flow as it is on the screen, unsaved changes and all, and opens it as a flow of its own; nothing of the original's tab is touched, so there is nothing to put back.
+  revisit_if: people want the copy without the changes they have not saved.
+- chosen: The original keeps its unsaved changes as unsaved (agreed); Save as does not save it, and does not throw them away either.
+  revisit_if: people forget the changes in the original's tab after they saved the copy.
+- chosen: A new flow that has no file yet gets its first file in the same tab, as Save does, and its schedule stays Active; it is no copy.
+  revisit_if: people take Save as of a new flow for a copy.
+- chosen: A file open in another tab is refused by its real path (a link, other capitals or Windows' short name are the same file), before anything is written, and the message names the tab.
+  revisit_if: people save over an open flow on purpose so often that closing its tab first is a burden.
+- chosen: A copy's Schedule blocks have Active unticked in the copy's own file, so that no other place has to remember that it is a copy; a triggers list written by hand, which has no Active box, is left out of the copy.
+  revisit_if: people make copies mainly to schedule them, and forget to tick Active.
+- chosen: The status bar says for 30 seconds that the copy does not run by itself, not a window to answer (agreed); after that only the unticked Active box says it.
+  revisit_if: people miss the line and wait for a copy to run.
+- chosen: Amend is one box under Message, as in PyCharm (agreed). The window keeps two messages, yours and the last commit's, and the box swaps them, so ticking it loses nothing.
+  revisit_if: people want to amend a commit older than the last one, which is a rebase and not this box.
+- chosen: Amending is a new commit in the place of the last one, written by Taskloom itself without a git program, with the same commits before it, the same author and date, and only this flow's file changed; what is staged in Git stays staged.
+  revisit_if: people want the staged files of other programs in the amended commit too.
+- chosen: Amend is off once the commit is on any remote branch this computer knows of, whatever the remote's name, with no way round it, as others may have it by then (agreed). Taskloom does not ask the server.
+  revisit_if: people work alone on a remote branch and amend there with a forced push as a habit.
+- chosen: The commit that was replaced stays in Git's logs of the branch and of HEAD, in Git's own words, so git reflog finds it; Taskloom has no button to bring it back.
+  revisit_if: people amend by mistake and do not know git reflog.

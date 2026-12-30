@@ -1,0 +1,45 @@
+# The bugs that saving, copying and committing a flow had, each fixed and guarded by a test since (the proof PDF counts
+# and lists them before the details; tests/test_promises_found.py checks each test exists), and where it is checked more
+# lightly.
+found:
+  - what: "Save as onto a file that was open in another tab wrote over it without a word: two tabs then held one file, and the next save of either lost what the other had. Never thought of, not a regression: so since the first editor (a07687f, v0.5.0)."
+    found_by: the main session
+    fixed_in: c9e0dbb (its test, failing before it, in e90990b)
+    guarded_by: tests/test_save_as.py::test_save_as_onto_a_flow_open_in_another_tab_is_refused_naming_that_tab
+  - what: "After Save as, a crash or a power cut brought back only the copy: the original had lost its tab, and its unsaved changes were in the copy alone. Never thought of, not a regression: so since unsaved changes come back at all (ddcd022, v0.7.0)."
+    found_by: the main session's test writers
+    fixed_in: c9e0dbb (its test, failing before it, in e90990b)
+    guarded_by: tests/test_save_as.py::test_after_an_abrupt_end_the_unsaved_changes_of_the_original_and_of_the_copy_come_back_each_in_its_tab
+  - what: "A copy saved over the file of a flow that had run showed on its tab how that flow last ended (a tick or a cross), though the copy had never run. Not a regression: in code new since v0.48.0, never released."
+    found_by: the main session's test writers
+    fixed_in: 17d8bd8
+    guarded_by: tests/test_save_as.py::test_the_tab_of_a_copy_over_the_file_of_a_flow_that_has_run_names_no_result_until_the_copy_runs
+  - what: "So did a new flow whose first save went over such a file. Never thought of, not a regression: v0.48.0 does it too."
+    found_by: the main session's test writers
+    fixed_in: 272e6e1
+    guarded_by: tests/test_save_as.py::test_a_new_flow_over_the_file_of_a_flow_that_has_run_names_no_result_until_it_runs
+  - what: "`git reflog`, where people look for a commit that was replaced, left out every commit Taskloom made: they were only in Git's log of the branch (git reflog main). Never thought of, not a regression: so since Save & Commit came (904ef33, v0.24.0)."
+    found_by: the main session's test writers
+    fixed_in: 6a74098
+    guarded_by: tests/test_amend_commit.py::test_git_reflog_lists_what_you_commit_and_amend_and_finds_the_commit_that_was_replaced
+  - what: "What you had just typed in Parameters (Name, Value) or in Flow settings (Name, Description, Calendar, Time zone) was lost without a word if you clicked another flow's tab, made a new flow, closed the tab or the window, or pressed Ctrl+S, Save as or F5 before leaving the field; closing did not even ask to save it. v0.48.0 does it too."
+    found_by: the main session's test writers
+    fixed_in: df94566
+    guarded_by: tests/test_typed_and_gone.py::test_what_you_typed_is_in_its_flow_however_you_go_away
+  - what: "Parameters written wrongly by hand in the flow file were lost at the next save, or as you changed another parameter, and nothing said that they were wrong. v0.48.0 does it too."
+    found_by: the main session's test writers
+    fixed_in: 7bf45b7 (its tests, failing before it, in a03200a)
+    guarded_by: tests/test_everyday_fixes.py::test_parameters_written_wrongly_are_kept_when_you_save_another_change
+  - what: "The first start after an update hung for as long as a drive with a scheduled flow on it did not answer. v0.48.0 does it too."
+    found_by: the main session's test writers
+    fixed_in: 7e31497
+    guarded_by: tests/test_scheduled_files_out_of_reach.py::test_a_start_after_an_update_waits_half_a_second_at_most_for_a_drive_that_does_not_answer
+  - what: "One scheduled flow with a path that no file can have kept every older version of Taskloom on the disk after an update: the clean-up stopped there. v0.48.0 does it too."
+    found_by: the main session's test writers
+    fixed_in: 7e31497
+    guarded_by: tests/test_scheduled_files_out_of_reach.py::test_a_start_after_an_update_sees_to_the_older_versions_with_an_impossible_path_scheduled
+lighter:
+  - "Saving a copy on a full drive, or on one that is disconnected as you save, is not tried; a folder you may not write to is."
+  - "A file open in another editor window, of another process, is not looked for: the promise is about the tabs of one window."
+  - "The remotes of the tests are folders on the same disk, not a server."
+  - "A signed commit is made with a made-up signature, and a repository with submodules is not tried."

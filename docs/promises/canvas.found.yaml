@@ -1,0 +1,69 @@
+# The bugs that the canvas had, each fixed and guarded by a test since (the proof PDF counts and lists them before the
+# details; tests/test_promises_found.py checks each test exists), and where it is checked more lightly.
+found:
+  - what: "The box in which you type an input's value stayed where it had opened when you moved, zoomed or resized the canvas or moved its block, so it stood beside another block or beside nothing. Never thought of, not a regression: so since the box came (b57e6ec, v0.41.0)."
+    found_by: the maintainer
+    fixed_in: 5b6e572
+    guarded_by: tests/test_value_box_stays.py::test_the_box_stays_beside_its_hole_when_the_canvas_zooms_or_scrolls_and_its_block_moves
+  - what: "Esc closed that box only while the keyboard was in it, and a click on the empty canvas did not close it. Never thought of, not a regression: so since the box came (b57e6ec, v0.41.0)."
+    found_by: the maintainer
+    fixed_in: 5b6e572
+    guarded_by: tests/test_value_box_stays.py::test_esc_closes_the_box_wherever_the_focus_is
+  - what: "In that box, Enter kept nothing after you had clicked a type in its list: the keyboard was in the list, no longer in the value. Not a regression: v0.48.0 does it too."
+    found_by: the main session's test writers
+    fixed_in: 8e3f33f
+    guarded_by: tests/test_canvas_faults.py::test_a_click_on_a_type_leaves_you_in_the_value_field
+  - what: "While you dragged the canvas, the mouse pointer was an arrow in place of the closed hand when the drag began on a text or a Loop's title, or one passed under it. Not a regression: v0.48.0 does it too, with the middle button."
+    found_by: the main session's test writers
+    fixed_in: 8e3f33f
+    guarded_by: tests/test_canvas_faults.py::test_the_closed_hand_stays_for_the_whole_drag
+  - what: "With the hand on, the first turn of the mouse wheel jumped to another part of the flow, in place of zooming around the mouse. In code new since v0.48.0, never released."
+    found_by: the main session
+    fixed_in: 8e3f33f
+    guarded_by: tests/test_canvas_faults.py::test_the_wheel_zooms_around_the_mouse_with_the_hand_on_as_with_it_off
+  - what: "With the hand on, the mouse pointer over a text, a Loop's title or a corner was no longer the hand once the zoom's buttons or a scroll bar had moved the canvas. In code new since v0.48.0, never released."
+    found_by: the main session
+    fixed_in: 9d023f0
+    guarded_by: tests/test_canvas_faults.py::test_with_the_hand_on_the_pointer_is_the_hand_whatever_moves_the_canvas
+  - what: "A flow kept in editor.ini at a zoom too small to see anything (0.001, after an edit by hand) opened at 0 %, an empty canvas. In code new since v0.48.0, never released."
+    found_by: the main session's test writers
+    fixed_in: 8e3f33f
+    guarded_by: tests/test_canvas_faults.py::test_a_flow_kept_at_a_zoom_that_shows_nothing_opens_whole
+  - what: "A paste that gave a Local block another name hid the message that the shapes pasted with it were not put there, as notes is written wrongly in that flow file. In code new since v0.48.0, never released."
+    found_by: the main session's test writers
+    fixed_in: 8e3f33f
+    guarded_by: tests/test_canvas_faults.py::test_a_paste_says_both_that_a_block_got_a_new_name_and_that_notes_is_wrong
+  - what: "A text on the canvas whose place was written as .inf in the flow file froze the editor, and one whose width was written wrongly kept the flow from opening. Never thought of, not a regression: so since there are texts on the canvas (51a439b, v0.13.0)."
+    found_by: the main session's test writers
+    fixed_in: b1ab717 (its test, failing before it, in cef012b)
+    guarded_by: tests/test_shapes.py::test_a_shape_written_wrongly_by_hand_opens_with_the_default_there_and_says_how_to_write_it
+  - what: "An arrow pulled until it was level or upright, or a shape moved to the very left or top of the canvas (x or y 0), lost that line in the flow file: a 0 was taken for nothing. In code new since v0.48.0, never released."
+    found_by: the main session
+    fixed_in: b1ab717
+    guarded_by: tests/test_shapes.py::test_a_shape_dragged_to_nothing_keeps_a_size_you_can_grab
+  - what: "In the dark theme what is selected on the canvas (the corners to pull, a block's and a Loop's frame, a line) could hardly be seen: a dark blue, 1.5:1 from the canvas. Never thought of, not a regression: so since there is a dark theme (98ea3c2, v0.28.0)."
+    found_by: the main session
+    fixed_in: c486a78
+    guarded_by: tests/test_shapes.py::test_what_is_selected_stands_out_in_both_themes
+  - what: "What Properties, Parameters and the windows say is wrong could hardly be read in the dark theme: a dark red on dark grey, 2.5:1. Never thought of, not a regression: so since there is a dark theme (98ea3c2, v0.28.0)."
+    found_by: the main session
+    fixed_in: cfe6423
+    guarded_by: tests/test_theme.py::test_what_the_panels_say_is_wrong_is_readable_in_the_theme_chosen
+  - what: "So could five other things written in red: the Preview on the Parameters tab, what is said under a Schedule's When, the schedule on the Flow tab, ERROR in the Log, and the status of a block that failed; the status of a failed Loop also in the light theme, a little (4.3:1). Never thought of, not a regression: so since there is a dark theme (98ea3c2, v0.28.0)."
+    found_by: the main session
+    fixed_in: db6d695 and 1d70878
+    guarded_by: tests/test_theme.py::test_what_is_painted_red_as_wrong_is_readable_in_the_theme_chosen
+  - what: "The new red line of the Parameters tab showed as an empty line before a flow was open. In code new since v0.48.0, never released."
+    found_by: the main session's test writers
+    fixed_in: 6e53488
+    guarded_by: tests/test_theme.py::test_system_follows_the_operating_system_also_when_it_switches_while_the_editor_is_open
+  - what: "Blocks without a place (a flow written by hand) lay on each other after Restore in Commit History, after Check flows fixed an open flow, or when unsaved changes came back after a crash. Not a regression: v0.48.0 does it too."
+    found_by: the main session's test writers
+    fixed_in: bdc990b (and 2abc54f)
+    guarded_by: tests/test_canvas_faults.py::test_blocks_without_a_place_go_where_opening_the_file_puts_them
+lighter:
+  - "A touch screen, a trackpad's two fingers and a window moved to a screen of another scale while the value box is open are not tried."
+  - "An editor that is killed keeps the place and the zoom of the time before; no test tries it."
+  - "More than two Boxes in each other, and a Box with hundreds of blocks, are not tried."
+  - "An older Taskloom that opens a flow with shapes is not started by a test."
+  - "The tests' own double-click left the mouse button down, so that what came after it could pass for the wrong reason; it lets go of it now (2a7d826, 0168a11). A fault of the tests, not of Taskloom."

@@ -1,0 +1,50 @@
+# The bugs that Undo in the text fields had while it was built, and those of the fields themselves that its tests found,
+# each fixed and guarded by a test since (the proof PDF counts and lists them before the details;
+# tests/test_promises_found.py checks each test exists), and where it is checked more lightly.
+found:
+  - what: "The editor could close at once, without a word, and lose what was not saved, when it asked you something a second time (e.g. Import from cURL over a filled request). In code new since v0.48.0 (37ab053), never released."
+    found_by: the main session's test writers
+    fixed_in: 3cb7fb7
+    guarded_by: tests/test_forms_drawn_again.py::test_a_window_is_gone_once_it_is_answered
+  - what: "A formatting button over HTML Template, a paste, or a file chosen with the … button was taken back together with the letters typed before or after it, in one Undo. In code new since v0.48.0 (37ab053), never released."
+    found_by: the main session's test writers
+    fixed_in: ea29252
+    guarded_by: tests/test_field_undo_written_for_you.py::test_a_formatting_button_is_a_step_of_its_own
+  - what: "The right-click menu of a field you had just typed in closed as it opened, in a code, a number and a text on the canvas, and so did the calendar of a date just typed: the field was saved and drawn again. Not a regression: v0.48.0 does it too."
+    found_by: the main session's test writers
+    fixed_in: cc3d07a (found by the tests of fc2b6b9)
+    guarded_by: tests/test_field_undo_rest.py::test_undo_and_redo_of_the_right_click_menu_do_as_the_keys
+  - what: "A new connection or card that took the name another one had before it was renamed or deleted showed, with Undo, what had been typed in the other one. In code new since v0.48.0 (37ab053), never released."
+    found_by: the main session's test writers
+    fixed_in: cc3d07a
+    guarded_by: tests/test_field_undo_rest.py::test_a_new_card_or_connection_with_a_name_that_was_there_before_has_no_steps
+  - what: "A row added to a list after another was removed showed, with Undo, what had been typed in the removed one. In code new since v0.48.0 (37ab053), never released."
+    found_by: the main session
+    fixed_in: d820d19
+    guarded_by: tests/test_field_undo_rest.py::test_a_row_added_after_one_was_removed_has_no_steps
+  - what: "In a connection's settings, Undo in a row gave back another row's text when the row above it had no name and was therefore not kept by Save. In code new since v0.48.0 (37ab053), never released."
+    found_by: the main session's test writers
+    fixed_in: 0a75720
+    guarded_by: tests/test_field_undo_rest.py::test_a_tables_row_keeps_its_steps_once_the_one_above_it_was_not_saved
+  - what: "With an emoji before the cursor and text after it, each letter typed was a step of its own, and Undo left the cursor one place too far right. In code new since v0.48.0 (37ab053), never released."
+    found_by: the main session
+    fixed_in: 104b284
+    guarded_by: tests/test_field_undo_emoji.py::test_an_emoji_in_the_text_is_as_any_letter_to_undo
+  - what: "In a code, every colour behind an emoji on its line began and ended one letter too early. Never thought of, not a regression: so since the code boxes have colours (3f683cd, v0.24.0)."
+    found_by: the main session
+    fixed_in: 1239210
+    guarded_by: tests/test_code_editor_emoji.py::test_what_is_behind_an_emoji_has_its_own_colours
+  - what: "In a code, behind an emoji, Enter before a colon began the new line one level deeper, and Tab wrote too many or too few spaces. Never thought of, not a regression: so since the code boxes edit like code (3f683cd, v0.24.0)."
+    found_by: the main session
+    fixed_in: 1239210
+    guarded_by: tests/test_code_editor_emoji.py::test_enter_and_tab_behind_an_emoji_do_as_behind_any_letter
+  - what: "In a password's field, a letter typed and taken away with Backspace left nothing to undo: Undo did not bring back what you had deleted. In code new since v0.48.0 (37ab053), never released."
+    found_by: the main session
+    fixed_in: de66170
+    guarded_by: tests/test_field_undo_emoji.py::test_a_passwords_field_goes_through_the_steps_a_line_goes_through
+lighter:
+  - "The right-click menu is tried without a screen, where a menu would take the keyboard from the field: the test keeps it there, as a computer does."
+  - "Connections and Settings belong to no flow, so a step of theirs is there whichever flow is in front: no test says so."
+  - "Of two rows of a flow that read exactly alike, removing the first counts as removing the second."
+  - "A number typed otherwise than its box writes it (70 for 70.00) can count as two steps."
+  - "That a password is gone from memory is looked for in every text that Python holds; Qt's own memory is not looked into."
