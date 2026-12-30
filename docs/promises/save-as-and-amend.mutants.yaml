@@ -1,0 +1,96 @@
+# Mutation testing of Save as, which opens the copy in a tab of its own, and of Amend in Save & Commit, stage 8d (read
+# by packaging/mutants.py --explained). scope: what the bugs are planted in, the functions the change added or mostly
+# rewrote, in groups: each group's bugs run the tests that can see them (each line of tests: is one pytest run, a file
+# with -k words or without). Beside them, two older functions that this change gave much to do are tested whole:
+# commit_flow and the Save & Commit window as it is built (CommitDialog.__init__), so tests of a commit without Amend
+# run on them too. A function in which the change touched a line or two, among much that was there before, is under
+# not_tested: its bugs are planted and counted (the last group), not run, and its reason names the tests that check the
+# changed lines. The change's other lines are not functions of their own, so nothing is planted in them: git.py's
+# LastCommit, dialogs.py's MESSAGE_HEIGHT and the imports.
+# Left out because they wait long and no bug planted here is seen by them alone: the tests of Save as that start runs
+# (an earlier run shown, a run going on) and the one that ends an editor abruptly: they guard the original's tab, which
+# these functions leave alone.
+# The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants it explains) or
+# one by one, once a run on CI has listed them.
+# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). About 640 mutants, most with 8 to
+# 20 seconds of editor tests: about an hour and a half in one job, so 2 parts. To be set again from the first run's
+# minutes.
+parts: 2
+scope:
+  mutate:
+    # Save as: the copy, its tab, its history, what the status bar says
+    - mutate:
+        - taskloom/editor/document.py FlowDocument.save_copy
+        - taskloom/editor/window.py MainWindow._save_copy
+        - taskloom/editor/window.py MainWindow._carry_history
+      tests:
+        - tests/test_save_as.py -k "not earlier_run and not run_going_on and not abrupt_end and not own_file and not
+          another_tab"
+        - tests/test_save_and_commit.py -k "test_save_as or copy_of_a_copy"
+        - tests/test_canvas_hand_and_view.py -k copy_made_by_save_as
+    # the file chosen, and the one that cannot be written
+    - mutate:
+        - taskloom/editor/window.py MainWindow._ask_path
+        - taskloom/editor/window.py MainWindow._cannot_save
+      tests:
+        - tests/test_save_as.py -k "own_file or another_tab or first_file or cancelled or may_not_write or
+          holds_the_unsaved"
+        - tests/test_save_and_commit.py -k cancel_saves
+    # Amend: the last commit read, whether it is pushed, and the commit in its place
+    - mutate:
+        - taskloom/editor/git.py last_commit
+        - taskloom/editor/git.py _in_utf8
+        - taskloom/editor/git.py _tree_before
+        - taskloom/editor/git.py _pushed
+        - taskloom/editor/git.py _check_still_last
+        - taskloom/editor/git.py _amended
+      tests:
+        - tests/test_amend_commit.py -k "not before_the_window"
+    # a commit, new or in place of the last one
+    - mutate:
+        - taskloom/editor/git.py commit_flow
+      tests:
+        - tests/test_save_and_commit.py -k "creates_a_repository or bigger_repository or nothing_new or index_lock"
+        - tests/test_amend_commit.py -k "not before_the_window and not remote_branch and not grey"
+    # the Save & Commit window
+    - mutate:
+        - taskloom/editor/dialogs.py CommitDialog.__init__
+        - taskloom/editor/dialogs.py CommitDialog._amend
+        - taskloom/editor/dialogs.py CommitDialog._say
+      tests:
+        - tests/test_amend_commit.py -k "ticked or emptied or several_lines or does_not_hold or signed or grey"
+        - tests/test_save_and_commit.py -k "window_needs or name_and_email_come or creates_a_repository or
+          bigger_repository or cancel_saves"
+    # counted, not run: not_tested
+    - mutate:
+        - taskloom/editor/git.py _advance
+        - taskloom/editor/window.py MainWindow.add_tab
+        - taskloom/editor/window.py MainWindow.save
+        - taskloom/editor/window.py MainWindow.save_and_commit
+      tests:
+        - tests/test_save_as.py -k own_file
+not_tested:
+  taskloom/editor/git.py _advance: >-
+    The branch moved to its new commit, to which this change added one value: what Git's own log of the branch (git
+    reflog) says of an amend, "commit (amend): ", as Git itself writes it. No test reads that log. That the branch
+    moves is checked by test_a_mistake_in_the_commit_you_just_made_is_put_right_with_no_git_program, and that it does
+    not while another program uses the repository by
+    test_an_amend_while_another_program_uses_the_repository_changes_nothing_in_it_and_works_after.
+  taskloom/editor/window.py MainWindow.add_tab: >-
+    A flow in a tab of its own, in which this change touched one line: a copy just saved does not show the latest run of
+    its file. It matters only over a file that has runs, which no test of Save as tries yet;
+    test_the_original_goes_on_showing_an_earlier_run_and_the_copy_shows_no_results reads the copy of a flow that has
+    runs, and test_a_copy_made_by_save_as_begins_with_the_originals_view_and_then_has_its_own its view.
+  taskloom/editor/window.py MainWindow.save: >-
+    Save, in which this change touched three places: Save as makes a copy
+    (test_the_copy_holds_the_unsaved_changes_and_the_original_keeps_them_unsaved_with_its_undo_and_redo_steps), but not
+    of a new flow (test_save_as_of_a_new_flow_gives_it_its_first_file_in_the_same_tab) nor onto the flow's own file
+    (test_save_as_onto_the_flows_own_file_is_a_plain_save), and a file that cannot be written is said by _cannot_save
+    (test_a_place_you_may_not_write_to_is_an_error_that_says_what_to_check_and_nothing_changes).
+  taskloom/editor/window.py MainWindow.save_and_commit: >-
+    File → Save & Commit… from its window to the commit, in which this change touched three places. It hands the last
+    commit to the window (test_ticked_the_last_commits_message_comes_and_the_window_names_the_commit_and_what_changes)
+    and, with Amend ticked, on to commit_flow
+    (test_a_mistake_in_the_commit_you_just_made_is_put_right_with_no_git_program); then each open Commit History that
+    has the amended commit is read again (test_commit_history_shows_the_amended_commit_in_place_of_the_old_one and
+    test_the_open_commit_history_of_another_flow_shows_the_amended_commit_too).

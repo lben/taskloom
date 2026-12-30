@@ -1,0 +1,429 @@
+# Mutation testing of the fixes of stage 8d (read by packaging/mutants.py --explained): what a run prints is in Run
+# history at once and stays there (FX-1, FX-2); the editor and the scheduler service go on while a scheduled flow's
+# drive does not answer, or its path can hold no file (FX-3, FX-4); the Table Stylizer's form opens with any number
+# (FX-5, FX-6, FX-10); a tab shows a run of its flow whoever started it (FX-7); parameters written wrongly are said with
+# their line and an example (FX-8), in a red that can be read in either theme; a refused Run only this block says where
+# to run from (FX-9).
+# scope: what the bugs are planted in, the functions the change added or mostly rewrote, in groups: each group's bugs
+# run the tests that can see them (each line of tests: is one pytest run, a file or several, with -k words or without;
+# the quick ones first). A function in which the change touched a line or a few, among much that was there before, is
+# under not_tested: its bugs are planted and counted (the last group), not run, and its reason names the tests that
+# check the changed lines. The red alone changed one line in each place that shows it (AskDialog, ConnectionsDialog,
+# ReusableBlockDialog, CommitDialog, Properties, the tabs, the box of a typed value, Commit History, Find, Send to
+# server): test_what_the_panels_say_is_wrong_is_readable_in_the_theme_chosen checks two of them, WrongLabel is tested
+# here, and they are not listed.
+# The change's other lines are not functions of their own, so nothing is planted in them. The largest is the code that
+# runs in your own Python environment (pyenv.py's STORED and HELPER): to Taskloom it is a text, and the bugs in it are
+# looked for by the tests of printed lines alone. The others: the properties FlowFiles.files and FlowDocument.params,
+# flow.py's _params_in (kept by lru_cache) and WHOLE, params.py's EXAMPLES, scheduler.py's FlowFile and its messages,
+# stylizer.py's _RULE_LISTS, and the imports.
+# Left out because they wait long, or measure seconds that four runs at once would stretch, and no bug planted here is
+# seen by them alone: the drive that does not answer for 30 seconds; the run that the scheduler service in a process of
+# its own started and a tab shows; the 9000 lines within 10 seconds and the line within a second. Two tests of the
+# service in a process of its own stay, last: nothing else sees the service start the flows listed after one it cannot
+# read (with one of its three paths), nor go on while a scheduled file hangs.
+# The mutants the tests let through are explained here, by kind (kinds: a kind, its why, the mutants it explains) or
+# one by one, once a run on CI has listed them.
+# parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). About 2,050 mutants, most with 12 to
+# 28 seconds of editor and service tests: about 255 a part, so one to two hours each in 8 parts. To be set again from
+# the first run's minutes.
+parts: 8
+scope:
+  mutate:
+    # what a run prints: written to Run history as it is printed, also by code in your own Python environment
+    - mutate:
+        - taskloom/history.py History._exec
+        - taskloom/pyenv.py _run_helper
+        - taskloom/pyenv.py run_code
+      tests:
+        - tests/test_printed_lines_kept.py -k "cannot_be_stored or loop_printing or two_runs or whatever_prints_beside"
+        - tests/test_paths_logic.py -k "in_your_environment or your_environment_prints"
+        - tests/test_credentials_review.py -k "line_at_a_time or flush_after"
+        - tests/test_printed_lines_kept.py -k "killed_while or stopped_while or ends_right_after or 30000"
+    # the Table Stylizer's form: any number in any box
+    - mutate:
+        - taskloom/blocks/stylizer.py _is_number
+        - taskloom/editor/stylizer.py _written
+        - taskloom/editor/stylizer.py _short
+        - taskloom/editor/stylizer.py _spin
+        - taskloom/editor/stylizer.py _text_box
+        - taskloom/editor/stylizer.py _in_box
+        - taskloom/editor/stylizer.py _rule_values
+        - taskloom/editor/stylizer.py value_text
+        - taskloom/editor/stylizer.py StylizerEditor._set_padding
+        - taskloom/editor/stylizer.py RuleEditor._end
+      tests:
+        - tests/test_table_stylizer_mut_h.py -k "columns_list or table_settings or letter_spacing or the_bar"
+        - tests/test_table_stylizer_odd_numbers.py
+        - tests/test_table_stylizer_editor.py -k "table_settings or sentence or edit_sql"
+        - tests/test_table_stylizer_mut_k.py -k is_one_of
+        - tests/test_table_padding_shown.py
+        - tests/test_stylizer_form_any_number.py -k "a_padding_written or a_colour_scales_button or percentile"
+        - tests/test_stylizer_form_any_number.py -k a_rule_on_any_number
+        - tests/test_stylizer_form_any_number.py -k every_number_box
+    # the files of the scheduled flows: each read in a thread of its own, and the list of flows meanwhile
+    - mutate:
+        - taskloom/editor/running_flows.py FlowFiles.__init__
+        - taskloom/editor/running_flows.py FlowFiles.read
+        - taskloom/editor/running_flows.py FlowFiles._late
+        - taskloom/editor/running_flows.py FlowFiles._look
+        - taskloom/editor/running_flows.py _away
+        - taskloom/editor/running_flows.py _upcoming
+      tests:
+        - tests/test_running_flows_mutants_waits.py -k "service_saved or soonest_first or file_breaks"
+        - tests/test_scheduled_files_out_of_reach.py -k the_list_says
+        - tests/test_running_flows_bar.py -k "holds_a_nul or waits_in_grey or wait_for_a_time or has_a_mistake"
+        - tests/test_running_flows_bar.py -k "file_is_gone or file_cannot_be_read"
+        - tests/test_running_flows_mutants_button.py -k "drive or files_answer"
+        - tests/test_scheduled_files_out_of_reach.py -k you_open_the_editor
+    - mutate:
+        - taskloom/scheduler.py read_flow
+        - taskloom/scheduler.py FlowReader.__init__
+        - taskloom/scheduler.py FlowReader.read
+        - taskloom/scheduler.py FlowReader._ask
+        - taskloom/scheduler.py FlowReader.unanswered
+      tests:
+        - tests/test_scheduler_mutants_state.py tests/test_scheduler_mutants_times.py
+        - tests/test_scheduled_files_out_of_reach.py -k "impossible_path_cannot or you_check"
+        - tests/test_running_flows_mutants_waits.py -k "service_saved or soonest_first or file_breaks"
+        - tests/test_running_flows_bar.py -k "holds_a_nul or has_a_mistake or file_is_gone or file_cannot_be_read"
+        - tests/test_running_flows_mutants_button.py -k "drive or files_answer"
+    # Check flows
+    - mutate:
+        - taskloom/editor/running_flows.py check_flow
+        - taskloom/editor/running_flows.py cannot_read
+        - taskloom/editor/window.py MainWindow.check_flows
+        - taskloom/editor/window.py MainWindow._flow_reports
+        - taskloom/editor/window.py MainWindow._wait_for
+      tests:
+        - tests/test_paths_editor_editing.py -k check_flows
+        - tests/test_editor.py -k check_flows
+        - tests/test_paths_flow_format.py -k fixed_by_check_flows
+        - tests/test_scheduled_files_out_of_reach.py -k "check_flows_says or you_check"
+        - tests/test_scheduled_files_out_of_reach.py -k you_close_the_editor
+    # the scheduler service: a flow as its file said at this check, the crash it tells, turning it off
+    - mutate:
+        - taskloom/scheduler.py Scheduler._load
+        - taskloom/scheduler.py Scheduler._finishing
+        - taskloom/scheduler.py tell_crashed
+        - taskloom/scheduler.py _as_listed
+        - taskloom/scheduler.py runs_going
+      tests:
+        - tests/test_scheduler_mutants_state.py tests/test_scheduler_mutants_times.py
+        - tests/test_scheduler_mutants_starts.py tests/test_scheduler_mutants_final.py
+        - tests/test_scheduler_mutants_ends.py
+        - tests/test_scheduler_service_calls.py -k "crashed_scheduled_run or taken_off_the or no_service_runs"
+        - tests/test_scheduled_files_out_of_reach.py -k "asks_about_a_run or run_crashes or off_and_on"
+        - tests/test_scheduled_files_out_of_reach.py -k "starts_every_other_flow and NUL or the_real_scheduler_service"
+    # the first start after an update: where the scheduled flows are
+    - mutate:
+        - taskloom/update.py _place
+        - taskloom/update.py _yours
+      tests:
+        - tests/test_scheduled_files_out_of_reach.py -k a_start_after_an_update
+        - tests/test_updates.py -k u10_
+    # a tab's icon while a run of its flow goes
+    - mutate:
+        - taskloom/editor/window.py FlowTab.list_status
+      tests:
+        - tests/test_everyday_fixes.py -k "started_in_this_window or opened_while_it_runs"
+        - tests/test_lines.py -k "latest_result_is_on or blocks_done_while"
+        - tests/test_editor.py -k last_result_and_next_run
+        - tests/test_everyday_fixes.py -k "only_the_tab or another_editor_window or was_killed or two_runs_at_once"
+    # Run only this block, refused: from which block to run
+    - mutate:
+        - taskloom/engine.py _Now.lacking
+        - taskloom/engine.py _run_first
+      tests:
+        - tests/test_everyday_fixes.py -k "an_if_left_out or after_a_loop or several_inputs or refusal_names"
+        - tests/test_engine.py -k "out_of_date_block_is or never_attempted"
+        - tests/test_rerun_mutants.py -k whole_flow_instead
+        - tests/test_done_where_needed.py -k refuses
+        - tests/test_everyday_fixes.py -k "never_ran or changed_since or failed_or_was_stopped or result_is_old"
+    # parameters written wrongly: what is wrong, on which line, and an example
+    - mutate:
+        - taskloom/flow.py param_line
+        - taskloom/flow.py _param_problem
+        - taskloom/flow.py read_params
+        - taskloom/flow.py check_params
+        - taskloom/params.py ParamError.__init__
+        - taskloom/params.py wrong_spec
+        - taskloom/params.py written
+        - taskloom/params.py example
+        - taskloom/params.py example_of_all
+      tests:
+        - tests/test_everyday_fixes.py -k "parameters_written or params_with_nothing"
+        - tests/test_paths_editor_editing.py -k "parameter_given_a_name or parameters_added"
+        - tests/test_credentials_refs.py -k input_named_secret
+        - tests/test_paths_engine.py -k "parameters_tab or parameter_left_empty or cannot_be_worked_out"
+    # the Parameters panel, and the flow's file as it was loaded
+    - mutate:
+        - taskloom/editor/panels.py _param_row
+        - taskloom/editor/panels.py ParametersPanel._insert_wrong
+        - taskloom/editor/panels.py ParametersPanel._row
+        - taskloom/editor/panels.py ParametersPanel._written_wrongly
+        - taskloom/editor/panels.py ParametersPanel._show_wrong
+        - taskloom/editor/panels.py ParametersPanel.refresh
+        - taskloom/editor/panels.py ParametersPanel._commit
+        - taskloom/editor/panels.py ParametersPanel._preview
+        - taskloom/editor/document.py FlowDocument.load
+        - taskloom/editor/document.py FlowDocument._fill_in_lists
+        - taskloom/editor/document.py FlowDocument.save
+      tests:
+        - tests/test_everyday_fixes.py -k "parameters_written or params_with_nothing"
+        - tests/test_paths_editor_editing.py -k "parameter_given_a_name or parameters_added or undo_and_redo_step_back"
+        - tests/test_paths_engine.py -k "parameters_tab or parameter_left_empty"
+        - tests/test_inspector_tab_stays.py -k parameter
+        - tests/test_paths_editor_editing.py -k "file_that_is_not_a_flow or with_an_empty_list"
+        - tests/test_new_blocks.py -k two_blocks_with_one_id
+        - tests/test_save_as.py -k first_file
+    # the red of what is wrong, in the theme chosen
+    - mutate:
+        - taskloom/editor/canvas.py WrongLabel.__init__
+        - taskloom/editor/canvas.py WrongLabel.changeEvent
+        - taskloom/editor/canvas.py WrongLabel._redden
+      tests:
+        - tests/test_theme.py -k what_the_panels_say_is_wrong
+    # counted, not run: not_tested
+    - mutate:
+        - taskloom/history.py History.__call__
+        - taskloom/editor/stylizer.py _typed
+        - taskloom/editor/stylizer.py sentence
+        - taskloom/editor/stylizer.py check_table_lines
+        - taskloom/editor/stylizer.py _maps_in
+        - taskloom/editor/stylizer.py StylizerEditor._scale
+        - taskloom/editor/stylizer.py RuleEditor.__init__
+        - taskloom/editor/stylizer.py RuleEditor._values
+        - taskloom/editor/stylizer.py format_summary
+        - taskloom/editor/stylizer.py StylizerEditor._column_row
+        - taskloom/editor/stylizer.py StylizerEditor._text_rows
+        - taskloom/editor/stylizer.py StylizerEditor._cell_rows
+        - taskloom/editor/stylizer.py StylizerEditor._rows_box
+        - taskloom/editor/stylizer.py StylizerEditor._padding
+        - taskloom/editor/stylizer.py StylizerEditor._total_list
+        - taskloom/editor/stylizer.py StylizerEditor._total_bar
+        - taskloom/editor/stylizer.py RuleEditor._scale_rows
+        - taskloom/editor/running_flows.py flow_rows
+        - taskloom/editor/window.py MainWindow._show_running_flows
+        - taskloom/scheduler.py Scheduler.__init__
+        - taskloom/scheduler.py Scheduler._adopt
+        - taskloom/scheduler.py Scheduler._ended
+        - taskloom/scheduler.py Scheduler._may_start
+        - taskloom/scheduler.py Scheduler._still_waiting
+        - taskloom/scheduler.py Scheduler._poll
+        - taskloom/scheduler.py _quiet
+        - taskloom/scheduler.py tell
+        - taskloom/scheduler.py claim_time
+        - taskloom/scheduler.py _stop_runs_going
+        - taskloom/scheduler.py _take_over
+        - taskloom/update.py clean_up
+        - taskloom/editor/window.py MainWindow._join_runs
+        - taskloom/editor/window.py MainWindow._leave_ended
+        - taskloom/editor/window.py MainWindow._refresh_statuses
+        - taskloom/engine.py _only_inputs
+        - taskloom/params.py coerce
+        - taskloom/params.py resolve
+        - taskloom/flow.py load_flow
+        - taskloom/flow.py flow_from_data
+        - taskloom/flow.py keep_source_names
+        - taskloom/flow.py validate
+        - taskloom/editor/document.py FlowDocument.__init__
+        - taskloom/editor/panels.py ParametersPanel.__init__
+        - taskloom/editor/panels.py ParametersPanel._add
+        - taskloom/editor/panels.py ParametersPanel._remove
+        - taskloom/editor/panels.py PropertiesPanel._source_names_box
+        - taskloom/editor/panels.py PropertiesPanel._set_source_name
+        - taskloom/editor/panels.py PropertiesPanel._show_problems
+      tests:
+        - tests/test_everyday_fixes.py -k params_with_nothing
+not_tested:
+  taskloom/history.py History.__call__: >-
+    The stage changed one line: a line of the Log is stored without waiting for the disk (synced=False), checked by
+    test_9000_lines_printed_at_once_are_all_in_run_history_within_10_seconds.
+  taskloom/editor/stylizer.py _typed: >-
+    The stage changed one line: a typed number past any float stays a text, checked by
+    test_the_form_opens_with_any_number_in_every_number_box_each_box_says_it_and_a_save_keeps_it. The rest of the
+    form is as table-stylizer.mutants.yaml tests it.
+  taskloom/editor/stylizer.py sentence: >-
+    The stage changed only how a rule's number is written in its sentence, checked by
+    test_the_form_opens_with_a_rule_on_any_number_over_the_table_of_the_last_run. The rest of the form is as
+    table-stylizer.mutants.yaml tests it.
+  taskloom/editor/stylizer.py check_table_lines: >-
+    The stage added one line: a rule's value that Validate refuses is left out of the Check Table line, checked by
+    test_the_form_opens_with_a_rule_on_any_number_over_the_table_of_the_last_run. The rest of the form is as
+    table-stylizer.mutants.yaml tests it.
+  taskloom/editor/stylizer.py _maps_in: >-
+    The stage changed one line: only a rule's lists are left out when they are written wrongly, and its other values
+    stay for a save to write back, checked by
+    test_the_form_opens_with_a_rule_on_any_number_over_the_table_of_the_last_run. The rest of the form is as
+    table-stylizer.mutants.yaml tests it.
+  taskloom/editor/stylizer.py StylizerEditor._scale: >-
+    The stage changed one line: a colour scale whose rule has a mistake shows no colours of the data, checked by
+    test_the_form_opens_with_a_rule_on_any_number_over_the_table_of_the_last_run. The rest of the form is as
+    table-stylizer.mutants.yaml tests it.
+  taskloom/editor/stylizer.py RuleEditor.__init__: >-
+    The stage changed only the box of a rule's SQL, checked by
+    test_the_form_opens_with_a_rule_on_any_number_over_the_table_of_the_last_run. The rest of the form is as
+    table-stylizer.mutants.yaml tests it.
+  taskloom/editor/stylizer.py RuleEditor._values: >-
+    The stage changed only the box of a rule's value, checked by
+    test_the_form_opens_with_a_rule_on_any_number_over_the_table_of_the_last_run. The rest of the form is as
+    table-stylizer.mutants.yaml tests it.
+  taskloom/editor/stylizer.py format_summary: >-
+    The stage changed one line: how a number of decimals of any size is written, checked by
+    test_the_form_opens_with_a_rule_on_any_number_over_the_table_of_the_last_run.
+  taskloom/editor/stylizer.py StylizerEditor._column_row: >-
+    The stage changed one line: how a width of any size is written in the list of columns, checked by
+    test_the_form_opens_with_any_number_in_every_number_box_each_box_says_it_and_a_save_keeps_it. The rest of the
+    form is as table-stylizer.mutants.yaml tests it.
+  taskloom/editor/stylizer.py StylizerEditor._text_rows: >-
+    The stage changed only the boxes of the letter spacing and the line height, checked by
+    test_the_form_opens_with_any_number_in_every_number_box_each_box_says_it_and_a_save_keeps_it. The rest of the
+    form is as table-stylizer.mutants.yaml tests it.
+  taskloom/editor/stylizer.py StylizerEditor._cell_rows: >-
+    The stage changed only the box of a cell's width, checked by
+    test_the_form_opens_with_any_number_in_every_number_box_each_box_says_it_and_a_save_keeps_it. The rest of the
+    form is as table-stylizer.mutants.yaml tests it.
+  taskloom/editor/stylizer.py StylizerEditor._rows_box: >-
+    The stage changed only the boxes of the first and last rows (9 of its 19 lines), checked by
+    test_the_form_opens_with_any_number_in_every_number_box_each_box_says_it_and_a_save_keeps_it. The rest of the
+    form is as table-stylizer.mutants.yaml tests it.
+  taskloom/editor/stylizer.py StylizerEditor._padding: >-
+    The stage changed only how the padding's box begins and how its four numbers are written, checked by
+    test_the_form_opens_with_any_number_in_every_number_box_each_box_says_it_and_a_save_keeps_it and
+    test_a_padding_written_true_never_shows_as_0_px_every_side. The rest of the form is as
+    table-stylizer.mutants.yaml tests it.
+  taskloom/editor/stylizer.py StylizerEditor._total_list: >-
+    The stage changed only how a percentile of any size is written, checked by
+    test_the_form_opens_with_any_number_as_a_totals_cells_percentile_and_its_box_says_it. The rest of the form is as
+    table-stylizer.mutants.yaml tests it.
+  taskloom/editor/stylizer.py StylizerEditor._total_bar: >-
+    The stage changed only the box of a percentile, checked by
+    test_the_form_opens_with_any_number_as_a_totals_cells_percentile_and_its_box_says_it. The rest of the form is as
+    table-stylizer.mutants.yaml tests it.
+  taskloom/editor/stylizer.py RuleEditor._scale_rows: >-
+    The stage changed only the boxes of a colour scale's ends, and the button that puts a colour back, checked by
+    test_back_to_taskloom_s_own_look_on_a_colour_scales_button_puts_taskloom_s_own_colour_back and
+    test_back_to_taskloom_s_own_look_goes_on_working_on_every_other_colour_button_of_the_form. The rest of the form
+    is as table-stylizer.mutants.yaml tests it.
+  taskloom/editor/running_flows.py flow_rows: >-
+    The stage changed one line: what is wrong with a flow's file (_away, tested here) comes with the file, checked
+    by test_the_list_says_that_a_flow_at_an_impossible_path_cannot_be_read_and_why and
+    test_you_open_the_editor_while_a_drive_with_scheduled_flows_does_not_answer. The rest is as
+    running-flows.mutants.yaml tests it.
+  taskloom/editor/window.py MainWindow._show_running_flows: >-
+    The stage changed one line: the list takes what the files last said (FlowFiles.files), checked by
+    test_you_open_the_editor_while_a_drive_with_scheduled_flows_does_not_answer. The rest is as
+    running-flows.mutants.yaml tests it.
+  taskloom/scheduler.py Scheduler.__init__: >-
+    The stage changed two lines: the reader of the flows' files and what was told of them, checked by
+    test_the_scheduler_service_starts_every_other_flow_with_an_impossible_path_in_its_list. The rest is as
+    scheduler.mutants.yaml tests it.
+  taskloom/scheduler.py Scheduler._adopt: >-
+    The stage changed three lines: a flow's real path comes from its file as last read, not from the drive, checked
+    by test_a_run_from_a_service_before_this_one_counts_once_for_its_flow_however_its_path_is_spelled. The rest is
+    as scheduler.mutants.yaml tests it.
+  taskloom/scheduler.py Scheduler._ended: >-
+    The stage changed one line: a crash is told and emailed with the flow as last read, checked by
+    test_a_crashed_run_is_emailed_about_only_when_its_flow_asks_for_failure_emails. The rest is as
+    scheduler.mutants.yaml tests it.
+  taskloom/scheduler.py Scheduler._may_start: >-
+    The stage changed two lines: a run whose flow cannot be read now does not start, and keeps its place, checked by
+    test_a_flow_with_a_mistake_holds_up_only_its_own_runs_that_came_after_its_time_due_again. The rest is as
+    scheduler.mutants.yaml tests it.
+  taskloom/scheduler.py Scheduler._still_waiting: >-
+    The stage changed one line: a waiting run whose flow cannot be read as its process is about to begin keeps its
+    place. No test reads that yet; that it keeps it while the list of scheduled flows cannot be read is checked by
+    test_a_waiting_run_refused_while_the_list_cannot_be_read_is_kept_and_runs_later. The rest is as
+    scheduler.mutants.yaml tests it.
+  taskloom/scheduler.py Scheduler._poll: >-
+    The stage added five lines: the flows' files are read first, for a few seconds at most, checked by
+    test_the_scheduler_service_starts_every_other_flow_with_an_impossible_path_in_its_list, and by
+    test_the_real_scheduler_service_turns_off_while_a_scheduled_file_hangs for a drive that does not answer. The
+    rest is as scheduler.mutants.yaml tests it.
+  taskloom/scheduler.py _quiet: >-
+    The stage changed only where the flows are read from (the reader), checked by
+    test_a_newer_service_takes_over_from_an_older_one_only_at_a_quiet_moment and
+    test_a_newer_service_waiting_beside_an_older_one_waits_on_while_a_yaml_file_is_broken_by_hand. The rest is as
+    scheduler.mutants.yaml tests it.
+  taskloom/scheduler.py tell: >-
+    The stage changed only that a flow's notify may be asked for as the email is written, on its thread, checked by
+    test_a_scheduled_run_crashes_while_the_drive_of_its_flow_does_not_answer. The rest is as scheduler.mutants.yaml
+    tests it.
+  taskloom/scheduler.py claim_time: >-
+    The stage changed one line: a flow is looked for in the list of scheduled flows as it is written there, asking
+    no drive, checked by
+    test_a_run_still_loading_does_not_begin_once_its_flow_is_taken_off_its_schedule_changed_or_the_service_off. The
+    rest is as scheduler.mutants.yaml tests it.
+  taskloom/scheduler.py _stop_runs_going: >-
+    The stage changed only how a flow is named (_as_listed, tested here), checked by
+    test_turning_the_service_off_asks_about_a_run_of_a_flow_whose_drive_does_not_answer. The rest is as
+    scheduler.mutants.yaml tests it.
+  taskloom/scheduler.py _take_over: >-
+    The stage changed two lines: one reader is handed to each check of the older service, checked by
+    test_a_newer_service_takes_over_from_an_older_one_only_at_a_quiet_moment.
+  taskloom/update.py clean_up: >-
+    The stage changed only that the scheduled flows' places are asked for in one go (_place and _yours, tested here)
+    and the words for a version that may hold one, checked by
+    test_a_start_after_an_update_waits_for_no_drive_and_removes_no_version_that_may_hold_a_scheduled_flow and
+    test_a_start_after_an_update_sees_to_the_older_versions_with_an_impossible_path_scheduled. The rest is as
+    updates.mutants.yaml tests it.
+  taskloom/editor/window.py MainWindow._join_runs: >-
+    The stage changed one line: a tab's icon is drawn again as a run of elsewhere comes, checked by
+    test_a_tab_shows_a_run_started_in_a_terminal_until_it_ends. The rest is as panels-in-context.mutants.yaml tests
+    it.
+  taskloom/editor/window.py MainWindow._leave_ended: >-
+    The stage changed two lines: a tab's icon is drawn again as a run of elsewhere ends, checked by
+    test_a_tab_shows_a_run_started_in_a_terminal_until_it_ends and
+    test_a_tab_stops_showing_a_run_whose_process_was_killed. The rest is as panels-in-context.mutants.yaml tests it.
+  taskloom/editor/window.py MainWindow._refresh_statuses: >-
+    The stage moved one line: the runs of elsewhere are read before the tabs are drawn, checked by
+    test_a_tab_shows_a_run_started_in_a_terminal_until_it_ends and
+    test_a_tab_stops_showing_a_run_whose_process_was_killed.
+  taskloom/engine.py _only_inputs: >-
+    The stage changed two lines: a refusal also says from which block to run (_run_first, tested here), checked by
+    test_run_only_this_block_names_the_block_before_it_that_never_ran.
+  taskloom/params.py coerce: >-
+    The stage changed two lines: a list or a mapping where a number is expected is refused in words, checked by
+    test_parameters_written_wrongly_are_said_with_their_line_and_an_example_that_works.
+  taskloom/params.py resolve: >-
+    The stage changed one line: an expression that cannot be worked out raises ParamError, checked by
+    test_a_parameter_expression_that_cannot_be_worked_out_is_refused_naming_the_parameter.
+  taskloom/flow.py load_flow: >-
+    The stage changed one line: the file's text goes with the flow, for the lines its mistakes are on, checked by
+    test_parameters_written_wrongly_are_said_with_their_line_and_an_example_that_works.
+  taskloom/flow.py flow_from_data: >-
+    The stage moved the reading of the parameters out of it, to read_params (tested here); what is left here is the
+    two lines that call it, checked by
+    test_parameters_written_wrongly_are_said_with_their_line_and_an_example_that_works.
+  taskloom/flow.py keep_source_names: >-
+    The stage changed one line: parameters written as something else than a mapping are none here, checked by
+    test_parameters_written_wrongly_are_kept_when_you_use_the_panel.
+  taskloom/flow.py validate: >-
+    The stage moved the check of the parameters out of it, to check_params (tested here); what is left here is the
+    line that calls it, checked by
+    test_parameters_written_wrongly_are_said_with_their_line_and_an_example_that_works.
+  taskloom/editor/document.py FlowDocument.__init__: >-
+    The stage added one line: the text of the flow's file, empty until it is loaded or saved, checked by
+    test_parameters_written_wrongly_are_said_with_their_line_and_an_example_that_works.
+  taskloom/editor/panels.py ParametersPanel.__init__: >-
+    The stage added the line under the table that says what is wrong, and the rows as the file has them, checked by
+    test_parameters_written_wrongly_are_said_with_their_line_and_an_example_that_works and
+    test_parameters_written_wrongly_are_kept_when_you_use_the_panel.
+  taskloom/editor/panels.py ParametersPanel._add: >-
+    The stage changed two lines: the row added is kept among the rows as the file has them, checked by
+    test_parameters_written_wrongly_are_kept_when_you_use_the_panel.
+  taskloom/editor/panels.py ParametersPanel._remove: >-
+    The stage added one line: the row removed is left out of the rows as the file has them, checked by
+    test_parameters_added_in_the_panel_preview_on_a_chosen_day_and_reach_the_run.
+  taskloom/editor/panels.py PropertiesPanel._source_names_box: >-
+    The stage changed one word: the flow's parameters are read as FlowDocument.params gives them. No test opens this
+    box, of an input's sources, in a flow whose parameters are not a mapping.
+  taskloom/editor/panels.py PropertiesPanel._set_source_name: >-
+    The stage changed one word: the flow's parameters are read as FlowDocument.params gives them. No test opens this
+    box, of an input's sources, in a flow whose parameters are not a mapping.
+  taskloom/editor/panels.py PropertiesPanel._show_problems: >-
+    The stage changed one word: the flow's parameters are read as FlowDocument.params gives them, checked, for a
+    flow whose parameters are a mapping, by
+    test_run_only_this_block_with_several_inputs_missing_names_the_first_block. No test selects a block of a flow
+    whose parameters are written as something else.
