@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QFileDialog, QFormLayout
 
 from conftest import _h2_jar
 from proofs.conftest import ZOOM_MARGIN
+from tests.mouse import double_click_at
 from tests.test_editor import drag_port_to_port
 
 # Taken as this file is imported, before the win fixture answers message boxes itself: Validate's box is then
@@ -36,7 +37,7 @@ def add_block(win, title: str, block: str, beside: str, dx: float, dy: float):
     tree.scrollToItem(item)
     at = tree.visualItemRect(item).center()
     QTest.mouseClick(tree.viewport(), Qt.LeftButton, Qt.NoModifier, at)  # a double click: a click, then the
-    QTest.mouseDClick(tree.viewport(), Qt.LeftButton, Qt.NoModifier, at)  # second one (QTest sends only that)
+    double_click_at(tree.viewport(), at)  # second one (QTest sends only that)
     assert block in tab.scene.nodes, f"{title} was not added as {block}"
     node, there = tab.scene.nodes[block].sceneBoundingRect(), tab.scene.nodes[beside].sceneBoundingRect()
     grip = QPointF(node.center().x(), node.top() + 10)  # its title

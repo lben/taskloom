@@ -22,6 +22,7 @@ from PySide6.QtWidgets import QApplication, QFileDialog, QHBoxLayout, QLabel, QV
 
 from proofs.test_proof_retention_per_start import click_tick, drag_up, history_rows
 from proofs.test_proof_run_output import click, hover, run_now, setting
+from tests.mouse import double_click_at
 from tests.test_inspect_log import (DARK, MERMAID_NOTE, OLD_SCHEMA, block_of, contrast, fixed_pitch_at, images,
                                     size_of, table_measurements)
 
@@ -392,7 +393,7 @@ def double_click_run(win, run_id: int):
     row = next(r for r in range(table.rowCount()) if table.item(r, 0).text() == str(run_id))
     at = table.visualItemRect(table.item(row, 0)).center()
     QTest.mouseClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, at)
-    QTest.mouseDClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, at)
+    double_click_at(table.viewport(), at)
     QTest.qWait(100)
 
 

@@ -57,6 +57,7 @@ from taskloom.blocks.logic import write_reusable_block  # noqa: E402
 from taskloom.config import Home  # noqa: E402
 from taskloom.editor import dialogs  # noqa: E402
 from taskloom.editor.canvas import HEADER_H, NODE_W, PORT_R, ROW_H  # noqa: E402
+from tests.mouse import double_click_at  # noqa: E402
 from tests.test_parallel_lines import drawn_texts  # noqa: E402
 from tests.test_paths_editor_editing import field, flow_file, menu, mouse_drag  # noqa: E402
 from tests.test_paths_editor_running import gated, right_click  # noqa: E402
@@ -193,7 +194,7 @@ def put_hole_at(tab, block, hole, x: int, y: int):
 def double_click_hole(qtbot, win, tab, block, hole, centre=True) -> QWidget | None:
     """Double-click the hole: the box that opens (None: none within a second)."""
     point = hole_point(tab, block, hole, centre)
-    QTest.mouseDClick(tab.view.viewport(), Qt.LeftButton, Qt.NoModifier, point)
+    double_click_at(tab.view.viewport(), point)
     try:
         qtbot.waitUntil(lambda: open_box(win) is not None, timeout=1_000)
     except qtbot.TimeoutError:

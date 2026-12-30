@@ -25,6 +25,7 @@ from proofs.test_proof_tab_plus import set_theme
 from proofs.test_proof_theme import theme_list
 from taskloom.editor import theme
 from taskloom.editor.canvas import FOOTER_H, HEADER_H, NODE_W, ROW_H
+from tests.mouse import double_click_at
 from tests.test_api_request import json_answer, secret, serving
 from tests.test_block_icons import rows
 from tests.test_inspect_mermaid import contrast
@@ -155,7 +156,7 @@ def edit_cell(table: QTableWidget, row: int, column: int, text: str):
     """Double-click a cell of the table, type `text` over what it has and press Enter, as you would."""
     at = table.visualItemRect(table.item(row, column)).center()
     QTest.mouseClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, at)
-    QTest.mouseDClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, at)
+    double_click_at(table.viewport(), at)
     QTest.qWait(50)
     editor = QApplication.focusWidget()
     assert isinstance(editor, QLineEdit), f"double-clicking the cell opened no text box: {editor}"

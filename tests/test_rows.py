@@ -49,6 +49,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFormLayout, QHe
                                QLineEdit, QWidget)
 
 from taskloom.blocks.servers import FORM_BODY, MULTIPART  # noqa: E402
+from tests.mouse import double_click_at  # noqa: E402
 from tests.test_api_request import PROXY_VARIABLES  # noqa: E402
 from tests.test_curl_import import editing, fill_in, new_api  # noqa: E402
 from tests.test_paths_editor_editing import flow_file, save_as, select_only, settle  # noqa: E402
@@ -249,7 +250,7 @@ def open_cell(view, r: int, title: str) -> QLineEdit:
     """Double-click the cell: the text box it opens, its text selected with Ctrl+A."""
     at = cell(view, r, title)
     QTest.mouseClick(view.viewport(), Qt.LeftButton, Qt.NoModifier, at)
-    QTest.mouseDClick(view.viewport(), Qt.LeftButton, Qt.NoModifier, at)
+    double_click_at(view.viewport(), at)
     settle()
     editor = QApplication.focusWidget()
     assert isinstance(editor, QLineEdit) and view.isAncestorOf(editor), \

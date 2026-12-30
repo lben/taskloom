@@ -13,6 +13,7 @@ from proofs.conftest import choose, menu_item
 from taskloom.block import fields, setting_label
 from taskloom.editor import docs
 from taskloom.editor.canvas import HEADER_H, NODE_W
+from tests.mouse import double_click_at
 from tests.test_docs_help import (CONNECTION_OF_KIND, CONNECTIONS, LEARN_MORE, NO_EXAMPLES, NO_HELP, Pages,
                                   add_block, anchor_at, card_lines, check_own_rows, check_rows, clean_all,
                                   click_learn_more, click_link, connect_into, examples_of_field, guide_parts,
@@ -521,7 +522,7 @@ def test_documentation_inside_the_app(proof, win, qtbot, tmp_path, monkeypatch):
                "then click the new block tally on the canvas. Then click Learn more › on its card.")
         at = tree.visualItemRect(in_tree).center()
         QTest.mouseClick(tree.viewport(), Qt.LeftButton, Qt.NoModifier, at)  # a double click: a click, then the
-        QTest.mouseDClick(tree.viewport(), Qt.LeftButton, Qt.NoModifier, at)  # second one (QTest sends only that)
+        double_click_at(tree.viewport(), at)  # second one (QTest sends only that)
         QApplication.processEvents()
         p.check("A Tally block, tally, is added to the flow", tab.doc.blocks.get("tally", {}).get("type") == "my.tally")
         click_block(win, "tally")

@@ -28,6 +28,7 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QKeySequence, QTextCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QLineEdit  # noqa: E402
+from tests.mouse import double_click_at  # noqa: E402
 
 SHOW_ALL = "· show all"  # how the line under a long message's first 200 lines ends
 LAST_WORD = "closing-word"  # only on a text's last line, and in the 5 MB response's last value
@@ -541,7 +542,7 @@ def test_a_run_opened_later_from_run_history_shows_the_same_200_lines_and_show_a
     at = table.visualItemRect(table.item(0, 0)).center()
 
     QTest.mouseClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, at)
-    QTest.mouseDClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, at)  # open that run
+    double_click_at(table.viewport(), at)  # open that run
     QApplication.processEvents()
 
     assert_log_shows(the_message(win, qtbot), lines[:200] + [more_lines(message)])

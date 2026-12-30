@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QApplication, QDialogButtonBox, QFileDialog, QLabe
 from proofs.conftest import choose, menu_item, right_click
 from taskloom.editor.canvas import HEADER_H, NODE_W
 from taskloom.editor.panels import CodeEdit
+from tests.mouse import double_click_at
 
 CODE = ("# tidy the names: trimmed, capitalised, sorted\n"
         "tidy = sorted(n.strip().title() for n in names)\n"
@@ -320,7 +321,7 @@ def test_a_python_code_block_saved_as_a_reusable_block(proof, env, win, qtbot, m
     QApplication.processEvents()
     at = tree.visualItemRect(item).center()
     QTest.mouseClick(viewport, Qt.LeftButton, Qt.NoModifier, at)  # a double-click begins with a click
-    QTest.mouseDClick(viewport, Qt.LeftButton, Qt.NoModifier, at)
+    double_click_at(viewport, at)
     QApplication.processEvents()
     p.check(f"Double-clicking {NAME} adds a {NAME} block to the flow, named tidy_names",
             other.doc.blocks.get("tidy_names", {}).get("type") == "user.tidy_names")

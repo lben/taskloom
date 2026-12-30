@@ -20,6 +20,7 @@ from conftest import events  # noqa: E402
 from taskloom.editor import dialogs  # noqa: E402
 from taskloom.editor.panels import status_icon  # noqa: E402
 from taskloom.history import History  # noqa: E402
+from tests.mouse import double_click_at  # noqa: E402
 from tests.test_editor import write_flow  # noqa: E402
 
 # What the user had: a Manual Start line (a health check, two inspections, a report) and, in the same flow,
@@ -185,9 +186,8 @@ def results_table(dialog) -> QTableWidget:
 def click_row(table, row, double=False):
     at = table.visualItemRect(table.item(row, 0)).center()
     QTest.mouseClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, at)
-    if double:  # (QTest's double-click is only the second click, and leaves the button down, also for the next tests)
-        QTest.mouseDClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, at)
-        QTest.mouseRelease(table.viewport(), Qt.LeftButton, Qt.NoModifier, at)
+    if double:
+        double_click_at(table.viewport(), at)
     QApplication.processEvents()
 
 

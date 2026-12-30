@@ -24,6 +24,7 @@ from proofs.test_proof_python_new_block import click_block, environment_setting,
 from proofs.test_proof_run_output import run_now
 from taskloom.blocks.logic import PythonCode
 from taskloom.editor.panels import CodeEdit
+from tests.mouse import double_click_at
 from tests.test_docs_help import click_link, page_and_anchor
 
 SALES = ("select 'North' as region, 120 as total union all select 'South', 80 "
@@ -528,7 +529,7 @@ def test_a_python_code_block_passes_on_every_variable_it_creates(env, proof, win
     tree.scrollToItem(entry)
     at = tree.visualItemRect(entry).center()
     QTest.mouseClick(tree.viewport(), Qt.LeftButton, Qt.NoModifier, at)  # a double-click: Qt's test one is only
-    QTest.mouseDClick(tree.viewport(), Qt.LeftButton, Qt.NoModifier, at)  # its second click
+    double_click_at(tree.viewport(), at)  # its second click
     QTest.qWait(50)
     p.check("A Python Code block, python, is added to the flow",
             tab.doc.blocks.get("python", {}).get("type") == "logic.python")

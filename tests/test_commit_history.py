@@ -41,6 +41,7 @@ from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QApplication,
 
 from taskloom.editor.canvas import EdgeItem, NodeItem, NoteItem  # noqa: E402
 from taskloom.flow import real_path  # noqa: E402
+from tests.mouse import double_click_at  # noqa: E402
 from tests.test_find_bar import red_pixels  # noqa: E402
 from tests.test_paths_editor_editing import clean, menu, save_as, when_dialog_shows  # noqa: E402
 from tests.test_save_and_commit import (ANA, GIT, OK, SAVE_AND_COMMIT, click, count, fill, git,  # noqa: E402
@@ -1188,7 +1189,7 @@ def test_nothing_in_the_preview_can_be_changed_moved_deleted_connected_pasted_in
         settle()
         note = next(i for i in view.scene().items() if isinstance(i, NoteItem))
         at = view.mapFromScene(note.sceneBoundingRect().center())
-        QTest.mouseDClick(viewport, Qt.LeftButton, Qt.NoModifier, at)
+        double_click_at(viewport, at)
         QTest.keyClicks(viewport, "xyz")
         empty = viewport.rect().bottomRight() - QPointF(5, 5).toPoint()  # (the text left, as you would)
         QTest.mouseClick(viewport, Qt.LeftButton, Qt.NoModifier, empty)

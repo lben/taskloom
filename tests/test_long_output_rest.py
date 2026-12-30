@@ -33,6 +33,7 @@ from PySide6.QtCore import Qt, QTimer  # noqa: E402
 from PySide6.QtGui import QTextCursor, QTextDocument  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
+from tests.mouse import double_click_at  # noqa: E402
 
 SHOW_ALL = "show all"  # the words that end a long message's first 200 lines in the Log
 TOKEN = "tok-ORDERS-7f3a9c2e51b8"  # the API token of NC-7 (kept in the tests' credential store)
@@ -514,7 +515,7 @@ def open_from_history(win, qtbot, run_id: int):
     row = next(row for row in range(table.rowCount()) if table.item(row, 0).text() == str(run_id))
     at = table.visualItemRect(table.item(row, 0)).center()
     QTest.mouseClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, at)
-    QTest.mouseDClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, at)
+    double_click_at(table.viewport(), at)
     QApplication.processEvents()
 
 

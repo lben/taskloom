@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (QAbstractButton, QAbstractItemView, QAbstractSlid
                                QLabel, QLineEdit, QSpinBox, QTextEdit)
 
 from taskloom.blocks.stylizer import TableStylizer  # noqa: E402
+from tests.mouse import double_click_at  # noqa: E402
 from tests.test_paths_editor_editing import clean, select_only, settle  # noqa: E402
 from tests.test_table_stylizer_clicks import (THREE, bar, click_sample, in_bar, on_text, ran, right_click,  # noqa: E402
                                               right_of_table, runs_code, scope_box, selects, selection_of, set_scope,
@@ -146,7 +147,7 @@ def test_the_columns_list_shows_each_columns_show_wrap_width_and_its_help_line_a
         view = columns_view(win)
         index = view.model().index(column_row(view, "status"), headers(view).index(column))
         QTest.mouseClick(view.viewport(), Qt.LeftButton, Qt.NoModifier, view.visualRect(index).center())
-        QTest.mouseDClick(view.viewport(), Qt.LeftButton, Qt.NoModifier, view.visualRect(index).center())
+        double_click_at(view.viewport(), view.visualRect(index).center())
         settle()
         editing = view.state() == QAbstractItemView.EditingState
         assert editing == types, f"a double-click on status' {column} {'does not let' if types else 'lets'} you type"
@@ -474,7 +475,7 @@ def test_clicks_ctrl_shift_double_click_and_the_menu_pick_from_the_last_clicked_
 
     view = sample(win)
     point = on_text("region", 2)(view, data_table(win))
-    QTest.mouseDClick(view.viewport(), Qt.LeftButton, Qt.NoModifier, point)
+    double_click_at(view.viewport(), point)
     settle()
     selects(win, ["region"], "a double-click on region")
     view = sample(win)

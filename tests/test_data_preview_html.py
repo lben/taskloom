@@ -29,6 +29,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QTextEdit  # noqa: E402
 
 from taskloom.config import Home  # noqa: E402
+from tests.mouse import double_click_at  # noqa: E402
 from tests.table_stylizer_output import python_table, stylizer  # noqa: E402
 from tests.test_api_request import request, serving, success  # noqa: E402
 from tests.test_docs_help import UrlCatcher  # noqa: E402
@@ -879,7 +880,7 @@ def test_copying_from_a_page_gives_the_words_as_shown_no_html_and_no_password_an
 
     got = {}
     everything = "all", lambda: QTest.keyClick(page, Qt.Key_A, Qt.ControlModifier)
-    a_word = "a word", lambda: QTest.mouseDClick(page.viewport(), Qt.LeftButton, Qt.NoModifier, word)
+    a_word = "a word", lambda: double_click_at(page.viewport(), word)
     for selected, select in (everything, a_word):
         for way, copy in (("Ctrl+C", lambda: QTest.keyClick(page, Qt.Key_C, Qt.ControlModifier)),
                           ("the menu", lambda: copy_by_the_menu(page, word))):

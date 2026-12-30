@@ -29,6 +29,7 @@ from proofs.test_proof_failure_inputs import open_flow, press_run_now
 from proofs.test_proof_html_template_formatting import click_block
 from taskloom.blocks import stylizer as block
 from taskloom.editor.stylizer import EMAIL_WIDTH, OUTLINE
+from tests.mouse import double_click_at
 from tests.table_stylizer_msg import write_msg
 from tests.table_stylizer_output import assert_on_the_fixed_list, html_of, python_table, read, write_flow
 from tests.test_paths_editor_editing import menu, settle
@@ -160,7 +161,7 @@ def type_header_text(win, name: str, text: str):
     index = view.model().index(column_row(view, name), headers(view).index("Header text"))
     view.scrollTo(index)
     QTest.mouseClick(view.viewport(), Qt.LeftButton, Qt.NoModifier, view.visualRect(index).center())
-    QTest.mouseDClick(view.viewport(), Qt.LeftButton, Qt.NoModifier, view.visualRect(index).center())
+    double_click_at(view.viewport(), view.visualRect(index).center())
     settle()
     box = QApplication.focusWidget()
     assert isinstance(box, QLineEdit) and view.isAncestorOf(box), \

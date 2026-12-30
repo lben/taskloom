@@ -21,6 +21,7 @@ from taskloom.editor.window import MainWindow  # noqa: E402
 REAL_START_SCHEDULER = MainWindow.start_scheduler
 from taskloom.history import History  # noqa: E402
 from tests.flow_list import click_flow, open_list, rows  # noqa: E402
+from tests.mouse import double_click_at  # noqa: E402
 
 
 def write_flow(path, text):
@@ -972,7 +973,7 @@ def test_text_from_the_blocks_tree_written_and_resized_on_the_canvas(win, qtbot)
 
     view = tab.view.viewport()
     center = tab.view.mapFromScene(item.mapToScene(item.boundingRect().center()))
-    QTest.mouseDClick(view, Qt.LeftButton, Qt.NoModifier, center)
+    double_click_at(view, center)
     assert item.editing
     QTest.keyClick(tab.view, Qt.Key_A, Qt.ControlModifier)
     QTest.keyClicks(tab.view, "Hello world")
@@ -1085,8 +1086,7 @@ def test_text_being_written_on_the_canvas_is_kept_when_saving_or_closing(win, qt
 
     def write(text):
         item = tab.scene.note_items["note_1"]
-        QTest.mouseDClick(tab.view.viewport(), Qt.LeftButton, Qt.NoModifier,
-                          tab.view.mapFromScene(item.mapToScene(item.boundingRect().center())))
+        double_click_at(tab.view.viewport(), tab.view.mapFromScene(item.mapToScene(item.boundingRect().center())))
         assert item.editing
         QTest.keyClick(tab.view, Qt.Key_A, Qt.ControlModifier)
         QTest.keyClicks(tab.view, text)

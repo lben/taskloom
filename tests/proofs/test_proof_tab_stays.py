@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QApplication, QLineEdit
 from proofs.conftest import ZOOM_MARGIN
 from proofs.test_proof_canvas import open_flow
 from taskloom.editor.canvas import HEADER_H, NODE_W, NodeItem
+from tests.mouse import double_click_at
 from tests.test_inspector_tab_stays import button, selected, settle, showing
 
 CONNECTIONS = {"sales_db": {"kind": "jdbc", "driver": "org.example.Driver", "url": "jdbc:example://localhost/sales",
@@ -119,7 +120,7 @@ def type_in_cell(table, row: int, column: int, text: str):
     table.scrollToItem(item)
     at = table.visualItemRect(item).center()
     QTest.mouseClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, at)  # a double click: a click, then the
-    QTest.mouseDClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, at)  # second one (QTest sends only that)
+    double_click_at(table.viewport(), at)  # second one (QTest sends only that)
     editor = next(e for e in table.viewport().findChildren(QLineEdit) if e.isVisible())
     editor.selectAll()
     QTest.keyClicks(editor, text)

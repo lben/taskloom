@@ -16,6 +16,7 @@ from proofs.test_proof_run_output import type_into
 from proofs.test_proof_run_scope import box_text, press
 from taskloom.config import Home
 from taskloom.editor.dialogs import AskDialog
+from tests.mouse import double_click_at
 from tests.test_ask_no_answer import history, python_internals
 from tests.test_docs_help import (LEARN_MORE, anchor_at, card_lines, click_learn_more, dismiss, heading_at_top,
                                   hover, property_rows, row_named, wait_for)
@@ -533,7 +534,7 @@ def test_ask_user_shows_only_the_settings_of_its_kind_and_has_a_number_kind(proo
     qtbot.waitUntil(lambda: table.rowCount() == 1, timeout=10_000)
     at = table.visualItemRect(table.item(0, 0)).center()
     QTest.mouseClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, at)
-    QTest.mouseDClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, at)  # (QTest's is only the second click)
+    double_click_at(table.viewport(), at)  # (QTest's is only the second click)
     qtbot.waitUntil(lambda: win.bottom_tabs.currentWidget() is win.log, timeout=10_000)
     QTest.qWait(200)
     status = win.statusBar()

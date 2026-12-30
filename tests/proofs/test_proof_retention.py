@@ -7,6 +7,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QComboBox, QFileDialog, QFormLayout, QLabel, QPushButton, QSpinBox, QToolBar, QWidget
 
 from taskloom.history import connect
+from tests.mouse import double_click_at
 from tests.test_editor import write_flow
 
 FLOW = """
@@ -159,7 +160,7 @@ def test_runs_are_kept_for_a_time_you_choose(proof, win, qtbot, tmp_path, monkey
     p.step("Double-click run 1. Then click daily_orders on the canvas, and the Data preview tab.")
     run_1 = table.visualItemRect(table.item(last, 0)).center()
     QTest.mouseClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, run_1)
-    QTest.mouseDClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, run_1)  # (QTest's is only the second click)
+    double_click_at(table.viewport(), run_1)  # (QTest's is only the second click)
     QTest.mouseClick(tab.view.viewport(), Qt.LeftButton, Qt.NoModifier,
                      tab.view.mapFromScene(tab.scene.nodes["daily_orders"].sceneBoundingRect().center()))
     click_tab(win, win.preview)

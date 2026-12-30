@@ -35,6 +35,7 @@ import test_save_and_commit as save_and_commit
 import test_stylizer_form_any_number as any_number
 from taskloom.block import fields, setting_label
 from taskloom.registry import discover
+from tests.mouse import double_click_at
 from test_find_bar import open_find
 from test_paths_editor_editing import (PYTHON, clean, codes_in, error_shown, flow_file, menu, press_new, saved,
                                        select_only, settle)
@@ -130,7 +131,7 @@ class Field(NamedTuple):
         w = self.widget
         if self.cell is not None:
             w.scrollToItem(self.cell)
-            QTest.mouseDClick(w.viewport(), Qt.LeftButton, pos=w.visualItemRect(self.cell).center())
+            double_click_at(w.viewport(), w.visualItemRect(self.cell).center())
         else:
             box = w.findChild(QLineEdit) if isinstance(w, QAbstractSpinBox | QComboBox) else w
             QTest.mouseClick(box.viewport() if isinstance(w, QPlainTextEdit | QTextEdit) else box, Qt.LeftButton)
@@ -551,7 +552,7 @@ def test_a_text_on_the_canvas_takes_back_what_was_typed_in_it(win, tmp_path):
         middle = item().mapToScene(item().boundingRect().center())
         tab.view.centerOn(middle)
         settle()
-        QTest.mouseDClick(tab.view.viewport(), Qt.LeftButton, pos=tab.view.mapFromScene(middle))
+        double_click_at(tab.view.viewport(), tab.view.mapFromScene(middle))
         settle()
 
     enter()

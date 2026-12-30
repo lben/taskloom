@@ -20,6 +20,7 @@ from proofs.conftest import ZOOM_MARGIN, choose, right_click
 from proofs.test_proof_python_new_block import drag_block, from_menu, open_flow
 from proofs.test_proof_python_reusable_block import item_rect, pan, retype, tree_item
 from taskloom.editor.canvas import HEADER_H, NODE_W, NodeItem
+from tests.mouse import double_click_at
 from tests.test_block_icons import (DIFFERENT, GROUP_COLORS, MIN_INK, NOTES, OUR_DRAWINGS, USER_CREATED, as_bitmaps,
                                     blur, carries_tabler_licence, differing, drawing, has_icon, ink, pixels, row, rows,
                                     unlike, unlike_listed)
@@ -453,7 +454,7 @@ def test_every_block_shows_its_own_icon(proof, win, qtbot, tmp_path, monkeypatch
     QApplication.processEvents()
     at = tree.visualItemRect(item).center()
     QTest.mouseClick(tree.viewport(), Qt.LeftButton, Qt.NoModifier, at)  # a double-click: Qt's test one is only
-    QTest.mouseDClick(tree.viewport(), Qt.LeftButton, Qt.NoModifier, at)  # its second click
+    double_click_at(tree.viewport(), at)  # its second click
     QApplication.processEvents()
     p.check(f"Double-clicking it adds a block of your own, {MINE}, to the flow",
             tab.doc.blocks.get(MINE, {}).get("type") == f"user.{MINE}")

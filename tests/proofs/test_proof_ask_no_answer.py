@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QDialogButtonBox, QLabel
 
 from proofs.test_proof_handled_error import click_bottom_tab, hover, log_has, open_flow, press_run_now
 from proofs.test_proof_run_output import click as click_block
+from tests.mouse import double_click_at
 from tests.test_ask_no_answer import python_internals
 from tests.test_lines import shown, wait_runs
 from tests.test_paths_editor_running import click, visible_ask
@@ -182,7 +183,7 @@ def test_dont_answer_is_a_clean_failure_that_goes_out_the_error_output(proof, en
     p.step(f"Double-click run #{first}. The canvas and the Log show it as the run history keeps it.")
     at = table.visualItemRect(table.item(0, 0)).center()
     QTest.mouseClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, at)
-    QTest.mouseDClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, at)  # (QTest's is only the second click)
+    double_click_at(table.viewport(), at)  # (QTest's is only the second click)
     qtbot.waitUntil(lambda: win.bottom_tabs.currentWidget() is win.log, timeout=10_000)
     QTest.qWait(200)
     status = win.statusBar()

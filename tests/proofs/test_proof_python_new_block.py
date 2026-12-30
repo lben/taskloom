@@ -13,6 +13,7 @@ from taskloom.blocks.logic import PythonCode
 from taskloom.editor.canvas import HEADER_H, NODE_W
 from taskloom.editor.panels import CodeEdit
 from taskloom.pyenv import env_dir
+from tests.mouse import double_click_at
 from tests.test_python_new_block import ENV_BOX, environment_box
 
 TRY_IT = """\
@@ -205,7 +206,7 @@ def test_a_new_python_block_runs_in_your_environment_and_starts_with_an_example(
     tree.scrollToItem(item)
     at = tree.visualItemRect(item).center()
     QTest.mouseClick(tree.viewport(), Qt.LeftButton, Qt.NoModifier, at)  # a double-click: Qt's test one is only
-    QTest.mouseDClick(tree.viewport(), Qt.LeftButton, Qt.NoModifier, at)  # its second click
+    double_click_at(tree.viewport(), at)  # its second click
     QTest.qWait(50)
     p.check("A Python Code block, python, is added to the flow",
             set(tab.doc.blocks) == {"start", "show", "python"}

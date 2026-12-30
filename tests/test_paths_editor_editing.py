@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QFileDialog, 
 
 from taskloom.editor.canvas import BLOCK_MIME, HEADER_H, NODE_W, EdgeItem  # noqa: E402
 from taskloom.editor.panels import CodeEdit  # noqa: E402
+from tests.mouse import double_click_at  # noqa: E402
 from tests.test_editor import add_from_palette, drag_port_to_port  # noqa: E402
 
 
@@ -643,8 +644,7 @@ def test_the_undo_and_redo_keys_work_on_the_canvas_and_paste_while_writing_a_tex
     note = tab.scene.add_note_at(QPointF(0, -200))
     settle()
     item = tab.scene.note_items[note]
-    QTest.mouseDClick(tab.view.viewport(), Qt.LeftButton, Qt.NoModifier,
-                      tab.view.mapFromScene(item.mapToScene(item.boundingRect().center())))
+    double_click_at(tab.view.viewport(), tab.view.mapFromScene(item.mapToScene(item.boundingRect().center())))
     assert item.editing
     QTest.keySequence(tab.view, QKeySequence(QKeySequence.Paste))
     QTest.keyClick(tab.view, Qt.Key_Escape)  # done writing

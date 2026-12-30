@@ -60,6 +60,7 @@ app.setStyle(sys.argv[2])
 
 from taskloom import cli
 from taskloom.editor import window
+from tests.mouse import double_click_at
 from tests.test_code_editor import code_box
 from tests.test_zoom_panes import list_pane, text_pane
 
@@ -111,7 +112,7 @@ def look(app):  # instead of waiting for you to close it: what it shows, then it
     click_tab(editor, "Run history")
     at = table.visualItemRect(table.item(0, 0)).center()
     QTest.mouseClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, at)
-    QTest.mouseDClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, at)  # (QTest's is only the second click)
+    double_click_at(table.viewport(), at)  # (QTest's is only the second click)
     QTest.qWait(300)
     view = tab.view
     QTest.mouseClick(view.viewport(), Qt.LeftButton, Qt.NoModifier,

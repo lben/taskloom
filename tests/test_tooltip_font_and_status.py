@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QApplication, QPlainTextEdit  # noqa: E402
 
 from taskloom.editor import dialogs  # noqa: E402
 from taskloom.history import History  # noqa: E402
+from tests.mouse import double_click_at  # noqa: E402
 
 
 def write_flow(path, text):
@@ -166,7 +167,7 @@ def test_switching_to_another_flows_tab_clears_showing_a_run_of_the_flow_you_lef
     qtbot.waitUntil(lambda: table.rowCount() == 1, timeout=10_000)
     at = table.visualItemRect(table.item(0, 0)).center()
     QTest.mouseClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, at)
-    QTest.mouseDClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, at)  # show that run
+    double_click_at(table.viewport(), at)  # show that run
     assert win.statusBar().currentMessage().startswith(f"Showing run #{run_id} · "), win.statusBar().currentMessage()
 
     click_tab(win.tabs, clean)

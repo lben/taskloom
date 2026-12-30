@@ -45,6 +45,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QCheckBox, QLabel, QToolTip  # noqa: E402
 
 from taskloom.editor.canvas import HANDLE, HEADER_H  # noqa: E402
+from tests.mouse import double_click_at  # noqa: E402
 from tests.test_canvas_hand_and_view import (ADD_TEXT, PASTE, AsItWas, assert_view, click_fit, drag,  # noqa: E402
                                              dragged, hand, look_at, on_canvas, rewrite, view_of)
 from tests.test_editor import drag_port_to_port  # noqa: E402
@@ -243,7 +244,7 @@ def put(win, tab, title: str, spot: QPointF | None):
     tree.scrollToItem(item)
     settle()
     QTest.mouseClick(tree.viewport(), Qt.LeftButton, Qt.NoModifier, tree.visualItemRect(item).center())
-    QTest.mouseDClick(tree.viewport(), Qt.LeftButton, Qt.NoModifier, tree.visualItemRect(item).center())
+    double_click_at(tree.viewport(), tree.visualItemRect(item).center())
     settle()
 
 
@@ -1145,7 +1146,7 @@ def double_click_a_hole(qtbot, win, tab):
 def write_in_a_text(qtbot, win, tab):
     point = on_canvas(tab, QPointF(300, -68))
     QTest.mouseClick(tab.view.viewport(), Qt.LeftButton, Qt.NoModifier, point)
-    QTest.mouseDClick(tab.view.viewport(), Qt.LeftButton, Qt.NoModifier, point)
+    double_click_at(tab.view.viewport(), point)
     settle()
     QTest.keyClicks(tab.view.viewport(), "Weekly")
     click(tab, QPointF(640, -60))

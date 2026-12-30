@@ -17,6 +17,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QLineEdit  # noqa: E402
 
 from taskloom.editor.canvas import HEADER_H, NODE_W  # noqa: E402
+from tests.mouse import double_click_at  # noqa: E402
 from tests.test_canvas_hand_and_view import AsItWas, drag, near, on_canvas  # noqa: E402
 from tests.test_find_bar import open_find  # noqa: E402
 from tests.test_loop_container import inside  # noqa: E402
@@ -393,7 +394,7 @@ def test_a_double_click_on_another_hole_opens_that_holes_box_and_closes_the_firs
     zoom(tab, 80)
     typing(qtbot, win, tab)
 
-    QTest.mouseDClick(tab.view.viewport(), Qt.LeftButton, Qt.NoModifier, click_spot(tab, "another hole"))
+    double_click_at(tab.view.viewport(), click_spot(tab, "another hole"))
     settle()
 
     boxes = [w for w in QApplication.allWidgets() if w.objectName() == BOX and w.isVisible() and ours(win, w)]

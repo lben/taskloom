@@ -22,6 +22,7 @@ from proofs.test_proof_run_output import click, type_into
 from proofs.test_proof_tab_plus import set_theme
 from proofs.test_proof_theme import theme_list
 from taskloom.editor import theme
+from tests.mouse import double_click_at
 from tests.test_block_icons import rows
 from tests.test_editor import add_from_palette
 from tests.test_inspect_mermaid import contrast
@@ -231,7 +232,7 @@ def fit_columns(view):
     header = view.horizontalHeader()
     for column in range(header.count()):
         edge = header.sectionViewportPosition(column) + header.sectionSize(column) - 1
-        QTest.mouseDClick(header.viewport(), Qt.LeftButton, Qt.NoModifier, QPoint(edge, header.height() // 2))
+        double_click_at(header.viewport(), QPoint(edge, header.height() // 2))
     QTest.qWait(50)
 
 

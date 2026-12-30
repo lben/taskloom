@@ -32,6 +32,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from taskloom.history import History  # noqa: E402
 from taskloom.report import MAX_IMAGE_WIDTH  # noqa: E402
+from tests.mouse import double_click_at  # noqa: E402
 
 WHEN = r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d"  # how each line of the Log starts
 REPO = Path(__file__).resolve().parents[1]
@@ -521,7 +522,7 @@ def test_a_run_keeps_the_markdown_source_and_reopened_from_history_draws_it(win,
     qtbot.waitUntil(lambda: table.rowCount() == 1, timeout=10_000)
     at = table.visualItemRect(table.item(0, 0)).center()
     QTest.mouseClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, at)
-    QTest.mouseDClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, at)  # show that run
+    double_click_at(table.viewport(), at)  # show that run
     QApplication.processEvents()
     assert win.bottom_tabs.currentWidget() is win.log
     edit = win.log.text

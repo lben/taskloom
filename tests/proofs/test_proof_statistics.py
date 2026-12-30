@@ -22,6 +22,7 @@ from proofs.test_proof_run_output import click, setting, type_into
 from proofs.test_proof_tab_plus import set_theme
 from proofs.test_proof_theme import theme_list
 from taskloom.editor import theme
+from tests.mouse import double_click_at
 from tests.test_block_icons import rows
 from tests.test_inspect_log import images, size_of
 from tests.test_paths_editor_editing import clean, flow_file
@@ -386,7 +387,7 @@ def widen(view, column: int):
     """Double-click the right edge of a column's header, as you would: the column becomes as wide as what it shows."""
     header = view.horizontalHeader()
     edge = header.sectionViewportPosition(column) + header.sectionSize(column) - 1
-    QTest.mouseDClick(header.viewport(), Qt.LeftButton, Qt.NoModifier, QPoint(edge, header.height() // 2))
+    double_click_at(header.viewport(), QPoint(edge, header.height() // 2))
     QTest.qWait(100)
 
 

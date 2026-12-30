@@ -34,6 +34,7 @@ from PySide6.QtWidgets import QApplication, QCheckBox, QLabel  # noqa: E402
 from conftest import events  # noqa: E402
 from taskloom.engine import preview  # noqa: E402
 from taskloom.history import History  # noqa: E402
+from tests.mouse import double_click_at  # noqa: E402
 
 WHEN = r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d"  # how each line of the Log starts
 NO_SHOW = "(History.logs gives no show)"
@@ -1079,7 +1080,7 @@ def test_a_run_reopened_from_history_shows_the_same_markdown_and_picture(win, qt
     qtbot.waitUntil(lambda: table.rowCount() == 1, timeout=10_000)
     at = table.visualItemRect(table.item(0, 0)).center()
     QTest.mouseClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, at)
-    QTest.mouseDClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, at)  # show that run
+    double_click_at(table.viewport(), at)  # show that run
     QApplication.processEvents()
     edit = win.log.text
 

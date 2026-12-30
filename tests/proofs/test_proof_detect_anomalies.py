@@ -25,6 +25,7 @@ from proofs.test_proof_statistics import (email_page, find, finished, light_png,
                                           picture_rects, preview_rows, run_only, scroll_log, shown_in, widen)
 from proofs.test_proof_tab_plus import set_theme
 from taskloom.editor import theme
+from tests.mouse import double_click_at
 from tests.test_block_icons import rows
 from tests.test_paths_editor_editing import clean, flow_file
 from tests.test_paths_reports_email import html_of, inline_images
@@ -428,7 +429,7 @@ def test_detect_anomalies_finds_the_unusual_values_of_a_table_over_time(proof, e
         tree.scrollToItem(listed)
         at = tree.visualItemRect(listed).center()
         QTest.mouseClick(viewport, Qt.LeftButton, Qt.NoModifier, at)  # a double-click: a click, then the
-        QTest.mouseDClick(viewport, Qt.LeftButton, Qt.NoModifier, at)  # second one (QTest sends only that)
+        double_click_at(viewport, at)  # second one (QTest sends only that)
         QTest.qWait(100)
         added = [b for b, spec in new_tab.doc.blocks.items() if spec.get("type") == DETECT]
         p.check("A Detect Anomalies is added to the new flow", len(added) == 1)

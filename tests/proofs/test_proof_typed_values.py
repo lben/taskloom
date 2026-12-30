@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QListWidget
 from proofs.conftest import choose, menu_item
 from proofs.test_proof_python_reusable_block import (click_block, connect, drag_block, in_window, open_flow, run_now,
                                                      shows, tooltip, tree_item, write_flow)
+from tests.mouse import double_click_at
 from tests.test_paths_editor_editing import menu as action
 from tests.test_typed_values_editor import (box_for, box_texts, check_label_fits, fill_in, input_values, key, open_box,
                                             plain, row_picture, settle, shown_value, value_row)
@@ -233,7 +234,7 @@ def test_a_value_typed_into_an_input_beside_it_on_the_canvas(proof, env, win, qt
     QApplication.processEvents()
     at = tree.visualItemRect(item).center()
     QTest.mouseClick(tree.viewport(), Qt.LeftButton, Qt.NoModifier, at)  # a double-click begins with a click
-    QTest.mouseDClick(tree.viewport(), Qt.LeftButton, Qt.NoModifier, at)
+    double_click_at(tree.viewport(), at)
     QApplication.processEvents()
     assert "write_file" in tab.doc.blocks
     drag_block(tab, "write_file", QPointF(540, 220))

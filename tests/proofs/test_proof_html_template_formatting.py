@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (QDialogButtonBox, QFileDialog, QLabel, QLineEdit,
                                QWidget)
 
 from taskloom.report import FONT
+from tests.mouse import double_click_at
 from tests.test_code_editor import code_box, settle
 from tests.test_html_template_formatting import (BUTTONS, button, elements, html_of, margins, shown_tip, style_of,
                                                  text_of)
@@ -98,7 +99,7 @@ def click_in(box, text: str, offset: int = 0, modifier=Qt.NoModifier):
 
 def double_click(box, word: str):
     """Double-click a word of the box: it is selected."""
-    QTest.mouseDClick(box.viewport(), Qt.LeftButton, Qt.NoModifier, at(box, word, len(word) // 2))
+    double_click_at(box.viewport(), at(box, word, len(word) // 2))
     settle()
 
 

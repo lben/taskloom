@@ -12,6 +12,7 @@ from proofs.test_proof_line_failures import box_text, click_bottom_tab, press
 from proofs.test_proof_python_reusable_block import click_block, open_flow, run_now, write_flow
 from proofs.test_proof_validate_docs_fixes import REAL_WARNING
 from test_credentials_editor import grid, no_proxy
+from tests.mouse import double_click_at
 from tests.test_copy_executed_query import copy_query
 
 ASKED = ("Credentials on the PC: cards such as UAT and PROD, each with its keys, kept in the computer's credential "
@@ -240,7 +241,7 @@ def test_credentials_as_cards_named_in_a_flow_and_shown_only_as_stars(proof, env
     row = next(r for r in range(table.rowCount()) if table.item(r, 0).text() == str(first.run_id))
     at = table.visualItemRect(table.item(row, 0)).center()
     QTest.mouseClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, at)
-    QTest.mouseDClick(table.viewport(), Qt.LeftButton, Qt.NoModifier, at)  # (QTest's is only the second click)
+    double_click_at(table.viewport(), at)  # (QTest's is only the second click)
     QTest.qWait(200)
     p.check("the first run's Log, from the history, shows UAT's value as *** and no line of the second run",
             win.bottom_tabs.currentWidget() is win.log and "DEFAULT.password is *** - the value of UAT" in told(win)

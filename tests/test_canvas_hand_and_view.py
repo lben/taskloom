@@ -28,6 +28,7 @@ from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel  # noqa: E40
 from taskloom.config import Home  # noqa: E402
 from taskloom.editor.canvas import BLOCK_MIME, HANDLE, HEADER_H, LOOP_H, LOOP_W, NODE_W  # noqa: E402
 from taskloom.editor.window import MainWindow  # noqa: E402
+from tests.mouse import double_click_at  # noqa: E402
 from tests.test_loop_container import inside  # noqa: E402
 from tests.test_paths_editor_editing import clean, drag_over_and_drop, flow_file, menu, save_as  # noqa: E402
 from tests.test_paths_editor_editing import right_click as menu_at  # noqa: E402
@@ -263,7 +264,7 @@ def test_with_the_hand_on_a_click_and_a_double_click_change_nothing(win, tmp_pat
     assert near(tab.view.mapFromScene(spot), point), f"a click on {what} moved the canvas"
     before.check(f"a click on {what} with the hand on")
 
-    QTest.mouseDClick(viewport, Qt.LeftButton, Qt.NoModifier, point)
+    double_click_at(viewport, point)
     settle()
     for which in (Qt.Key_7, Qt.Key_Return):
         QTest.keyClick(QApplication.focusWidget() or tab.view, which)

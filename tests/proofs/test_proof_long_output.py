@@ -16,6 +16,7 @@ from proofs.test_proof_html_template_formatting import click_block
 from proofs.test_proof_preview_long_error import click_tab, in_window
 from proofs.test_proof_result_time import hover
 from proofs.test_proof_retention_per_start import drag_up
+from tests.mouse import double_click_at
 from tests.test_long_output_log import (API_RESPONSE, FOLDED_WORD, LAST_WORD, box, copy_all, find, json_code, label,
                                         line_code, made, more_lines, press_show_all, said, the_message, visible)
 from tests.test_long_output_rest import NOTE, ORDERS_TABLE, Heartbeat, arrives, as_seen, made_by
@@ -401,8 +402,8 @@ def test_a_one_line_label_says_when_it_is_shortened_and_a_table_in_the_log_stays
 
     p.step("Double-click the right edge of the note column's header: the column becomes as wide as its longest cell.")
     header = preview.view.horizontalHeader()
-    QTest.mouseDClick(header.viewport(), Qt.LeftButton, Qt.NoModifier,
-                      QPoint(header.sectionViewportPosition(2) + header.sectionSize(2) - 1, header.height() // 2))
+    double_click_at(header.viewport(),
+                    QPoint(header.sectionViewportPosition(2) + header.sectionSize(2) - 1, header.height() // 2))
     QTest.qWait(100)
     cell = preview.view.visualRect(model.index(1, 2))
     note = QRect(preview.view.viewport().mapTo(win, cell.topLeft()), cell.size())

@@ -23,6 +23,7 @@ from proofs.test_proof_settings_wording import menu_action
 from proofs.test_proof_tab_plus import set_theme
 from proofs.test_proof_theme import theme_list
 from taskloom.editor import theme
+from tests.mouse import double_click_at
 from tests.test_block_icons import rows
 from tests.test_paths_editor_editing import clean, flow_file
 from tests.test_theme import not_in_theme
@@ -446,7 +447,7 @@ def test_check_table_checks_a_table_before_the_flow_uses_it(proof, win, qtbot, t
         tree.scrollToItem(item)
         at = tree.visualItemRect(item).center()
         QTest.mouseClick(viewport, Qt.LeftButton, Qt.NoModifier, at)  # a double-click: a click, then the
-        QTest.mouseDClick(viewport, Qt.LeftButton, Qt.NoModifier, at)  # second one (QTest sends only that)
+        double_click_at(viewport, at)  # second one (QTest sends only that)
         QTest.qWait(100)
         added = [b for b, spec in tab.doc.blocks.items() if spec.get("type") == CHECK]
         p.check("A Check Table is added to the new flow", len(added) == 1)

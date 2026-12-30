@@ -20,6 +20,7 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QCheckBox, QLabel, QLineEdit, QMessageBox  # noqa: E402
 
+from tests.mouse import double_click_at  # noqa: E402
 import tests.test_commit_history as commit_history  # noqa: E402
 import tests.test_paths_editor_editing as editing  # noqa: E402
 import tests.test_save_and_commit as save_and_commit  # noqa: E402
@@ -351,8 +352,7 @@ def test_what_you_are_typing_when_you_save_as_is_kept_in_both(win, qtbot, tmp_pa
         name.setText("typed_here")
     else:
         item = tab.scene.note_items["note_1"]
-        QTest.mouseDClick(tab.view.viewport(), Qt.LeftButton, Qt.NoModifier,
-                          tab.view.mapFromScene(item.mapToScene(item.boundingRect().center())))
+        double_click_at(tab.view.viewport(), tab.view.mapFromScene(item.mapToScene(item.boundingRect().center())))
         assert item.editing
         QTest.keyClick(tab.view, Qt.Key_A, Qt.ControlModifier)
         QTest.keyClicks(tab.view, "typed_here")
