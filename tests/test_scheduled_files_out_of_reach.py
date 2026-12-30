@@ -33,6 +33,7 @@ from taskloom.config import Home  # noqa: E402
 from taskloom.scheduler import paused  # noqa: E402
 from tests.flow_list import listed, the_row  # noqa: E402
 from tests.hung_drive import Drive  # noqa: E402
+from tests.packaged_windows import HELLO, PACKAGED, Packaged, unpacked, windows_folders  # noqa: E402
 from tests.test_dialog_speed import run_to_files  # noqa: E402
 from tests.test_editor import REAL_START_SCHEDULER  # noqa: E402
 from tests.test_paths_editor_editing import menu, press, when_dialog_shows  # noqa: E402
@@ -520,3 +521,103 @@ def test_the_scheduler_service_starts_every_other_flow_with_an_impossible_path_i
     of_bad = [message for message in told(log) if "bad.yaml" in message]
     assert len(of_bad) == 1 and re.search(r"cannot (be )?read", of_bad[0]), printed(log)
     assert re.search(WHY[wrong], of_bad[0].replace(str(bad), "").replace(str(env.root), "")), of_bad[0]
+
+
+# --- a start that removes the older versions of Taskloom (FX-3, FX-4) -------------------------------------------------
+
+NOBODYS, YOURS, BY_A_LINK = "0.37.0", "0.36.0", "0.35.0"  # older versions Taskloom installed (see just_updated)
+DRIVE_THERE = """
+import sys
+from pathlib import Path
+
+sys.path.insert(0, {root!r})
+from tests.hung_drive import Drive
+
+there = Drive(Path({folder!r}), {waits}).connected()
+there.__enter__()
+"""
+
+
+def just_updated(env, monkeypatch) -> Packaged:
+    """The packaged Windows Taskloom, updated from 0.38.0. Older versions it installed are still there, which a start
+    removes unless they hold something of yours: YOURS and BY_A_LINK each hold a flow, nightly.yaml. (NOBODYS, which
+    holds none, a test adds with add_nobodys.)"""
+    folders = windows_folders(env.root, monkeypatch)
+    this = unpacked(folders.programs / __version__, __version__, marker_from=folders.programs / "0.38.0")
+    unpacked(folders.programs / "0.38.0", "0.38.0", marker_from=folders.programs / NOBODYS)
+    for version in (YOURS, BY_A_LINK):
+        unpacked(folders.programs / version, version, marker_from=folders.programs / "0.34.0",
+                 extra={"examples/nightly.yaml": flow_yaml(HOURLY)})
+    return Packaged(env, folders, this)
+
+
+def add_nobodys(taskloom: Packaged):
+    unpacked(taskloom.folders.programs / NOBODYS, NOBODYS, marker_from=taskloom.folders.programs / YOURS)
+
+
+def versions(taskloom: Packaged) -> list[str]:
+    return sorted(path.name for path in taskloom.folders.programs.iterdir())
+
+
+def a_start(taskloom: Packaged, drive: Drive) -> tuple[float, list[str]]:
+    """Any command of that Taskloom from a terminal, with the drive there: the seconds it took, and what it told
+    besides. It ends well."""
+    script = DRIVE_THERE.format(root=str(Path(__file__).parents[1]), folder=str(drive.folder), waits=WINDOW_WAITS)
+    began = time.monotonic()
+    command = [sys.executable, "-c", script + PACKAGED, "validate", taskloom.env.write("hello.yaml", HELLO)]
+    done = subprocess.run(command, env=taskloom.environ("taskloom.exe"), cwd=taskloom.env.root, capture_output=True,
+                          text=True, timeout=120)
+    took, lines = time.monotonic() - began, done.stderr.splitlines()
+    assert done.returncode == 0 and "OK" in done.stdout, done.stdout + done.stderr
+    assert not [line for line in lines if "Could not" in line or "Traceback" in line], done.stderr
+    return took, lines
+
+
+@pytest.mark.invariant("FX-3")
+def test_a_start_after_an_update_waits_for_no_drive_and_removes_no_version_that_may_hold_a_scheduled_flow(
+        env, drive, monkeypatch):
+    """Taskloom was updated, and each start removes the older versions that hold nothing of yours. You scheduled the
+    flow in 0.36.0, and the one in 0.35.0 through a link on another drive; a flow at a path no file can have is listed
+    too. That drive does not answer: a start takes as long as when it does, and 0.36.0 and 0.35.0 are kept; of 0.35.0
+    it says which flow it may hold, that cannot be read now. The drive answers: the next start removes 0.37.0 alone."""
+    taskloom = just_updated(env, monkeypatch)
+    programs, link = taskloom.folders.programs, drive.folder / "flows"
+    try:
+        link.symlink_to(programs / BY_A_LINK / "examples", target_is_directory=True)
+    except OSError as e:  # e.g. Windows without the right to create symbolic links
+        pytest.skip(f"cannot create a symbolic link here: {e}")
+    for flow in (link / "nightly.yaml", bad_path(env.root, "a NUL character"),
+                 programs / YOURS / "examples" / "nightly.yaml"):
+        Home(env.home).set_scheduled(flow, True)
+    usual, _ = a_start(taskloom, drive)
+    add_nobodys(taskloom)
+
+    drive.stop_answering()
+    took, lines = a_start(taskloom, drive)
+    asked, kept = drive.asked_by(int(taskloom.pid_file.read_text(encoding="utf-8"))), versions(taskloom)
+    drive.answer()
+    a_start(taskloom, drive)
+
+    assert asked and took <= usual + ANSWERS, f"it took {took:.1f} s, and {usual:.1f} s with a drive that answers"
+    assert {YOURS, BY_A_LINK} <= set(kept), f"{kept}: {lines}"
+    of_link = [line for line in lines if str(programs / BY_A_LINK) in line]
+    assert len(of_link) == 1 and str(link / "nightly.yaml") in of_link[0] and CANNOT in of_link[0], lines
+    assert versions(taskloom) == sorted(["0.38.0", YOURS, BY_A_LINK, __version__])
+
+
+@pytest.mark.invariant("FX-4")
+@pytest.mark.parametrize("wrong", ["a NUL character", "too long"])
+def test_a_start_after_an_update_sees_to_the_older_versions_with_an_impossible_path_scheduled(
+        env, drive, monkeypatch, wrong):
+    """Taskloom was updated. The list of scheduled flows has one at a path no file can have, then the one in 0.36.0:
+    a start removes 0.37.0 and 0.35.0, in which no flow is scheduled, and keeps 0.36.0, saying which flow it holds."""
+    taskloom = just_updated(env, monkeypatch)
+    add_nobodys(taskloom)
+    flow = taskloom.folders.programs / YOURS / "examples" / "nightly.yaml"
+    for path in (bad_path(env.root, wrong), flow):
+        Home(env.home).set_scheduled(path, True)
+
+    _, lines = a_start(taskloom, drive)
+
+    assert versions(taskloom) == sorted(["0.38.0", YOURS, __version__]), lines
+    assert [line for line in lines if YOURS in line and f"holds a scheduled flow, {flow}" in line], lines

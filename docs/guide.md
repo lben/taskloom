@@ -2508,7 +2508,8 @@ there after an update.
 installed itself, once nothing runs from them (one in use is tried again at the next start). It
 keeps the version it was updated from and one an entry still starts. It never removes a folder
 you unzipped yourself, and keeps one that holds a flow a schedule runs or a file of yours,
-saying so.
+saying so. While the drive of a scheduled flow does not answer, it cannot tell where that flow
+is, so it keeps them all and names the flow; a later start removes them.
 
 **The scheduler service.** If the scheduler service is running and you have not turned it off,
 an update starts the new version's service at once, and it takes over at a quiet moment (see

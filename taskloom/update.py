@@ -19,7 +19,7 @@ from typing import NamedTuple
 
 from . import __version__, entries
 from .config import Home
-from .scheduler import paused, service_running, version_tuple
+from .scheduler import FlowReader, paused, service_running, version_tuple
 
 RELEASE_URL = "https://api.github.com/repos/lben/taskloom/releases/latest"
 ASSET = "taskloom-windows-amd64.zip"
@@ -184,9 +184,9 @@ def start(folder: Path, home: Home, *command: str):
 def clean_up(folder: Path, home: Home) -> list[str]:
     """Removes from programs() what a cut-off download or removal left, and each version Taskloom installed that is
     older than the one in `folder`, other than `folder`, the one it was installed from and one an entry or the Startup
-    script (one entries.follow kept) starts. Keeps one holding a flow scheduled in `home` or a file of yours (not in its
-    marker's list, or changed after it), and a folder you unpacked (no marker). Returns what to tell: what it kept, and
-    why."""
+    script (one entries.follow kept) starts. Keeps one holding a flow scheduled in `home` (or that may: where a scheduled
+    flow is cannot be told while its drive does not answer) or a file of yours (not in its marker's list, or changed
+    after it), and a folder you unpacked (no marker). Returns what to tell: what it kept, and why."""
     if not programs().is_dir():
         return []
     this = version_tuple(entries.version_of(folder))
@@ -196,7 +196,7 @@ def clean_up(folder: Path, home: Home) -> list[str]:
         keep.add(_key(_marker(folder)["from"]))
     script = entries.startup().with_suffix(".cmd")
     started = os.path.normcase(script.read_text(encoding="utf-8", errors="replace")) if script.exists() else ""
-    said = []
+    said, places = [], FlowReader(_place)
     for child in sorted(programs().iterdir()):
         marker = _marker(child)
         if child.name.startswith(".removing-"):
@@ -205,25 +205,43 @@ def clean_up(folder: Path, home: Home) -> list[str]:
             _remove(child)
         elif (marker is not None and _key(child) not in keep and os.path.normcase(f"{child}{os.sep}") not in started
               and version_tuple(entries.version_of(child)) < this):
-            yours = _yours(child, marker, home)
+            yours = _yours(child, marker, home, places)
             if yours:
-                said.append(f"Kept the older Taskloom in {child}: it holds {yours}")
+                said.append(f"Kept the older Taskloom in {child}: it {yours}")
             else:
                 _remove(child)
     return said
 
 
-def _yours(folder: Path, marker: dict, home: Home) -> str | None:
-    """What in an installed version's folder is yours: a scheduled flow, or a file it was not installed with."""
-    for flow in home.scheduled_flows():
-        if _key(flow).startswith(_key(folder) + os.sep):
-            return f"a scheduled flow, {flow}"
+def _yours(folder: Path, marker: dict, home: Home, places: FlowReader) -> str | None:
+    """What an installed version's folder holds, or may hold, that is yours: a scheduled flow, or a file it was not
+    installed with. `places` asks where the scheduled flows are (_place), all at once: half a second at most."""
+    flows = home.scheduled_flows()
+    places.read(flows, 0.4)
+    where = {flow: places.known.get(flow) for flow in flows}  # (one may still answer meanwhile)
+    for flow, place in where.items():
+        if place is not None and place.startswith(_key(folder) + os.sep):
+            return f"holds a scheduled flow, {flow}"
+    for flow, place in where.items():
+        if place is None:
+            return f"may hold a scheduled flow, {flow}, which cannot be read now"
     listed, since = set(marker.get("files") or []), (folder / MARKER).stat().st_mtime_ns
     for path in sorted(folder.rglob("*")):
         if path.is_file() and path != folder / MARKER and (path.relative_to(folder).as_posix() not in listed
                                                             or path.stat().st_mtime_ns > since):
-            return f"a file of yours, {path}"
+            return f"holds a file of yours, {path}"
     return None
+
+
+def _place(flow: Path, known: str | None) -> str | None:
+    """Where a scheduled flow is, as _key says it; None if that cannot be told now. No file can be at a path with a null
+    character in it: that one is as it is written. Its drive may never answer: called in a thread of its own."""
+    try:
+        return _key(flow)
+    except ValueError:
+        return os.path.normcase(str(flow))
+    except (OSError, RuntimeError):  # (RuntimeError: a link that leads to itself)
+        return None
 
 
 def _remove(folder: Path):
