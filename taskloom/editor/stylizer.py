@@ -246,23 +246,30 @@ def _text_box(shown: str, typed, **settings) -> QLineEdit:
     return box
 
 
-def _fonts(shown: str, chosen) -> QComboBox:
-    """The fonts, or another one typed. The one shown is the list's current one: else Qt, when the box is left, takes it
-    for one you picked."""
+def _typed_list(choices, shown: str, chosen) -> QComboBox:
+    """A list you can also type in, showing `shown`; chosen(the text) when one is picked or another text typed. The one
+    shown is the list's current one (none: it is not in the list): else Qt, when the box is left, takes it for one you
+    picked."""
     box = QComboBox(editable=True)
-    box.addItems(list(FONTS))
+    box.addItems(list(choices))
     box.setCurrentIndex(box.findText(shown))
     box.setEditText(shown)
-    box.textActivated.connect(lambda name: chosen(name.strip() or None))
+    box.textActivated.connect(chosen)
     edit = box.lineEdit()
 
     def left():
-        """Leaving the box keeps a name typed as Enter does: Qt itself does so only for one of the list."""
-        if edit.text() != shown and box.findText(edit.text()) < 0:
+        """Leaving the box keeps a text typed as Enter does: Qt itself does so only for one of the list. (One taken is
+        added to the list, as its current one: `shown` typed again after it is another text.)"""
+        if box.findText(edit.text()) < 0 and (edit.text() != shown or box.currentIndex() >= 0):
             edit.returnPressed.emit()
 
     edit.editingFinished.connect(left)
     return box
+
+
+def _fonts(shown: str, chosen) -> QComboBox:
+    """The fonts, or another one typed."""
+    return _typed_list(FONTS, shown, lambda name: chosen(name.strip() or None))
 
 
 def _tick(text: str, on: bool, chosen) -> QCheckBox:
@@ -1295,10 +1302,7 @@ class StylizerEditor(QWidget):
             form.addRow(label, widget)
 
     def _symbol(self, number: dict, chosen) -> QComboBox:
-        box = QComboBox(editable=True)
-        box.addItems(["$", "€", "£", "¥"])
-        box.setCurrentText(str(number.get("symbol", "$")))
-        box.textActivated.connect(lambda s: chosen(s.strip() or None))
+        box = _typed_list("$€£¥", str(number.get("symbol", "$")), lambda s: chosen(s.strip() or None))
         return self._styling(box, ("number", "symbol"), rebuild=False)
 
     def _custom(self, number: dict, put) -> QLineEdit:
@@ -1514,17 +1518,16 @@ class StylizerEditor(QWidget):
 
     def _total_list(self, k: int, name: str) -> QComboBox:
         """Totals row k's list under the column `name`: nothing, its kind's metrics (Percentile… with its number), or a
-        text typed then Enter."""
+        text typed."""
         names = {m: TOTAL_NAMES[m] for m in block.METRICS.get(self.kinds.get(name), block.ALL_METRICS)}
         if self.kinds.get(name) == "number":
             names["count"] = "Count of values"
         cell = self.settings["totals_rows"][k - 1].get(name, {})
-        box = QComboBox(editable=True)  # (a typed text, then Enter: added at the bottom and activated)
-        box.addItems([NOTHING, *names.values()])
         percentile = f"Percentile {_short(cell.get('p', PERCENTILE))}" if cell.get("metric") == "percentile" else None
-        box.setCurrentText(percentile or names.get(cell.get("metric")) or str(cell.get("text", NOTHING)))
+        box = _typed_list([NOTHING, *names.values()],
+                          percentile or names.get(cell.get("metric")) or str(cell.get("text", NOTHING)),
+                          lambda text: text == percentile or self._set_total(k, name, _total_cell(text, names)))
         box.setAccessibleName(f"Totals row {k}, {self._header(name)}")
-        box.textActivated.connect(lambda text: text == percentile or self._set_total(k, name, _total_cell(text, names)))
         return self.holding(box, "totals_rows", [(k - 1, name)])
 
     def _total_bar(self, k: int, name: str) -> QWidget:

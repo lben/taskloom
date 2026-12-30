@@ -1064,7 +1064,8 @@ edges:
   Taskloom crashed or the PC lost power), it asks first, e.g. `each did not finish all its
   items in run #12: 3 of 10 done, 1 failed, 1 stopped, 5 not run.` **Carry on** (the default)
   runs only the items that did not finish, each from the block where it stopped: its blocks
-  that worked there keep their results, and so do the items that finished. **Run all again**
+  that worked there keep their results, and so do the items that finished. Where the list now
+  has another item than in that run, that item runs from the start. **Run all again**
   runs every item from the start. **Cancel** runs nothing. Then what follows the Loop runs.
   Items that need you are counted after the failed ones (`1 failed, 2 need you`), and before
   either runs them again it asks about them (see Running again by hand under Flows).
@@ -1803,7 +1804,7 @@ shows the points it took, e.g. `fill blended: lowest 12, median 512, highest 2,3
 
 **Totals rows.** **Add a totals row** adds a row under the body, with `Total` in its first
 column; **Remove the last** takes the last one away. Each totals row has a list under each
-column: – (nothing), a metric, or a text you type then Enter. A number column offers Sum,
+column: – (nothing), a metric, or a text you type. A number column offers Sum,
 Average, Median, Minimum, Maximum, Range, Count of values, Count distinct, Count empty, Most
 common, Standard deviation, Variance and Percentile… (its number from 0 to 100 beside it, 90 at
 first, or type `Percentile 50`; as Excel's PERCENTILE.INC); a date column Earliest, Latest,
