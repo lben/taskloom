@@ -1,0 +1,146 @@
+# The bugs found beside these fixes and with them, each fixed and guarded by a test since (the proof PDF counts and lists
+# them before the details; tests/test_promises_found.py checks each test exists), and where they are checked more
+# lightly.
+found:
+  - what: "What code in your own Python environment printed came to the Log late, about 8 KB at a time, and what still waited was lost when the run was stopped or killed. Not a regression: v0.48.0 does it too, since such an environment can be used."
+    found_by: the main session's test writers
+    fixed_in: 5d5bc48
+    guarded_by: tests/test_printed_lines_kept.py::test_a_run_killed_while_it_prints_keeps_every_line_it_had_printed
+  - what: "Code there that ended its process with exit code 0 (os._exit(0), or a library that does) failed with a file that was not found. Not a regression: v0.48.0 does it too."
+    found_by: the main session
+    fixed_in: 82e577a
+    guarded_by: tests/test_own_python.py::test_code_that_ends_its_process_as_if_all_went_well_says_so_and_how_to_write_it
+  - what: "On Windows, when a run had printed 20,000 lines while the window was busy, the window wrote them all to the Log in one go and answered nothing for 8 seconds. Not a regression: v0.48.0 writes what waits in one go too, but fewer lines waited, as a run printed them more slowly."
+    found_by: the main session's test writers
+    fixed_in: 3a09178 (its test, failing before it, in 70d497a)
+    guarded_by: tests/test_log_in_context.py::test_the_window_answers_while_the_log_catches_up_with_the_many_lines_that_were_waiting
+  - what: "After that mend, the window was still silent for up to 9.7 seconds on Windows, but only in the tests, which wait in many short event loops one after another. In one event loop, as the editor runs, the window answered before the second mend too: measured on Windows, by timer and by mouse. So you would not have seen this one. In code new since v0.48.0, never released."
+    found_by: the main session's test writers
+    fixed_in: e123b6f
+    guarded_by: tests/test_log_in_context.py::test_the_window_answers_while_the_log_catches_up_with_the_many_lines_that_were_waiting
+  - what: "When a program that a block started wrote a line that was only a number, such as 100, the lines read together with it were lost from the Log. Not a regression: v0.48.0 does it too."
+    found_by: the main session
+    fixed_in: 3a09178
+    guarded_by: tests/test_log_in_context.py::test_a_number_that_a_blocks_library_writes_itself_is_a_line_of_the_log_as_any_other
+  - what: "The window froze for as long as the drive of a scheduled flow did not answer. Not a regression: v0.48.0 does it too."
+    found_by: the main session
+    fixed_in: ed8b460 (its tests, failing before it, in 308c468)
+    guarded_by: tests/test_scheduled_files_out_of_reach.py::test_a_drive_that_stops_answering_for_30_seconds_with_two_scheduled_flows_on_it
+  - what: "The scheduler service, turned off while such a drive did not answer, was still running 15 seconds later. Not a regression: v0.48.0 does it too."
+    found_by: the main session's test writers
+    fixed_in: ed8b460 (its tests, failing before it, in 308c468)
+    guarded_by: tests/test_scheduled_files_out_of_reach.py::test_the_real_scheduler_service_turns_off_while_a_scheduled_file_hangs
+  - what: "When the scheduler service had waited for such a drive for exactly the 5 seconds it gives one, it took that for an answer and started a run. In code new since v0.48.0 (ed8b460), never released."
+    found_by: the main session's test writers
+    fixed_in: 4ab371e
+    guarded_by: tests/test_scheduled_files_out_of_reach.py::test_a_check_that_has_just_waited_for_a_drive_starts_no_run_also_by_a_clock_that_counts_in_64ths_of_a_second
+  - what: "One scheduled flow whose path no file can have (a null character in it) kept every other scheduled flow from starting. Not a regression: v0.48.0 does it too."
+    found_by: the main session
+    fixed_in: ed8b460 (its tests, failing before it, in 308c468)
+    guarded_by: tests/test_scheduled_files_out_of_reach.py::test_the_scheduler_service_starts_every_other_flow_with_an_impossible_path_in_its_list
+  - what: "With such a path, or one that is too long, Check flows said nothing but \"Something went wrong\". Not a regression: v0.48.0 does it too."
+    found_by: the main session's test writers
+    fixed_in: ed8b460 (its tests, failing before it, in 308c468)
+    guarded_by: tests/test_scheduled_files_out_of_reach.py::test_check_flows_says_that_a_flow_at_an_impossible_path_cannot_be_read_and_why
+  - what: "The Table Stylizer's form did not open when a number in the flow file was larger than a number box can hold. Not a regression: v0.48.0 does it too."
+    found_by: the main session
+    fixed_in: 8aa7137 (its tests, failing before it, in 0f572bd)
+    guarded_by: tests/test_stylizer_form_any_number.py::test_the_form_opens_with_any_number_in_every_number_box_each_box_says_it_and_a_save_keeps_it
+  - what: "A change of one rule of the Table Stylizer took true out of every other rule that held it in place of a number. Not a regression: v0.48.0 does it too."
+    found_by: the main session's test writers
+    fixed_in: 8aa7137 (its tests, failing before it, in 0f572bd)
+    guarded_by: tests/test_stylizer_form_any_number.py::test_the_form_opens_with_a_rule_on_any_number_over_the_table_of_the_last_run
+  - what: "\"Back to Taskloom's own look\" did nothing on the colour buttons of a colour scale, two of a scale of 2 colours and three of one of 3. Not a regression: v0.48.0 does it too."
+    found_by: the main session
+    fixed_in: 8aa7137 (its tests, failing before it, in 0f572bd)
+    guarded_by: tests/test_stylizer_form_any_number.py::test_back_to_taskloom_s_own_look_on_a_colour_scales_button_puts_taskloom_s_own_colour_back
+  - what: "Validate stopped with a Python error at a whole number of hundreds of digits (10^400) in a Table Stylizer. Not a regression: v0.48.0 does it too."
+    found_by: the main session's test writers
+    fixed_in: 8aa7137
+    guarded_by: tests/test_table_stylizer_odd_numbers.py::test_a_run_with_a_number_of_401_digits_where_it_is_too_large_is_refused_naming_the_setting
+  - what: "A Font box of the Table Stylizer that you only went through wrote a font in the flow. Not a regression: v0.48.0 does it too."
+    found_by: the main session
+    fixed_in: 9fe77f3
+    guarded_by: tests/test_typed_font.py::test_a_font_box_left_without_a_new_name_does_what_it_did
+  - what: "A font's name typed there that is not in the list was dropped, unless you pressed Enter. Not a regression: v0.48.0 does it too."
+    found_by: the main session
+    fixed_in: 3a9f147
+    guarded_by: tests/test_typed_font.py::test_a_font_that_is_not_in_the_list_is_kept_however_you_leave_its_box
+  - what: "So were a currency's sign and the text of a cell in a totals row. Not a regression: v0.48.0 does it too."
+    found_by: the main session
+    fixed_in: 05462b2
+    guarded_by: tests/test_typed_sign_and_total.py::test_what_is_typed_in_a_list_that_does_not_have_it_is_kept_however_you_leave_the_box
+  - what: "The example of how to write a parameter with a date and time showed !!timestamp, a word of the file's format that nobody writes. In code new since v0.48.0 (7bf45b7), never released."
+    found_by: the main session
+    fixed_in: b1b43f1
+    guarded_by: tests/test_everyday_fixes.py::test_examples_for_parameters_written_as_only_a_value_are_as_you_would_write_them_and_keep_the_value
+  - what: "A block of a flow written by hand that had config: and nothing after it could not be set: what you typed in Properties was lost with \"Something went wrong\". Not a regression: v0.48.0 does it too."
+    found_by: the main session's test writers
+    fixed_in: de66170
+    guarded_by: tests/test_paths_editor_editing.py::test_a_flow_file_with_an_empty_list_opens_as_the_runner_reads_it_and_can_be_edited
+  - what: "A refused Run only this block said to run from a Merger set to each line as it finishes, or from a Loop, also when a block added inside since then still got nothing, or old and new results together. In code new since v0.48.0 (71f75d0), never released."
+    found_by: the main session's test writers
+    fixed_in: 147a875
+    guarded_by: tests/test_everyday_fixes.py::test_run_only_a_block_after_one_added_to_the_runs_of_a_merger_says_what_gives_it_every_line
+  - what: "After a Loop of which an item had failed, that refusal did not name the Loop, or said to run all its items again where only the failed one was needed. In code new since v0.48.0 (71f75d0), never released."
+    found_by: the main session
+    fixed_in: 63c6739
+    guarded_by: tests/test_everyday_mutants_engine.py::test_the_advice_followed_to_the_letter_gives_what_a_run_of_the_whole_flow_gives
+  - what: "After a run of an older version, that refusal could say to keep results that may be old. In code new since v0.48.0 (63c6739), never released."
+    found_by: the main session
+    fixed_in: e1866a5
+    guarded_by: tests/test_everyday_mutants_engine.py::test_the_advice_after_a_run_of_an_older_version_does_not_keep_what_may_be_old
+  - what: "Running from a block that feeds only the blocks behind a Merger set to each line as it finishes ran them once with all lines together, not once for each line, and showed it as a success. Not a regression: v0.48.0 does it too."
+    found_by: the main session
+    fixed_in: e1866a5
+    guarded_by: tests/test_everyday_mutants_engine.py::test_running_from_a_block_that_feeds_the_runs_of_a_merger_runs_them_once_per_line
+  - what: "Carrying on a Loop that was connected to another list since went on with what the item before in that place had made, and showed it as a success. Not a regression: v0.48.0 does it too."
+    found_by: the main session
+    fixed_in: e1866a5
+    guarded_by: tests/test_everyday_mutants_engine.py::test_carrying_a_loop_on_keeps_what_was_done_for_an_item_only_for_that_item
+  - what: "Results that carrying on kept, made with what a block gave before it ran again, looked up to date, and a Merger's were never marked old. Not a regression: v0.48.0 does it too."
+    found_by: the main session
+    fixed_in: c748dfb
+    guarded_by: tests/test_rerun_says_what_is_old.py::test_what_was_carried_on_with_old_results_stays_marked_old_until_you_do_what_hovering_it_says
+  - what: "Run only this block, which hovering an old Loop advises, ran none of its items and took the mark away. Not a regression: v0.48.0 does it too."
+    found_by: the main session
+    fixed_in: c748dfb
+    guarded_by: tests/test_rerun_says_what_is_old.py::test_run_only_this_block_makes_an_old_loop_that_finished_new_as_hovering_it_says
+  - what: "In Credentials, a stored value was emptied without a word when you typed a letter in its box, took it back and pressed Save. Not a regression: v0.48.0 does it too."
+    found_by: the main session
+    fixed_in: 905bf42
+    guarded_by: tests/test_credentials_window_shows.py::test_a_letter_typed_in_a_hidden_values_box_and_taken_back_leaves_the_value_as_it_was
+  - what: "In Connections, the list beside the password said \"Type a new value\" after that, though the old one was kept. Not a regression: v0.48.0 does it too."
+    found_by: the main session
+    fixed_in: 905bf42
+    guarded_by: tests/test_credentials_flows_more.py::test_a_letter_typed_in_the_connections_window_and_taken_back_keeps_the_row_and_its_list_shows_it_again
+  - what: "A run could break off with \"EOFError: Ran out of input\" when it read what a Loop's item had made while that was still being written. In code new since v0.48.0 (63c6739, c748dfb), never released."
+    found_by: the main session
+    fixed_in: ae6f683
+    guarded_by: tests/test_run_records_whole.py::test_stop_while_an_items_record_is_being_written_ends_the_run_as_stopped
+  - what: "With the disk full, a run hung until you pressed Stop; and after that, or after the computer went off half-way, running from there failed with Python's words. Not a regression: v0.48.0 does it too."
+    found_by: the main session's test writers
+    fixed_in: ae6f683
+    guarded_by: tests/test_run_records_whole.py::test_a_run_that_ended_while_an_items_record_was_written_is_carried_on_from_the_items_kept
+  - what: "Or running from there sent a second time what had been sent, without asking. Not a regression: v0.48.0 does it too."
+    found_by: the main session's test writers
+    fixed_in: ae6f683
+    guarded_by: tests/test_run_records_whole.py::test_a_run_that_ended_while_what_a_block_sent_was_written_down_asks_before_it_sends_again
+  - what: "What a Loop's item had made could be written down after the stopped run had ended, so its record did not say how it ended. Not a regression: v0.48.0 does it too."
+    found_by: the main session's test writers
+    fixed_in: ae6f683
+    guarded_by: tests/test_run_records_whole.py::test_nothing_is_written_once_a_stopped_run_has_ended_so_its_record_says_how_it_ended
+  - what: "In Settings, the table of the servers whose scheduler this computer keeps running cut its heading Taskloom command on the server, so you could not read what to type there. Not a regression: v0.48.0 does it too."
+    found_by: the proofs' writer, on a screenshot
+    fixed_in: 141ce91
+    guarded_by: tests/test_settings_wording_and_drivers.py::test_each_heading_of_the_tables_in_settings_and_connections_is_shown_whole
+
+lighter:
+  - "No test cuts the power: that only the last lines are lost then rests on the rules of the database that keeps them."
+  - "The time that 9,000 lines take is measured on the computers of CI, not on one with a virus scanner that reads every write, nor with Taskloom's folder on a network drive."
+  - "The drive that does not answer is a stand-in: no test uses a real network drive whose server is down, where Windows itself may wait in other places."
+  - "A flow on such a drive that is open in a tab is not covered, as the promise says."
+  - "Paths that only Windows refuses, such as one with a colon or a question mark in a name, have no test of their own."
+  - "Six odd values are tried in every number box of the Table Stylizer; a number with decimals, or a text, in a box or two only."
+  - "A run shorter than the 2 seconds between two looks may show on the tab only as ended."
+  - "What a refusal says to do is followed in some forty states of a Loop and a Merger; other ways in which blocks can be connected and have ended are not tried."

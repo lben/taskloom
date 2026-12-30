@@ -1,0 +1,44 @@
+# The bugs that a block's inputs and outputs in Run history and HTML in Data preview had, each fixed and guarded by a
+# test since (the proof PDF counts and lists them before the details; tests/test_promises_found.py checks each test
+# exists), and where it is checked more lightly.
+found:
+  - what: "After a click on an earlier run that Keep runs then deleted, Data preview said of each block that it did not run in it. In code new since v0.48.0 (3fb956c), never released."
+    found_by: the main session's test writers
+    fixed_in: 79aa848
+    guarded_by: tests/test_run_history_values.py::test_a_clicked_run_that_keep_runs_removes_gives_way_to_the_latest
+  - what: "After a run started in a terminal or by the scheduler service whose process died soon, the blocks it did not reach went on showing what they gave in the run before. In code new since v0.48.0 (c52c560), never released."
+    found_by: the main session's test writers
+    fixed_in: 95b2ff9
+    guarded_by: tests/test_rerun_stopped_and_cleaned.py::test_after_a_full_run_that_ended_before_a_block_the_block_after_it_is_refused_until_that_block_is_rerun
+  - what: "A password with &, <, >, a quote or a line break in it that HTML Template put into a page could be read in Data preview, the Log and Run history, as HTML writes those another way. Not a regression: v0.48.0 does it too."
+    found_by: the main session
+    fixed_in: 3a8fa0d
+    guarded_by: tests/test_secret_in_html.py::test_a_secret_is_hidden_in_every_form_that_html_gives_it
+  - what: "So could one that was written a second or third time in HTML, or in JSON inside HTML: a page put into another page as words, or a web server's page that repeats what it was sent. Not a regression: v0.48.0 does it too."
+    found_by: the main session
+    fixed_in: 921c37b
+    guarded_by: tests/test_secret_in_html.py::test_a_secret_written_again_in_html_or_json_is_hidden_everywhere_in_the_editor
+  - what: "Code in your own Python environment that printed a secret ending in spaces, or beginning with an empty line, showed it in the Log. Not a regression: v0.48.0 does it too."
+    found_by: the main session
+    fixed_in: 82e577a
+    guarded_by: tests/test_own_python.py::test_a_secret_of_any_shape_shows_as_stars_however_it_is_printed_in_your_python_as_in_taskloom_s_own
+  - what: "A secret stored with a line end after it showed in the Log when code printed it, also in Taskloom's own Python. Not a regression: v0.48.0 does it too."
+    found_by: the main session
+    fixed_in: 82e577a
+    guarded_by: tests/test_own_python.py::test_the_line_after_a_secret_that_was_stored_with_its_line_end_stays_a_line_of_its_own
+  - what: "When code in your own Python environment failed, the last 30 lines shown with the failure could hold a part of a secret of more lines than that. Not a regression: v0.48.0 does it too."
+    found_by: the main session
+    fixed_in: 82e577a
+    guarded_by: tests/test_own_python.py::test_the_last_lines_that_a_failure_tells_hide_a_secret_longer_than_they_are
+  - what: "Each closed editor window left boxes of Data preview behind that nobody sees, which slowed down what looks through all boxes. Not a regression: v0.48.0 leaves one, this stage's code left two."
+    found_by: the main session's test writers
+    fixed_in: c36a625
+    guarded_by: tests/test_editor_exit.py::test_a_closed_window_leaves_no_other_window_behind
+
+lighter:
+  - "What came into a block that needs a server is tried without one: only what came in is read there, not what goes out."
+  - "A run whose computer runs out of memory is not tried; a killed run and a block that crashed are."
+  - "A click on an earlier run while the same flow runs is not tried."
+  - "The page is drawn by the window's own reader of HTML, and no test compares it with a browser: some looks of an email or a website differ."
+  - "HTML that begins with a tag Taskloom does not know shows as text."
+  - "That no file is read for a page is looked at on macOS and Linux only: on Windows the time a file was last read does not tell, so there a web server and a share are looked at."

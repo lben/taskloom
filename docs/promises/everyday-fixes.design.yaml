@@ -1,0 +1,22 @@
+# The design decisions of these fixes, one line each (read by packaging/proof_pdf.py): what was chosen, and when to look
+# at it again.
+- chosen: A printed line is in the run history before the code goes on, but does not wait until the disk itself has it, so only a power cut may lose the last ones (agreed); every other step of a run waits for the disk.
+  revisit_if: people lose lines in another way than by a power cut.
+- chosen: Code in your own Python environment waits after each print until Taskloom has stored the line, as code in Taskloom's own Python does.
+  revisit_if: code that prints a lot becomes much slower by it than its own work takes.
+- chosen: The window writes a run's waiting lines to the Log for a tenth of a second at a time and then answers you for a moment, so many lines take a little longer and never hold you up.
+  revisit_if: people wait for the end of a Log rather than work on.
+- chosen: Each scheduled flow's file is read in a thread of its own, and one that has not answered is shown as cannot be read now, in place of a list of drives to leave out.
+  revisit_if: people have hundreds of flows on such a drive.
+- chosen: Whatever is wrong with one scheduled flow's file is an answer about that flow, with why and what to correct, never an error of the scheduler service.
+  revisit_if: a fault of one flow must hold up others, e.g. flows that build on each other.
+- chosen: A box of the Table Stylizer that cannot show what the file holds shows the file's own words and why, and writes nothing until you type a number there; the file is not corrected for you.
+  revisit_if: people ask for a button that puts a right value there.
+- chosen: The tab's icon reads the run history every 2 seconds, so a run started by whoever shows alike, and nothing has to tell the editor of it.
+  revisit_if: a run on another computer has to show too.
+- chosen: The flow opens with parameters written wrongly, and those written right can be changed; the wrong ones stay in the file as they are, named with their line and an example to paste.
+  revisit_if: people expect the panel to correct the file for them.
+- chosen: A refused Run only this block names the nearest block from which running gives it all it needs, and only one from which running works; it does not run that block for you.
+  revisit_if: people always do what it says next, and want one button for it.
+- chosen: Of a Loop or a Merger, what was made of something else than now is said to be old, with what to do, rather than made again unasked, as it may send something twice.
+  revisit_if: a flow can tell that running it again sends nothing.
