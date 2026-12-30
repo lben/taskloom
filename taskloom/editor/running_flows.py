@@ -5,10 +5,7 @@ from __future__ import annotations
 
 import datetime as dt
 import html
-import os
-import threading
-import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, QSize, Qt, QTimer, Signal
@@ -16,10 +13,9 @@ from PySide6.QtGui import QColor, QKeyEvent, QPainter, QPalette, QPixmap
 from PySide6.QtWidgets import (QFrame, QGridLayout, QLabel, QLayout, QScrollArea, QStyleOptionToolButton,
                                QToolButton, QVBoxLayout, QWidget)
 
-from ..flow import FlowError, flow_from_data, read_flow_file, real_path
+from .. import upgrade
 from ..history import run_label
-from ..schedule import Trigger
-from ..scheduler import counts_from
+from ..scheduler import NO_ANSWER, FlowFile, FlowReader, counts_from, read_flow
 from .canvas import STATUS_COLORS, is_dark, paint_icon
 
 NONE = "No flows running or scheduled"
@@ -33,90 +29,65 @@ ICONS = {  # how a run was started (History.start_run's started_from): its icon,
 
 # --- what the flows' files say ----------------------------------------------------------------------------------------
 
-@dataclass(frozen=True)
-class FlowFile:
-    path: Path  # as its runs are recorded
-    stamp: object  # its times and size (others: it changed); None: it is gone, or cannot be read now
-    triggers: tuple[Trigger, ...] = ()
-    wrong: str = ""  # its mistakes: the scheduler service cannot run it
-    unread: str = ""  # why it cannot be read now
-
-    @property
-    def away(self) -> str:
-        """What the row of its flow says of a file that is not there to read; nothing if it is."""
-        if self.unread:
-            return "its file cannot be read now: check its drive and permissions"
-        return "its file is gone" if self.stamp is None else ""
-
-
-def _read(path: Path, known: FlowFile | None) -> FlowFile:
-    """What the flow's file says now; `known`, what it said before, is that if it has not changed."""
-    real = path
-    stamp = None  # (a path no file can have, as one with a NUL in it, fails before its times are known)
-    try:
-        real = real_path(path)  # (Windows may refuse this too, with no network)
-        now = real.stat()
-        stamp = (now.st_mtime_ns, now.st_ctime_ns, now.st_size)  # (st_ctime: also when who may read it changes)
-        if known is not None and (known.path, known.stamp) == (real, stamp):
-            return known
-        return FlowFile(real, stamp, tuple(flow_from_data(read_flow_file(path), path).triggers))
-    except FlowError as e:
-        return FlowFile(real, stamp, wrong="\n".join(e.errors))
-    except ValueError as e:
-        return FlowFile(real, stamp, wrong=f"cannot read {path}: {e}")
-    except OSError as e:
-        if not isinstance(e, (FileNotFoundError, NotADirectoryError)):
-            return FlowFile(real, None, unread=e.strerror or str(e))
-        # Its folder is not there either: as when the drive it is on is not connected.
-        return FlowFile(real, None, unread="" if os.path.isdir(real.parent) else f"there is no folder {real.parent}")
-
-
-class FlowFiles:
-    """What the files of the flows say, each read in a thread of its own: a drive on the network may take long to
-    answer, or never, and the window and the other files go on meanwhile. then() is called, in the window's thread, when
-    one says something else. A file never read before that has not answered within LATE seconds cannot be read now (its
-    drive does not answer) until it does; one read before keeps what it said meanwhile."""
+class FlowFiles(FlowReader):
+    """What the files of the flows say, for the editor: then() is called, in the window's thread, when one says
+    something else. A file that does not answer cannot be read now (its drive does not answer) until it does: one never
+    read before from LATE seconds after it was asked, one read before from LATE_AGAIN (it says meanwhile what it said:
+    the row of a flow on a drive a little slow does not change back and forth)."""
     LATE = 0.5  # (its flow shows within 3 s of being scheduled: the editor looks at the runs every 2 s)
+    LATE_AGAIN = 3
 
     def __init__(self, window: QWidget, then):
-        self.known: dict[Path, FlowFile] = {}  # (by the path asked for; none yet: not read yet)
-        self._changed, self._then = False, then
-        self._reading: dict[Path, float] = {}  # the files being read, one read of each at a time: when it began
-        self._lock = threading.Condition()  # (on what the threads and the window share; told as each read ends)
+        super().__init__()
+        self._then = then
+        self._told: dict[Path, FlowFile] = {}  # the files as they were when then() was called
         self._timer = QTimer(window, interval=50)
         self._timer.timeout.connect(self._look)
 
-    def read(self, paths: list[Path], wait: float = 0):
-        """Reads those that changed, each not being read already; waits for them `wait` seconds at most."""
-        with self._lock:
-            for path in paths:
-                if path not in self._reading:
-                    self._reading[path] = time.monotonic()
-                    threading.Thread(target=self._read, args=(path,), daemon=True).start()
-                    self._timer.start()
-            self._lock.wait_for(lambda: self._reading.keys().isdisjoint(paths), wait)
+    def read(self, paths, wait: float = 0):
+        super().read(paths, wait)
+        self._timer.start()
 
-    def _read(self, path: Path):  # (in a thread of its own)
-        file = _read(path, self.known.get(path))
-        with self._lock:
-            del self._reading[path]
-            if file != self.known.get(path):
-                self.known[path] = file
-                self._changed = True
-            self._lock.notify_all()
+    @property
+    def files(self) -> dict[Path, FlowFile]:
+        """What each file says now, by the path asked for; not one never read before that may still answer in time."""
+        files = self.known.copy()
+        for path in self._late():
+            files[path] = replace(files.get(path) or FlowFile(path), unread=NO_ANSWER, fix="")
+        return files
+
+    def _late(self) -> list[Path]:
+        return [path for path in self._asked.copy()
+                if self.unanswered(path) > (self.LATE_AGAIN if path in self.known else self.LATE)]
 
     def _look(self):
-        with self._lock:
-            now = time.monotonic()
-            for path, began in self._reading.items():
-                if path not in self.known and now - began > self.LATE:
-                    self.known[path] = FlowFile(path, None, unread="its drive does not answer")
-                    self._changed = True
-            if all(now - began > self.LATE for began in self._reading.values()):
-                self._timer.stop()  # (a file that answers late shows at the editor's next look at the runs)
-            changed, self._changed = self._changed, False
-        if changed:
+        if len(self._late()) == len(self._asked):
+            self._timer.stop()  # (a file that answers late shows at the editor's next look at the runs)
+        files = self.files
+        if files != self._told:
+            self._told = files
             self._then()
+
+
+def check_flow(path: Path, registry, home) -> upgrade.Report:
+    """What this version can fix in a scheduled flow, and what needs you, also when its file cannot be read. It asks the
+    file's drive, as read_flow does: called in a thread of its own."""
+    file = read_flow(path, None)
+    if file.stamp is None:
+        return cannot_read(path, (file.unread or "there is no such file") + (file.fix and f". {file.fix}"))
+    return upgrade.check(file.path, registry, home)
+
+
+def cannot_read(path: Path, why: str) -> upgrade.Report:
+    return upgrade.Report(path, problems=[f"cannot be read now: {why}"])
+
+
+def _away(file: FlowFile) -> str:
+    """What the row of a flow says of its file if it is not there to read; nothing if it is."""
+    if file.unread:
+        return "its file cannot be read now: " + ("correct its path in scheduled.yaml" if file.fix else
+                                                  "check its drive and permissions")
+    return "its file is gone" if file.stamp is None else ""
 
 
 # --- the rows ---------------------------------------------------------------------------------------------------------
@@ -139,20 +110,24 @@ def _upcoming(path: Path, file: FlowFile, handled: dict[str, str], service: str,
               ) -> tuple[dt.datetime | None, str, str]:
     """(When the soonest of a scheduled flow's schedules comes next, what its row says of it, that on hover). It says
     nothing if none ever comes again."""
+    if file.fix:
+        return None, _away(file), (f"Taskloom cannot read the file {path} ({file.unread}), so the scheduler service "
+                                   f"cannot run the flow. {file.fix}")
     if file.unread:
-        return None, file.away, (
+        return None, _away(file), (
             f"Taskloom cannot read the file {path} now ({file.unread}), so the scheduler service cannot run the flow. "
             "If its drive or network is not connected, connect it. If you may not read the file, change its "
             "permissions. If it was moved or deleted, put it back, or take its line out of scheduled.yaml in the "
             "Taskloom folder.")
-    if file.wrong:
-        return None, "mistake in its file: the scheduler service cannot run it", file.wrong
+    if file.mistakes:
+        return None, "mistake in its file: the scheduler service cannot run it", "\n".join(file.mistakes)
     if file.stamp is None:
-        return None, file.away, (f"There is no file {path} any more, so the scheduler service cannot run it. "
-                                 "Put it back, or take its line out of scheduled.yaml in the Taskloom folder.")
+        return None, _away(file), (f"There is no file {path} any more, so the scheduler service cannot run it. "
+                                   "Put it back, or take its line out of scheduled.yaml in the Taskloom folder.")
+    triggers = file.flow.triggers
     comes = min((t for t in (trigger.next_after(now, start) for trigger, start in
-                             zip(file.triggers, counts_from(path, file.triggers, handled))) if t), default=None)
-    if comes is None and not any(trigger.every for trigger in file.triggers):
+                             zip(triggers, counts_from(path, triggers, handled))) if t), default=None)
+    if comes is None and not any(trigger.every for trigger in triggers):
         return None, "", ""
     if service != "on":
         return None, f"scheduler service {service}", ""
@@ -195,7 +170,7 @@ def flow_rows(running: list[dict], waiting: list[dict], handled: dict[str, str],
         if path in listed:
             _, after, tip = _upcoming(listed[path], files[listed[path]], handled, service, now)
         elif path in files:
-            after = files[path].away
+            after = _away(files[path])
         rows.append(Row(path, says + (after and BETWEEN + after), run["started_from"], True, tip))
     waits = []
     for path in scheduled:

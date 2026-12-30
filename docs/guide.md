@@ -223,7 +223,8 @@ taskloom editor examples/daily-sales-report.yaml
   First the flows running now, each with since when and an icon that says how it was started: a play
   sign for the editor, a clock for a schedule, `>_` for a terminal (a run started before 0.48.0 has none).
   Then, in grey, the scheduled flows with their next run, those waiting for their turn, and those that cannot
-  run because their file is gone, cannot be read now (e.g. its drive is not connected) or has a mistake. A flow
+  run because their file is gone, cannot be read now (e.g. its drive is not connected or does not answer; the
+  editor goes on meanwhile, and the flow shows as usual once the drive answers) or has a mistake. A flow
   scheduled on a server is not in the list. While the scheduler service is off, the tabs and this list say so
   instead of a next run.
 - **Run now** (it first says what it will run; you can turn that off) saves, checks and
@@ -2131,7 +2132,17 @@ version: it waits and takes over at a quiet moment (see above).
 
 **Mistakes in the list of scheduled flows.** An entry in `scheduled.yaml` that is not a flow
 file's path (an empty item or a number, e.g. after a hand edit) is left out, and you are told
-once; the other flows listed run as usual.
+once; the other flows listed run as usual. The same goes for a path no file can have (one with
+a null character, which is what `\0` between double quotes means, or with a name over 255
+characters) and for a folder's path: you are told why, and what to write, e.g.
+`- C:\flows\nightly.yaml`, without double quotes.
+
+**A drive that does not answer.** A scheduled flow whose file is on a drive that does not
+answer (e.g. a network share while the network is down) cannot be read now: you are told once
+it has not answered for 30 seconds, and the other scheduled flows start at their times. The
+flow's times that come meanwhile are due when the drive answers again (over 2 minutes late,
+they count as missed), and its runs waiting their turn keep their place. Turning the service
+off works meanwhile too.
 
 If `scheduled.yaml` cannot be read at all (e.g. a hand edit broke it), you are told, and no
 scheduled flow starts until it is put right; the runs going go on. The editor saves it whole,
@@ -2480,7 +2491,9 @@ connections to blocks, inputs or outputs that no longer exist (e.g. after renami
 output) and connections listed twice, and adds a Manual Start (connected to its first
 blocks) to a flow without a start block. **Back up and fix** (or `--fix`) first copies each
 flow into `backups/` in your Taskloom folder. Anything else it finds is listed for you to
-fix; a problem of an off block is listed as a warning, which runs do not stop for.
+fix; a problem of an off block is listed as a warning, which runs do not stop for. In the
+editor, a scheduled flow whose file cannot be read now is listed too, with why: one on a drive
+that has not answered after 3 seconds holds up neither the editor nor the other flows.
 
 ## Your files
 

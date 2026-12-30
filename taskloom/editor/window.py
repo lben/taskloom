@@ -13,6 +13,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+import time
 import uuid
 from contextlib import closing
 from copy import deepcopy
@@ -20,8 +21,8 @@ from heapq import merge
 from pathlib import Path
 
 import yaml
-from PySide6.QtCore import (QEvent, QMargins, QObject, QPoint, QRect, QRectF, QSettings, QSize, Qt, QTimer, QUrl,
-                            Signal)
+from PySide6.QtCore import (QEvent, QEventLoop, QMargins, QObject, QPoint, QRect, QRectF, QSettings, QSize, Qt, QTimer,
+                            QUrl, Signal)
 from PySide6.QtGui import (QAction, QColor, QFontMetricsF, QImageReader, QKeySequence, QPainter, QPalette,
                            QTextDocument)
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkProxyFactory, QNetworkReply, QNetworkRequest
@@ -44,8 +45,9 @@ from ..flow import (API_REQUEST, LOOP, RESULT, SESSION, BlockSpec, FlowError, bl
 from ..schedule import Trigger
 from ..history import CRASHED, History
 from ..launch import frozen, run_alive, runner_command
-from ..scheduler import (counted_from, forget_schedules, paused, request_turn_off, running_scheduler_version,
-                         runs_going, service_running, set_paused, tell_crashed, version_tuple)
+from ..scheduler import (NO_ANSWER, FlowReader, counted_from, forget_schedules, paused, request_turn_off,
+                         running_scheduler_version, runs_going, service_running, set_paused, tell_crashed,
+                         version_tuple)
 from ..registry import LOCAL, discover
 from .canvas import FlowScene, FlowView, why_no_value
 from . import dialogs, docs, git, theme
@@ -57,7 +59,7 @@ from .log_lines import (LINES_AT_ONCE, MAX_LOG_CHARACTERS, Cleared, RunSoFar, ea
                         with_ids)
 from .panels import (FindToggles, FlowSettingsPanel, FlowTabsStatus, HistoryPanel, LogPanel, Palette, ParametersPanel,
                      PreviewPanel, PropertiesPanel, mermaid_picture, scheduler_icon)
-from .running_flows import FlowFiles, FlowsButton, flow_rows
+from .running_flows import FlowFiles, FlowsButton, cannot_read, check_flow, flow_rows
 from .runs import RunProcess
 from .safety import CRASH_LOG, Safety
 from .zoom import Zoom, mark
@@ -534,19 +536,15 @@ class MainWindow(QMainWindow):
 
     def check_flows(self, intro: str = "", quiet: bool = False):
         """Check the open and scheduled flows; offer to fix (after a backup) what this version can fix."""
-        paths = [t.doc.path for t in self.tabs_list() if t.doc.path is not None]
-        try:
-            paths += self.home.scheduled_flows()
-        except ValueError:
-            pass
-        paths = [p for p in dict.fromkeys(Path(p).resolve() for p in paths) if p.exists()]
-        reports = [upgrade.check(p, self.registry, self.home) for p in paths]
-        if quiet and all(r.ok for r in reports):
+        reports = self._flow_reports()
+        if reports is None or quiet and all(r.ok for r in reports):
             return
         if not dialogs.answered(dialogs.CheckFlowsDialog(reports, self, intro)):
             return
-        done, skipped = [], []
-        for report in (r for r in reports if r.fixes):
+        fixable, done, skipped = [r for r in reports if r.fixes], [], []
+        self._wait_for(self._flow_files, [r.path for r in fixable])  # (a drive may have stopped answering since)
+        silent = [r.path for r in fixable if self._flow_files.unanswered(r.path)]
+        for report in (r for r in fixable if r.path not in silent):
             tab = next((t for t in self.tabs_list() if t.doc.path == report.path), None)
             if tab is not None and tab.doc.dirty:
                 skipped.append(report.path.name)  # it checked the file, not your unsaved changes
@@ -560,7 +558,40 @@ class MainWindow(QMainWindow):
         QMessageBox.information(self, "Check flows",
                                 ("Fixed:\n" + "\n".join(done) if done else "Nothing was fixed.")
                                 + ("\n\nNot fixed, because they have unsaved changes (save them and check again): "
-                                   + ", ".join(skipped) if skipped else ""))
+                                   + ", ".join(skipped) if skipped else "")
+                                + ("\n\nNot fixed, because their drive does not answer (connect it and check again): "
+                                   + ", ".join(path.name for path in silent) if silent else ""))
+
+    def _flow_reports(self) -> list[upgrade.Report] | None:
+        """What this version can fix in the open and scheduled flows, and what needs you. The scheduled ones are each
+        read and checked in a thread of their own: one whose drive does not answer cannot be read now. None: you closed
+        the window, or checked again, before they had answered."""
+        opened = {t.doc.path for t in self.tabs_list()}
+        try:
+            scheduled = [path for path in self.home.scheduled_flows() if path not in opened]
+        except ValueError:
+            scheduled = []
+        reader = self._checking = FlowReader(lambda path, _: check_flow(path, self.registry, self.home))
+        self._wait_for(reader, scheduled)
+        if reader is not self._checking or any(map(reader.unanswered, scheduled)) and not self.isVisible():
+            return None
+        reports = [upgrade.check(tab.doc.path, self.registry, self.home) for tab in self.tabs_list()
+                   if tab.doc.path is not None and tab.doc.path.exists()]
+        reports += [reader.known.get(path) or cannot_read(path, NO_ANSWER) for path in scheduled]
+        by_path = {}
+        for report in reports:
+            by_path.setdefault(report.path, report)
+        return list(by_path.values())
+
+    def _wait_for(self, reader: FlowReader, paths: list[Path]):
+        """Waits until the reader has read these files again, 3 s at most; the window answers you meanwhile."""
+        began = time.monotonic()
+        reader.read(paths, 0.3)
+        while any(map(reader.unanswered, paths)) and time.monotonic() - began < 3 and self.isVisible():
+            self.statusBar().showMessage("Checking your flows: waiting for a drive to answer", 3000)
+            loop = QEventLoop()
+            QTimer.singleShot(50, loop.quit)
+            loop.exec()
 
     def _dock(self, title, widget, area) -> QDockWidget:
         dock = QDockWidget(title, self)
@@ -2181,7 +2212,7 @@ class MainWindow(QMainWindow):
         except ValueError:
             scheduled = []
         self._flow_files.read([*scheduled, *(Path(run["flow_path"]) for run in running)], wait)
-        self.running_flows.show_rows(flow_rows(running, waiting, handled, scheduled, self._flow_files.known,
+        self.running_flows.show_rows(flow_rows(running, waiting, handled, scheduled, self._flow_files.files,
                                                self._scheduler_says()))
 
     def _message(self, title: str, message: str):

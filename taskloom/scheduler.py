@@ -21,6 +21,7 @@ from __future__ import annotations
 import bisect
 import contextlib
 import datetime as dt
+import errno
 import html
 import json
 import math
@@ -28,6 +29,7 @@ import os
 import queue
 import signal
 import sqlite3
+import stat
 import subprocess
 import sys
 import threading
@@ -39,7 +41,7 @@ from pathlib import Path
 from . import __version__, cardfile, credentials, door, mail, server_cards, ssh
 from .config import REVEALED, Home, _write_whole
 from .engine import redact
-from .flow import FlowError, load_flow, needs_a_secret, real_path
+from .flow import Flow, FlowError, flow_from_data, load_flow, needs_a_secret, read_flow_file, real_path
 from .history import History
 from .history import connect as history_connect
 from .launch import run_alive, runner_command, windowed_command
@@ -53,6 +55,8 @@ SERVICE_OFF = "the scheduler service is off"  # why it did not begin, when that 
 ON_TIME_GRACE = dt.timedelta(minutes=2)  # a time this late, or later, counts as missed: one less late runs on time
 ASK_OVER = 100  # more missed Catch up times than this: you are asked first (with no one to ask, the latest 100 run)
 STOP_SECONDS = 6  # a run asked to stop that is still going this long after is forced to end
+READ_SECONDS = 5  # a check waits this long at most for a flow's file; one that has not answered then is left out
+NO_ANSWER_TOLD_SECONDS = 30  # one that has not answered this long after it was asked: you are told
 HEARTBEAT_STALE_SECONDS = 120
 KEEPER_INTERVAL_SECONDS = 300
 KEEPER_START_SECONDS = 30  # how long the keeper waits for a server scheduler it started to check
@@ -129,6 +133,88 @@ class _Adopted:
                 os.kill(self.pid, sig)
 
 
+# --- what the flows' files say ----------------------------------------------------------------------------------------
+
+NO_ANSWER = "its drive does not answer"
+RIGHT_PATH = ("Take its line out of scheduled.yaml in the Taskloom folder, or write the path of its flow file there "
+              "without double quotes, e.g. - "
+              + (r"C:\flows\nightly.yaml" if os.name == "nt" else "/flows/nightly.yaml"))
+
+
+@dataclass(frozen=True)
+class FlowFile:
+    path: Path  # as its runs are recorded (real_path)
+    stamp: object = None  # its times and size (others: it changed); None: it is gone, or cannot be read now
+    flow: Flow | None = None
+    mistakes: tuple[str, ...] = ()  # why the scheduler service cannot run it, though it can be read
+    unread: str = ""  # why it cannot be read now
+    fix: str = ""  # what to do, if no flow file can be at its path
+
+
+def read_flow(path: Path, known: FlowFile | None) -> FlowFile:
+    """What the flow's file says now; `known`, what it said before, is that if it has not changed. Whatever is wrong
+    with it is in the answer. Its drive may take long to answer, or never: called in a thread of its own."""
+    real, stamp = path, None
+    try:
+        if "\0" in str(path):
+            return FlowFile(path, unread="its path has a null character in it (what \"\\0\" between double quotes "
+                                         "means), which no file's path can have", fix=RIGHT_PATH)
+        real = real_path(path)  # (Windows may refuse this too, with no network)
+        found = real.stat()
+        if stat.S_ISDIR(found.st_mode):  # (Windows says "Permission denied" of reading one)
+            return FlowFile(real, unread="it is a folder, not a flow file", fix=RIGHT_PATH)
+        stamp = (found.st_mtime_ns, found.st_ctime_ns, found.st_size)  # (st_ctime: also when who may read it changes)
+        if known is not None and (known.path, known.stamp) == (real, stamp):
+            return known
+        return FlowFile(real, stamp, flow_from_data(read_flow_file(path), path))
+    except FlowError as e:
+        return FlowFile(real, stamp, mistakes=tuple(e.errors))
+    except OSError as e:
+        if e.errno == errno.ENAMETOOLONG or any(len(name) > 255 for name in path.parts):  # (Windows: "not found")
+            return FlowFile(real, unread="its path is too long: the name of a file or a folder can have 255 characters "
+                                         "at most", fix=RIGHT_PATH)
+        if not isinstance(e, (FileNotFoundError, NotADirectoryError)):
+            return FlowFile(real, unread=e.strerror or str(e))
+        # Its folder is not there either: as when the drive it is on is not connected.
+        return FlowFile(real, unread="" if os.path.isdir(real.parent) else f"there is no folder {real.parent}")
+    except Exception as e:  # (not readable YAML; whatever else: never the end of a check of the other flows)
+        return FlowFile(real, stamp, mistakes=(f"cannot read {path}: {e}",))
+
+
+class FlowReader:
+    """What the files of flows say, each read in a thread of its own: a drive on the network may take long to answer,
+    or never, and whoever asks (the scheduler service, the editor) and the other files go on meanwhile."""
+
+    def __init__(self, read=read_flow):
+        self.known: dict[Path, object] = {}  # what each said last, by the path asked for (none yet: never answered)
+        self._read = read  # read(path, what it said last or None): what it says now
+        self._asked: dict[Path, float] = {}  # the files being read, one read of each at a time: when it began
+        self._answered = threading.Condition()  # (on what the threads share; told as each read ends)
+
+    def read(self, paths, wait: float = 0):
+        """Reads the files again, each not being read already, and waits for their answers: for each until `wait`
+        seconds after it was asked, at most (one that has not answered for longer holds nothing up)."""
+        with self._answered:
+            for path in paths:
+                if path not in self._asked:
+                    self._asked[path] = time.monotonic()
+                    threading.Thread(target=self._ask, args=(path,), daemon=True).start()
+            while (left := wait - min(map(self.unanswered, self._asked.keys() & set(paths)), default=wait)) > 0:
+                self._answered.wait(left)
+
+    def _ask(self, path: Path):  # (in a thread of its own)
+        says = self._read(path, self.known.get(path))
+        with self._answered:
+            self.known[path] = says
+            del self._asked[path]
+            self._answered.notify_all()
+
+    def unanswered(self, path: Path) -> float:
+        """How long ago the file was asked, in seconds, if it has not answered since; else 0."""
+        asked = self._asked.get(path)
+        return 0 if asked is None else time.monotonic() - asked
+
+
 def _moment(text: str) -> dt.datetime:
     """A moment saved as ISO text; one saved without its UTC offset is a local time."""
     return dt.datetime.fromisoformat(text).astimezone(UTC)
@@ -163,7 +249,8 @@ class Scheduler:
         self._answers: dict[tuple, int | None] = {}  # your answers about missed runs, applied at the next check
         self._questions: dict[tuple, object] = {}  # per schedule asked about: the answer function its question has
         self._to_ask: set[tuple] = set()  # schedules to ask about at the end of this check (see _ask_about)
-        self._flows: dict[str, tuple[float, object]] = {}
+        self._files = FlowReader()  # (each check reads them again: _poll)
+        self._told: dict[Path, FlowFile] = {}  # what each said last; you were told if it cannot be read
         self._sending: list[threading.Thread] = []  # emails being sent
         self._list_error: tuple | None = None  # what is wrong with scheduled.yaml, as told (once, until it changes)
         self._settings_told: bytes | None = None  # settings.yaml with a mistake, as told (once, until it changes)
@@ -252,7 +339,7 @@ class Scheduler:
         return sorted(self.waiting + [entry for line in self.queued.values() for entry in line],
                       key=lambda waiting: waiting.id)
 
-    def _adopt(self):
+    def _adopt(self, paths: list[Path]):
         """The runs going that a service started and this one does not know of, as the run history has them (each run
         records itself there as it begins): a service before this one's, also one that began just before this one
         started. Ours are known by their run ids, and those that have not said theirs yet by the flow file and schedule
@@ -261,10 +348,11 @@ class Scheduler:
         and catching up one at a time. One whose process has gone, or is another program's now (after a restart), is
         recorded as crashed at the next check, and you are told. Also the flows with a run going that you started
         yourself (its process still going): they count for Overlap only (`yours`, see _busy); whoever started them sees
-        to them. (Done at each check.)"""
+        to them. (Done at each check; `paths`: the scheduled flows.)"""
         ids = {run.run_id for run in self.runs}
-        unsaid = {(str(real_path(run.flow)), run.schedule) for run in self.runs if run.run_id is None}
-        listed, self.yours = _listed_spellings(self.home), set()
+        real = {str(path): str(file.path) for path, file in self._files.known.items()}  # (as its runs are recorded)
+        unsaid = {(real.get(run.flow, run.flow), run.schedule) for run in self.runs if run.run_id is None}
+        listed, self.yours = {real.get(str(p), str(p)): str(p) for p in paths}, set()
         for run in _running(self.home):
             if (run["id"] in ids or (run["scheduled"] and (run["flow_path"], run["schedule"]) in unsaid)
                     or not (run["scheduled"] or run_alive(run["pid"], run["began"]))):
@@ -293,25 +381,25 @@ class Scheduler:
         return any((r.flow, r.block, r.schedule) == schedule for r in self.runs + self._line())
 
     def _load(self, path: Path):
-        """The flow, cached until the file changes; None (and one notification) if it cannot be read."""
-        try:
-            mtime = path.stat().st_mtime
-        except OSError:
-            mtime = -1.0
-        cached = self._flows.get(str(path))
-        if cached and cached[0] == mtime:
-            return cached[1]
-        try:
-            flow = load_flow(path)
-        except FlowError as e:
-            flow = None
+        """The flow, as its file said at this check; None (and one notification) if it cannot be read. One whose drive
+        does not answer cannot be until it does: its times that come meanwhile are due then."""
+        if path not in self._files.known:
+            self._files.read([path], READ_SECONDS)
+        waited, file = self._files.unanswered(path), self._files.known.get(path)
+        if file is None or waited > READ_SECONDS:
+            if waited < NO_ANSWER_TOLD_SECONDS:  # (e.g. a drive that slept)
+                return None
+            file = FlowFile(path, unread=NO_ANSWER)
+        if file.flow is None and file != self._told.get(path):
             newer = any(m.startswith(("unknown top-level key", "unsupported flow format")) or ": unknown key" in m
-                        for m in e.errors)
+                        for m in file.mistakes)
             hint = (f" (this scheduler is Taskloom {__version__}: if a newer Taskloom saved the flow, restart the "
                     "scheduler from it)") if newer else ""
-            self.notify("Scheduled flow cannot be read", f"{path.name}: {e.errors[0]}{hint}")
-        self._flows[str(path)] = (mtime, flow)
-        return flow
+            why = file.mistakes[0] + hint if file.mistakes else (
+                f"cannot read {path}: {file.unread or 'there is no such file'}" + (file.fix and f". {file.fix}"))
+            self.notify("Scheduled flow cannot be read", f"{path.name}: {why}")
+        self._told[path] = file
+        return file.flow
 
     def _name(self, path: str) -> str:
         flow = self._load(Path(path))
@@ -770,8 +858,13 @@ class Scheduler:
                 run.status = event["status"]
 
     def _poll(self):
+        try:
+            paths = self.home.scheduled_flows()
+        except (OSError, ValueError):  # (told by the check)
+            paths = []
+        self._files.read({*paths, *(Path(each.flow) for each in self.runs + self._line())}, READ_SECONDS)
         self._take_requests()
-        self._adopt()
+        self._adopt(paths)
         for run in [r for r in self.runs if r.proc.poll() is not None]:
             self.runs.remove(run)
             self._ended(run)
@@ -803,7 +896,7 @@ class Scheduler:
     def _ended(self, run: _Run):
         """A run's process has ended: one that died without finishing is recorded as crashed (a failed run whose error
         says so; as cancelled if you stopped it), and you are told what did not succeed (a crash also by email, as the
-        flow asks: see tell_crashed). A run that began has claimed its row (see claim_time). One that did not begin, as
+        flow asks: see _tell). A run that began has claimed its row (see claim_time). One that did not begin, as
         it was not to (see claim_time) or as it was stopped, is still saved: a run for its time leaves that time due
         again (a missed time, if it comes to that), one that waited its turn is back in its line; unless its schedule
         is off or changed since, or you chose Stop now for its flow: then it is dropped. One that failed before it
@@ -828,8 +921,7 @@ class Scheduler:
         if run.status is None and run.run_id is not None:  # it crashed (or you stopped it, and it was forced to end)
             # Whoever records it tells you: this service, or the editor (see MainWindow._show_running_flows).
             if self._mark_crashed(run) and run.stopping is None:
-                self._sent(tell_crashed(self.home, run.flow, self.notify, lambda *told: self.messages.put(told),
-                                        detail, self._kept()))
+                self._tell(self._load(Path(run.flow)), "failure", f"{Path(run.flow).stem} crashed", detail)
             return
         if run.status == "success" or run.stopping is not None:
             return
@@ -878,8 +970,9 @@ class Scheduler:
         only one of a flow you let finish; not before a time of its flow due again that came before it (decided first,
         at the check: _check; `deciding`, the check still deciding them: as if they did not run); and while a run of
         its flow goes (also one you started yourself, or one `ahead`: taken to start before it), only one waiting for a
-        slot whose flow's Overlap is allow. Never one held while the server is locked (it would need a secret)."""
-        if entry.flow in self._needing:
+        slot whose flow's Overlap is allow. Never one held while the server is locked (it would need a secret), nor one
+        whose flow cannot be read now (you are told: it keeps its place until it can be)."""
+        if entry.flow in self._needing or (flow := self._load(Path(entry.flow))) is None:
             return False
         if self.turning_off is not None:
             if self.turning_off.get(entry.flow) != "finish":
@@ -889,24 +982,25 @@ class Scheduler:
             return False
         if entry.flow not in self.yours and not any(r.flow == entry.flow for r in [*self.runs, *ahead]):
             return True
-        flow = self._load(Path(entry.flow))
-        return entry.waits == "slot" and flow is not None and flow.overlap == "allow"
+        return entry.waits == "slot" and flow.overlap == "allow"
 
     def _finishing(self) -> bool:
-        """While turning off: runs of the flows you let finish still wait their turn."""
-        return any(self.turning_off.get(entry.flow) == "finish" for entry in self._line())
+        """While turning off: runs of the flows you let finish still wait their turn. Not one whose flow cannot be read
+        now: it stays saved, to run once you turn the service on again and it can be."""
+        return any(self.turning_off.get(entry.flow) == "finish" and self._load(Path(entry.flow)) is not None
+                   for entry in self._line())
 
     def _still_waiting(self, entry: _Waiting) -> bool:
         """The run waiting its turn is still saved, and its schedule is on as it was (its flow listed, with that
-        schedule), or the list of scheduled flows cannot be read (you are told): it keeps its place until it can be,
-        and the check then decides (see tick)."""
+        schedule), or the list of scheduled flows, or its flow, cannot be read (you are told): it keeps its place until
+        it can be, and the check then decides (see tick)."""
         if self._db.execute("SELECT 1 FROM waiting_runs WHERE id=?", (entry.id,)).fetchone() is None:
             return False
         if (listed := self._scheduled_flows()) is None:
             return True
         flow = self._load(Path(entry.flow))
-        return (flow is not None and entry.flow in map(str, listed)
-                and (entry.block, entry.schedule) in {(t.kept_by, t.text) for t in flow.triggers})
+        return entry.flow in map(str, listed) and (
+            flow is None or (entry.block, entry.schedule) in {(t.kept_by, t.text) for t in flow.triggers})
 
     def _tell(self, flow, event: str, title: str, message: str):
         """A desktop notification, plus an email if the flow's notify settings ask for this event (see tell)."""
@@ -1101,15 +1195,16 @@ def _keeper_loop(scheduler: Scheduler, stop: threading.Event):
 def tell(home: Home, flow_notify, event: str, title: str, message: str, notify, later,
          kept: list | None = None) -> threading.Thread | None:
     """You are told: notify(title, message), a desktop message, plus an email if the flow's notify settings
-    (`flow_notify`; None: the settings' own) ask for this event. The email is sent on a thread of its own, so a mail
-    server slow to answer holds nothing up; a problem sending it is told after: later(title, message), from that
-    thread. `kept` (a locked server's scheduler): the email is not sent but kept there, as the function that sends
-    it, and None is returned."""
+    (`flow_notify`; None: the settings' own; or a function that returns them, called on the email's thread) ask for
+    this event. The email is sent on a thread of its own, so a mail server slow to answer holds nothing up; a problem
+    sending it is told after: later(title, message), from that thread. `kept` (a locked server's scheduler): the email
+    is not sent but kept there, as the function that sends it, and None is returned."""
     notify(title, message)
 
     def send():
         try:
-            mail.send_notice(home, flow_notify, event, f"[Taskloom] {title}", Html(f"<p>{html.escape(message)}</p>"))
+            asked = flow_notify() if callable(flow_notify) else flow_notify
+            mail.send_notice(home, asked, event, f"[Taskloom] {title}", Html(f"<p>{html.escape(message)}</p>"))
         except Exception as e:
             later("Cannot send email", str(e))
 
@@ -1126,16 +1221,19 @@ def tell(home: Home, flow_notify, event: str, title: str, message: str, notify, 
     return sending
 
 
-def tell_crashed(home: Home, flow_path: str, notify, later, detail: str = "the run process stopped unexpectedly",
-                 kept: list | None = None) -> threading.Thread | None:
-    """You are told that a scheduled run of the flow crashed (its process has gone without finishing): "<flow>
-    crashed", plus an email if the flow's notify settings ask for failures (see tell). The scheduler service and the
-    editor both find such runs: whichever records it as crashed first (History.mark_crashed) tells, once."""
-    try:
-        flow_notify = load_flow(Path(flow_path)).notify
-    except FlowError:  # (unreadable now: the settings' own)
-        flow_notify = None
-    return tell(home, flow_notify, "failure", f"{Path(flow_path).stem} crashed", detail, notify, later, kept)
+def tell_crashed(home: Home, flow_path: str, notify, later) -> threading.Thread:
+    """The editor found that a scheduled run of the flow crashed (its process has gone without finishing), and tells you
+    as the scheduler service does: "<flow> crashed", plus an email if the flow's notify settings ask for failures (see
+    tell). Whichever of the two records it as crashed first (History.mark_crashed) tells, once. The flow's file is read
+    on the email's thread: its drive may not answer."""
+    def flow_notify():
+        try:
+            return load_flow(Path(flow_path)).notify
+        except FlowError:  # (unreadable now: the settings' own)
+            return None
+
+    return tell(home, flow_notify, "failure", f"{Path(flow_path).stem} crashed",
+                "the run process stopped unexpectedly", notify, later)
 
 
 def paused(home: Home) -> bool:
@@ -1310,8 +1408,7 @@ def claim_time(home: Home, path: Path, block: str | None, schedule: str, when: d
     if saved is None:
         return f"its run for {said} is not to run any more (it was dropped, or another run began for it)"
     try:
-        listed = [p for p in home.scheduled_flows() if real_path(p) == path]
-        flow = load_flow(path) if listed else None
+        flow = load_flow(path) if saved[0] in map(str, home.scheduled_flows()) else None
     except (OSError, ValueError, FlowError) as e:
         return f"{path.name} cannot be read: {e}"
     if flow is None or (block, schedule) not in {(t.block, t.text) for t in flow.triggers}:
@@ -1371,12 +1468,26 @@ def _turn_off_choices(home: Home) -> dict:
     return choices if isinstance(choices, dict) else {}
 
 
-def _listed_spellings(home: Home) -> dict[str, str]:
-    """Each scheduled flow's path as its runs record it (real_path), with its spelling in scheduled.yaml."""
+def _as_listed(home: Home, runs: list[dict]) -> dict[str, str]:
+    """The flow file of each of these runs, by the path the run recorded (real_path), as scheduled.yaml lists it; the
+    path recorded, if it is not listed. Only when a run's is not listed as it was recorded, each listed flow is asked
+    for its real path: half a second at most in all, as its drive may not answer."""
     try:
-        return {str(real_path(p)): str(p) for p in home.scheduled_flows()}
+        listed = home.scheduled_flows()
     except (OSError, ValueError):  # (cannot be read now: told by the service)
-        return {}
+        listed = []
+    recorded, spelled = {run["flow_path"] for run in runs}, {str(path): str(path) for path in listed}
+    if recorded - spelled.keys():
+        def real_or_given(path, known):
+            try:
+                return real_path(path)
+            except (OSError, ValueError):  # (the service says why it cannot be read)
+                return path
+
+        real = FlowReader(real_or_given)
+        real.read(listed, 0.4)
+        spelled = {str(path): str(asked) for asked, path in real.known.copy().items()} | spelled
+    return {path: spelled.get(path, path) for path in recorded}
 
 
 def _running(home: Home) -> list[dict]:
@@ -1394,9 +1505,9 @@ def runs_going(home: Home) -> list[tuple[str, str]]:
     """The flows with runs going that the scheduler service started, as the run history has them (their processes
     still going): (flow file, as scheduled.yaml lists it; flow name), each flow once, in the order their runs started.
     For turning the service off flow by flow (request_turn_off)."""
-    listed = _listed_spellings(home)
-    return list(dict.fromkeys((listed.get(run["flow_path"], run["flow_path"]), run["flow"])
-                              for run in _running(home) if run["scheduled"] and run_alive(run["pid"], run["began"])))
+    runs = [run for run in _running(home) if run["scheduled"] and run_alive(run["pid"], run["began"])]
+    listed = _as_listed(home, runs)
+    return list(dict.fromkeys((listed[run["flow_path"]], run["flow"]) for run in runs))
 
 
 def forget_schedules(home: Home, path, triggers: list):
@@ -1443,12 +1554,12 @@ def _stop_runs_going(home: Home, flows: set[str]):
     """The runs going that the scheduler service started of these flows (as scheduled.yaml lists them) are stopped, and
     recorded as cancelled: a run cancels on SIGTERM, and on Windows this ends it at once, before it could record that
     itself. One whose process cannot be stopped (it has just ended) is not recorded so."""
-    listed = _listed_spellings(home)
     history = History(home.history_db)
     try:
-        for run in history.running():
-            if (run["scheduled"] and listed.get(run["flow_path"], run["flow_path"]) in flows
-                    and run_alive(run["pid"], run["began"])):
+        running = [run for run in history.running() if run["scheduled"]] if flows else []
+        listed = _as_listed(home, running)
+        for run in running:
+            if listed[run["flow_path"]] in flows and run_alive(run["pid"], run["began"]):
                 try:
                     os.kill(run["pid"], signal.SIGTERM)
                 except OSError:
@@ -1536,14 +1647,14 @@ def _take_over(home: Home):
     waiting.write_text(f"{__version__} {os.getpid()} {began.isoformat()}")
     print(f"{began:%Y-%m-%d %H:%M:%S} The scheduler service running is an older Taskloom's: Taskloom {__version__} "
           "takes it over at a quiet moment", flush=True)
-    going = None
+    going, files = None, FlowReader()
     try:
         while not paused(home):
             with contextlib.suppress(RuntimeError):
                 return acquire_lock(home)  # (the old service has ended)
             was = going
             try:
-                going, quiet = _quiet(home)
+                going, quiet = _quiet(home, files)
             except (OSError, ValueError, sqlite3.Error):  # (it cannot read them now: the old service goes on)
                 going, quiet = None, False
             if version_tuple(running_scheduler_version(home)) >= version_tuple(__version__):
@@ -1565,13 +1676,14 @@ def _take_over(home: Home):
         _unlock(successor)
 
 
-def _quiet(home: Home) -> tuple[set, bool]:
+def _quiet(home: Home, files: FlowReader) -> tuple[set, bool]:
     """The runs going (their ids: the service's and yours, as the run history has them, their processes still going),
     and whether it is a quiet moment to take the service over: none going, none waiting its turn or your answer
     (waiting_runs), and no scheduled time due within QUIET that the service has not handled (schedule_state, read as
     Scheduler._check reads it: a time that has just come counts until the service has handled it; a schedule it has not
     seen yet counts from now, a new Every N one being due at once). It reads the settings, scheduled.yaml and the saved
-    state as the new service will: OSError, ValueError or sqlite3.Error if it cannot."""
+    state as the new service will: OSError, ValueError or sqlite3.Error if it cannot. `files`: what the flows' files
+    said before."""
     home.settings()
     paths = home.scheduled_flows()
     going = {run["id"] for run in _running(home) if run_alive(run["pid"], run["began"])}
@@ -1582,12 +1694,12 @@ def _quiet(home: Home) -> tuple[set, bool]:
             db.execute(table)
         if going or db.execute("SELECT 1 FROM waiting_runs").fetchone():
             return going, False
+        files.read(paths, READ_SECONDS)
         for path in paths:
-            try:
-                flow = load_flow(path)
-            except FlowError:  # (the service leaves it out too, until it can be read)
+            file = files.known.get(path)
+            if file is None or file.flow is None:  # (the service leaves it out too, until it can be read)
                 continue
-            for i, trigger in enumerate(flow.triggers):
+            for i, trigger in enumerate(file.flow.triggers):
                 row = db.execute("SELECT last FROM schedule_state WHERE trigger=?",
                                  (schedule_key(path, i, trigger),)).fetchone()
                 if (row is None and trigger.every) or trigger.due(_moment(row[0]) if row else now, now + QUIET):
