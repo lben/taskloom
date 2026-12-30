@@ -75,6 +75,27 @@ def is_dark() -> bool:
     return QApplication.palette().window().color().lightness() < 128
 
 
+WRONG = (STATUS_COLORS["failed"], "#ff827a")  # the red of text that says what is wrong, on a light and a dark window
+
+
+class WrongLabel(QLabel):
+    """A label that says what is wrong, in the red that reads in the theme now, light or dark."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._redden()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.PaletteChange:  # (e.g. the theme changed)
+            self._redden()
+
+    def _redden(self):
+        red = f"color: {WRONG[is_dark()]};"
+        if self.styleSheet() != red:  # (setting it changes the palette too)
+            self.setStyleSheet(red)
+
+
 @cache
 def _drawing(name: str) -> QSvgRenderer:
     renderer = QSvgRenderer(str(ICONS / f"{name}.svg"))
@@ -1451,9 +1472,8 @@ class TypedValueBox(QFrame):
                                 self.types.sizeHintForRow(0) * len(P.TYPES) + frame)  # every type shown
         hint = QLabel("Enter keeps it, Esc cancels")
         hint.setStyleSheet("color: palette(placeholder-text);")
-        self.error = QLabel(objectName="typedValueError", wordWrap=True, textFormat=Qt.PlainText)
+        self.error = WrongLabel(objectName="typedValueError", wordWrap=True, textFormat=Qt.PlainText)
         self.error.setFixedWidth(self.field.minimumWidth())
-        self.error.setStyleSheet(f"color: {STATUS_COLORS['failed']};")
         self.error.hide()
         column = QVBoxLayout()
         for widget in (QLabel(f"<b>{html.escape(block_id)}.{html.escape(hole)}</b>"), self.field, hint, self.error):

@@ -51,8 +51,8 @@ from ..rounds import worst_case
 from ..scheduler import counted_from
 from . import docs
 from .canvas import (BLOCK_ICONS, BLOCK_MIME, CATEGORY_COLORS, NOTE_SIZES, NOTE_STYLES, STATUS_COLORS, TEXT_ICON,
-                     TEXT_ITEM, USER_COLOR, USER_ICON, block_ports, is_dark, paint_icon, set_typed_value,
-                     takes_no_value, typed_text)
+                     TEXT_ITEM, USER_COLOR, USER_ICON, WRONG, WrongLabel, block_ports, is_dark, paint_icon,
+                     set_typed_value, takes_no_value, typed_text)
 from .log_lines import LINES_AHEAD, LINES_AT_ONCE, about
 from .stylizer import StylizerEditor
 from .zoom import mark
@@ -304,7 +304,7 @@ class FlowTabsStatus(QObject):
             subtitle += "\nunsaved · the scheduler runs the saved version: save the flow to apply your changes"
         self.tabs.setTabToolTip(index, f"{tab.doc.path or 'not saved yet'}\n{subtitle}")
         self.tabs.setTabIcon(index, status_icon(status, self._frame, clock=tab.next_run is not None))
-        self.tabs.tabBar().setTabTextColor(index, QColor(STATUS_COLORS["failed"]) if status == "failed"
+        self.tabs.tabBar().setTabTextColor(index, QColor(WRONG[is_dark()]) if status == "failed"
                                            else QColor())  # (none: the tabs' own, also after the theme changes)
         tab.shown_status = (status, tab.next_run is not None)
 
@@ -1033,9 +1033,8 @@ class PropertiesPanel(QScrollArea):
                       f"<br><span style='color: gray'>{html.escape(spec.get('type'))}{note}</span>",
                       wordWrap=bool(note))
         layout.addWidget(head)
-        self.error = QLabel(textFormat=Qt.PlainText)  # (as written: a value like <b>x</b> is no markup)
+        self.error = WrongLabel(textFormat=Qt.PlainText)  # (as written: a value like <b>x</b> is no markup)
         self.error.setWordWrap(True)
-        self.error.setStyleSheet(f"color: {STATUS_COLORS['failed']};")
         self.error.hide()
         layout.addWidget(self.error)
 
@@ -2004,11 +2003,10 @@ class ParametersPanel(QWidget):
         header.setSectionResizeMode(3, QHeaderView.Stretch)
         self.table.verticalHeader().hide()
         layout.addWidget(self.table)
-        self.error = QLabel(textFormat=Qt.PlainText)  # (to copy its example from)
+        self.error = WrongLabel(textFormat=Qt.PlainText)  # (to copy its example from)
         self.error.setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.error.setWordWrap(True)
         self.error.hide()
-        self._redden()
         layout.addWidget(self.error)
         self.note = QLabel()
         self.note.setWordWrap(True)
@@ -2184,15 +2182,6 @@ class ParametersPanel(QWidget):
             found += [str(e)] if param_line(written, e.name, text) else []
         return found
 
-    def changeEvent(self, event):
-        super().changeEvent(event)
-        if event.type() == QEvent.PaletteChange:  # (e.g. the theme changed)
-            self._redden()
-
-    def _redden(self):
-        """What is written wrongly, in the red that reads in the theme now, light or dark."""
-        self.error.setStyleSheet(f"color: {INVALID[is_dark()]};")
-
     def _show_wrong(self, problems: list[str]):
         self.error.setText("\n".join(problems))
         self.error.setVisible(bool(problems))
@@ -2285,9 +2274,9 @@ class FlowSettingsPanel(QWidget):
 
 # --- Find (Ctrl+F) ------------------------------------------------------------------
 
-# The highlight behind every match and behind the current one, and the red of a pattern that is not valid, on a light
-# and on a dark background (as in JetBrains' light and dark themes): the text reads on each, the red stands out.
-FOUND, CURRENT, INVALID = ("#ffe58f", "#32593d"), ("#a6d2ff", "#214283"), ("#c0392b", "#f75464")
+# The highlight behind every match and behind the current one, on a light and on a dark background (as in JetBrains'
+# light and dark themes): the text reads on each.
+FOUND, CURRENT = ("#ffe58f", "#32593d"), ("#a6d2ff", "#214283")
 
 
 class FindToggles(QObject):
@@ -2458,7 +2447,7 @@ class FindBar(QWidget):
             self.at = self.matches.index(keep)
         else:
             self.at = min(max(self.at, 0), len(self.matches) - 1)
-        red = f"color: {INVALID[is_dark()]};" if self.problem else ""
+        red = f"color: {WRONG[is_dark()]};" if self.problem else ""
         if self.field.styleSheet() != red:
             self.field.setStyleSheet(red)
             self.count.setStyleSheet(red)

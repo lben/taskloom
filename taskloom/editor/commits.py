@@ -23,9 +23,9 @@ from ..config import Home
 from ..flow import flow_file_data, version_id
 from ..history import History
 from . import git
-from .canvas import FlowScene, is_dark
+from .canvas import WRONG, FlowScene, is_dark
 from .document import FlowDocument, flow_text
-from .panels import INVALID, FindToggles, find_pattern
+from .panels import FindToggles, find_pattern
 from .source_diff import SourceDiff
 
 CARD = Qt.UserRole  # a card's (Version, where the search found it)
@@ -256,7 +256,7 @@ class CommitHistory(QWidget):
         """The cards of the commits the field's text is found in, grouped by where (all of them if it is empty), the
         first one selected."""
         pattern, problem = find_pattern(self.field.text(), self.toggles)
-        red = f"color: {INVALID[is_dark()]};" if problem else ""
+        red = f"color: {WRONG[is_dark()]};" if problem else ""
         if self.field.styleSheet() != red:
             self.field.setStyleSheet(red)
         self.field.setToolTip(problem)

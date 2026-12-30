@@ -712,6 +712,33 @@ def test_the_logs_text_and_links_are_readable_in_the_theme_chosen(win):
         assert faint == set(), f"{theme}: {faint}"
 
 
+@pytest.mark.parametrize("panel, reason", [("Parameters", "parameter 'rows': expected an integer"),
+                                           ("Properties", "Inputs: after: this block already has these")])
+@pytest.mark.parametrize("theme, other", [("Light", "Dark"), ("Dark", "Light")])
+def test_what_the_panels_say_is_wrong_is_readable_in_the_theme_chosen(win, tmp_path, panel, reason, theme, other):
+    """Spec 2, 3 (its dark red could hardly be read in Dark): what the Parameters tab says of a parameter written
+    wrongly, and Properties of a wrong value in a block's field, is readable in Light and in Dark: in the theme it is
+    first shown in, at once in the other one when that is chosen while it is shown, and back again."""
+    choose(win, theme)
+    tab = win.open_flow(flow_file(tmp_path / "wrong.yaml", {"manual": {"type": "trigger.manual"},
+                                                            "load": {"type": "logic.python", "config": {
+                                                                "code": "x = 1\n", "inputs": ["after"]}}},
+                                  ["manual.start -> load.after"], params={"rows": {"type": "int", "value": [1, 2]}}))
+    try:
+        select_only(tab, "load")
+        shown = {"Parameters": win.parameters, "Properties": win.properties}[panel]
+        win.right_tabs.setCurrentWidget(shown)
+        for now in (theme, other, theme):
+            choose(win, now)
+            (said,) = [label for label in shown.findChildren(QLabel) if label.isVisible() and reason in label.text()]
+            behind = most_common(in_place(said))
+            assert is_dark(behind) == (now == "Dark"), now
+            colour = said.palette().color(said.foregroundRole())
+            assert contrast(colour, behind) >= TEXT, f"{now}: {colour.name()} on {behind.name()}"
+    finally:
+        clean(win)
+
+
 # --- 3: System follows the operating system, Light and Dark do not -------------------------------------------------
 
 def test_system_follows_the_operating_system_also_when_it_switches_while_the_editor_is_open(win, system):

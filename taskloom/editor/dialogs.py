@@ -26,7 +26,7 @@ from ..config import SETTINGS_DEFAULTS, _write_whole, keep_runs_for
 from ..launch import ARGS_VARIABLE, runner_command
 from ..scheduler import ASK_OVER
 from ..table import Table
-from .canvas import STATUS_COLORS
+from .canvas import STATUS_COLORS, WRONG, WrongLabel, is_dark
 from .panels import MONO, ConnectionList
 from .runs import on_not_started
 from .stylizer import LookWindow
@@ -158,8 +158,7 @@ class AskDialog(QDialog):
                 note.setStyleSheet("color: palette(placeholder-text);")
                 layout.addWidget(note)
             if kind == "number":
-                self.why = QLabel("Type a number, e.g. 12 or 2.5")  # when OK is pressed without one
-                self.why.setStyleSheet(f"color: {STATUS_COLORS['failed']};")
+                self.why = WrongLabel("Type a number, e.g. 12 or 2.5")  # when OK is pressed without one
                 self.why.hide()
                 layout.addWidget(self.why)
             ok = buttons.addButton("OK", QDialogButtonBox.AcceptRole)
@@ -254,8 +253,7 @@ class ConnectionsDialog(QDialog):
         browse = QToolButton(text="…")
         jar_layout.addWidget(self.edits["jars"])
         jar_layout.addWidget(browse)
-        self.jar_note = QLabel()  # the typed paths that do not exist
-        self.jar_note.setStyleSheet(f"color: {STATUS_COLORS['failed']};")
+        self.jar_note = WrongLabel()  # the typed paths that do not exist
         self.driver_note = QLabel("No driver class found in the jar (an older driver): type it in Driver class; "
                                   "the driver's documentation names it.")
         self.driver_note.setStyleSheet("color: palette(placeholder-text);")
@@ -718,7 +716,7 @@ class ConnectionsDialog(QDialog):
             show(code == 0, out if code == 0 else err)
 
         def show(ok, said):
-            sign, color = ("✓", "#1f8a4c") if ok else ("✕", "#c0392b")
+            sign, color = ("✓", "#1f8a4c") if ok else ("✕", WRONG[is_dark()])
             said = html.escape(said).replace("\n", "<br>") if ok else html.escape(said)  # (a warning: its line)
             self.test_result.setText(f"<span style='color:{color}'>{sign} {said}</span>")
             self.test_button.setEnabled(True)
@@ -1177,9 +1175,8 @@ class ReusableBlockDialog(QDialog):
         form.addRow("What it does", self.what)
         form.addRow("What its inputs expect", self.expects)
         layout.addLayout(form)
-        self.why = QLabel()  # why the name cannot be used
+        self.why = WrongLabel()  # why the name cannot be used
         self.why.setWordWrap(True)
-        self.why.setStyleSheet(f"color: {STATUS_COLORS['failed']};")
         self.why.hide()
         layout.addWidget(self.why)
         buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
@@ -1234,9 +1231,8 @@ class CommitDialog(QDialog):
         self.message.setMinimumHeight(MESSAGE_HEIGHT)
         form.addRow("Message", self.message)
         layout.addLayout(form)
-        self.why = QLabel()  # what is missing
+        self.why = WrongLabel()  # what is missing
         self.why.setWordWrap(True)
-        self.why.setStyleSheet(f"color: {STATUS_COLORS['failed']};")
         self.why.hide()
         layout.addWidget(self.why)
         buttons = QDialogButtonBox(QDialogButtonBox.Cancel)

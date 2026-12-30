@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox, QComb
 from .. import credentials as C
 from .. import server_cards, ssh
 from ..scheduler import version_tuple
-from .canvas import STATUS_COLORS
+from .canvas import STATUS_COLORS, WRONG, WrongLabel, is_dark
 from .credentials_window import EYE, EYE_OFF, _icon, _muted
 from .dialogs import answered
 from .stylizer import _in_background
@@ -41,9 +41,8 @@ def _twice(first: str, again: str) -> str | None:
 
 def _said() -> QLabel:
     """A label for what was refused or failed, in the window it happened in."""
-    label = QLabel(objectName="said")
+    label = WrongLabel(objectName="said")
     label.setWordWrap(True)
-    label.setStyleSheet(f"color: {STATUS_COLORS['failed']};")
     label.hide()
     return label
 
@@ -495,7 +494,7 @@ class LookSendDialog(QDialog):
         tick.setCheckState(Qt.Checked if state in (DIFFERENT, NOT_SENT) else Qt.Unchecked)
         said.setText(state)
         said.setFlags(Qt.ItemIsEnabled if can else Qt.NoItemFlags)
-        said.setData(Qt.ForegroundRole, QColor(STATUS_COLORS["failed"]) if state.startswith(COULD_NOT) else None)
+        said.setData(Qt.ForegroundRole, QColor(WRONG[is_dark()]) if state.startswith(COULD_NOT) else None)
 
     def _each(self, rows: list[int], send: bool):
         """The servers of `rows` asked (`send`: sent the look), one after another; Send waits until all answered."""
