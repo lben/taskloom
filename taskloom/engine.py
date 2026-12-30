@@ -3011,12 +3011,31 @@ def _run_first(flow: Flow, registry, home, only: str, run_id: int) -> str:
                 or block in _start_blocks(flow, registry)):  # (running from a start block is running the flow)
             continue
         try:
-            if not _block_inputs(flow, registry, home, block, run_id)[1]:
-                _from_before(flow, registry, home, part, run_id, block)
-                return f'run from {block} ("Run from this block on" in its menu, or --from {block}); otherwise: '
+            if _block_inputs(flow, registry, home, block, run_id)[1]:
+                continue
+            _from_before(flow, registry, home, part, run_id, block)
         except ValueError:
-            pass  # refused from there too
+            continue  # refused from there too
+        if not _keeps_too_little(now, block, sections.get(block, set()), seen):
+            return f'run from {block} ("Run from this block on" in its menu, or --from {block}); otherwise: '
+        if flow.blocks[block].type == LOOP:
+            return (f'run from {block}, all its items again ("Run from this block on" in its menu, then "Run all '
+                    f'again" if it asks, or --from {block} --all-items); otherwise: ')
     return f"what it needs from {', '.join(again[:-1])} and {again[-1]} is old or missing: " if len(again) > 1 else ""
+
+
+def _keeps_too_little(now: _Now, block: str, runs: set[str], lacking: set[str]) -> bool:
+    """Running from a Loop, or from a Merger set to each line as it finishes, keeps its items (the Merger: the runs of
+    the blocks `runs`, one per line) that succeeded, as they were. Whether one of them gave nothing from a block that
+    now ends it, e.g. one you added since: what comes after (the Merger: one of the blocks `lacking` an input) would
+    not get that."""
+    records = now.state(block)[1].get(ITEM_RESULTS) or []
+    worked = [(k, record[2]) for k, record in enumerate(records, 1) if record is not None and record[1] == "success"]
+    if now.flow.blocks[block].type == LOOP:
+        ends = [(now.run_dir / e.src).name for e in now.flow.edges if e.dst == block and e.dst_port == RESULT]
+        return any(not _saved(now.run_dir / block / "items" / str(k), end) for k, _ in worked for end in ends)
+    leaving = {(e.src, e.src_port) for e in now.flow.edges if e.src in runs and e.dst in lacking - runs}
+    return any(not leaving <= set(gave) for _, gave in worked)
 
 
 def _unhandled_failures(flow: Flow, now: "_Now", block: str) -> set[str]:

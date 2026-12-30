@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (QAbstractButton, QLabel, QPlainTextEdit, QTableWi
 
 from taskloom.editor.panels import status_icon  # noqa: E402
 from taskloom.scheduler import Scheduler  # noqa: E402
-from tests.test_carry_on import CARRY_ON  # noqa: E402
+from tests.test_carry_on import CARRY_ON, RUN_ALL  # noqa: E402
 from tests.test_connection_lists import examples_in  # noqa: E402
 from tests.test_docs_help import shown_tip  # noqa: E402
 from tests.test_history_list_scheduled import scheduler_service  # noqa: E402
@@ -36,6 +36,7 @@ from tests.test_load_state import answering  # noqa: E402
 from tests.test_log_in_context import all_blocks  # noqa: E402
 from tests.test_log_runs_from_elsewhere import SOON, TWO_LOOKS, going  # noqa: E402
 from tests.test_loop_container import inside, python  # noqa: E402
+from tests.test_merger_each_line import ALL, EACH, merger  # noqa: E402
 from tests.test_paths_editor_editing import (error_shown, field, flow_file, menu, saved, select_only,  # noqa: E402
                                              settle, taskloom, type_in)
 from tests.test_paths_editor_running import (MANUAL, eventually, open_the_editor, printing, running_run,  # noqa: E402
@@ -518,9 +519,9 @@ def chain(win, folder: Path, *names: str):
     return win.open_flow(flow_file(folder / "orders.yaml", blocks, edges))
 
 
-def add(win, tab, name: str, block: dict, y: int):
-    """You put a new block on the canvas and call it `name` in Properties."""
-    new = tab.doc.add_block(block["type"], 380, y, block["config"])
+def add(win, tab, name: str, block: dict, y: int, inside: str | None = None):
+    """You put a new block on the canvas (in the Loop `inside`) and call it `name` in Properties."""
+    new = tab.doc.add_block(block["type"], 380, y, block["config"], inside)
     select_only(tab, new)
     type_in(field(win, "Name"), name)
 
@@ -552,9 +553,9 @@ def told_to_run_from(tab, said: str) -> str:
     return named[-1]
 
 
-def run_from(win, qtbot, tab, block: str):
-    """Do what the refusal says: right-click that block > Run from this block on (a Loop's question: Carry on)."""
-    with answering(CARRY_ON):
+def run_from(win, qtbot, tab, block: str, answer: str = CARRY_ON):
+    """Do what the refusal says: right-click that block > Run from this block on (a Loop's question: `answer`)."""
+    with answering(answer):
         run = choose(win, qtbot, tab, block, RUN_ON)
     assert run.status == "success", run.said
 
@@ -677,6 +678,78 @@ def test_run_only_the_block_after_a_loop_says_to_run_from_the_loop_not_from_a_bl
     refused_then_run_from(win, qtbot, tab, "report", "per_region", fix=lambda: (tmp_path / "fixed.txt").write_text(""))
 
     assert received(tmp_path, "report") == ["[1, 2, 3]"]
+
+
+@pytest.mark.invariant("FX-9")
+@pytest.mark.parametrize("told_in", ["the_editor", "a_terminal"])
+def test_run_only_the_block_after_a_loop_you_added_a_block_to_says_what_gives_it_every_item(win, qtbot, tmp_path,
+                                                                                            told_in):
+    """The second item of the Loop per_region failed in its block fetch, the others succeeded. You mend fetch, add clean
+    after it, inside the Loop, and run only report, after the Loop. Carrying on from the Loop would keep the items that
+    succeeded as they were, without clean. Doing what the refusal says, in the editor or in a terminal, gives report
+    what clean made of every item."""
+    fetch = "import os\nif item == 2 and not os.path.exists('fixed.txt'):\n    raise ValueError\noutput = item"
+    tab = win.open_flow(flow_file(tmp_path / "orders.yaml", {
+        "begin": MANUAL, "regions": python("output = [1, 2, 3]", (), x=250),
+        "per_region": {"type": "logic.loop", "ui": {"x": 500, "y": 0}},
+        "fetch": inside("per_region", python(fetch, ("item",), x=60, y=110)), "report": step("report", 1400)},
+        ["begin.start -> regions.after", "regions.output -> per_region.items", "per_region.item -> fetch.item",
+         "fetch.output -> per_region.result", "per_region.results -> report.value"]))
+    failed = run_now(win, qtbot, tab)
+    assert failed.status == "failed"
+    (tmp_path / "fixed.txt").write_text("")
+    add(win, tab, "clean", python("output = input * 10"), 250, inside="per_region")
+    tab.doc.connect("fetch", "output", "clean", "input")
+    tab.doc.connect("clean", "output", "per_region", "result")
+
+    said = refused(win, qtbot, tab, "report")
+
+    assert told_to_run_from(tab, said) == "per_region", said
+    if told_in == "the_editor":
+        run_from(win, qtbot, tab, "per_region", RUN_ALL if RUN_ALL in said else CARRY_ON)
+    else:
+        options = re.search(r"--from per_region(?: --[\w-]+)*", said)[0].split()
+        ran = taskloom(win, "run", tab.doc.path, *options, "--inputs-from", failed.run)
+        assert ran.returncode == 0, ran.stdout + ran.stderr
+    assert received(tmp_path, "report") == ["[10, 20, 30]"], said
+
+
+@pytest.mark.invariant("FX-9")
+@pytest.mark.parametrize("succeeded", ["both_lines", "one_line"])
+def test_run_only_a_block_after_one_added_to_the_runs_of_a_merger_says_what_gives_it_every_line(win, qtbot, tmp_path,
+                                                                                                succeeded):
+    """merge, a Merger set to each line as it finishes, ran check for sales and for costs; both succeeded, or costs
+    failed. You add clean after check, and a second Merger, gather, that waits for all lines, with report after it, and
+    run only gather in a terminal. Running from merge would keep the runs that succeeded as they were, without clean,
+    and gather would get nothing. Doing what the refusal says gives report what clean made of both lines."""
+    check = "import os\nif input == 4 and not os.path.exists('fixed.txt'):\n    raise ValueError\noutput = input"
+    tab = win.open_flow(flow_file(tmp_path / "orders.yaml", {
+        "begin": MANUAL, "sales": python("output = 10", (), x=250), "costs": python("output = 4", (), x=250, y=150),
+        "merge": merger(EACH, x=500), "check": python(check, x=750)},
+        ["begin.start -> sales.after", "begin.start -> costs.after", "sales.output -> merge.lines",
+         "costs.output -> merge.lines", "merge.value -> check.input"]))
+    if succeeded == "both_lines":
+        (tmp_path / "fixed.txt").write_text("")
+    before = run_now(win, qtbot, tab)
+    assert before.status == ("success" if succeeded == "both_lines" else "failed")
+    (tmp_path / "fixed.txt").write_text("")
+    add(win, tab, "clean", python("output = input * 10"), 300)
+    add(win, tab, "gather", merger(ALL), 450)
+    report = "open('report_got.txt', 'a').write(f'{sorted(input.values())}\\n')"
+    add(win, tab, "report", python(report, outputs=()), 600)
+    tab.doc.connect("check", "output", "clean", "input")
+    tab.doc.connect("clean", "output", "gather", "lines")
+    tab.doc.connect("gather", "value", "report", "input")
+
+    menu(win, "Save").trigger()
+
+    said = taskloom(win, "run", tab.doc.path, "--only", "gather", "--inputs-from", before.run).stderr
+
+    if re.search(r"\brun from\b", said):
+        run_from(win, qtbot, tab, told_to_run_from(tab, said))
+    else:
+        assert "run the whole flow" in said and run_now(win, qtbot, tab).status == "success", said
+    assert received(tmp_path, "report") == ["[40, 100]"], said
 
 
 @pytest.mark.invariant("FX-9")
