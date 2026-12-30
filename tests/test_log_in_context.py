@@ -823,8 +823,8 @@ def test_the_window_answers_while_the_log_catches_up_with_the_many_lines_that_we
     assert eventually(qtbot, lambda: bool(at_end), timeout=60_000), "the run did not end"
 
     silent, worked, lines = max((b[0] - a[0], b[1] - a[1], b[2] - a[2]) for a, b in zip(ticks, ticks[1:]))
-    assert silent < 1.5, (f"the window did not answer for {silent:.1f} s, of which its thread worked {worked:.1f} s and "
-                          f"wrote {lines:,} lines to the Log")
+    assert silent < 1.5, (f"the window did not answer for {silent:.1f} s, of which its thread worked {worked:.1f} s "
+                          f"and wrote {lines:,} lines to the Log")
     status, said = at_end[0]
     whole = said == [f"line {n}" for n in range(count)]
-    assert status == "success" and whole, f"{status}: the Log had {len(said):,} of the {count:,} lines, or in another order"
+    assert status == "success" and whole, f"{status}: the Log had {len(said):,} of {count:,} lines, or in another order"
