@@ -7,6 +7,7 @@ with it, never with Taskloom's own Git library. The Git config is the test's own
 
 import os
 import re
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -25,8 +26,8 @@ from tests.test_paths_editor_editing import clean, menu  # noqa: E402
 from tests.test_reusable_block import text_box  # noqa: E402
 from tests.test_save_and_commit import (ANA, GIT, OK, SAVE_AND_COMMIT, SETUP, click, commit, count,  # noqa: E402
                                         edit, fill, git, git_bytes, head, lines, needs_git, new_repo, one_box, refusal,
-                                        save_and_commit, saved_x, shown, snapshot, status, status_bar, subjects,
-                                        versions, windows_opened, write_flow)
+                                        save_and_commit, save_as_copy, saved_x, shown, snapshot, status, status_bar,
+                                        subjects, versions, windows_opened, write_flow)
 
 pytestmark = needs_git
 git_config = save_and_commit_tests.git_config  # autouse fixtures of those files, bound here (not imported: pyflakes)
@@ -177,6 +178,16 @@ def rewrite_last(folder, change) -> str:
     new = git(folder, "hash-object", "-t", "commit", "-w", "--no-filters", raw).strip()
     git(folder, "update-ref", "HEAD", new)
     return new
+
+
+def logged(folder, ref: str) -> list[tuple[str, str, str]] | None:
+    """Git's log of `ref` (HEAD, or a branch), newest first: the commit before, the commit after, and what was done.
+    None: there is no such log."""
+    log = folder / git(folder, "rev-parse", "--git-path", f"logs/{ref}").strip()
+    if not log.exists():
+        return None
+    entries = [line.partition("\t") for line in log.read_text(encoding="utf-8").splitlines()]
+    return [(*who.split()[:2], done) for who, _, done in reversed(entries)]
 
 
 def fails(folder, *args):
@@ -661,6 +672,82 @@ def test_an_amend_while_another_program_uses_the_repository_changes_nothing_in_i
 
     assert win.message_boxes == [] and message_of(folder) == "Priced again" and parents(folder) == [ids[0]]
     assert holds_the_flow(folder, flow) and status(folder) == []
+
+
+@pytest.mark.invariant("AM-2")
+@pytest.mark.parametrize("where", ["git has committed there before", "HEAD's log is missing", "a new repository",
+                                   "a linked worktree"])
+def test_git_reflog_lists_what_you_commit_and_amend_and_finds_the_commit_that_was_replaced(
+        win, tmp_path, monkeypatch, where):
+    """`git reflog` is where people look for a commit that was replaced. It lists your commit, its amend and the commit
+    of a Save as, in Git's own words, after what it listed before; the replaced commit is there, whole. The log of the
+    branch says the same. A linked worktree has a `git reflog` of its own: the other folder's stays as it was."""
+    main = folder = tmp_path / "flows"
+    if where == "a new repository":
+        flow, before = write_flow(folder / "report.yaml"), []
+    else:
+        folder, flow, _ = a_repository(folder)
+        main = folder
+        if where == "a linked worktree":
+            folder = tmp_path.resolve() / "mine"
+            git(main, "worktree", "add", "-q", "-b", "mine", folder)
+            flow = folder / "report.yaml"
+        before = lines(folder, "reflog", "--format=%gs")
+        if where == "HEAD's log is missing":
+            (folder / ".git" / "logs" / "HEAD").unlink()
+            before = []  # (without it, git reflog lists the branch's; Git starts it with its next commit)
+    elsewhere = logged(main, "HEAD") if main != folder else None
+    last = head(folder) if where != "a new repository" else "0" * 40
+
+    edit(win.open_flow(flow), 300)
+    save_and_commit(win, **ANA, message="Move the blok")
+    replaced = head(folder)
+    edit(win.current, 400)
+    amend(win, "Move the block")
+    amended = head(folder)
+    save_as_copy(win, monkeypatch, folder / "copy.yaml")
+
+    assert win.message_boxes == []
+    commit_as = "commit" if last.strip("0") else "commit (initial)"
+    ours = [(amended, head(folder), "commit: Copy report.yaml to copy.yaml (Save as)"),
+            (replaced, amended, "commit (amend): Move the block"), (last, replaced, f"{commit_as}: Move the blok")]
+    assert lines(folder, "reflog", "--format=%gs") == [done for *_, done in ours] + before
+    assert logged(folder, "HEAD")[:3] == logged(folder, f"refs/heads/{branch(folder)}")[:3] == ours
+    assert git(folder, "rev-parse", "HEAD@{2}").strip() == replaced
+    assert "x: 300" in git(folder, "show", "HEAD@{2}:report.yaml")
+    if main != folder:
+        assert logged(main, "HEAD") == elsewhere
+
+
+@pytest.mark.invariant("AM-2")
+@pytest.mark.parametrize("off, there", [("false", "both"), ("Off", "the branch's"), ("no", "HEAD's"), ("0", "none"),
+                                        ("", "none"), ("true", "none"), ("always", "none"), (None, "none")])
+def test_with_the_reflog_turned_on_or_off_each_log_is_written_where_git_writes_it(
+        win, tmp_path, git_config, off, there):
+    """core.logAllRefUpdates of your Git config says whether Git starts a log that is not there yet; one that is there
+    it goes on writing. The same commit and the same amend, made by Taskloom and by git in a copy of the folder, leave
+    the same logs."""
+    folder, flow, _ = a_repository(tmp_path / "flows")
+    ref = f"refs/heads/{branch(folder)}"
+    if off is not None:
+        git_config.write_text(f"[core]\n\tlogAllRefUpdates = {off}\n", encoding="utf-8")
+    git(folder, "config", "--unset", "core.logAllRefUpdates")
+    for name, log in (("HEAD's", "HEAD"), ("the branch's", ref)):
+        if there not in ("both", name):
+            (folder / ".git" / "logs" / log).unlink()
+    gits = shutil.copytree(folder, tmp_path / "gits")
+
+    edit(win.open_flow(flow), 300)
+    save_and_commit(win, **ANA, message="Move the blok")
+    amend(win, "Move the block")
+    (gits / "report.yaml").write_bytes(flow.read_bytes())
+    commit(gits, "Move the blok", "report.yaml")
+    git(gits, *SETUP, "commit", "-q", "--amend", "-m", "Move the block")
+
+    assert win.message_boxes == [] and message_of(folder) == message_of(gits) == "Move the block"
+    for log in ("HEAD", ref):
+        ours, theirs = logged(folder, log), logged(gits, log)
+        assert (ours and [done for *_, done in ours]) == (theirs and [done for *_, done in theirs]), log
 
 
 @pytest.mark.invariant("AM-2")

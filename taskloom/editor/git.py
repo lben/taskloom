@@ -15,7 +15,7 @@ import datetime as dt
 import os
 import time
 from dataclasses import dataclass
-from functools import cache
+from functools import cache, partial
 from heapq import heappop, heappush
 from pathlib import Path
 
@@ -442,18 +442,32 @@ def _stage(repo, path: bytes, blob, mode: int, file: Path):
     return index, previous
 
 
+def _log(repo, ref: bytes, *entry):
+    """Write `entry`, a move of the branch `ref`, in the logs Git writes it in: the branch's, and HEAD's while HEAD is
+    on that branch (what `git reflog` lists). As Git, it starts no log while core.logAllRefUpdates is off."""
+    names, _ = repo.refs.follow(b"HEAD")
+    try:
+        starts = repo.get_config_stack().get((b"core",), b"logallrefupdates").lower()
+    except Exception:  # not set, or a config that cannot be read
+        starts = b"true"
+    for name in names if names[-1] == ref else [ref]:
+        if starts not in (b"false", b"no", b"off", b"0", b"") or os.path.exists(repo._reflog_path(name)):
+            repo._write_reflog(name, *entry)
+
+
 def _advance(repo, ref: bytes, old: bytes | None, new: bytes, path: bytes, blob, mode: int, file: Path,
              log_as: bytes = b"commit: "):
     """Stage `blob` at `path` (see _stage), then move the branch `ref` from `old` (None: no commit yet) to `new`, by
-    compare-and-swap, with `log_as` and the message's first line in Git's log of the branch. The index is written
-    first, so a held index.lock changes nothing; if the branch moved meanwhile (or another program holds its lock),
-    the index entry is put back."""
+    compare-and-swap, with `log_as` and the message's first line in Git's logs (see _log). The index is written first,
+    so a held index.lock changes nothing; if the branch moved meanwhile (or another program holds its lock), the index
+    entry is put back."""
     from dulwich.file import FileLocked
 
     index, previous = _stage(repo, path, blob, mode, file)
     commit = repo[new]
     log = {"committer": commit.committer, "timestamp": commit.commit_time, "timezone": commit.commit_timezone,
            "message": (log_as if old else b"commit (initial): ") + commit.message.split(b"\n")[0]}
+    repo.refs._logger = partial(_log, repo)  # (dulwich's own writes the branch's log only, and always)
     try:
         moved = repo.refs.set_if_equals(ref, old, new, **log) if old else repo.refs.add_if_new(ref, new, **log)
     except FileLocked:
