@@ -390,9 +390,9 @@ class FlowTab(QWidget):
         # history) when it last looked, and those begun just before one of yours.
         self.going: set[int] = set()
         self.last: dict | None = None  # last finished run of this flow, from the history
-        # Of a copy saved over a flow's file: the newest of that flow's runs that had ended by then, and those still
-        # going. The tab's icon leaves out the runs that had ended: they are not the copy's (is_own).
-        self.before_copy: tuple[int, frozenset[int]] = 0, frozenset()
+        # Of a flow saved over another's file: the newest of that flow's runs that had ended by then, and those still
+        # going. The tab's icon leaves out the runs that had ended: they are not this flow's (is_own).
+        self.before_saved: tuple[int, frozenset[int]] = 0, frozenset()
         self.last_own: dict | None = None  # the last finished run that is not left out
         self.line_results: list[tuple[str, dict | None]] = []  # each start block, its line's last finished run
         self.scheduled = False  # listed for the scheduler
@@ -413,7 +413,7 @@ class FlowTab(QWidget):
         return (self.block_info.get(block) or {}).get("run_id")
 
     def is_own(self, run: dict) -> bool:
-        ended, going = self.before_copy
+        ended, going = self.before_saved
         return run["id"] > ended or run["id"] in going
 
     def list_status(self) -> tuple[str | None, str]:
@@ -710,12 +710,11 @@ class MainWindow(QMainWindow):
         tab.leave.clicked.connect(lambda _=False, t=tab: self.leave_state(t))
         self.tabs.addTab(tab, doc.title)
         self._refresh_schedule(tab)
-        self._load_last_run(tab)
         if copy_of is None:
+            self._load_last_run(tab)
             self._take_latest(tab)
         else:
-            tab.before_copy = tab.since_run, frozenset(tab.going)
-            self._load_last_run(tab)
+            self._leave_out_runs(tab)
         if doc.path is not None and (loaded := self.settings.value(_flow_key("state", doc.path))) is not None:
             self._restore_state(tab, int(loaded))
         for wrong in doc.wrong_notes():
@@ -821,11 +820,12 @@ class MainWindow(QMainWindow):
             return False
         if tab.brought_back and tab.doc.in_effect(tab.brought_back[1]):
             tab.brought_back = None  # (saved; while undone, Redo still brings it back unsaved)
-        if tab.doc.path != before:
-            tab.seen_up_to = None  # another file: its runs until now start nothing here
-            self._close_history(tab)  # (its window showed the other file's history)
         self.safety.drop_copy(tab.tab_id)
-        self._load_last_run(tab)
+        if tab.doc.path != before:
+            self._close_history(tab)  # (its window showed the other file's history)
+            self._leave_out_runs(tab)
+        else:
+            self._load_last_run(tab)
         self._sync_schedule(tab)
         self._save_session()
         return True
@@ -2184,7 +2184,7 @@ class MainWindow(QMainWindow):
             ended = history.ended_last(str(tab.doc.path))
             # How each start block's line last ended: in a run it started, or in a re-run of a block of its line.
             tab.line_results = [(start, history.last_run(str(tab.doc.path), tab.doc.kept_by(start),
-                                                         *tab.before_copy)) for start in lines]
+                                                         *tab.before_saved)) for start in lines]
             history.close()
         tab.last = runs[0] if runs else None
         tab.last_own = next(filter(tab.is_own, runs), None)
@@ -2210,6 +2210,14 @@ class MainWindow(QMainWindow):
                 self._show_results(tab)
                 if tab is self.current:
                     self._refresh_history(tab)
+
+    def _leave_out_runs(self, tab: FlowTab):
+        """The flow was just saved as another file (a copy, or a new flow's first save): the runs of the flow which that
+        file held until now are not its own, but for the end of one still going."""
+        tab.seen_up_to = None  # its runs until now start nothing here
+        self._load_last_run(tab)
+        tab.before_saved = tab.since_run, frozenset(tab.going)
+        self._load_last_run(tab)
 
     def _mark_seen(self, tab: FlowTab, run_id: int):
         tab.seen_up_to = max(tab.seen_up_to or 0, run_id)

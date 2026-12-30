@@ -29,7 +29,7 @@ from tests.test_lines import run_elsewhere, shown, tooltip_lines, wait_runs  # n
 from tests.test_load_state import bar, load_state  # noqa: E402
 from tests.test_log_in_context import messages, one_job, run_now  # noqa: E402
 from tests.test_log_runs_from_elsewhere import TWO_LOOKS, going, open_gate, speaks_twice, written  # noqa: E402
-from tests.test_new_blocks import NOTHING, add, shows, speaks  # noqa: E402
+from tests.test_new_blocks import NOTHING, add, delete, shows, speaks  # noqa: E402
 from tests.test_panels_in_context import texts  # noqa: E402
 from tests.test_paths_editor_editing import (PYTHON, answer, clean, codes_in, flow_file, menu, saved,  # noqa: E402
                                              select_only, settle, start_the_editor_again, type_in)
@@ -130,6 +130,15 @@ def spelled_as(spelling: str, flow: Path, monkeypatch) -> Path:
 def nightly_file(tmp_path: Path, blocks: dict, edges=()) -> Path:
     (tmp_path / "Monthly Reports").mkdir()
     return flow_file(tmp_path / "Monthly Reports" / "nightly.yaml", blocks, edges)
+
+
+def fails_the_second_time(path: Path, start: str | None) -> Path:
+    """A flow whose first run waits for work.txt, and whose runs begun once second.txt is there fail."""
+    work = speaks_twice("work")
+    work["config"]["code"] = ("import os\nif os.path.exists('second.txt'):\n    raise ValueError('no such customer')\n"
+                              + work["config"]["code"])
+    begin, edges = ({start: MANUAL}, [f"{start}.start -> work.after"]) if start else ({}, [])
+    return write_blocks(path, {**begin, "work": work}, edges)
 
 
 def scheduled_flow(path: Path, *schedules: str) -> Path:
@@ -265,13 +274,9 @@ def test_a_run_of_the_file_going_as_a_copy_is_saved_over_it_shows_as_going_and_i
         win, qtbot, tmp_path, monkeypatch, start):
     """The file you choose held another flow that runs twice in terminals: the first run still goes, the second has
     failed. The copy's tab shows that the first goes, and once it has ended, how: never the failed one."""
-    work = speaks_twice("work")
-    work["config"]["code"] = ("import os\nif os.path.exists('second.txt'):\n    raise ValueError('no such customer')\n"
-                              + work["config"]["code"])
+    old = fails_the_second_time(tmp_path / "old.yaml", start)
     begin, edges = ({start: MANUAL}, [f"{start}.start -> work.after"]) if start else ({}, [])
-    old, original = (write_blocks(tmp_path / f"{name}.yaml", {**begin, "work": block}, edges)
-                     for name, block in (("old", work), ("original", speaks("original"))))
-    win.open_flow(original)
+    win.open_flow(write_blocks(tmp_path / "original.yaml", {**begin, "work": speaks("original")}, edges))
     with going(win, old, gates=("work",)) as first:
         assert eventually(qtbot, lambda: bool(written(win, "work begins")), 30_000)
         (tmp_path / "second.txt").write_text("")
@@ -528,6 +533,66 @@ def test_save_as_of_a_new_flow_gives_it_its_first_file_in_the_same_tab(win, tmp_
     menu(win, "Undo").trigger()
     assert held(tab.doc.data) == held(before)
     clean(win)
+
+
+@pytest.mark.invariant("SA-2")
+@pytest.mark.parametrize("start, by", [("start", "the editor"), (None, "a terminal")])
+def test_a_new_flow_over_the_file_of_a_flow_that_has_run_names_no_result_until_it_runs(
+        win, qtbot, tmp_path, monkeypatch, start, by):
+    """The first file you choose for a new flow held another flow, whose last run failed. As for a copy, the new flow's
+    tab shows no red ✕, and says "not run yet" when you hover it, also after the editor has looked at the run history
+    again, until it runs, from the editor or a terminal. Also of a new flow without its Manual Start."""
+    fails = {"type": "logic.python", "config": {"inputs": [], "code": "raise ValueError('no such customer')"}}
+    old = write_blocks(tmp_path / "old.yaml", {"start": MANUAL, "job": fails}, ["start.start -> job.after"])
+    run_now(win, qtbot, win.open_flow(old))
+    assert tab_icon_shows(win, win.current, "failed", clock=False)
+    win.close_tab(win.current)
+    menu(win, "New flow").trigger()
+    tab = win.current
+    job = tab.doc.add_block("logic.python", 0, 150, speaks("new")["config"])
+    if start is None:
+        delete(tab, "start")
+
+    save_as_copy(win, monkeypatch, old)
+
+    assert tab.doc.path == old.resolve()
+    line = f"{start}: " if start else ""
+    for _ in range(2):
+        assert tab_icon_shows(win, tab, None, clock=False)
+        assert tooltip_lines(win, tab)[1:] == [f"{line}not run yet"]
+        assert look(win, tab, job) == NOTHING
+        qtbot.wait(TWO_LOOKS)
+    if by == "the editor":
+        run_now(win, qtbot, tab)
+    else:
+        run_elsewhere(win, old)
+    assert eventually(qtbot, lambda: tab_icon_shows(win, tab, "success", clock=False)), tooltip_lines(win, tab)
+    (said,) = tooltip_lines(win, tab)[1:]
+    assert said.startswith(f"{line}ok 20"), said
+
+
+@pytest.mark.invariant("SA-2")
+def test_a_run_of_the_file_going_as_a_new_flow_is_saved_over_it_shows_as_going_and_its_end_as_its_result(
+        win, qtbot, tmp_path, monkeypatch):
+    """As for a copy: the first file you choose for a new flow held another flow that runs twice in terminals. The
+    first run still goes, the second has failed: the tab shows that the first goes, and once it has ended, how."""
+    old = fails_the_second_time(tmp_path / "old.yaml", "start")
+    menu(win, "New flow").trigger()
+    tab = win.current
+    with going(win, old, gates=("work",)) as first:
+        assert eventually(qtbot, lambda: bool(written(win, "work begins")), 30_000)
+        (tmp_path / "second.txt").write_text("")
+        run_elsewhere(win, old)
+
+        save_as_copy(win, monkeypatch, old)
+
+        assert not tab_icon_shows(win, tab, "failed", clock=False), tooltip_lines(win, tab)
+        assert eventually(qtbot, lambda: tooltip_lines(win, tab)[1].startswith("running")), tooltip_lines(win, tab)
+        open_gate(old, "work")
+        assert first.wait(60) == 0
+    assert eventually(qtbot, lambda: tab_icon_shows(win, tab, "success", clock=False)), tooltip_lines(win, tab)
+    (said,) = tooltip_lines(win, tab)[1:]
+    assert said.startswith("start: ok 20"), said
 
 
 # --- SA-3: one file, one tab -------------------------------------------------------------------------------------
