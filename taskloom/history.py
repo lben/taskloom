@@ -258,12 +258,13 @@ class History:
         rows = self._exec(sql + " ORDER BY id DESC LIMIT ?", args + [limit])
         return [dict(zip(RUN_COLUMNS, r)) for r in rows]
 
-    def last_run(self, flow_path: str, start: str) -> dict | None:
+    def last_run(self, flow_path: str, start: str, after: int = 0, also=()) -> dict | None:
         """The newest finished run of a flow file that counts for the start block with the id `start` (start_run): one
-        it started, or a re-run of a block of its line."""
+        it started, or a re-run of a block of its line. Only of the runs after run `after`, and the runs `also`."""
         row = self._exec(f"SELECT {', '.join(RUN_COLUMNS)} FROM runs WHERE flow_path=? AND status != 'running' "
-                         "AND instr(', ' || counts_for || ', ', ?) > 0 ORDER BY id DESC LIMIT 1",
-                         (flow_path, f", {start}, ")).fetchone()
+                         f"AND instr(', ' || counts_for || ', ', ?) > 0 AND (id > ? OR id IN "
+                         f"({', '.join('?' * len(also))})) ORDER BY id DESC LIMIT 1",
+                         (flow_path, f", {start}, ", after, *also)).fetchone()
         return dict(zip(RUN_COLUMNS, row)) if row else None
 
     def block_ids(self, run_id: int) -> dict[str, str]:

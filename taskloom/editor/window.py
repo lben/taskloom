@@ -390,6 +390,10 @@ class FlowTab(QWidget):
         # history) when it last looked, and those begun just before one of yours.
         self.going: set[int] = set()
         self.last: dict | None = None  # last finished run of this flow, from the history
+        # Of a copy saved over a flow's file: the newest of that flow's runs that had ended by then, and those still
+        # going. The tab's icon leaves out the runs that had ended: they are not the copy's (is_own).
+        self.before_copy: tuple[int, frozenset[int]] = 0, frozenset()
+        self.last_own: dict | None = None  # the last finished run that is not left out
         self.line_results: list[tuple[str, dict | None]] = []  # each start block, its line's last finished run
         self.scheduled = False  # listed for the scheduler
         self.next_run: dt.datetime | None = None  # when the scheduler runs it next
@@ -408,6 +412,10 @@ class FlowTab(QWidget):
         """The run the result a block shows comes from (None: it shows none)."""
         return (self.block_info.get(block) or {}).get("run_id")
 
+    def is_own(self, run: dict) -> bool:
+        ended, going = self.before_copy
+        return run["id"] > ended or run["id"] in going
+
     def list_status(self) -> tuple[str | None, str]:
         if self.running or self.elsewhere:  # (whoever started it: while one of its runs goes, the flow runs)
             blocks, results = self.run_blocks, self.block_info
@@ -420,8 +428,8 @@ class FlowTab(QWidget):
             ended = [run["status"] for _, run in self.line_results if run]
             return next((s for s in ("failed", "cancelled", "success") if s in ended), None), "\n".join(
                 f"{start}: {_ended(run) if run else 'not run yet'}" for start, run in self.line_results)
-        if self.last:
-            return self.last["status"], _ended(self.last)
+        if self.last_own:
+            return self.last_own["status"], _ended(self.last_own)
         return None, "not run yet" if self.doc.path else "unsaved"
 
 
@@ -705,6 +713,9 @@ class MainWindow(QMainWindow):
         self._load_last_run(tab)
         if copy_of is None:
             self._take_latest(tab)
+        else:
+            tab.before_copy = tab.since_run, frozenset(tab.going)
+            self._load_last_run(tab)
         if doc.path is not None and (loaded := self.settings.value(_flow_key("state", doc.path))) is not None:
             self._restore_state(tab, int(loaded))
         for wrong in doc.wrong_notes():
@@ -2172,9 +2183,11 @@ class MainWindow(QMainWindow):
             runs = [r for r in runs if r["status"] != "running"]
             ended = history.ended_last(str(tab.doc.path))
             # How each start block's line last ended: in a run it started, or in a re-run of a block of its line.
-            tab.line_results = [(start, history.last_run(str(tab.doc.path), tab.doc.kept_by(start))) for start in lines]
+            tab.line_results = [(start, history.last_run(str(tab.doc.path), tab.doc.kept_by(start),
+                                                         *tab.before_copy)) for start in lines]
             history.close()
         tab.last = runs[0] if runs else None
+        tab.last_own = next(filter(tab.is_own, runs), None)
         self.flow_status.update_tab(tab)
         if tab.seen_up_to is None:
             # Just opened: the canvas starts clean, whether you saw its runs or not; every run to come is new.

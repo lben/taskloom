@@ -25,10 +25,10 @@ import tests.test_paths_editor_editing as editing  # noqa: E402
 import tests.test_save_and_commit as save_and_commit  # noqa: E402
 from taskloom.flow import real_path  # noqa: E402
 from tests.test_history_list_scheduled import double_click, spelled  # noqa: E402
-from tests.test_lines import shown, wait_runs  # noqa: E402
+from tests.test_lines import run_elsewhere, shown, tooltip_lines, wait_runs  # noqa: E402
 from tests.test_load_state import bar, load_state  # noqa: E402
 from tests.test_log_in_context import messages, one_job, run_now  # noqa: E402
-from tests.test_log_runs_from_elsewhere import TWO_LOOKS, open_gate, speaks_twice  # noqa: E402
+from tests.test_log_runs_from_elsewhere import TWO_LOOKS, going, open_gate, speaks_twice, written  # noqa: E402
 from tests.test_new_blocks import NOTHING, add, shows, speaks  # noqa: E402
 from tests.test_panels_in_context import texts  # noqa: E402
 from tests.test_paths_editor_editing import (PYTHON, answer, clean, codes_in, flow_file, menu, saved,  # noqa: E402
@@ -222,6 +222,72 @@ def test_a_copy_over_the_file_of_a_flow_that_has_run_shows_no_results_of_that_fl
         qtbot.wait(TWO_LOOKS)
     run_now(win, qtbot, copied)
     assert look(win, copied, "job")[:3] == ("success", ["original speaks"], "original gave")
+
+
+@pytest.mark.invariant("SA-1")
+@pytest.mark.parametrize("start, by", [("manual", "the editor"), (None, "a terminal")])
+def test_the_tab_of_a_copy_over_the_file_of_a_flow_that_has_run_names_no_result_until_the_copy_runs(
+        win, qtbot, tmp_path, monkeypatch, start, by):
+    """The file you choose held another flow, whose last run failed. The copy's tab shows no red ✕, and says "not run
+    yet" when you hover it, also after the editor has looked at the run history again; Run history still lists that
+    run. The copy runs, from the editor or a terminal: its tab shows and names how that run ended. Also of flows
+    without a start block."""
+    fails = {"type": "logic.python", "config": {"inputs": [], "code": "raise ValueError('no such customer')"}}
+    begin, edges = ({start: MANUAL}, [f"{start}.start -> job.after"]) if start else ({}, [])
+    old, original = (write_blocks(tmp_path / f"{name}.yaml", {**begin, "job": job}, edges)
+                     for name, job in (("old", fails), ("original", speaks("original"))))
+    replaced = win.open_flow(old)
+    failed = run_now(win, qtbot, replaced)
+    assert tab_icon_shows(win, replaced, "failed", clock=False)
+    win.close_tab(replaced)
+    win.open_flow(original)
+
+    copied = save_a_copy(win, monkeypatch, old)
+
+    line = f"{start}: " if start else ""
+    for _ in range(2):
+        assert tab_icon_shows(win, copied, None, clock=False)
+        assert tooltip_lines(win, copied)[1:] == [f"{line}not run yet"]
+        assert look(win, copied, "job").runs == [failed]
+        qtbot.wait(TWO_LOOKS)
+    if by == "the editor":
+        run_now(win, qtbot, copied)
+    else:
+        run_elsewhere(win, old)
+    assert eventually(qtbot, lambda: tab_icon_shows(win, copied, "success", clock=False))
+    (said,) = tooltip_lines(win, copied)[1:]
+    assert said.startswith(f"{line}ok 20"), said
+
+
+@pytest.mark.invariant("SA-1")
+@pytest.mark.parametrize("start", ["manual", None])
+def test_a_run_of_the_file_going_as_a_copy_is_saved_over_it_shows_as_going_and_its_end_as_its_result(
+        win, qtbot, tmp_path, monkeypatch, start):
+    """The file you choose held another flow that runs twice in terminals: the first run still goes, the second has
+    failed. The copy's tab shows that the first goes, and once it has ended, how: never the failed one."""
+    work = speaks_twice("work")
+    work["config"]["code"] = ("import os\nif os.path.exists('second.txt'):\n    raise ValueError('no such customer')\n"
+                              + work["config"]["code"])
+    begin, edges = ({start: MANUAL}, [f"{start}.start -> work.after"]) if start else ({}, [])
+    old, original = (write_blocks(tmp_path / f"{name}.yaml", {**begin, "work": block}, edges)
+                     for name, block in (("old", work), ("original", speaks("original"))))
+    win.open_flow(original)
+    with going(win, old, gates=("work",)) as first:
+        assert eventually(qtbot, lambda: bool(written(win, "work begins")), 30_000)
+        (tmp_path / "second.txt").write_text("")
+        run_elsewhere(win, old)
+        assert [run["status"] for run in runs_of(win, old)] == ["failed", "running"]
+
+        copied = save_a_copy(win, monkeypatch, old)
+
+        for _ in range(2):
+            assert tooltip_lines(win, copied)[1].startswith("running"), tooltip_lines(win, copied)
+            qtbot.wait(TWO_LOOKS)
+        open_gate(old, "work")
+        assert first.wait(60) == 0
+    assert eventually(qtbot, lambda: tab_icon_shows(win, copied, "success", clock=False)), tooltip_lines(win, copied)
+    (said,) = tooltip_lines(win, copied)[1:]
+    assert said.startswith(f"{start}: ok 20" if start else "ok 20"), said
 
 
 @pytest.mark.invariant("SA-1")

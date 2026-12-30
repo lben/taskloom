@@ -219,7 +219,8 @@ taskloom editor examples/daily-sales-report.yaml
 - The large **+** just right of the last tab (as tall as the tabs) opens a new flow (as File → New flow).
 - **File → Save as…** saves a copy of the flow, opens it in a tab of its own and shows it.
   The original's tab stays as it is, with its file, its unsaved changes (the copy has them
-  too), its undo steps, its results and a run still going. The copy has no results, and does
+  too), its undo steps, its results and a run still going. The copy has no results (saved over
+  the file of a flow that ran before, its Run history still lists those runs), and does
   not run by itself: **Active** is unticked in its Schedule blocks, a `triggers:` list written
   in the file (see Schedules) is left out, and the status bar says so. Tick Active and save to
   schedule the copy too. A new flow that has no file yet gets its first one, in the same tab.
