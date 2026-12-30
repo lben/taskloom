@@ -71,7 +71,7 @@ class Card:
 
 class ValueBox(QLineEdit):
     """A row's value: DOTS while its eye is shut, the value while it is open. Typed into with the eye shut, it starts
-    empty and hides what is typed; what is typed is the row's value when you leave the box."""
+    empty and hides what is typed; what is typed is the row's value when you leave the box (nothing: the one it had)."""
     typing_secret = True
 
     def __init__(self, line: RowLine):
@@ -93,7 +93,8 @@ class ValueBox(QLineEdit):
             self.setText(f"→ {row.pointer}")
             self.setToolTip(f"Takes the value of {row.pointer}. Right-click the key to change it.")
         else:
-            self.setPlaceholderText("no value stored")
+            self.setPlaceholderText("no value stored" if row.value is None else "an empty value"
+                                    if row.shown or not row.value else "has a value: typing replaces it")
             self.setText(row.value or "" if row.shown else "" if row.value is None else DOTS)
             if self.hasFocus() and not row.shown:
                 self._start_typing()
@@ -488,7 +489,9 @@ class CredentialsDialog(QDialog):
         self._later((row, "value"))
 
     def value_typed(self, line: RowLine, value: str):
-        line.row.value = value
+        row = line.row
+        if value or row.shown or row.value is None:  # (a hidden value is not emptied unseen: its box began empty)
+            row.value = value
         line.refresh()
 
     def toggle_eye(self, line: RowLine):

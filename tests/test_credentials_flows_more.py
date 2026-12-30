@@ -169,6 +169,32 @@ def test_a_password_typed_then_a_row_chosen_instead_stores_nothing_and_the_setti
 
 
 @pytest.mark.invariant("CR-4")
+def test_a_letter_typed_in_the_connections_window_and_taken_back_keeps_the_row_and_its_list_shows_it_again(
+        win, monkeypatch, credential_store):
+    """A letter typed in the password of a database whose setting names PROD.password: the list shows Type a new
+    value; the letter taken back with Backspace: it shows PROD.password again, which Save keeps, and stores nothing."""
+    W.cards(win, LISTED, STORED)
+    E.write_connections(win, db={"kind": "jdbc", "url": "jdbc:h2:mem:orders",
+                                 "properties": {"password": "secret:PROD.password"}})
+    before = W.files(win, credential_store)
+    seen = []
+
+    def steps(dialog):
+        show(dialog, "db")
+        type_password(dialog, "x")
+        seen.append(picked(dialog))
+        QTest.keyClick(dialog.password, Qt.Key_Backspace)
+        seen.append((picked(dialog), status(dialog)))
+        E.save_connections(dialog)
+
+    E.in_connections(win, monkeypatch, steps)
+
+    assert seen == [TYPE_NEW, ("PROD.password", SAVED)]
+    assert E.connections_file(win)["db"]["properties"] == {"password": "secret:PROD.password"}
+    assert W.files(win, credential_store) == before
+
+
+@pytest.mark.invariant("CR-4")
 def test_a_typed_password_is_stored_as_the_row_its_kind_and_auth_name_and_the_setting_names_that_row(
         win, monkeypatch, credential_store):
     """A password typed for a database, an SSH server, a mail server and API connections with Bearer token, Basic and

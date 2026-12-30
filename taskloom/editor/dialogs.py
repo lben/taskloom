@@ -349,7 +349,8 @@ class ConnectionsDialog(QDialog):
         self.remove_prop.clicked.connect(lambda: (removed(self.props), self.props.removeRow(self.props.currentRow())))
         self.test_button.clicked.connect(self._test)
         self.credential.activated.connect(self._credential_chosen)
-        self.password.textEdited.connect(lambda _: self.credential.setCurrentIndex(0))  # (a value of its own)
+        self.password.textEdited.connect(lambda text: self.credential.setCurrentIndex(0) if text else
+                                         self._show_password_status())  # (a value of its own, or what is kept)
         buttons.accepted.connect(self._save)
         buttons.rejected.connect(self.reject)
 

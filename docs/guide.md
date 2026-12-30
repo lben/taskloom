@@ -2674,9 +2674,11 @@ The editor's **Tools → Credentials…** does the same in a window. The cards a
 **Add…**, **Rename…** and **Delete**; the chosen card's rows are on the right, a key and its
 value each, and always one empty row last: type a key there to add a row. Every value shows as
 the same dots, whatever its length, also while you type it; a row's eye shows that value alone
-until you press it again, and the window opens again with dots. A value shorter than 4
-characters, or empty, has a note on its row: a run cannot hide so short a value in the Log. A
-key listed with no value in the credential store says *no value stored*.
+until you press it again, and the window opens again with dots. Click a value behind dots to
+type a new one: its box is empty then and says *has a value: typing replaces it*, and left
+empty it keeps the value it has. To empty a value on purpose, open its eye and delete it all. A
+value shorter than 4 characters, or empty, has a note on its row: a run cannot hide so short a
+value in the Log. A key listed with no value in the credential store says *no value stored*.
 
 - **Takes its values from**: a card can take the rows it does not have from another card, e.g.
   `DEFAULT` from `UAT`. Those rows show greyed, "from UAT"; a row of the card's own with the

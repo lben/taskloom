@@ -450,6 +450,95 @@ def test_a_value_box_empties_to_be_typed_in_shows_its_dots_again_when_left_and_w
     assert W.value_of(win, "UAT.host") == W.UAT_HOST
 
 
+HAS_A_VALUE, AN_EMPTY_VALUE, NO_VALUE = "has a value: typing replaces it", "an empty value", "no value stored"
+
+
+def typed_and_taken_back(edit, way: str) -> list[tuple[str, str]]:
+    """Click the value box, type a letter and take it back in the way given: the box's text and what it says in it,
+    once clicked and at the end."""
+    W.activate(edit.window())
+    QTest.mouseClick(edit, Qt.LeftButton)
+    said = [(edit.displayText(), edit.placeholderText())]
+    QTest.keyClicks(edit, "x")
+    assert len(edit.displayText()) == 1
+    for keys in {"Backspace": [(Qt.Key_Backspace, Qt.NoModifier)], "Ctrl+Z": [(Qt.Key_Z, Qt.ControlModifier)],
+                 "Delete": [(Qt.Key_Home, Qt.NoModifier), (Qt.Key_Delete, Qt.NoModifier)],
+                 "cut": [(Qt.Key_A, Qt.ControlModifier), (Qt.Key_X, Qt.ControlModifier)]}[way]:
+        QTest.keyClick(edit, *keys)
+    W.settle()
+    return [*said, (edit.displayText(), edit.placeholderText())]
+
+
+@pytest.mark.invariant("CR-1")
+@pytest.mark.invariant("CR-15")
+@pytest.mark.parametrize("way", ["Backspace", "Delete", "Ctrl+Z", "cut"])
+def test_a_letter_typed_in_a_hidden_values_box_and_taken_back_leaves_the_value_as_it_was(win, credential_store, way):
+    """Click the box of a value whose eye is shut: it is empty and says that it has a value, which typing replaces.
+    Type a letter and take it back: it says so still, and once left it shows its dots, with no "Too short to hide";
+    its eye then shows the value. So for one value after the other, also for one typed anew a moment ago, and for the
+    one whose box Save is pressed in: Save stores the one typed anew, and the others stay as they were."""
+    W.cards(win, {"UAT": {"rows": {"host": None, "pin": None, "token": None}}},
+            {"UAT.host": W.UAT_HOST, "UAT.pin": "uat-pin-4471", "UAT.token": "uat-token-5582"})
+    said, left = [], []
+
+    def steps(window):
+        W.type_into(W.value_box(W.row(window, "pin")), "new-pin-77")
+        for key in ("host", "pin"):
+            said.extend(typed_and_taken_back(W.value_box(W.row(window, key)), way))
+            QTest.keyClick(W.value_box(W.row(window, key)), Qt.Key_Tab)
+            W.settle()
+            left.append((W.shown(W.row(window, key)), "too short" in W.notes(W.row(window, key))))
+        said.extend(typed_and_taken_back(W.value_box(W.row(window, "host")), way))
+        QTest.mouseClick(W.eye(W.row(window, "host")), Qt.LeftButton)
+        W.settle()
+        left.append(W.shown(W.row(window, "host")))
+        said.extend(typed_and_taken_back(W.value_box(W.row(window, "token")), way))
+        W.press(window, "Save")
+
+    W.open_credentials(win, steps)
+
+    assert {key: W.value_of(win, f"UAT.{key}") for key in ("host", "pin", "token")} == \
+        {"host": W.UAT_HOST, "pin": "new-pin-77", "token": "uat-token-5582"}
+    assert left == [(DOTS, False), (DOTS, False), W.UAT_HOST]
+    assert said == [("", HAS_A_VALUE)] * 8
+
+
+@pytest.mark.invariant("CR-1")
+@pytest.mark.invariant("CR-15")
+def test_a_value_emptied_with_its_eye_open_and_a_new_one_left_empty_are_stored_empty_and_the_box_says_so(
+        win, credential_store):
+    """With its eye open, a value deleted whole is empty: its box says so, not that it has a value or that none is
+    stored, also with the eye shut again. A new row with no value yet says "no value stored"; a letter typed there and
+    taken back makes its value empty. Save stores both as empty."""
+    W.cards(win, {"UAT": {"rows": {"host": None}}}, {"UAT.host": W.UAT_HOST})
+
+    def steps(window):
+        W.activate(window)
+        host = W.value_box(W.row(window, "host"))
+        QTest.mouseClick(W.eye(W.row(window, "host")), Qt.LeftButton)
+        QTest.mouseClick(host, Qt.LeftButton)
+        QTest.keyClick(host, Qt.Key_A, Qt.ControlModifier)
+        QTest.keyClick(host, Qt.Key_Backspace)
+        assert (host.displayText(), host.placeholderText()) == ("", AN_EMPTY_VALUE)
+        QTest.mouseClick(W.eye(W.row(window, "host")), Qt.LeftButton)
+        QTest.mouseClick(host, Qt.LeftButton)
+        assert (host.displayText(), host.placeholderText()) == ("", AN_EMPTY_VALUE)
+
+        W.add_row(window, "note")
+        note = W.value_box(W.row(window, "note"))
+        assert (note.displayText(), note.placeholderText()) == ("", NO_VALUE)
+        QTest.keyClicks(note, "x")
+        QTest.keyClick(note, Qt.Key_Backspace)
+        QTest.keyClick(note, Qt.Key_Tab)
+        W.settle()
+        assert "too short" in W.notes(W.row(window, "note"))
+        W.press(window, "Save")
+
+    W.open_credentials(win, steps)
+
+    assert (W.value_of(win, "UAT.host"), W.value_of(win, "UAT.note")) == ("", "")
+
+
 @pytest.mark.invariant("CR-2")
 def test_the_eye_pressed_while_typing_shows_what_is_typed_and_paste_from_the_boxs_menu_adds_to_what_is_typed(
         win, credential_store):
