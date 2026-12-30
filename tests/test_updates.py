@@ -138,7 +138,7 @@ from PySide6.QtWidgets import (QAbstractButton, QApplication, QCheckBox, QDialog
 
 from taskloom import __version__  # noqa: E402
 from taskloom.config import Home  # noqa: E402
-from taskloom.launch import pid_alive  # noqa: E402
+from taskloom.launch import pid_alive, run_alive  # noqa: E402
 from taskloom.scheduler import request_turn_off, set_paused  # noqa: E402
 from tests.packaged_windows import (HELLO, MARKER, NO_KEYRING, WINDOWS, Folders, Packaged,  # noqa: E402
                                     PackagedSys, entry_for, json_links, login_args, norm, read_entry,
@@ -1797,11 +1797,13 @@ def older_service(env, version: str | None = "0.0.1", name: str = "old") -> tupl
 
 class Owners:
     """Watches the Taskloom folder every 20 ms: the process scheduler.pid names (the service that holds it) and whether
-    a process it named before is still alive meanwhile (then two services would own the folder). `taken`: (moment,
+    a process it named before is still alive meanwhile (then two services would own the folder): that process, not a
+    later program with its number, which Windows soon gives again. `named`: when it named each last; `taken`: (moment,
     pid) each time it names another process."""
 
     def __init__(self, home: Path):
-        self.home, self.named, self.both, self.taken = home, [], [], []
+        self.home, self.named, self.both, self.taken = home, {}, [], []
+        self._holder = None  # the process it named at the last look
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._watch, daemon=True)
 
@@ -1815,10 +1817,10 @@ class Owners:
             pid = int((self.home / "scheduler.pid").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             pid = None
-        if pid is not None and pid not in self.named:
-            self.named.append(pid)
+        if pid is not None and pid != self._holder:
+            self._holder, self.named[pid] = pid, time.time()
             self.taken.append((dt.datetime.now(), pid))
-        alive = [p for p in self.named if p != pid and pid_alive(p) and not ended(p)]
+        alive = [p for p, named in self.named.items() if p != pid and not ended(p) and run_alive(p, named)]
         if pid is not None and alive:
             self.both.append((dt.datetime.now().strftime("%H:%M:%S.%f"), pid, alive))
 
