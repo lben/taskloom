@@ -262,7 +262,7 @@ scope:
         - taskloom/engine.py _Group._keep
         - taskloom/engine.py _marked
       tests:
-        - tests/test_run_records_whole.py -k "only_what_it_gave or a_password_an_item"
+        - tests/test_run_records_whole.py -k "only_what_it_gave or a_password_an_item or keeps_open_fails_the_run"
         - tests/test_rerun_says_what_is_old.py
         - tests/test_everyday_mutants_engine.py -k "to_the_letter or old_one"
     # parameters written wrongly: what is wrong, on which line, and an example
