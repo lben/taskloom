@@ -42,9 +42,10 @@
 # room counted as larger than it was, once you were in another (_make_room 29:
 # test_past_32_mb_a_field_whose_oldest_step_went_keeps_the_rest_while_you_type_in_another).
 # The sixth run let none through that had no reason. Since then a box is known by its objectName, if it has one, in
-# place of the words of the label before it, which can change (_called: tests/test_field_undo_renamed.py).
+# place of the words of the label before it, which can change (_called: tests/test_field_undo_renamed.py); and a
+# totals cell's list says which cell it is of, so that no box is known by its accessible name any more.
 # parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). The second run's 20 parts of 76
-# mutants took 16 to 30 minutes, 5 of them before the first bug was tried. Now 1,465 mutants count, in 30 parts, to stay
+# mutants took 16 to 30 minutes, 5 of them before the first bug was tried. Now 1,464 mutants count, in 30 parts, to stay
 # under 20 minutes each.
 parts: 30
 scope:
@@ -290,6 +291,8 @@ scope:
     - mutate:
         - taskloom/editor/canvas.py NoteItem.__init__
         - taskloom/editor/canvas.py TypedValueBox.__init__
+        - taskloom/editor/commits.py CommitHistory.__init__
+        - taskloom/editor/commits.py CommitHistory._show_diff
         - taskloom/editor/credentials_window.py CredentialsDialog._add
         - taskloom/editor/credentials_window.py CredentialsDialog._rename
         - taskloom/editor/credentials_window.py CredentialsDialog._save
@@ -323,7 +326,6 @@ scope:
         - taskloom/editor/stylizer.py StylizerEditor._text_rows
         - taskloom/editor/stylizer.py StylizerEditor._total_bar
         - taskloom/editor/stylizer.py StylizerEditor._total_list
-        - taskloom/editor/stylizer.py StylizerEditor._totals_box
         - taskloom/editor/window.py FlowTab.__init__
         - taskloom/editor/window.py MainWindow.__init__
         - taskloom/editor/window.py MainWindow._ask
@@ -346,6 +348,12 @@ not_tested:
     above), checked by test_a_row_added_after_one_was_removed_has_no_steps,
     test_the_other_row_keeps_its_steps_and_a_removed_one_that_comes_back_too and
     test_rows_have_their_own_steps_after_closing_too, on the canvas. The rest is as typed-values.mutants.yaml tests it.
+  taskloom/editor/commits.py CommitHistory.__init__: >-
+    The change added one line: Commit History says which file it is of, checked by
+    test_the_search_of_commit_history_is_not_that_of_a_flow_with_the_same_file_name. The rest was there before.
+  taskloom/editor/commits.py CommitHistory._show_diff: >-
+    The change added one line: a source diff says which file and which versions it is of, checked by
+    test_the_find_bar_of_a_source_diff_keeps_its_steps_once_the_flow_is_saved. source-diff.mutants.yaml tests all of it.
   taskloom/editor/credentials_window.py CredentialsDialog._add: >-
     The change added one line, which tells the undo that a card is a new one, checked by
     test_a_new_card_or_connection_with_a_name_that_was_there_before_has_no_steps. The rest is as
@@ -482,12 +490,8 @@ not_tested:
   taskloom/editor/stylizer.py StylizerEditor._total_list: >-
     The change put holding around a totals cell's list, which takes a text too, and makes the list with _typed_list
     (both tested above), checked by test_a_totals_cell_takes_back_what_was_typed_in_the_form_and_in_the_bar and
-    tests/test_typed_sign_and_total.py. The rest is as table-stylizer.mutants.yaml tests it.
-  taskloom/editor/stylizer.py StylizerEditor._totals_box: >-
-    The change added one line: the form's table of totals rows says which of its rows is which (row_numbers, tested
-    above), checked by test_a_row_added_after_one_was_removed_has_no_steps,
-    test_the_other_row_keeps_its_steps_and_a_removed_one_that_comes_back_too and
-    test_rows_have_their_own_steps_after_closing_too. The rest is as table-stylizer.mutants.yaml tests it.
+    tests/test_typed_sign_and_total.py; and the list says which cell it is of (row_numbers, tested above), checked by
+    test_a_totals_cell_keeps_its_steps_once_its_column_has_another_header. table-stylizer.mutants.yaml tests all of it.
   taskloom/editor/window.py FlowTab.__init__: >-
     The change touched one line: a tab says which flow it shows, so that the text of one flow's canvas is not another's,
     checked by test_a_panel_that_shows_another_flow_keeps_the_steps_of_each_apart, also for the texts on the canvas.

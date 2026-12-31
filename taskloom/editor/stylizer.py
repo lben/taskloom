@@ -1495,7 +1495,6 @@ class StylizerEditor(QWidget):
         layout = QVBoxLayout(box)
         rows, shown = self.settings["totals_rows"], self._shown_names()
         view = QTableWidget(len(rows), len(shown), selectionMode=QAbstractItemView.NoSelection)
-        view.typing_rows = lambda: self.row_numbers("totals_rows")
         view.setHorizontalHeaderLabels([self._header(n) for n in shown])
         view.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         for k in range(1, len(rows) + 1):
@@ -1532,6 +1531,7 @@ class StylizerEditor(QWidget):
                           percentile or names.get(cell.get("metric")) or _in_box(cell.get("text", NOTHING)),
                           lambda text: text == percentile or self._set_total(k, name, _total_cell(text, names)))
         box.setAccessibleName(f"Totals row {k}, {self._header(name)}")
+        box.typing_of = self.row_numbers("totals_rows")[k - 1], name
         return self.holding(box, "totals_rows", [(k - 1, name)])
 
     def _total_bar(self, k: int, name: str) -> QWidget:

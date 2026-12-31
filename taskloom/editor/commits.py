@@ -192,6 +192,7 @@ class CommitHistory(QWidget):
     def __init__(self, path: Path, registry, home: Home, parent: QWidget):
         super().__init__(parent, Qt.Window)
         self.path, self.registry, self.home = path, registry, home
+        self.typing_of = path  # (field_undo: whose text its field holds)
         self.versions: list[Version] = []
         self.none = ""  # what the list says when there are no commits
         self._scene: FlowScene | None = None
@@ -354,6 +355,7 @@ class CommitHistory(QWidget):
             new_header = new_title.capitalize()
         window = SourceDiff(f"{self.path.name}:  {old_title}  ↔  {new_title}", (old_header, old.data),
                             (new_header, data), self)
+        window.typing_of = self.path, old.id, new and new.id
         window.show()
         window.raise_()
         window.activateWindow()

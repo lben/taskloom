@@ -1983,8 +1983,8 @@ kinds:
       - taskloom.editor.stylizer.xǁLookWindowǁ_ok__mutmut_7
       - taskloom.editor.stylizer.xǁLookEditorǁ_took__mutmut_2
       - taskloom.editor.stylizer.xǁ_Importǁ_end__mutmut_50
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ_totals_box__mutmut_107
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ_totals_box__mutmut_109
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_totals_box__mutmut_102
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_totals_box__mutmut_104
   - kind: LookEditor.show_sample's result True instead of False
     why: >-
       Only Properties reads show_sample's result (panels.py show_results, on its Table Stylizer); the Table look
@@ -2038,8 +2038,8 @@ kinds:
       Its fixed height gains a frame width or a pixel: every totals row still shows without scrolling, which
       test_the_totals_rows_form_and_bar_show_each_cell_its_percentile_and_the_line_as_the_flow_holds_them checks.
     mutants:
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ_totals_box__mutmut_51
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ_totals_box__mutmut_55
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_totals_box__mutmut_46
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_totals_box__mutmut_50
   - kind: The totals table's cells selectable
     why: >-
       Each cell of the totals table is covered by its list, which takes the click; nothing reads the table's selection,
@@ -2151,7 +2151,7 @@ kinds:
       The table's frame is 1 px (frameWidth() is 1 under Qt's Fusion style, measured, where the tests and the mutation
       job run), and 2 / 1 is 2 * 1: the same height.
     mutants:
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ_totals_box__mutmut_50
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_totals_box__mutmut_45
   - kind: The Table look window's sample with no empty_text setting
     why: >-
       The made-up table always has rows, and styled_table reads empty_text only for a table with none (report.py:

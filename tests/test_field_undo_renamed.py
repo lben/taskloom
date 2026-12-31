@@ -1,5 +1,6 @@
 """Undo in a field once what it is of is called otherwise (docs/promises/field-undo.yaml, UN-1): a field is the same one
-whatever the words beside it say now: a block's name, an input's. And it is not another's that has the same words.
+whatever the words beside it say now: a block's name, an input's, a column's header. And it is not another's that
+has the same words.
 
 In the editor's window, with keys and clicks."""
 
@@ -8,8 +9,11 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLineEdit
 
 import test_field_undo as field_undo
-from test_field_undo import fields_in, go_into, key, replace, shown, steps, undo
-from test_paths_editor_editing import flow_file, select_only, settle
+from test_field_undo import fields_in, go_into, key, leave_for_another, replace, shown, steps, undo
+from test_field_undo_rest import bar_list, in_form, into_it
+from test_paths_editor_editing import clean, flow_file, select_only, settle
+from test_table_stylizer_clicks import click_sample, on_text, ran
+from test_table_stylizer_editor import set_header_text, table_code, untick_show
 from test_typed_values_editor import VALUE_FIELD, box_for, fill_in, part
 from test_typed_values_editor import key as key_in_box
 
@@ -91,3 +95,51 @@ def test_the_box_for_a_value_has_no_steps_of_another_hole_or_block(win, qtbot, t
     assert list(tab.doc.blocks) == ["b"]
     rename(win, tab, "b", "it")
     assert [undone_in_box(win, qtbot, tab, "it", hole, 2) for hole in "nm"] == [["4", "", ""], ["", "", ""]]
+
+
+# --- a column of the Table Stylizer ----------------------------------------------------------------------------------
+
+@UN1
+@pytest.mark.parametrize("where", ["the form", "the bar"])
+def test_a_totals_cell_keeps_its_steps_once_its_column_has_another_header(win, qtbot, tmp_path, where):
+    """Type two totals for a column in its totals cell, in the form or in the bar; type another header for the column:
+    in the totals cell, Undo goes back through what was typed. The other column's has nothing to undo."""
+    tab = ran(win, qtbot, tmp_path, table_code({"team": ["a", "b"], "town": ["c", "d"]}), {
+        "totals_rows": [{"team": {"text": "Total"}}]})
+
+    def the_list(header):
+        if where == "the form":
+            return lambda: in_form(win, 1, header)
+        click_sample(win, on_text(header, 3))
+        return lambda: bar_list(win, 1, header)
+
+    find = the_list("team")
+    for text in ("All", "In all"):
+        into_it(find)
+        replace(text)
+        key(Qt.Key_Return)
+    set_header_text(win, "team", "Group")
+    into_it(the_list("Group"))
+    seen = [shown(), *steps(undo, 3)]
+    into_it(the_list("town"))
+    now = shown()
+    assert (seen, steps(undo, 1)) == (["In all", "All", "Total", "Total"], [now])
+    leave_for_another(win.properties, but="")
+    assert tab.doc.blocks["stylize"]["config"]["totals_rows"] == [{"team": {"text": "Total"}}]
+    clean(win)
+
+
+@UN1
+def test_a_totals_cell_keeps_its_steps_once_the_column_before_it_is_hidden(win, qtbot, tmp_path):
+    """Type two totals for the second column in the form, then hide the first column: Undo in the totals cell, now the
+    first one, goes back through what was typed."""
+    ran(win, qtbot, tmp_path, table_code({"team": ["a", "b"], "town": ["c", "d"]}), {
+        "totals_rows": [{"town": {"text": "Total"}}]})
+    for text in ("All", "In all"):
+        into_it(lambda: in_form(win, 1, "town"))
+        replace(text)
+        key(Qt.Key_Return)
+    untick_show(win, "team")
+    into_it(lambda: in_form(win, 1, "town"))
+    assert [shown(), *steps(undo, 3)] == ["In all", "All", "Total", "Total"]
+    clean(win)

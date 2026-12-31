@@ -314,9 +314,9 @@ def _in_order(layout, widgets: list, at: tuple = ()) -> dict:
 
 def _called(widget, before) -> tuple[str, str]:
     """What tells a widget from those beside it, or in its place later: its title, else the label before it (or its own
-    objectName, where it has one: the label's words may change), else the name a screen reader says."""
+    objectName, where it has one: the label's words may change)."""
     label = (widget.objectName() or before.text()) if isinstance(before, QLabel) else ""
-    return type(widget).__name__, getattr(widget, "title", str)() or label or widget.accessibleName()
+    return type(widget).__name__, getattr(widget, "title", str)() or label
 
 
 def _name(widget) -> tuple:

@@ -49,6 +49,7 @@ scope:
         - taskloom/editor/commits.py _named
       tests:
         - tests/test_source_diff.py -k "not 2000_lines"
+        - tests/test_field_undo_flow_file.py -k source_diff
     - mutate:
         - taskloom/editor/document.py flow_text
         - taskloom/editor/document.py FlowDocument.save
