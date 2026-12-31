@@ -50,6 +50,38 @@ found:
     found_by: the reviewer
     fixed_in: c087951
     guarded_by: tests/test_field_undo_rest.py::test_past_32_mb_the_oldest_steps_go_while_you_stay_in_the_field
+  - what: "In the box for a value on the canvas, Undo brought nothing back once the block or its input was renamed, as the box was known by the words over it. In code new since v0.48.0 (37ab053), never released."
+    found_by: the main session
+    fixed_in: 640738f
+    guarded_by: tests/test_field_undo_renamed.py::test_the_box_for_a_value_keeps_its_steps_once_what_it_is_of_is_renamed
+  - what: "In the box for a value on the canvas of a block that was given the name of a deleted one, Undo showed what had been typed in the deleted one's. In code new since v0.48.0 (37ab053), never released."
+    found_by: the implementer's own report
+    fixed_in: 640738f
+    guarded_by: tests/test_field_undo_renamed.py::test_the_box_for_a_value_has_no_steps_of_another_hole_or_block
+  - what: "In a totals cell of the Table Stylizer, Undo brought nothing back once its column had another header, or, in the form, a column before it was hidden. In code new since v0.48.0 (37ab053), never released."
+    found_by: the implementer's own report
+    fixed_in: 3e8877f
+    guarded_by: tests/test_field_undo_renamed.py::test_a_totals_cell_keeps_its_steps_once_its_column_has_another_header
+  - what: "In the search of Commit History, Undo showed what had been typed in that of another flow whose file has the same name. In code new since v0.48.0 (37ab053), never released."
+    found_by: the implementer's own report
+    fixed_in: 3e8877f
+    guarded_by: tests/test_field_undo_flow_file.py::test_the_search_of_commit_history_is_not_that_of_a_flow_with_the_same_file_name
+  - what: "In the find bar of a source diff against the current version, Undo brought nothing back once the flow was saved. In code new since v0.48.0 (37ab053), never released."
+    found_by: the implementer's own report
+    fixed_in: 3e8877f
+    guarded_by: tests/test_field_undo_flow_file.py::test_the_find_bar_of_a_source_diff_keeps_its_steps_once_the_flow_is_saved
+  - what: "In the answer to an Ask User block, Undo brought nothing back once the block was renamed or its question was another, and showed a deleted block's answers in a new one of its name. In code new since v0.48.0 (37ab053), never released."
+    found_by: the implementer's own report
+    fixed_in: e2a7529
+    guarded_by: tests/test_field_undo_renamed.py::test_a_questions_answer_keeps_its_steps_once_what_it_is_of_is_called_otherwise
+  - what: "In a connection's login time limit, Undo brought nothing back once a password was saved, as the line over it said something else. In code new since v0.48.0 (37ab053), never released."
+    found_by: the implementer's own report
+    fixed_in: e2a7529
+    guarded_by: tests/test_field_undo_renamed.py::test_the_login_time_limit_keeps_its_steps_once_a_password_is_saved
+  - what: "In the field for the Python to create an environment from, Undo brought nothing back once there was an environment. In code new since v0.48.0 (37ab053), never released."
+    found_by: the implementer's own report
+    fixed_in: e2a7529
+    guarded_by: tests/test_field_undo_renamed.py::test_the_python_to_create_an_environment_from_keeps_its_steps_once_there_is_one
 lighter:
   - "The right-click menu is tried without a screen, where a menu would take the keyboard from the field: the test keeps it there, as a computer does."
   - "Connections and Settings belong to no flow, so a step of theirs is there whichever flow is in front: no test says so."
