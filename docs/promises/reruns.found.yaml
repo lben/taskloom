@@ -38,6 +38,10 @@ found:
     found_by: a run of the whole test suite
     fixed_in: 164cbf3
     guarded_by: tests/test_canvas_paste_and_reuse.py::test_blocks_added_after_a_run_run_from_the_first_of_them_on_with_its_inputs_results
+  - what: A Loop, or a Merger set to each line, whose requests are in a Session around it, sent them with no cookie when it was run again, and the server refused them (401), the Log saying the run had kept none. In 0.48.0 too, since the Session was added.
+    found_by: a test written for a mistake the mutation run missed
+    fixed_in: bd79a62
+    guarded_by: tests/test_rerun_old_and_kept.py::test_a_group_run_again_starts_with_the_cookies_its_session_held_before_the_groups_first_request
 lighter:
   - "The old marks' grey is judged from pictures of the canvas in the Fusion style only, not in Windows' own style."
   - "A re-run made from a run opened in Run history starts a chain of its own: a later result made that way is not marked old."
