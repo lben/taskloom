@@ -550,7 +550,7 @@ kinds:
     mutants:
       - taskloom.engine.xǁ_Groupǁ__init____mutmut_26
       - taskloom.engine.xǁ_Runnerǁ_try__mutmut_62
-      - taskloom.engine.xǁ_Groupǁended__mutmut_95
+      - taskloom.engine.xǁ_Groupǁended__mutmut_86
       - taskloom.engine.xǁ_Groupǁpause__mutmut_4
       - taskloom.engine.xǁ_Groupǁresume__mutmut_4
   - kind: None for False in flags only tested for truth
@@ -848,7 +848,7 @@ kinds:
       no test can make happen on purpose. A pause and a resume that come back to back (a block's own Retry that waits 0
       seconds) do meet that way, and their test catches them counted down (the run never ends).
     mutants:
-      - taskloom.engine.xǁ_Groupǁended__mutmut_94
+      - taskloom.engine.xǁ_Groupǁended__mutmut_85
       - taskloom.engine.xǁ_Runnerǁ_try__mutmut_61
   - kind: Rounds.pause after Stop
     why: >-

@@ -77,7 +77,7 @@ scope:
         - tests/test_paths_servers.py -k ssh_command_gives_what_it_printed
         - tests/test_outcomes_review_engine.py -k f1
         - tests/test_new_blocks.py -k check_table_compares_with_its_own_earlier_run_only
-        - tests/test_run_records_whole.py -k "asks_before_it_sends_again or cannot_be_read"
+        - tests/test_run_records_whole.py -k "sends_again or sent_again or nothing_to_ask"
     # How a block inside a Loop, or after a Merger set to each line, ended over its items: one that needs you is
     # counted with ! (RL-15).
     - mutate:
@@ -192,7 +192,7 @@ scope:
         - tests/test_rerun_says_what_is_old.py -k a_loop_that_finished_asks
         - tests/test_outcomes_gate6_q_mutants.py -k last_line_was_deleted
         - tests/test_outcomes_review_engine.py -k f3
-        - tests/test_run_records_whole.py -k "asks_before_it_sends_again or cannot_be_read"
+        - tests/test_run_records_whole.py -k "sends_again or sent_again or nothing_to_ask"
     # The editor: needs you in purple with what and when, the question before trying it again, and Safe to repeat in
     # Properties (RL-14 to RL-16).
     - mutate:
