@@ -21,7 +21,7 @@ scope:
         - taskloom/engine.py _Runner._keep_cookies
       tests:
         - tests/test_rerun_old_and_kept.py -k a_request_in_a_session
-        - tests/test_rerun_mutants.py -k own_session_only
+        - tests/test_rerun_mutants.py -k "own_session_only or that_wait_for_it"
         - tests/test_api_session.py -k "run_only_or_from_a_call_inside or each_run_starts or session_inside_a_loop"
     - mutate:
         - taskloom/editor/window.py MainWindow.inputs_run
@@ -67,6 +67,7 @@ scope:
         - tests/test_rerun_says_what_is_old.py
         - tests/test_rerun_old_and_kept.py -k "shows_old_before or hovering or next_block_is_rerun or after_a_full_run"
         - tests/test_rerun_mutants.py -k "loop_rerun_alone_is_still_going or data_previews_label or deleted or before_a_flow_has_run"
+        - tests/test_rerun_old_and_kept.py tests/test_rerun_mutants.py -k drawn_in_grey
         - tests/test_run_scope.py -k disconnecting_a_block
         - tests/test_rerun_mutants_edits_and_lines.py -k "is_deleted or disconnected"
         - tests/test_everyday_mutants_engine.py -k old_one
@@ -186,3 +187,11 @@ kinds:
       the border changes to that of old results, and nothing says old.
     mutants:
       - taskloom.editor.canvas.xǁFlowSceneǁ_shown_status__mutmut_7
+  - kind: One more is asked for its name, and nobody reads it
+    why: >-
+      What an old block is marked with is (the block that ran again, its run, the block to run from, the run to load or
+      None). FlowScene.set_old and _shown_status turn the names in it into ids and back, start[:1]; with start[:2] the
+      last one, a number or None, goes the same way and comes out as it was (kept_by) or is not read (names[1]).
+    mutants:
+      - taskloom.editor.canvas.xǁFlowSceneǁset_old__mutmut_11
+      - taskloom.editor.canvas.xǁFlowSceneǁ_shown_status__mutmut_22

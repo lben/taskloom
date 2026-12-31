@@ -18,7 +18,7 @@ from PySide6.QtWidgets import QApplication  # noqa: E402
 from taskloom.editor.canvas import FOOTER_H  # noqa: E402
 from tests.test_api_session import MANUAL, LoginSite, api, session  # noqa: E402
 from tests.test_loop_container import per_item, ran, read_json, render  # noqa: E402
-from tests.test_merger_each_line import LINE_OF, WHOLE  # noqa: E402
+from tests.test_merger_each_line import LINE_OF, WHOLE, after, each_line  # noqa: E402
 from tests.test_paths_editor_editing import flow_file  # noqa: E402
 from tests.test_paths_editor_running import (eventually, running_run, start_elsewhere, stop_elsewhere,  # noqa: E402
                                              wait_without_the_editor)
@@ -292,3 +292,34 @@ def test_a_login_rerun_alone_passes_its_cookie_on_to_the_requests_of_its_own_ses
     assert ("session sess's cookies come from run #2, as they were after the newest run of the blocks before data: "
             "sessionid") in runs[2].stderr, runs[2].stderr
     assert all("sessionid" not in cookies for path, cookies in site.seen if path == "/prefs"), site.seen
+
+
+@pytest.mark.invariant("RR-5")
+def test_a_login_rerun_alone_passes_its_cookie_on_to_the_runs_of_a_merger_that_wait_for_it(env):
+    """login is inside a Session, and so is data, which merge, a Merger set to each line as it finishes, runs for its
+    line. note, which merge runs too, waits for login: so all that merge runs does, data too, though nothing connects
+    login to data. note fails in the full run. Mended, login is run alone (a new session cookie), then the flow from
+    merge on: data sends the new cookie, and its Log says that it comes from the login's run."""
+    note = "import os\nif not os.path.exists('fixed.txt'):\n    raise ValueError('not yet')"
+    with LoginSite() as site:
+        merge = each_line(x=400, y=400)
+        flow = flow_file(env.root / "flow.yaml", {
+            "manual": MANUAL, "sess": session(0, 0), "login": api(site.url("/login"), 0),
+            "sales": python("result = 'sales'", (), ("result",)), "merge": merge, "data": api(site.url("/data"), 3),
+            "note": python(note, ("line",), ()),
+        }, ["manual.start -> login.after", "manual.start -> sales.after", "sales.result -> merge.lines",
+            after("merge", merge, "data", "after"), after("merge", merge, "note", "line"),
+            "login.status -> note.after"])
+        full = env.taskloom("run", flow)
+        assert full.returncode == 1 and "not yet" in full.stderr, full.stderr
+        (env.root / "fixed.txt").write_text("")
+        login = env.taskloom("run", flow, "--only", "login", "--inputs-from", "1")
+        assert login.returncode == 0 and len(site.issued) == 2, login.stderr
+        before = len(site.seen)
+
+        on = env.taskloom("run", flow, "--from", "merge", "--inputs-from", "2")
+
+    assert on.returncode == 0, on.stderr
+    assert site.seen[before:] == [("/data", {"sessionid": site.issued[1]})], site.seen
+    assert ("session sess's cookies come from run #2, as they were after the newest run of the blocks before data: "
+            "sessionid") in on.stderr, on.stderr
