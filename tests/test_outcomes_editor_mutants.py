@@ -197,3 +197,25 @@ def test_a_post_and_an_ssh_command_that_need_you_each_show_their_own_and_one_que
         assert names(shown["text"], "post", post_what, first.run, times), shown["text"]
         assert shown["informative"] == f"Send it again? {ONE_ANSWERS}", shown["informative"]
         assert step.run is None and shop.count() == 1 and server.commands.count(LOAD) == 1, (step, server.commands)
+
+
+# --- the record of what may have happened, emptied or damaged ---------------------------------------------------------
+
+@pytest.mark.invariant("RL-15")
+@pytest.mark.parametrize("left, asks", [(b"", False), (b'{"outcome": "may have ha', True)], ids=["emptied", "damaged"])
+def test_run_only_this_block_runs_or_asks_when_the_record_of_what_the_block_did_is_emptied_or_damaged(
+        win, qtbot, tmp_path, left, asks):
+    """What a block did outside is kept in a file. Once that is over, Taskloom removes it, or empties it while another
+    program has it open: Run only this block then runs the block, unasked. A damaged one may say that something may have
+    happened: the question says so and names the file, and Cancel runs nothing."""
+    tab = win.open_flow(flow_file(tmp_path / "flow.yaml", {
+        "manual": MANUAL, "copy": python("output = 1", inputs=(), x=-450, y=0)}, ["manual.start -> copy.after"]))
+    first = run_now(win, qtbot, tab)
+    record = win.home.runs_dir / str(first.run) / "copy" / "outcome.json"
+    record.write_bytes(left)
+
+    step, asked = on_the_block(win, qtbot, tab, "copy", RUN_ONLY, CANCEL)
+
+    assert (first.status, step.status) == ("success", "refused" if asks else "success"), step
+    assert [f"copy may already have done its work (what it did cannot be read in {record}) at" in question["text"]
+            for question in asked] == [True] * asks, asked

@@ -20,8 +20,8 @@ from pathlib import Path
 
 import pytest
 from fakeclock import FakeClock
-from test_group_modes import (WATCHDOG, go, home_of, in_background, loop_flow, plan, run, runs_of, starts, wait_for,
-                              write_flow)
+from test_group_modes import (WATCHDOG, go, home_of, in_background, loop_flow, plan, python, run, runs_of, starts,
+                              wait_for, write_flow)
 from test_group_resume import ITEM_RESULTS, STATUS
 from test_outcomes_engine import ITEMS_IN, items_of, loop, outside, run_outside, with_outside
 
@@ -403,8 +403,109 @@ def test_what_may_have_been_sent_is_not_sent_again_while_the_record_of_it_cannot
 
     with monkeypatch.context() as patch:
         patch.setattr(Path, "read_bytes", refused)
-        with pytest.raises(PermissionError, match="outcome.json"):
+        with pytest.raises(ValueError, match="outcome.json"):
             run_outside(tmp_path, flow, run_from="send", inputs_from=1)
     assert runs_of(tmp_path, "send/r") == 1
     with pytest.raises(ValueError, match="send for r may already have been sent at "):
         run_outside(tmp_path, flow, run_from="send", inputs_from=1)
+
+
+@pytest.mark.invariant("RL-15")
+def test_a_block_that_worked_on_its_second_try_has_nothing_to_ask_though_its_record_was_open_elsewhere(
+        tmp_path, monkeypatch):
+    """send did a part, failed, and worked on its Retry, while another program had the record of the first try open
+    (Windows then removes no such file). Running only the block after it, or from it on, runs that one, with no question
+    and with nothing of send done again."""
+    flow = write_flow(tmp_path, {**items_of("r"), "send": outside("send", retry={
+        "policy": "fixed", "delay": 1, "max_attempts": 2}), "after": outside("after", kind="test.then")}, [
+        "manual.start -> make.after", "make.output -> send.input", "send.output -> after.input"])
+    plan(tmp_path, {"send/r": ["part"]})
+    whole = Path.unlink
+
+    def unlink(path, *args, **kw):
+        if path.name == "outcome.json" and path.exists():
+            raise PermissionError(errno.EACCES, "it is being used by another process", str(path))
+        whole(path, *args, **kw)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", unlink)
+        assert run_outside(tmp_path, flow).status == "success"
+    for how in ({"only": "after"}, {"run_from": "after"}):
+        assert run_outside(tmp_path, flow, inputs_from=1, **how).status == "success"
+    assert (runs_of(tmp_path, "send/r"), runs_of(tmp_path, "after/r")) == (2, 3)
+
+
+@pytest.mark.invariant("RL-15")
+def test_what_may_have_been_sent_is_not_sent_again_unasked_when_the_record_of_it_is_damaged(tmp_path):
+    """send may have sent something, and only half of the record that says so is left. Running from send is refused,
+    saying what may have happened and in which file it cannot be read; only when you say so is it sent again."""
+    flow = write_flow(tmp_path, {**items_of("r"), "send": outside("send")},
+                      ["manual.start -> make.after", "make.output -> send.input"])
+    plan(tmp_path, {"send/r": ["may"]})
+    assert run_outside(tmp_path, flow).status == "failed"
+    record = home_of(tmp_path).runs_dir / "1" / "send" / "outcome.json"
+    record.write_bytes(record.read_bytes()[:20])
+
+    with pytest.raises(ValueError, match=r"send may already have done its work \(what it did cannot be read in .*"
+                                         r"outcome\.json\) at \d\d:\d\d"):
+        run_outside(tmp_path, flow, run_from="send", inputs_from=1)
+    assert runs_of(tmp_path, "send/r") == 1
+    assert run_outside(tmp_path, flow, run_from="send", inputs_from=1, repeat=True).status == "success"
+    assert runs_of(tmp_path, "send/r") == 2
+
+
+# --- a Loop of many items: what is written as each of them ends ------------------------------------------------------
+
+@pytest.mark.invariant("RL-17")
+def test_as_an_item_of_a_loop_ends_only_what_it_gave_is_added_to_the_loops_record(tmp_path, monkeypatch):
+    """The block in the Loop holds a long text you typed, which every item's result is made with. The Loop's record,
+    written again as each of 40 items ends, has that text once, and grows by a few bytes an item; also in a run that
+    carries on from one in which half of the items failed."""
+    typed, sizes, odd_fail = "x" * 5000, [], tmp_path / "odd_fail"
+    work = python(f"import os\nassert item % 2 == 0 or not os.path.exists({str(odd_fail)!r})\noutput = item",
+                  inputs=("item", "note"), inside="each")
+    flow = write_flow(tmp_path, {**items_of(range(40)), "each": loop(mode="G"), "work": {
+        **work, "inputs": {"note": {"type": "text", "value": typed}}}}, [
+        *ITEMS_IN, "each.item -> work.item", "work.output -> each.result"])
+    odd_fail.touch()
+    whole = Path.write_bytes
+
+    def write(path, data, *args):
+        if record_of(path) == "each/outputs.pickle":
+            sizes.append((len(data), data.count(typed.encode())))
+        return whole(path, data, *args)
+
+    monkeypatch.setattr(Path, "write_bytes", write)
+    assert run(tmp_path, flow).status == "failed"
+    first, sizes[:] = list(sizes), []
+    odd_fail.unlink()
+    assert run(tmp_path, flow, run_from="each", inputs_from=1).status == "success"
+
+    # Each run's last is the Loop's own, with what it gives; the second's first is what the first kept, carried over.
+    for written, items in ((first[:-1], 40), (sizes[1:-1], 20)):
+        assert len(written) == items and {count for _, count in written} == {1}, written
+        assert written[-1][0] - written[0][0] < 40 * items, written
+
+
+@pytest.mark.invariant("CR-5")
+def test_a_password_an_item_of_a_loop_gave_is_not_in_the_loops_record_as_the_later_items_end(tmp_path, monkeypatch):
+    """Each of three items gives the password an Ask User in the Loop answers with, of three characters: too short to be
+    found again inside a text. As each item ends, and as the Loop does, the Loop's record says that what its items gave
+    was not kept, as it holds a password."""
+    home_of(tmp_path).set_secret("app.pin", "q~Z")
+    ask = {"type": "logic.ask_user", "config": {"prompt": "PIN?", "kind": "password", "secret": "app.pin"},
+           "inside": "each", "ui": {"x": 60, "y": 100}}
+    flow = write_flow(tmp_path, {**items_of(range(3)), "each": loop(), "ask": ask},
+                      [*ITEMS_IN, "each.item -> ask.after", "ask.answer -> each.result"])
+    whole, written = Path.write_bytes, []
+
+    def write(path, data, *args):
+        if record_of(path) == "each/outputs.pickle":
+            written.append(data)
+        return whole(path, data, *args)
+
+    monkeypatch.setattr(Path, "write_bytes", write)
+    assert run(tmp_path, flow).status == "success"
+
+    assert len(written) == 4 and not any(b"q~Z" in data for data in written), written
+    assert all(ITEM_RESULTS in pickle.loads(data)["__passwords__"] for data in written)

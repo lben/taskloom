@@ -210,7 +210,9 @@ scope:
     - mutate:
         - taskloom/engine.py kept_older
         - taskloom/engine.py carries_on_older
-        - taskloom/engine.py _gave_same
+        - taskloom/engine.py _gave
+        - taskloom/engine.py _Runner._gives_same
+        - taskloom/engine.py _made_with
         - taskloom/engine.py runs_all_again
         - taskloom/engine.py _Runner._older
         - taskloom/editor/window.py MainWindow._kept_older
@@ -226,6 +228,7 @@ scope:
         - tests/test_rerun_mutants_edits_and_lines.py -k "is_deleted or disconnected"
         - tests/test_everyday_mutants_engine.py -k old_one
         - tests/test_carry_on.py
+        - tests/test_everyday_mutants_engine.py -k after_a_run_of_an_older_version
     # what is kept for an item, used only when the item is the same now
     - mutate:
         - taskloom/engine.py _same
@@ -254,6 +257,14 @@ scope:
         - tests/test_run_records_whole.py
         - tests/test_rerun_same_item.py
         - tests/test_scheduler_mutants_ends.py -k told_once_by_its_own_name
+    # what a group keeps as each of its items ends: each result looked through once, and what it was made of
+    - mutate:
+        - taskloom/engine.py _Group._keep
+        - taskloom/engine.py _marked
+      tests:
+        - tests/test_run_records_whole.py -k "only_what_it_gave or a_password_an_item"
+        - tests/test_rerun_says_what_is_old.py
+        - tests/test_everyday_mutants_engine.py -k "to_the_letter or old_one"
     # parameters written wrongly: what is wrong, on which line, and an example
     - mutate:
         - taskloom/flow.py param_line
@@ -313,6 +324,7 @@ scope:
         - tests/test_everyday_mutants_params_red.py
         - tests/test_theme.py -k what_the_panels_say_is_wrong
         - tests/test_theme.py -k painted_red_as_wrong
+        - tests/test_theme.py -k "put_right or once_it_is_right"
         - tests/test_rerun_old_and_kept.py tests/test_rerun_mutants.py -k drawn_in_grey
     # counted, not run: not_tested
     - mutate:
@@ -556,9 +568,8 @@ not_tested:
     by test_nothing_is_written_once_a_stopped_run_has_ended_so_its_record_says_how_it_ended. All is as
     reliable-io.mutants.yaml tests it.
   taskloom/engine.py _Group.ended: >-
-    The stage changed two lines: what an item's result was made of is kept beside it (_made_of, tested here), checked by
-    test_the_advice_followed_to_the_letter_gives_what_a_run_of_the_whole_flow_gives. The rest is as
-    reliable-io.mutants.yaml tests it.
+    The stage changed one line: the items' records are kept by _keep, tested here, with what each result was made of.
+    The rest is as reliable-io.mutants.yaml tests it.
   taskloom/engine.py _Runner._run_one: >-
     The stage changed one line: what the items' results were made of stays beside them as the group ends, checked by
     test_the_advice_followed_to_the_letter_gives_what_a_run_of_the_whole_flow_gives. It added three: the outcome of a
@@ -578,9 +589,12 @@ not_tested:
     test_carrying_on_says_in_the_log_what_it_keeps_that_is_old_and_how_to_make_it_new. All, _line_values too, is as
     reliable-io.mutants.yaml tests it.
   taskloom/engine.py _Runner._keep_outputs: >-
-    The stage added two lines: the run that gave a block's outputs is kept with them, checked by
-    test_the_advice_followed_to_the_letter_gives_what_a_run_of_the_whole_flow_gives, and it writes by _write_record,
-    tested here. The rest is as credentials.mutants.yaml and load-state.mutants.yaml say.
+    The stage added four lines and changed two: the run that gave a block's outputs is kept with them, checked by
+    test_the_advice_followed_to_the_letter_gives_what_a_run_of_the_whole_flow_gives; the earlier runs in which it gave
+    the same too (_gives_same, tested here), checked by test_the_window_compares_no_tables_to_mark_what_is_old; what a
+    group's items gave comes looked through (_marked, tested here), checked by
+    test_a_password_an_item_of_a_loop_gave_is_not_in_the_loops_record_as_the_later_items_end; and it writes by
+    _write_record, tested here. The rest is as credentials.mutants.yaml and load-state.mutants.yaml say.
   taskloom/engine.py _Runner._keep_outcome: >-
     The stage changed two lines: it writes by _write_record, tested here, and removes by _forget. All is as
     outcomes.mutants.yaml tests it.
@@ -599,8 +613,10 @@ not_tested:
     reliable-io.mutants.yaml tests it.
   taskloom/engine.py _Runner._saved_tries: >-
     The stage added the question whether the item is the same (_began_with and _begin_anew, tested here), checked by
-    test_carrying_a_loop_on_keeps_what_was_done_for_an_item_only_for_that_item and
-    tests/test_rerun_same_item.py. All is as reliable-io.mutants.yaml tests it.
+    test_carrying_a_loop_on_keeps_what_was_done_for_an_item_only_for_that_item and tests/test_rerun_same_item.py, and
+    what such an item was made of there, for its record (_keep, tested here), checked by
+    test_an_item_carried_on_after_a_typed_value_changed_is_still_made_with_the_old_one. All is as
+    reliable-io.mutants.yaml tests it.
   taskloom/engine.py _Runner._lines_arriving: >-
     The stage added one line: a line that failed in the run this one carries on from fails this one too, checked by
     test_running_from_a_block_that_feeds_the_runs_of_a_merger_runs_them_once_per_line. All is
@@ -648,7 +664,9 @@ not_tested:
     reruns.mutants.yaml, load-state.mutants.yaml and panels-in-context.mutants.yaml say.
   taskloom/params.py coerce: >-
     The stage changed two lines: a list or a mapping where a number is expected is refused in words, checked by
-    test_parameters_written_wrongly_are_said_with_their_line_and_an_example_that_works.
+    test_parameters_written_wrongly_are_said_with_their_line_and_an_example_that_works. And its three messages, on what
+    is no integer, no number, and neither true nor false, say the wrong value as the flow file has it, checked by
+    test_every_kind_of_setting_and_parameter_says_a_wrong_value_as_the_flow_file_has_it.
   taskloom/params.py resolve: >-
     The stage changed one line: an expression that cannot be worked out raises ParamError, checked by
     test_a_parameter_expression_that_cannot_be_worked_out_is_refused_naming_the_parameter.
@@ -826,8 +844,13 @@ kinds:
     why: >-
       MainWindow._kept_older leaves a group out when all that its items take is of the group's own run. With the three
       changes here it is looked at all the same: kept_older reads the files of that run, finds nothing older than what
-      they were made of, and the group is not marked, as before.
+      they were made of, and the group is not marked, as before. _Runner._gives_same returns at once when the block
+      gives nothing to what the run leaves out. With "or" for "and" it goes on for more blocks, and finds that no item
+      was made with theirs; with "is not this block" for "is this block" it still goes on whenever a group is left out,
+      which gives something to the blocks inside it.
     mutants:
+      - taskloom.engine.xǁ_Runnerǁ_gives_same__mutmut_3
+      - taskloom.engine.xǁ_Runnerǁ_gives_same__mutmut_4
       - taskloom.editor.window.xǁMainWindowǁ_kept_older__mutmut_23
       - taskloom.editor.window.xǁMainWindowǁ_kept_older__mutmut_24
       - taskloom.editor.window.xǁMainWindowǁ_kept_older__mutmut_27
@@ -928,14 +951,6 @@ kinds:
       - taskloom.params.x_example_of_all__mutmut_52
       - taskloom.params.x_example_of_all__mutmut_55
       - taskloom.params.x_example_of_all__mutmut_56
-  - kind: The same red, or none, by another way
-    why: >-
-      WrongLabel._redden 4: a style sheet that Qt cannot read colours nothing, as none does; Qt says so only where a
-      developer reads. WrongLabel.changeEvent 2: with a new theme every style sheet is set again once its colours are
-      in, so the label is told of its style after its colours, shown or not, and takes its red then.
-    mutants:
-      - taskloom.editor.canvas.xǁWrongLabelǁ_redden__mutmut_4
-      - taskloom.editor.canvas.xǁWrongLabelǁchangeEvent__mutmut_2
   # the scheduled flows' files, Check flows, and the Table Stylizer's form
   - kind: A path that nothing reads
     why: >-

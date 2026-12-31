@@ -84,4 +84,4 @@ def test_what_taskloom_says_before_it_refuses_a_run_is_an_error_in_the_log_as_th
     said = messages(win)
     assert [level for level, message in said if message.startswith("warning: could not load user block file")
             ] == ["ERROR"], said
-    assert [level for level, message in said if message.startswith("error: quiet: ")] == ["ERROR"], said
+    assert [level for level, message in said if message.startswith("quiet: ")] == ["ERROR"], said

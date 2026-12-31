@@ -159,9 +159,9 @@ class RunProcess(QObject):
         self.event.emit(event)
 
     def _read_stderr(self):
-        # With --json-events, the runner prints only its errors here ("error: ..." and the "warning: ..." before
-        # them when it refuses a run); anything else is what the blocks' libraries print.
-        self._take([("ERROR" if line.startswith(("error: ", "warning: ")) else "OUTPUT", line)
+        # With --json-events, the runner prints only its errors here ("error: ...", a word the Log's ERROR says already,
+        # and the "warning: ..." before them when it refuses a run); anything else is what the blocks' libraries print.
+        self._take([("ERROR" if line.startswith(("error: ", "warning: ")) else "OUTPUT", line.removeprefix("error: "))
                     for line in bytes(self.proc.readAllStandardError()).decode(errors="replace").splitlines()])
 
     def _on_not_started(self, why: str):

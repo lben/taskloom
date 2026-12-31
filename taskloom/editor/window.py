@@ -7,7 +7,6 @@ import datetime as dt
 import hashlib
 import os
 import queue
-import re
 import shutil
 import sqlite3
 import subprocess
@@ -1864,8 +1863,8 @@ class MainWindow(QMainWindow):
 
     @staticmethod
     def _blocks_named(line: str) -> set[str]:
-        """The blocks that a problem names, as `taskloom run` prints it (error: …, warning: …) or as it is."""
-        return blocks_about(re.sub("^(error|warning): ", "", line))
+        """The blocks that a problem names, as `taskloom run` prints it (warning: …) or as it is."""
+        return blocks_about(line.removeprefix("warning: "))
 
     def _on_output(self, tab, run, level, line):
         if not line.strip():

@@ -684,7 +684,7 @@ def test_failed_runs_run_again_from_the_merger_in_the_order_you_choose_and_valid
         (folder / "costs.csv").write_text(f"{AMOUNTS['costs']}\n", encoding="utf-8")
         p.while_open(lambda: right_click(tab, "merge"), lambda menu: choose(menu, FROM_HERE))
         refused = run_ended(qtbot, tab, 2)
-        why = ('error: merge would not run: load_costs, before it, failed: run from load_costs ("Run from this block '
+        why = ('merge would not run: load_costs, before it, failed: run from load_costs ("Run from this block '
                'on" in its menu, or --from load_costs); otherwise: run the whole flow instead, or choose its inputs')
         p.shot(win, f"The Log: ① “{why}”. load_costs failed in run #{first}: it gave the Merger nothing to carry on "
                     "with, and the Merger does not run lines again. The editor has selected merge, whose line it is.",

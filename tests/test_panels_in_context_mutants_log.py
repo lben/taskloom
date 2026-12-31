@@ -544,7 +544,7 @@ def test_a_run_that_stops_for_a_value_not_stored_says_why_under_the_block_that_n
     qtbot.waitUntil(lambda: len(tab.runs) == 1 and not tab.running, timeout=60_000)
 
     errors = [line for line in all_blocks(win) if line.level == "ERROR"]
-    assert errors and all(line.message.startswith("error: call: ") for line in errors), errors
+    assert errors and all(line.message.startswith("call: ") for line in errors), errors
     assert under(win, qtbot, tab, "call") == errors
     assert under(win, qtbot, tab, "load") == []
 

@@ -21,6 +21,7 @@ import traceback
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 
 import polars as pl
 
@@ -753,6 +754,7 @@ class _Group:
         self.other: int
         self.part: set
         self.tried: dict = {}  # each item's runner of its last try: a new try resumes from it (_Runner._resume)
+        self.began: dict = {}  # each key whose item goes on from an earlier run: what it was made of there (MADE)
         self.tally: dict = {}  # each block's ends over the items (_Runner._tell_items)
         self.given = self.take = self.on_end = None
 
@@ -810,8 +812,13 @@ class _Group:
                 self.lock.wait(0.05)
 
     @functools.cached_property
+    def marked(self) -> list:
+        """Its records as they are kept, each looked through once, not again as each other item ends."""
+        return [_marked(record) for record in self.records]
+
+    @functools.cached_property
     def made(self) -> dict:
-        """What each item's result is made of (MADE): those kept from an earlier run, and those of this one so far."""
+        """What the items' results are made of (MADE): those kept from an earlier run, and those of this one so far."""
         return _saved(self.runner.workspace, self.block).get(MADE) or {}
 
     @functools.cached_property
@@ -843,14 +850,22 @@ class _Group:
                                      rounds.NEEDS_YOU if self.rounds.state(j) == rounds.NEEDS_YOU else
                                      {"success": "success", "cancelled": "stopped"}.get(status, "failed"),
                                      record[1], self.rounds.tries(j))
-                self.made[key] = self.runner._there(self, key).get(MADE)  # (as it began, maybe in an earlier run)
-                self.runner._keep_outputs(self.block, {ITEM_RESULTS: self.records, MADE: self.made})  # (no status: J7)
+                self._keep(key)
             self._say(([] if status == "cancelled" else self._try_said(j, now)) + self._given_up())
             self._tell_progress()
             if self.final(j) and self.on_end is not None:
                 self.on_end(j)
             self.version += 1
             self.lock.notify_all()
+
+    def _keep(self, key: int):
+        """Keep the records with item `key`'s, new or changed, and what its result was made of."""
+        self.marked[key] = _marked(self.records[key])
+        for keys in self.made.values():
+            keys.discard(key)
+        self.made.setdefault(self.began.get(key, self.made_now), set()).add(key)
+        records = _Marked([kept.value for kept in self.marked], any(kept.secret for kept in self.marked))
+        self.runner._keep_outputs(self.block, {ITEM_RESULTS: records, MADE: self.made})  # (no status: J7)
 
     def pause(self, j: int):
         """Item j's block's own Retry waits: it gives its place to the next item (one fewer running)."""
@@ -1622,7 +1637,7 @@ class _Runner:
             if (made_again or there.get(RAN_IN) != self.run_id) and not _began_with(there, group.given(k)):
                 _begin_anew(folder)
             elif resuming or loop:
-                group.tried[j] = self._saved_try(group, j, folder)
+                group.tried[j], group.began[k] = self._saved_try(group, j, folder), there.get(MADE)
 
     def _saved_try(self, group: _Group, j: int, folder: Path) -> "_Runner":
         """Item j's try in the run this one carries on from, as its saved results in `folder` tell it: a runner (not
@@ -2035,7 +2050,7 @@ class _Runner:
             return any(run in data and any(form in data for form in forms) for run, forms in stored)
 
         for port, value in produced.items():
-            value = _tables_to_marks(value)
+            value, secret = value if isinstance(value, _Marked) else _marked(value)
             try:
                 data = pickle.dumps(value)
             except Exception:
@@ -2043,7 +2058,7 @@ class _Runner:
                 continue
             # A password, or text built from one (e.g. "user:" + password, or a web address holding it), stays off
             # the disk.
-            if _holds_secret(value) or holds_one(data):
+            if secret or holds_one(data):
                 withheld.append(port)
                 passwords.append(port)
             else:
@@ -2053,6 +2068,8 @@ class _Runner:
             kept[RAN_IN] = self.run_id
         if status is not None:
             kept[STATUS] = status
+            if same := self._gives_same(block_id, kept):
+                kept[GAVE_SAME] = same
         if status == "success" and block_id in self.kept_out:
             kept[CHANGED_OUTSIDE] = True
         typed = {hole: text for hole, text in (typed or {}).items() if not holds_one(str(text).encode())}
@@ -2061,6 +2078,20 @@ class _Runner:
         if came:
             kept[CAME] = came
         _write_record(self.workspace / block_id / (file or KEPT_OUTPUTS), pickle.dumps(kept))
+
+    def _gives_same(self, block_id: str, gives: dict) -> set[tuple[int, str]]:
+        """In a run that leaves out a Loop, or a Merger set to each line as it finishes, that block `block_id` gives
+        something to: by which of its outputs it `gives` the same now as in which earlier runs, {(run, output)}, of
+        those the items kept there were made with (MADE). Found out here, once: two tables take long to compare, and
+        the editor, which stands still meanwhile, looks often at what is old (kept_older)."""
+        if not any(e.src == block_id and e.dst in self.outside for e in self.flow.edges):
+            return set()
+        ids = self.flow.result_ids()
+        groups = [b for b in self.outside if self.flow.blocks[b].type in (LOOP, MERGER)]
+        then = {(of[4], of[3]) for group in groups for made in _saved(self.workspace, group).get(MADE) or ()
+                for of in made or () if len(of) == 5 and of[2] == ids[block_id] and of[4] is not None}
+        return {(run, port) for run, port in then if port in gives and _gave(
+            run_folder(self.home, run, ids) / block_id / KEPT_OUTPUTS, port, gives[port])}
 
     def _input_ports(self, spec) -> dict:
         cls = self.registry.get(spec.type)
@@ -2418,7 +2449,9 @@ KEPT_STEPS = "steps.jsonl"  # beside it: each step its try now going did, a line
 KEPT_EARLIER = "earlier.jsonl"  # the steps its tries did in an earlier run, with what it got then (_carry_over)
 ITEM_RESULTS = "__items__"  # with a Loop's outputs: each item's (item, status, result, tries), None for one not run
 # (its item with each secret as *** (redact), to tell it from another when carrying on: None for one that did not work)
-MADE = "__made__"  # beside them: what each item's result was made of (_made_of), {the item's index: that}
+MADE = "__made__"  # beside them: what the items' results were made of (_made_of), {that: the items' indexes}, so that
+# it is not written once more for each item; with what an item began with (_Runner._try): that alone
+GAVE_SAME = "__gave_same__"  # {(run, output)}: the earlier runs in which the block gave the same by it (_gives_same)
 RAN_IN = "__ran_in__"  # the run (its number) that gave a block's kept outputs, which later runs carry over
 KEPT_INPUTS = "inputs.pickle"  # what a block run on its own got: its inputs then, not what came before it
 KEPT_COOKIES = "cookies.pickle"  # an API Request inside a Session: the cookies it starts with when run on its own
@@ -2569,6 +2602,16 @@ def _holds_secret(value) -> bool:
     return False
 
 
+class _Marked(NamedTuple):
+    """A value as it is kept (_Runner._keep_outputs): its tables as marks, and whether it holds a password."""
+    value: object
+    secret: bool
+
+
+def _marked(value) -> _Marked:
+    return _Marked(_tables_to_marks(value), _holds_secret(value))
+
+
 NO_VALUE = object()  # an input you left empty: the block gets no value for it
 
 
@@ -2706,6 +2749,12 @@ def _made_of(flow: Flow, run_dir: Path | RunFolder, group: str, part: set[str]) 
         for e in flow.edges if e.dst in part or e.dst == group and e.dst_port in (ITEMS, RESULT)})
 
 
+def _made_with(saved: dict, k: int) -> frozenset:
+    """What the result of item `k` was made of (MADE), of a group's outputs as `saved` keeps them (not known, in a run
+    of an older version: nothing)."""
+    return next((made for made, keys in (saved.get(MADE) or {}).items() if made and k in keys), frozenset())
+
+
 def kept_older(flow: Flow, registry, home, run_id: int, group: str, items: list | None = None) -> tuple[str, dict]:
     """What carrying on from `group`, a Loop or a Merger set to each line as it finishes, keeps of run `run_id` though
     it was made with what a block outside it gave before that ran again and gave something else, its items being
@@ -2724,10 +2773,9 @@ def kept_older(flow: Flow, registry, home, run_id: int, group: str, items: list 
     def old(of: tuple) -> bool:
         if (ran := gave_in.get(of[:4])) is None or of[4] in (None, ran):
             return False
-        then, now = (folder / named[of[2]] / KEPT_OUTPUTS for folder in (run_folder(home, of[4], ids), run_dir))
-        return not _gave_same(then, now, of[3])
+        return (of[4], of[3]) not in _saved(run_dir, named[of[2]]).get(GAVE_SAME, ())  # (found out by the run `ran`)
 
-    olds = [found for k in kept if (found := {of for of in (saved.get(MADE) or {}).get(k) or () if old(of)})]
+    olds = [found for k in kept if (found := {of for of in _made_with(saved, k) if old(of)})]
     by = dict(sorted((named[of[2]], gave_in[of[:4]]) for of in frozenset().union(*olds)))
     gave = " or ".join(f"{block} gave before it ran again in run #{run}" for block, run in by.items())
     return f"{len(olds)} of them keep{'s' if len(olds) == 1 else ''} results made with what {gave}" if by else "", by
@@ -2744,11 +2792,12 @@ def carries_on_older(flow: Flow, registry, home, run_id: int, loop: str) -> str:
     return kept_older(flow, registry, home, run_id, loop, items)[0]
 
 
-def _gave_same(then: Path, now: Path, port: str) -> bool:
-    """Whether a block gave the same by `port` in two runs, as its files `then` and `now` keep it; no, when one of them
-    was not kept, or is gone."""
-    try:
-        return _same(*(_map_marks(pickle.loads(_read_record(file))[port], Table) for file in (then, now)))
+def _gave(then: Path, port: str, now) -> bool:
+    """Whether a block gave `now`, as it is kept (_keep_outputs), by `port` in an earlier run too, as its file `then`
+    keeps it; no, when that was not kept, or is gone."""
+    try:  # (both as read back: an object may pickle otherwise before it was)
+        return _same(*(_map_marks(pickle.loads(data)[port], Table) for data in (
+            _read_record(then), pickle.dumps({port: now}))))
     except Exception:
         return False
 
@@ -2764,12 +2813,19 @@ def not_kept(run_dir: Path, block: str) -> dict[str, str]:
 
 
 def _kept_outcome(folder: Path) -> dict | None:
-    """The outcome kept in a block's folder (KEPT_OUTCOME); None: none. One that cannot be read raises (_read_record):
-    going on without it would do again, unasked, what may already have happened."""
+    """The outcome kept in a block's folder (KEPT_OUTCOME); None: none, also when it was emptied (_forget). One that
+    cannot be read (damaged, or another program lets nobody read it) is "may have happened", saying so, as of the last
+    change in the folder: going on without it would do again, unasked, what may already have happened."""
     import json
 
-    data = _read_record(folder / KEPT_OUTCOME)
-    return None if data is None else json.loads(data)
+    path = folder / KEPT_OUTCOME
+    try:
+        data = _read_record(path)
+        return json.loads(data) if data else None
+    except (OSError, ValueError):
+        at = dt.datetime.fromtimestamp(folder.stat().st_mtime).isoformat(timespec="seconds")
+        return {"outcome": failkind.MAY_HAVE, "at": at, "what": f"{folder.name} may already have done its work (what "
+                                                                f"it did cannot be read in {path})"}
 
 
 def _add_step(path: Path, step: dict):
@@ -2785,8 +2841,9 @@ def _add_step(path: Path, step: dict):
 
 
 def _forget(path: Path):
-    """Remove kept steps (KEPT_STEPS, KEPT_EARLIER); while another program reads them (Windows does not let a file
-    open elsewhere be removed), empty them instead: no line, no step."""
+    """Remove a kept outcome or kept steps (KEPT_OUTCOME, KEPT_STEPS, KEPT_EARLIER); while another program reads them
+    (Windows does not let a file open elsewhere be removed), empty them instead: no outcome (_kept_outcome), and no
+    line, no step (_read_steps)."""
     try:
         path.unlink(missing_ok=True)
     except PermissionError:
@@ -3268,7 +3325,7 @@ def _mixes(now: _Now, group: str, part: set[str], inputs: dict, lacking: set[str
         folder = run_dir / group / "items" / str(k + 1)
         there = _saved(folder, (run_dir / group).name)  # ({}: a Merger's line, which has none)
         if k in kept:
-            if other((saved.get(MADE) or {}).get(k)) or any(source not in kept[k][0] for source in leaving):
+            if other(_made_with(saved, k)) or any(source not in kept[k][0] for source in leaving):
                 return True
         elif _began_with(there, {(group, ITEM): item}):
             worked = {ids[b] for b in part

@@ -67,8 +67,9 @@ RR-7:
     (taskloom/editor/canvas.py) put "old · " before its result and the reason in its hover, NodeItem.paint and
     LoopItem.paint draw it grey, and PreviewPanel.show_outputs writes "(old)" in Data preview's label.
     MainWindow._kept_older marks so, with what follows it, a Loop or a Merger that carried on with items made with
-    what a block outside gave before it ran again (engine.kept_older compares both, _gave_same), and names the block to
-    run from; Run only this block on a Loop that finished runs every item again (runs_all_again).
+    what a block outside gave before it ran again (engine.kept_older; whether it gave the same, the run it ran again in
+    found out and wrote down, _Runner._gives_same), and names the block to run from; Run only this block on a Loop that
+    finished runs every item again (runs_all_again).
   not_green: >-
     Tests read the words under each block, the hover and the label, and the strongest colours of a block's picture
     in the Fusion style; no check looks at Windows' own style, and the marks are not worked out again when a

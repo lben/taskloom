@@ -133,6 +133,18 @@ def test_a_block_refused_after_a_rerun_that_failed_again_says_so_in_the_log_whic
     assert showing == "Showing clean"  # the refused block is now the selected one
 
 
+@pytest.mark.invariant("RR-8")
+def test_the_log_says_error_once_before_why_a_block_is_refused(win, qtbot, tmp_path):
+    """The line of the refusal starts with the time and ERROR, then its words: not with "error:" a second time."""
+    tab, full = full_run(win, qtbot, tmp_path, rows=10)
+    assert load_orders_alone(win, qtbot, tab, tmp_path, rows=12).status == full.status == "success"
+
+    said = choose(win, qtbot, tab, "report", RUN_ONLY).log
+
+    (line,) = [line for line in said if OLD_BETWEEN.format("clean") in line]
+    assert "ERROR" in line and "error:" not in line, said
+
+
 # --- RR-4: the window of "inputs I choose" opens with its whole introduction on screen ----------------------------------
 
 INTRO = "Write each value as Python"  # how the introduction starts

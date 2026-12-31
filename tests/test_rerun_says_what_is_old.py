@@ -37,6 +37,7 @@ from tests.test_paths_editor_running import eventually, start_elsewhere, stop_el
 from tests.test_rerun_carries_on import RUN_ON, RUN_ONLY, choose, open_from_history, run_now, under  # noqa: E402
 from tests.test_rerun_carries_on import write_flow as editor_flow  # noqa: E402
 from tests.test_rerun_old_and_kept import hover, preview_label  # noqa: E402
+from taskloom.table import Table  # noqa: E402
 
 shop = test_outcomes_editor.shop  # (a fixture of these tests: the web API posted to)
 
@@ -158,15 +159,19 @@ def rates_gives_a_table(blocks: dict, edges: list):
 
 
 @pytest.mark.invariant("RR-2")
-def test_what_is_kept_is_said_to_be_old_also_once_the_run_it_was_made_in_was_cleaned_up(env):
+@pytest.mark.parametrize("once_more", [False, True], ids=["cleaned up last", "rates ran once more since"])
+def test_what_is_kept_is_said_to_be_old_also_once_the_run_it_was_made_in_was_cleaned_up(env, once_more):
     """Run #1's files are gone (cleaned up since). What rates gave there cannot be compared with what it gives now, so
     the Log says that the items kept are made with what it gave before."""
     flow = rates_again(env, looped)
     shutil.rmtree(env.home / "runs" / "1")
+    if once_more:
+        assert_succeeded(env, *run(env, flow, "--only", "rates", "--inputs-from", "2"))
 
-    _, carried, status = run(env, flow, "--from", "per_region", "--inputs-from", "2")
+    _, carried, status = run(env, flow, "--from", "per_region", "--inputs-from", "3" if once_more else "2")
 
-    assert status == "success" and first_line(env, carried, "per_region").endswith(f"; 2 {KEEP}{ALL_AGAIN}")
+    says = f"; 2 {KEEP.replace('#2', '#3') if once_more else KEEP}{ALL_AGAIN}"
+    assert status == "success" and first_line(env, carried, "per_region").endswith(says), report(env, carried)
 
 
 @pytest.mark.invariant("RR-2")
@@ -195,6 +200,19 @@ def test_carrying_on_says_nothing_is_old_when_nothing_is_or_it_is_not_known(env,
 
     assert status == "success" and first_line(env, carried, start).endswith("they succeeded" if start == "per_region"
                                                                             else "sales"), report(env, carried)
+
+
+@pytest.mark.invariant("RR-2")
+def test_when_a_block_gives_again_what_it_gave_two_runs_ago_nothing_kept_is_said_to_be_old(env):
+    """rates gave 10, on its own 20, and on its own again 10: the items kept are made with what it gives now."""
+    flow = rates_again(env, looped)
+    give(env, rates=10)
+    assert_succeeded(env, *run(env, flow, "--only", "rates", "--inputs-from", "2"))
+
+    _, carried, status = run(env, flow, "--from", "per_region", "--inputs-from", "3")
+
+    assert status == "success" and first_line(env, carried, "per_region").endswith("where they succeeded"), report(
+        env, carried)
 
 
 @pytest.mark.invariant("RR-2")
@@ -362,6 +380,28 @@ def test_when_a_block_gave_the_same_again_nothing_is_said_to_be_old(win, qtbot, 
     assert len(asked) == 1 and "0 not run. Carry on runs only" in asked[0]["text"], asked
     assert step.status == "success" and "of them keep" not in step.said, step
     assert old_ones(win, tab) == []
+
+
+@pytest.mark.invariant("RR-7")
+@pytest.mark.parametrize("rate, then_old", [(10, []), (20, ["per_region", "report"])])
+def test_the_window_compares_no_tables_to_mark_what_is_old(win, qtbot, tmp_path, monkeypatch, rate, then_old):
+    """rates gives a table, which may be a big one, and run on its own it gives the same one again, or another. Then you
+    carry on from the Loop. What was made with another table is marked old, and nothing is when it is the same. The
+    window, which stands still meanwhile, reads no two tables for that: the run in which rates ran again did, once."""
+    def flow():
+        blocks, edges = looped()
+        rates_gives_a_table(blocks, edges)
+        return blocks, edges
+
+    compared, compare = [], Table.holds_same
+    monkeypatch.setattr(Table, "holds_same", lambda a, b: compared.append((a.path, b.path)) or compare(a, b))
+    tab = rates_alone(win, qtbot, tmp_path, flow, rate=rate)
+    with answering_in_turn(CARRY_ON) as asked:
+        assert choose(win, qtbot, tab, "per_region", RUN_ON).status == "success"
+
+    assert len(asked) == 1 and ("of them keep" in asked[0]["text"]) == (rate == 20), asked
+    assert old_ones(win, tab) == then_old
+    assert compared == []
 
 
 @pytest.mark.invariant("RR-2")

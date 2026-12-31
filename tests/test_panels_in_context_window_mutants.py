@@ -258,9 +258,9 @@ def test_what_a_block_writes_to_the_runs_error_output_is_its_lines_and_leaves_da
         win, qtbot, tmp_path):
     """No block is selected and you look at Data preview while a block writes to the run's own error output (as a
     library may): a plain line that starts with job's name, then 'error: job: disk full'. Data preview stays in front
-    and no block becomes selected. In the Log, the plain line is OUTPUT and the error ERROR, both still there once the
-    run has ended; with job selected the error shows (a plain line is about no block, whatever its words), with manual
-    selected neither."""
+    and no block becomes selected. In the Log, the plain line is OUTPUT and the error ERROR (which says that word once),
+    both still there once the run has ended; with job selected the error shows (a plain line is about no block, whatever
+    its words), with manual selected neither."""
     flow = one_job(tmp_path / "raw.yaml", "import os, time\nwhile not os.path.exists('go.txt'):\n    time.sleep(0.05)\n"
                    "os.write(2, b'job: plain words\\n')\nos.write(2, b'error: job: disk full\\n')\ntime.sleep(0.5)")
     tab = win.open_flow(flow)
@@ -273,11 +273,11 @@ def test_what_a_block_writes_to_the_runs_error_output_is_its_lines_and_leaves_da
 
     assert win.bottom_tabs.currentWidget() is win.preview and tab.scene.selected_block_ids() == []
     raw = [(line.level, line.message) for line in log_lines(win) if "words" in line.message or "disk" in line.message]
-    assert raw == [("OUTPUT", "job: plain words"), ("ERROR", "error: job: disk full")]
+    assert raw == [("OUTPUT", "job: plain words"), ("ERROR", "job: disk full")]
     select(win, qtbot, tab, "job")
-    assert "error: job: disk full" in messages(win) and "job: plain words" not in messages(win)
+    assert "job: disk full" in messages(win) and "job: plain words" not in messages(win)
     select(win, qtbot, tab, "manual")
-    assert not {"job: plain words", "error: job: disk full"} & set(messages(win))
+    assert not {"job: plain words", "job: disk full"} & set(messages(win))
 
 
 # --- LG-5: Clear log after a run of elsewhere ended, before the editor looked ------------------------------------------
@@ -944,7 +944,7 @@ def test_a_warning_about_no_block_beside_a_refusal_shows_under_all_blocks_only(q
 
     assert tab.scene.selected_block_ids() == ["quiet"]
     shown = messages(win)
-    assert any(m.startswith("error: quiet: ") for m in shown), shown
+    assert any(m.startswith("quiet: ") for m in shown), shown
     assert not [m for m in shown if "could not load user block file" in m], shown
     click_empty_canvas(win, qtbot, tab)
     assert len([m for m in messages(win) if "could not load user block file" in m]) == 1, messages(win)
@@ -963,7 +963,7 @@ def test_a_block_with_an_id_of_its_own_refused_shows_why_under_it(quiet_block, w
     right_click_and_choose(win, qtbot, tab, "quiet", RUN_ONLY)
 
     assert tab.scene.selected_block_ids() == ["quiet"]
-    assert any(m.startswith("error: quiet: ") for m in messages(win)), messages(win)
+    assert any(m.startswith("quiet: ") for m in messages(win)), messages(win)
 
 
 @pytest.mark.invariant("LG-1")
@@ -981,7 +981,7 @@ def test_a_block_run_again_refused_for_another_blocks_problem_selects_that_block
     right_click_and_choose(win, qtbot, tab, "job", RUN_ON)
 
     assert tab.scene.selected_block_ids() == ["quiet"], messages(win)
-    assert any(m.startswith("error: quiet: ") for m in messages(win)), messages(win)
+    assert any(m.startswith("quiet: ") for m in messages(win)), messages(win)
 
 
 @pytest.mark.invariant("CX-1")
@@ -997,7 +997,7 @@ def test_a_block_alone_selected_and_refused_leaves_the_tab_you_chose_on_the_righ
 
     right_click_and_choose(win, qtbot, tab, "quiet", RUN_ONLY)
 
-    assert any(m.startswith("error: quiet: ") for m in messages(win)), messages(win)
+    assert any(m.startswith("quiet: ") for m in messages(win)), messages(win)
     assert tab.scene.selected_block_ids() == ["quiet"] and win.right_tabs.currentWidget() is win.flow_settings
 
 
@@ -1019,7 +1019,7 @@ def test_a_block_renamed_while_it_runs_keeps_the_error_it_writes_naming_it(win, 
     (tmp_path / "go.txt").write_text("")
     wait_runs(qtbot, tab, 1)
 
-    assert "error: job: disk full" in [line.message for line in under(win, qtbot, tab, "load_sales")]
+    assert "job: disk full" in [line.message for line in under(win, qtbot, tab, "load_sales")]
     tab.doc.dirty = False
 
 
