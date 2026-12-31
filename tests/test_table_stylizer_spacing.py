@@ -247,14 +247,15 @@ def test_the_emails_plain_text_is_the_same_with_the_line_around_cells_apart(env,
                                           ("wide", False), (True, False)])
 def test_validate_takes_a_space_from_0_to_20_px_and_names_the_setting_of_any_other(env, value, valid):
     """The flow file typed by hand: a whole number of px from 0 to 20 is taken; anything else is refused in a line that
-    names the setting, the value and what it may be."""
+    names the setting, the value as the file has it (true, not Python's True) and what it may be."""
     path = write_flow(env.root / "flow.yaml", {"data": python_table(DATA), "stylize": stylizer(
         {"table": {"cell_space": value}})}, ["data.table -> stylize.table"])
     checked = env.taskloom("validate", path)
     said = checked.stdout + checked.stderr
     assert (checked.returncode == 0) == valid, said
     if not valid:
-        assert "cell_space" in said and str(value) in said and re.search(r"0 to 20|0 and 20", said), said
+        in_file = "true" if value is True else str(value)
+        assert "cell_space" in said and in_file in said and re.search(r"0 to 20|0 and 20", said), said
 
 
 # --- TS-20: a cell kept on one line -----------------------------------------------------------------------------------
