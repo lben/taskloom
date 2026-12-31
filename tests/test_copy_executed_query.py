@@ -61,11 +61,11 @@ def right_click_run(win, qtbot, run_id: int, choose: tuple[str, ...] = ()) -> li
     tooltip, when the menu shows tooltips)}."""
     win.bottom_tabs.setCurrentWidget(win.history_panel)
     qtbot.waitUntil(lambda: row_of(win, run_id) is not None, timeout=10_000)
+    QApplication.processEvents()  # (the list may be filled again now, but not between finding the row and the click)
     table = win.history_panel.table
     labels = [table.horizontalHeaderItem(c).text() for c in range(table.columnCount())]
     item = table.item(row_of(win, run_id), labels.index("Run"))
     table.scrollToItem(item)
-    QApplication.processEvents()
     viewport = table.viewport()
     at = table.visualItemRect(item).center()
     assert viewport.rect().contains(at), (at, viewport.rect())
