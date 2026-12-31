@@ -86,6 +86,10 @@ found:
     found_by: the implementer's own report
     fixed_in: 853af4e
     guarded_by: tests/test_field_undo_renamed.py::test_a_colour_typed_in_its_window_is_not_that_of_another
+  - what: "In Qt's own window for the name of a flow's file (Save as…, on a Linux desktop without its own), Undo brought back what had been typed for another flow. In code new since v0.48.0 (37ab053), never released."
+    found_by: the implementer's own report
+    fixed_in: 583feae
+    guarded_by: tests/test_field_undo_renamed.py::test_a_file_name_typed_for_a_flow_is_not_that_of_another_flow
 lighter:
   - "The right-click menu is tried without a screen, where a menu would take the keyboard from the field: the test keeps it there, as a computer does."
   - "Connections and Settings belong to no flow, so a step of theirs is there whichever flow is in front: no test says so."

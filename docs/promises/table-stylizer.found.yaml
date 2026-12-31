@@ -543,6 +543,16 @@ found:
     found_by: the implementer's own report (while fixing BUG 23)
     fixed_in: 2a7625a (its tests, failing before it, in ee5127d)
     guarded_by: tests/test_table_import_inherited.py::test_a_cells_border_width_taskloom_cannot_read_on_a_side_with_no_style_draws_no_line
+  - what: >-
+      The window for a colour of your own (Other colour…) went by itself, and the colour being chosen was lost, when a
+      run ended meanwhile whose table has another column, from Properties and from the bar above the sample (TS-11), and
+      when a look being imported had been read, in Properties and in the Table look window (TS-12, TS-17;
+      tests/test_table_stylizer_colour_window.py::test_the_window_for_a_colour_stays_open_when_an_import_ends and
+      tests/test_table_stylizer_colour_window.py::test_the_window_for_a_colour_stays_open_when_an_import_ends_in_the_table_look_window
+      guard those). So in the released v0.48.0 too. Now the form is built again once the window is answered.
+    found_by: the implementer's own report
+    fixed_in: c2d2b80 (its tests, failing before it, in the same commit)
+    guarded_by: tests/test_table_stylizer_colour_window.py::test_the_window_for_a_colour_stays_open_when_a_run_ends_with_another_column
 lighter:
   - "Nobody opens real Outlook before the release: what the email shows there rests on caniemail's published tables for classic Outlook and Outlook.com, and dashed, dotted and double borders have no entry there."
   - "The sample is read as pixels, offscreen, as Qt draws it on the test's system; what it cannot show (mso-line-height-rule, the tr, th and td tags, cellpadding) is checked in the HTML only."
