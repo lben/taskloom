@@ -610,6 +610,7 @@ scope:
         - tests/test_typed_font.py -k table
         - tests/test_typed_sign_and_total.py
         - tests/test_stylizer_form_any_number.py -k every_number_box
+        - tests/test_field_undo_renamed.py -k "in_the_bar or (colour_typed and bar)"
     # Totals rows: each metric worked out on the values shown, in each column's format, their look and line, set up in
     # the form and on the sample (TS-15, with the nan and inf of fb29127).
     - mutate:
@@ -2128,8 +2129,8 @@ kinds:
       With no totals cell clicked the name is None, never a shown column, so no totals cell's list is shown either way;
       a clicked cell's row is counted from 1 (Sample.cell_at).
     mutants:
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ_style_bar__mutmut_206
-      - taskloom.editor.stylizer.xǁStylizerEditorǁ_style_bar__mutmut_213
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_style_bar__mutmut_214
+      - taskloom.editor.stylizer.xǁStylizerEditorǁ_style_bar__mutmut_221
   - kind: A text set in the Table look window's line or sample while it is hidden
     why: >-
       show_sample hides the line under the sample while the look has no problem and the sample while it has one

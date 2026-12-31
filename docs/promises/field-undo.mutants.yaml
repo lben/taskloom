@@ -46,8 +46,11 @@
 # totals cell's list says which cell it is of, so that no box is known by its accessible name any more.
 # The seventh run caught 93 of 100, and let five through that had no reason. Two are caught now: the window a field is
 # in, by its kind and its title, which only Commit History had checked before it said which flow it is of (_place 35
-# and 38: test_the_file_name_typed_in_open_flow_is_not_that_of_save_flow). Three are explained below: the inner word of
-# a box with no words (_called 5), and the kind of a table cell's box (_cell 4, _place 47).
+# and 38: test_the_file_name_typed_in_open_flow_is_not_that_of_save_flow). One is explained below: the inner word of a
+# box with no words (_called 5). Two planted something else in the kind of a table cell's box, which told no cell from
+# another and is no longer looked at (_cell). Since then Qt's own window for a colour or a file is known by what it was
+# opened from too (_place: test_a_colour_typed_in_its_window_is_not_that_of_another and
+# test_a_file_name_typed_for_a_field_is_not_that_of_another_field_or_block).
 # parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). The second run's 20 parts of 76
 # mutants took 16 to 30 minutes, 5 of them before the first bug was tried. Now 1,464 mutants count, in 30 parts, to stay
 # under 20 minutes each.
@@ -311,6 +314,7 @@ scope:
         - taskloom/editor/document.py FlowDocument.load
         - taskloom/editor/document.py FlowDocument.save
         - taskloom/editor/panels.py ParametersPanel.__init__
+        - taskloom/editor/panels.py PropertiesPanel._browse
         - taskloom/editor/panels.py PropertiesPanel._field_widget
         - taskloom/editor/panels.py PropertiesPanel._input_values_box
         - taskloom/editor/panels.py PropertiesPanel._rows_widget
@@ -416,10 +420,14 @@ not_tested:
     test_a_row_added_after_one_was_removed_has_no_steps,
     test_the_other_row_keeps_its_steps_and_a_removed_one_that_comes_back_too and
     test_rows_have_their_own_steps_after_closing_too. The rest was there before.
+  taskloom/editor/panels.py PropertiesPanel._browse: >-
+    The change touched one line: the window to choose a file says which field it is for, checked by
+    test_a_file_name_typed_for_a_field_is_not_that_of_another_field_or_block. The rest was there before.
   taskloom/editor/panels.py PropertiesPanel._field_widget: >-
-    A field's box in Properties, about ninety lines, in which the change touched one: a setting that cannot be empty may
+    A field's box in Properties, about ninety lines, in which the change touched two: a setting that cannot be empty may
     be when Undo brings that back (_refuses_empty, tested above), checked by
-    test_every_field_of_a_blocks_properties_takes_back_what_was_typed.
+    test_every_field_of_a_blocks_properties_takes_back_what_was_typed, and the field's name is given to the window to
+    choose a file, checked by test_a_file_name_typed_for_a_field_is_not_that_of_another_field_or_block.
   taskloom/editor/panels.py PropertiesPanel._input_values_box: >-
     The change added one line: the field of an input's value says which input it is for (input_number, tested above),
     checked by test_a_row_added_after_one_was_removed_has_no_steps,
@@ -487,8 +495,9 @@ not_tested:
     test_every_field_of_the_table_stylizers_form_takes_back_what_was_typed. The rest is as table-stylizer.mutants.yaml
     tests it.
   taskloom/editor/stylizer.py StylizerEditor._style_bar: >-
-    The change added one line: the bar says which totals cell it is for, checked by
-    test_a_totals_cell_takes_back_what_was_typed_in_the_form_and_in_the_bar, which goes from one cell to another. The
+    The change touched four lines: the bar says what it styles, checked by
+    test_a_colour_typed_in_its_window_is_not_that_of_another, and its list for a totals cell which one that is, checked
+    by test_a_totals_cell_takes_back_what_was_typed_in_the_form_and_in_the_bar, which goes from one cell to another. The
     rest is as table-stylizer.mutants.yaml tests it.
   taskloom/editor/stylizer.py StylizerEditor._table_box: >-
     The change put holding (tested above) around the boxes of the table's font, size and border width, checked by
@@ -647,15 +656,6 @@ kinds:
       - taskloom.editor.field_undo.x__in_order__mutmut_5
       - taskloom.editor.field_undo.x__called__mutmut_5
       - taskloom.editor.field_undo.xǁFieldUndoǁ_place__mutmut_39
-  - kind: The only box a table's cell can have
-    why: >-
-      A cell is known by its table, its row and its column. The kind and the title of the box it is typed in are told
-      beside them, but that box is always Qt's box of one line, with no title: the lists in the totals cells of the
-      Table Stylizer say themselves which cell they are of, and those in the cells of Parameters take no typing. So what
-      is said in place of that kind is the same for every cell (_cell 4, _place 47).
-    mutants:
-      - taskloom.editor.field_undo.x__cell__mutmut_4
-      - taskloom.editor.field_undo.xǁFieldUndoǁ_place__mutmut_47
   - kind: The same place, said in another way
     why: >-
       No two windows or panels with one title are of two kinds; a table in a cell's way up is never the outermost box;
@@ -664,8 +664,8 @@ kinds:
     mutants:
       - taskloom.editor.field_undo.xǁFieldUndoǁ_place__mutmut_12
       - taskloom.editor.field_undo.xǁFieldUndoǁ_place__mutmut_36
-      - taskloom.editor.field_undo.xǁFieldUndoǁ_place__mutmut_50
-      - taskloom.editor.field_undo.xǁFieldUndoǁ_place__mutmut_58
+      - taskloom.editor.field_undo.xǁFieldUndoǁ_place__mutmut_47
+      - taskloom.editor.field_undo.xǁFieldUndoǁ_place__mutmut_55
       - taskloom.editor.field_undo.xǁFieldUndoǁ_where__mutmut_18
   - kind: A row that is always there
     why: >-

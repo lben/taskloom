@@ -9,16 +9,17 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDialog, QFileDialog, QLineEdit
+from PySide6.QtWidgets import QAbstractSpinBox, QDialog, QFileDialog, QLineEdit, QToolButton
 
+import taskloom.editor.field_undo
 import test_field_undo as field_undo
 from test_editor import add_from_palette, drag_port_to_port
 from test_field_undo import TYPED, Field, fields_in, go_into, key, leave_for_another, replace, shown, steps, undo
 from test_field_undo_rest import START, bar_list, click_button, in_form, into_it, pick, run_until_it_ends, two_of_them
 from test_paths_editor_editing import clean, flow_file, menu, select_only, settle
 from test_save_and_commit import windows_opened
-from test_table_stylizer_clicks import click_sample, on_text, ran
-from test_table_stylizer_editor import set_header_text, table_code, untick_show
+from test_table_stylizer_clicks import bar, bars, click_sample, more, on_text, ran, set_scope
+from test_table_stylizer_editor import body, more_for, one, set_header_text, table_code, untick_show
 from test_typed_values_editor import VALUE_FIELD, box_for, fill_in, part
 from test_typed_values_editor import key as key_in_box
 
@@ -203,6 +204,30 @@ def test_a_totals_cell_keeps_its_steps_once_the_column_before_it_is_hidden(win, 
     clean(win)
 
 
+@UN1
+def test_the_percentile_of_a_totals_cell_in_the_bar_is_not_that_of_the_one_below(win, qtbot, tmp_path):
+    """Two totals cells of a column, each a Percentile. Type two numbers for the upper one in the bar: in the box of the
+    one below there is nothing to undo. With the last totals row removed, Undo in the upper one's goes back through what
+    was typed."""
+    ran(win, qtbot, tmp_path, table_code({"rows": [5, 50]}), {
+        "totals_rows": [{"rows": {"metric": "percentile", "p": p}} for p in (50, 90)]})
+
+    def into(row):
+        click_sample(win, on_text("rows", 2 + row))
+        into_it(lambda: one(bar(win).findChildren(QAbstractSpinBox), QAbstractSpinBox, "Percentile"))
+
+    for text in ("60.00", "70.00"):
+        into(1)
+        replace(text)
+        key(Qt.Key_Return)
+    into(2)
+    assert [shown(), *steps(undo, 1)] == ["90.00"] * 2
+    click_button(win.properties, "Remove the last")
+    into(1)
+    assert [shown(), *steps(undo, 3)] == ["70.00", "60.00", "50.00", "50.00"]
+    clean(win)
+
+
 # --- the words of a window -------------------------------------------------------------------------------------------
 
 @UN1
@@ -255,27 +280,109 @@ def test_the_python_to_create_an_environment_from_keeps_its_steps_once_there_is_
     assert seen == [*TYPED[::-1], ""]
 
 
-@UN1
-def test_the_file_name_typed_in_open_flow_is_not_that_of_save_flow(win, tmp_path, monkeypatch):
-    """Where Taskloom shows Qt's own windows to choose a file (a Linux desktop without its own), the one of Open… and
-    the one of Save as… are of one kind, and only their titles differ. Type three names in that of Open…, then Cancel:
-    in that of Save as… there is nothing to undo; in that of Open… again, Undo goes back through what was typed. (Two
-    windows made here stand for them, as Qt's write the last folder in the computer's own settings of Qt.)"""
-    def ask(parent, title, path, _):
-        window = QDialog(parent, windowTitle=title)
-        QLineEdit(Path(path).name if title == "Save flow" else "", window)
+# --- the windows Qt makes --------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def file_windows(monkeypatch):
+    """Where Taskloom shows Qt's own windows to choose a file (a Linux desktop without its own), windows made here stand
+    for them, as Qt's write the last folder in the computer's own settings of Qt."""
+    class Window(QDialog):
+        pass
+
+    def ask(parent, title, path, _, options=None):
+        window = Window(parent, windowTitle=title)
+        QLineEdit("" if title == "Open flow" else Path(path).name, window)
         window.exec()
         return "", ""
 
     monkeypatch.setattr(QFileDialog, "getOpenFileName", staticmethod(ask))
     monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(ask))
-    win.open_flow(flow_file(tmp_path / "flow.yaml", {"start": START}))
+    monkeypatch.setattr(taskloom.editor.field_undo, "QFileDialog", Window)
+
+
+def typed_in_the_first(win, opens: list, texts=TYPED, field: str = "") -> list[list[str]]:
+    """Open each of the windows (`opens`: what opens it), then Cancel; in the first, type the texts in its `field` (its
+    only one). What that shows in each of the others as it opens, and after each Undo."""
     seen = []
 
     def do(window):
-        go_into(lambda: [window], next(iter(fields_in(window))))
-        seen.append((window.windowTitle(), [shown(), *steps(undo, 4)] if seen else [replace(text) for text in TYPED]))
+        go_into(lambda: [window], field or next(iter(fields_in(window))))
+        seen.append([shown(), *steps(undo, len(texts) + 1)] if seen else [replace(text) for text in texts])
 
-    for name in ("Open…", "Save as…", "Open…"):
-        assert len(windows_opened(win, menu(win, name).trigger, do)) == 1
-    assert seen[1:] == [("Save flow", ["flow.yaml"] * 5), ("Open flow", ["", *TYPED[::-1], ""])]
+    for open_it in opens:
+        assert len(windows_opened(win, open_it, do)) == 1
+        settle()
+    return seen[1:]
+
+
+@UN1
+@pytest.mark.usefixtures(file_windows.__name__)
+def test_the_file_name_typed_in_open_flow_is_not_that_of_save_flow(win, tmp_path):
+    """Type three names in the window of Open…, then Cancel: in that of Save as…, which only its title tells from it,
+    there is nothing to undo; in that of Open… again, Undo goes back through what was typed."""
+    win.open_flow(flow_file(tmp_path / "flow.yaml", {"start": START}))
+    seen = typed_in_the_first(win, [menu(win, name).trigger for name in ("Open…", "Save as…", "Open…")])
+    assert seen == [["flow.yaml"] * 5, ["", *TYPED[::-1], ""]]
+
+
+@UN1
+@pytest.mark.parametrize("other", [("a", "Save to"), ("b", "File to send")], ids=["the block's other", "another block's"])
+@pytest.mark.usefixtures(file_windows.__name__)
+def test_a_file_name_typed_for_a_field_is_not_that_of_another_field_or_block(win, tmp_path, other):
+    """Two API Requests, each with a file to send and one to save the answer to. Type three names in the window of the
+    … button beside one's File to send, then Cancel: in that of its Save to, or of the other's File to send, there is
+    nothing to undo; in the first one's again, Undo goes back through what was typed."""
+    request = {"type": "servers.api_request", "config": {"body": "file", "response_as": "file"}}
+    tab = win.open_flow(flow_file(tmp_path / "flow.yaml", {"a": request, "b": request}))
+
+    def press(block, field):
+        select_only(tab, block)
+        fields_in(win.properties)[field].widget.parentWidget().findChild(QToolButton).click()
+
+    first = "a", "File to send"
+    seen = typed_in_the_first(win, [lambda of=of: press(*of) for of in (first, other, first)])
+    assert seen == [[""] * 5, ["", *TYPED[::-1], ""]]
+
+
+def more_of(win, column):
+    more_for(win, column, column)
+    return more(win)
+
+
+def bar_of(win, column):
+    click_sample(win, on_text(column, 1))
+    return bar(win)
+
+
+def bar_of_the_header_row(win):
+    """The header row chosen in Scope, whichever column is selected."""
+    if not bars(win):
+        bar_of(win, "team")
+    set_scope(win, "The header row")
+    return bar(win)
+
+
+@UN1
+@pytest.mark.parametrize("first, second", [
+    ((body, "Fill"), (body, "Text")),
+    ((body, "Border colour"), (body, "Stripes' fill")),
+    ((more_of, "Left border colour", "team"), (more_of, "Right border colour", "team")),
+    ((more_of, "Left border colour", "team"), (more_of, "Left border colour", "town")),
+    ((bar_of, "Fill", "team"), (bar_of, "Fill", "town")),
+    ((bar_of_the_header_row, "Fill"), (bar_of, "Fill", "town")),
+], ids=["side by side", "of two rows", "of two sides", "of two columns", "of two columns in the bar",
+        "of the header row and a column in the bar"])
+def test_a_colour_typed_in_its_window_is_not_that_of_another(win, qtbot, tmp_path, first, second):
+    """Type two colours in the window of Other colour… of one of the Table Stylizer's colours (Qt's own on Windows),
+    then Cancel: in that of another there is nothing to undo; in the first one's again, Undo goes back through what was
+    typed."""
+    ran(win, qtbot, tmp_path, table_code({"team": ["a", "b"], "town": ["c", "d"]}), {})
+
+    def press(where, name, *of):
+        button, = [b for b in where(win, *of).findChildren(QToolButton) if b.accessibleName() == name and b.isVisible()]
+        next(a for a in button.menu().actions() if a.text() == "Other colour…").trigger()
+
+    seen, again = typed_in_the_first(win, [lambda of=of: press(*of) for of in (first, second, first)],
+                                     ("#111111", "#222222"), "qt_colorname_lineedit")
+    assert (seen, again) == ([seen[0]] * 4, [again[0], "#222222", "#111111", again[-1]])
+    assert not {seen[0], again[0], again[-1]} & {"#111111", "#222222"}

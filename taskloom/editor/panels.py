@@ -1615,7 +1615,7 @@ class PropertiesPanel(QScrollArea):
             row = QHBoxLayout(box)
             row.setContentsMargins(0, 0, 0, 0)
             browse = QToolButton(text="…")
-            browse.clicked.connect(lambda: self._browse(w, commit, f.files))
+            browse.clicked.connect(lambda: self._browse(w, commit, f.files, setting_label(key, f)))
             row.addWidget(w)
             row.addWidget(browse)
             return box
@@ -1856,8 +1856,9 @@ class PropertiesPanel(QScrollArea):
             self._set(key, dialog.created)  # use the connection just created
         self.refresh()
 
-    def _browse(self, line_edit, commit, files):
-        path, chosen = QFileDialog.getSaveFileName(self, "Choose a file", line_edit.text(), ";;".join(files),
+    def _browse(self, line_edit, commit, files, name):
+        # The title says which field it is for: to you, and to Undo in Qt's own window (field_undo._place).
+        path, chosen = QFileDialog.getSaveFileName(self, f"{name}: choose a file", line_edit.text(), ";;".join(files),
                                                    options=QFileDialog.DontConfirmOverwrite)
         if path:
             extension = re.search(r"\(\*(\.\w+)\)", chosen)

@@ -1459,10 +1459,12 @@ class StylizerEditor(QWidget):
         layout.addWidget(_line(scopes, self._colour("fill", "Fill", "none"), colour, bold, line, *aligns, more))
         if scope == "columns":
             layout.addWidget(self._number_bar())
+        bar.typing_of = scope, *(self.state["cols"] if scope == "columns" else ())  # (as More…'s: _more_box)
         k, name = self.state.get("total") or (0, None)
         if scope == "totals" and 0 < k <= len(self.settings["totals_rows"]) and name in self._shown_names():
-            bar.typing_of = self.row_numbers("totals_rows")[k - 1], name
-            layout.addWidget(self._total_bar(k, name))
+            total = self._total_bar(k, name)
+            total.typing_of = self.row_numbers("totals_rows")[k - 1], name
+            layout.addWidget(total)
         return bar
 
     def _colour(self, key: str, name: str, none: str) -> QToolButton:

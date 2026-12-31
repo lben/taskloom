@@ -26,9 +26,10 @@ from weakref import WeakKeyDictionary, ref
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTextBoundaryFinder, QTimer
 from PySide6.QtGui import QKeySequence, QTextCursor
-from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QApplication, QComboBox, QDockWidget,
-                               QDoubleSpinBox, QGraphicsItem, QGraphicsTextItem, QGraphicsView, QInputDialog, QLabel,
-                               QLineEdit, QMenu, QPlainTextEdit, QSpinBox, QTableWidget, QTextEdit)
+from PySide6.QtWidgets import (QAbstractItemView, QAbstractSpinBox, QApplication, QColorDialog, QComboBox,
+                               QDockWidget, QDoubleSpinBox, QFileDialog, QGraphicsItem, QGraphicsTextItem,
+                               QGraphicsView, QInputDialog, QLabel, QLineEdit, QMenu, QPlainTextEdit, QSpinBox,
+                               QTableWidget, QTextEdit)
 from shiboken6 import isValid
 
 from .document import FlowDocument
@@ -651,15 +652,15 @@ class FieldUndo(QObject):
             elif last:
                 names.append((type(widget).__name__, "" if widget is self.window else widget.windowTitle()))
             elif isinstance(around, QAbstractItemView) and around.viewport() is boxes[i + 1]:
-                row = i, *_cell(around, widget)
+                row = i, *_cell(around)
                 names.append(())  # (known by the table's own place too: _in_row)
             elif hasattr(widget, "typing_row"):
                 row = i, widget, *widget.typing_row()
                 names.append(())
             else:
                 names.append(_name(widget))
-            if last:
-                break
+            if last and not isinstance(widget, QColorDialog | QFileDialog):
+                break  # (Qt's own window for a colour or a file does not say what for: what it was opened from does)
         return names, row
 
     def _is(self, box) -> tuple:
@@ -694,11 +695,11 @@ class FieldUndo(QObject):
             self._follow(window(), place, was + [None] * (len(now) - len(was)), now)
 
 
-def _cell(table, widget) -> tuple:
+def _cell(table) -> tuple:
     """A table's cell: the table, what names its rows, which row, and which of the row's cells. (The current one: Qt
-    makes it that when the box in it, `widget`, takes the keyboard.)"""
+    makes it that when the box in it takes the keyboard.)"""
     index = table.currentIndex()
-    return table, lambda: _row_names(table), index.row(), (index.column(), *_called(widget, None))
+    return table, lambda: _row_names(table), index.row(), index.column()
 
 
 def _row_names(table) -> list[str]:
