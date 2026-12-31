@@ -776,7 +776,7 @@ def test_a_size_of_the_table_look_window_keeps_its_steps_when_its_form_is_drawn_
 @UN1
 def test_a_rules_number_keeps_its_steps_when_a_mistake_is_said_above(win, tmp_path):
     """A rule for the numbers between 1 and 3: type 11 for the first one. Properties says above that it is over the 3:
-    Undo in that number takes the 11 back."""
+    Undo in that number takes the 11 back, and once you leave it the flow has the 1 again."""
     config = {**copy.deepcopy(BASE), "rules": copy.deepcopy(BASE["rules"][1:2])}
     tab = stylizer_opened(win, stylizer_flow(tmp_path / "flow.yaml", "table = None", config))
     open_rule(win, 0)
@@ -792,6 +792,8 @@ def test_a_rules_number_keeps_its_steps_when_a_mistake_is_said_above(win, tmp_pa
     assert "11" in error_shown(win)
     Field(first_number()).click()
     assert (shown(), *steps(undo, 2)) == ("11", "1", "1")
+    leave_for_another(win.properties, but="")
+    assert config_of(tab)["rules"][0]["a"] == 1
     clean(win)
 
 

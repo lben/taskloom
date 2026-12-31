@@ -529,6 +529,28 @@ def test_a_loop_carried_on_with_old_results_is_marked_old_also_beside_another_ol
     assert hover(tab, "per_store").startswith(OLD.format("per_store")), hover(tab, "per_store")
 
 
+def after_a_loop_of_its_own() -> tuple[dict, list]:
+    """As looped; and before per_region in the flow file, per_store runs stock for 1 and 2, typed, which takes nothing
+    from outside that Loop."""
+    blocks, edges = looped()
+    return {"per_store": {"type": "logic.loop", "inputs": {"items": {"type": "list", "value": [1, 2]}}},
+            "stock": {**python("output = input"), "inside": "per_store"}, **blocks}, [
+        *edges, "manual.start -> per_store.after", "per_store.item -> stock.input", "stock.output -> per_store.result"]
+
+
+@pytest.mark.invariant("RR-7")
+def test_a_loop_carried_on_with_old_results_is_marked_old_also_after_a_loop_with_none(win, qtbot, tmp_path):
+    """Two Loops. The first takes nothing from outside; item 2 of the second failed, and rates, which it takes, gave
+    another number since. You carry the second on: it is marked old, with report after it, and the first is not."""
+    tab = rates_alone(win, qtbot, tmp_path, after_a_loop_of_its_own)
+
+    with answering_in_turn(CARRY_ON):
+        assert choose(win, qtbot, tab, "per_region", RUN_ON).status == "success"
+
+    assert under(tab, "per_store") and old_ones(win, tab) == ["per_region", "report"]
+    assert hover(tab, "per_region").startswith(OLD.format("per_region")), hover(tab, "per_region")
+
+
 @pytest.mark.invariant("RR-7")
 def test_a_block_that_was_not_in_the_run_you_open_is_drawn_as_before_the_flow_ever_ran(win, qtbot, tmp_path):
     """You run the flow, then rates on its own, twice, and open the first of these from Run history. report was not in

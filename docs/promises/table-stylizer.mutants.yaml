@@ -911,6 +911,7 @@ scope:
         - tests/test_stylizer_form_any_number.py -k "a_padding_written or a_colour_scales_button or percentile"
         - tests/test_stylizer_form_any_number.py -k a_rule_on_any_number
         - tests/test_stylizer_form_any_number.py -k every_number_box
+        - tests/test_field_undo_mutants.py -k rules_number_keeps_its_steps
     # Changed by Undo in the text fields (stage 8d): their mutants run the tests of field-undo.mutants.yaml, where they
     # are tested too.
     - mutate:

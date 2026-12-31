@@ -16,6 +16,7 @@ import pickle
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -42,9 +43,9 @@ def record_of(path: Path) -> str:
     return "/".join((*path.parts[last + 1:-1], name))
 
 
-def halfway(patch, then):
+def halfway(patch, then, begun: bool = True):
     """From now on, each time a record of a run (record_of) is written, then(its place, its number: the how-manieth
-    writing of it) is called with half of it written."""
+    writing of it) is called with half of it written (not `begun`: with nothing, before there is a file for it)."""
     counts, counting = {}, threading.Lock()
 
     def halved(whole):
@@ -52,7 +53,8 @@ def halfway(patch, then):
             if record := record_of(self):
                 with counting:
                     counts[record] = number = counts.get(record, 0) + 1
-                whole(self, data[:len(data) // 2], *args, **kw)
+                if begun:
+                    whole(self, data[:len(data) // 2], *args, **kw)
                 then(record, number)
             return whole(self, data, *args, **kw)
         return write
@@ -247,23 +249,23 @@ def test_a_sessions_cookies_are_whole_at_any_moment_they_are_read(env, monkeypat
 # --- The computer is switched off, or the disk is full, half-way through a record -----------------------------------
 
 @pytest.mark.invariant("RL-17")
-@pytest.mark.parametrize("ends_by", ["switched off", "disk full"])
+@pytest.mark.parametrize("ends_by", ["switched off", "disk full", "disk full before it"])
 def test_a_run_that_ended_while_an_items_record_was_written_is_carried_on_from_the_items_kept(
         tmp_path, monkeypatch, ends_by):
-    """A Loop over 3 items ends half-way through writing item 2's record. The disk full, the run fails saying which
-    file could not be saved and why; it does not hang. Running from the Loop on carries on: what items 1 and 2 did is
-    kept and not done again, only item 3 runs."""
+    """A Loop over 3 items ends half-way through writing item 2's record. The disk full (then, or before the first byte
+    of it), the run fails saying which file could not be saved and why, in the system's words; it does not hang.
+    Running from the Loop on carries on: what items 1 and 2 did is kept and not done again, only item 3 runs."""
     flow = loop_flow(tmp_path, ["i1", "i2", "i3"])
     if ends_by == "switched off":
         dies_writing(tmp_path, "each/outputs.pickle", 2)
     else:
         cancel = threading.Event()
         with monkeypatch.context() as patch:
-            halfway(patch, disk_full("each/outputs.pickle", 2))
+            halfway(patch, disk_full("each/outputs.pickle", 2), begun=ends_by == "disk full")
             thread, out = in_background(tmp_path, flow, cancel=cancel)
             said = str(ends(out, thread, cancel))
         assert isinstance(out[0], OSError), out
-        assert "outputs.pickle could not be saved" in said and os.strerror(errno.ENOSPC) in said, said
+        assert said.endswith(f"outputs.pickle could not be saved: {os.strerror(errno.ENOSPC)}"), said
     assert starts(tmp_path) == ["work/i1", "work/i2"]
 
     ran = run(tmp_path, flow, run_from="each", inputs_from=1)
@@ -317,10 +319,10 @@ def test_a_run_that_ended_while_what_a_block_sent_was_written_down_asks_before_i
 class HeldOpen:
     """Another program keeps the record of the Loop "each" open (from opened() to closed()): on Windows it then cannot
     be replaced, and the test holds it open for real; elsewhere it could, so there the replacing is refused as Windows
-    refuses it. refused: set once a replacing was."""
+    refuses it. refused: how many times a replacing was."""
 
     def __init__(self, folder: Path, monkeypatch):
-        self.path, self.refused = home_of(folder).runs_dir / "1" / "each" / "outputs.pickle", threading.Event()
+        self.path, self.refused = home_of(folder).runs_dir / "1" / "each" / "outputs.pickle", 0
         self.file, whole = None, os.replace
 
         def replace(source, target, **kw):
@@ -329,7 +331,7 @@ class HeldOpen:
                     raise PermissionError(errno.EACCES, "it is being used by another process", str(target))
                 return whole(source, target, **kw)
             except PermissionError:
-                self.refused.set()
+                self.refused += 1
                 raise
 
         monkeypatch.setattr(os, "replace", replace)
@@ -343,21 +345,25 @@ class HeldOpen:
 
 
 @pytest.mark.invariant("RL-17")
-def test_a_record_another_program_has_open_for_a_moment_is_written_once_it_is_closed(tmp_path, monkeypatch):
-    """As item 2 of 2 ends, another program (a virus scanner, a backup) has the Loop's record open: the run waits until
-    it is closed, then ends well with both items' records."""
+@pytest.mark.parametrize("tries", [1, 40], ids=["for an instant", "for two seconds"])
+def test_a_record_another_program_has_open_for_a_moment_is_written_once_it_is_closed(tmp_path, monkeypatch, tries):
+    """As item 2 of 2 ends, another program (a virus scanner, a backup) has the Loop's record open, until the run has
+    tried to write it once, or 40 times (20 a second): the run waits until it is closed, then ends well with both
+    items' records."""
     flow, held = loop_flow(tmp_path, ["i1", "i2"]), HeldOpen(tmp_path, monkeypatch)
     plan(tmp_path, {"work/i2": ["hold"]})
     thread, out = in_background(tmp_path, flow)
     wait_for(lambda: "work/i2" in starts(tmp_path), "item 2 to start", ran=out)
     held.opened()
     go(tmp_path, "work", "i2")
-    refused = held.refused.wait(20)
-    held.closed()
-    thread.join(WATCHDOG)
+    try:
+        wait_for(lambda: held.refused >= tries, "the record to be written while it was open", ran=out)
+    finally:
+        held.closed()
+        thread.join(WATCHDOG)
 
-    assert refused, "nothing tried to write the record while it was open"
-    assert out[0].status == "success", out
+    assert held.refused >= tries, "the run ended without trying to write the record while it was open"
+    assert getattr(out[0], "status", None) == "success", out
     assert [r[1] for r in kept(tmp_path, "each/outputs.pickle")[ITEM_RESULTS]] == ["success", "success"]
 
 
@@ -387,8 +393,8 @@ def test_a_record_another_program_keeps_open_fails_the_run_saying_so_and_stays_a
 @pytest.mark.invariant("RL-15")
 def test_what_may_have_been_sent_is_not_sent_again_while_the_record_of_it_cannot_be_read(tmp_path, monkeypatch):
     """send may have sent something, and another program lets nobody read the record that says so for over a second.
-    Running from send ends naming that file, with nothing sent again; once it can be read, it is refused, saying what
-    may have been sent."""
+    Running from send ends naming that file, within a few seconds and with nothing sent again; once it can be read, it
+    is refused, saying what may have been sent."""
     flow = write_flow(tmp_path, {**items_of("r"), "send": outside("send")},
                       ["manual.start -> make.after", "make.output -> send.input"])
     plan(tmp_path, {"send/r": ["may"]})
@@ -403,11 +409,43 @@ def test_what_may_have_been_sent_is_not_sent_again_while_the_record_of_it_cannot
 
     with monkeypatch.context() as patch:
         patch.setattr(Path, "read_bytes", refused)
+        began = time.monotonic()
         with pytest.raises(ValueError, match="outcome.json"):
             run_outside(tmp_path, flow, run_from="send", inputs_from=1)
+        assert time.monotonic() - began < 10
     assert runs_of(tmp_path, "send/r") == 1
     with pytest.raises(ValueError, match="send for r may already have been sent at "):
         run_outside(tmp_path, flow, run_from="send", inputs_from=1)
+
+
+@pytest.mark.invariant("RL-15")
+@pytest.mark.invariant("RL-17")
+@pytest.mark.parametrize("answers", [PermissionError, FileNotFoundError])
+def test_a_loop_is_carried_on_though_no_record_of_it_can_be_read_the_first_time(tmp_path, monkeypatch, answers):
+    """A Loop over a and b sent a, and may have sent b. Every record of that run is being replaced the first time it is
+    read, so Windows refuses it or does not find it. Running from the Loop on is as ever: it is refused, saying that b
+    may have been sent; when you say so b is sent again, and a, which was kept, is not."""
+    flow = write_flow(tmp_path, {**items_of(["a", "b"]), "each": loop(mode="G"),
+                                 "send": outside("send", x=300, y=100, inside="each")},
+                      [*ITEMS_IN, "each.item -> send.input", "send.output -> each.result"])
+    plan(tmp_path, {"send/b": ["may"]})
+    assert run_outside(tmp_path, flow).status == "failed"
+    read, refused = Path.read_bytes, set()
+
+    def replaced(path):
+        if record_of(path) and path not in refused:
+            refused.add(path)
+            raise answers(f"{path} is being replaced")
+        return read(path)
+
+    monkeypatch.setattr(Path, "read_bytes", replaced)
+    with pytest.raises(ValueError, match="send for b may already have been sent at "):
+        run_outside(tmp_path, flow, run_from="each", inputs_from=1)
+    refused.clear()
+    again = run_outside(tmp_path, flow, run_from="each", inputs_from=1, repeat=True)
+
+    assert again.status == "success" and {path.name for path in refused} >= {"outputs.pickle", "outcome.json"}
+    assert (runs_of(tmp_path, "send/a"), runs_of(tmp_path, "send/b")) == (1, 2)
 
 
 @pytest.mark.invariant("RL-15")

@@ -248,6 +248,28 @@ def test_after_a_merger_whose_run_failed_it_says_to_run_from_the_merger_which_ke
 
 
 @pytest.mark.invariant("FX-9")
+def test_after_a_merger_whose_runs_did_not_give_what_a_new_block_takes_it_does_not_say_to_run_from_the_merger(env):
+    """A Merger, merge, passes on each line as it finishes: check runs once for sales and once for costs, and nothing
+    takes what it gives. After that run you add gather, a Merger that waits for all lines, and report after it, and run
+    only gather: refused. Running from merge would keep both lines' runs, in which check gave nothing on, so it says to
+    run from costs, before merge. Doing so gives gather both."""
+    blocks = {**SALES, "costs": python("output = 4", ()), "merge": merger(EACH), "check": python("output = input + 1")}
+    edges = [*AFTER_MANUAL, "sales.output -> costs.after", "sales.output -> merge.lines", "costs.output -> merge.lines",
+             "merge.value -> check.input"]
+    first_run(env, blocks, edges)
+    flow = write_flow(env, {
+        **blocks, "gather": merger(ALL),
+        "report": python("import json\njson.dump(sorted(input.values()), open('report.json', 'w'))", outputs=()),
+    }, [*edges, "check.output -> gather.lines", "gather.value -> report.input"])
+
+    said = refused(env, flow, "gather")
+
+    assert said.endswith(f": {run_from('costs')}"), said
+    from_there(env, flow, "costs")
+    assert received(env, 2, "report.json") == [5, 11]
+
+
+@pytest.mark.invariant("FX-9")
 def test_when_running_from_the_nearest_block_would_be_refused_it_looks_further_back(env):
     """clean and connect both come after sales. clean failed; connect gives a connection, which cannot be kept with the
     run. After them come report, which needs clean, and archive, which needs both. You mend clean and run only report.

@@ -859,6 +859,19 @@ kinds:
       an item kept has none for it (None), and what has none is not old.
     mutants:
       - taskloom.engine.x_kept_older__mutmut_36
+  - kind: One try more, which never comes
+    why: >-
+      _read_record, range(20) with 21: the 20th try that is refused ends it (attempt == 19: raise).
+    mutants:
+      - taskloom.engine.x__read_record__mutmut_3
+  - kind: A second longer, for a file that another program keeps open
+    why: >-
+      _put_in_place tries again for 2 seconds instead of 1 where the caller names no time (1), or for a twentieth
+      longer than it was told (5). It differs only while another program keeps the file open for longer than that: then
+      it is said a moment later that it could not be saved, or it is saved after all.
+    mutants:
+      - taskloom.config.x__put_in_place__mutmut_1
+      - taskloom.config.x__put_in_place__mutmut_5
   - kind: How much of a table is read at once
     why: >-
       Table.holds_same, parts of 100,001 rows instead of 100,000: the same rows are compared, all of them.
@@ -892,14 +905,21 @@ kinds:
       with a result.
     mutants:
       - taskloom.editor.canvas.xǁFlowSceneǁ_shown_status__mutmut_6
+  - kind: Another grey for the border of a block with no result
+    why: >-
+      A block with no result has a grey border and its type under it in grey; told that it is old, only the grey of
+      the border changes to that of old results, and nothing says old.
+    mutants:
+      - taskloom.editor.canvas.xǁFlowSceneǁ_shown_status__mutmut_7
   # the parameters, and the flow's file
   - kind: Rows that nobody changes in place
     why: >-
-      FlowDocument.save keeps the rows of the lists as they were saved, a deep copy; copy.copy keeps the same rows. Each
-      change of a list writes new rows into the flow (set_params, and a block's settings, which the Table Stylizer
-      changes in a deep copy too), so the ones kept stay as saved.
+      FlowDocument.save and load keep the rows of the lists as they were saved or read, a deep copy; copy.copy keeps the
+      same rows. Each change of a list writes new rows into the flow (set_params, and a block's settings, which the
+      Table Stylizer changes in a deep copy too), so the ones kept stay as they were.
     mutants:
       - taskloom.editor.document.xǁFlowDocumentǁsave__mutmut_28
+      - taskloom.editor.document.xǁFlowDocumentǁload__mutmut_27
   - kind: What is put between two, where there is one at most
     why: >-
       ParametersPanel._commit, "  ".join(problems): each name typed is looked at as it is typed, and one that is refused
