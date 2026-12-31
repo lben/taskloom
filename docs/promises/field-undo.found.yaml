@@ -82,6 +82,10 @@ found:
     found_by: the implementer's own report
     fixed_in: e2a7529
     guarded_by: tests/test_field_undo_renamed.py::test_the_python_to_create_an_environment_from_keeps_its_steps_once_there_is_one
+  - what: "In Qt's own window for a colour (Other colour… of the Table Stylizer, on Windows) or a file (the … button of a field in Properties, on a Linux desktop without its own), Undo brought back what had been typed for another colour or field. In code new since v0.48.0 (37ab053), never released."
+    found_by: the implementer's own report
+    fixed_in: 853af4e
+    guarded_by: tests/test_field_undo_renamed.py::test_a_colour_typed_in_its_window_is_not_that_of_another
 lighter:
   - "The right-click menu is tried without a screen, where a menu would take the keyboard from the field: the test keeps it there, as a computer does."
   - "Connections and Settings belong to no flow, so a step of theirs is there whichever flow is in front: no test says so."
