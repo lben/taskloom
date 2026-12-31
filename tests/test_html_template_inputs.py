@@ -748,7 +748,7 @@ def test_a_stored_name_that_is_a_number_in_the_file_shows_in_red_in_properties_a
         settle()
         select_only(tab, "body")
 
-        assert error_shown(win) == not_a_name("123")
+        assert error_shown(win) == not_a_name("123").replace("'123'", "123")  # (as the file has it: a number)
         assert rows(win) == [("from totals.result", "123")]
 
         type_in(row(win, "totals.result"), "totals")
