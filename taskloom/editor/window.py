@@ -855,7 +855,8 @@ class MainWindow(QMainWindow):
         """The file to save the flow as, chosen in the "Save flow" dialog (None: cancelled, or refused: a file open in
         another tab, as two tabs never hold one file)."""
         suggested = str(tab.doc.path or Path.cwd() / f"{tab.doc.data.get('name') or 'flow'}.yaml")
-        chosen, _ = QFileDialog.getSaveFileName(self, "Save flow", suggested, FLOW_FILTER)
+        # Opened from the flow's tab, not from the window: Undo in Qt's own window then knows whose name is typed there.
+        chosen, _ = QFileDialog.getSaveFileName(tab, "Save flow", suggested, FLOW_FILTER)
         if not chosen:
             return None
         path = real_path(chosen)

@@ -47,7 +47,7 @@ def file_window(win, act) -> dict:
 
     def look(window):
         types = next(box for box in window.findChildren(QComboBox) if box.objectName() == "fileTypeCombo")
-        seen.update(title=window.windowTitle(), own=window.parentWidget() is win,
+        seen.update(title=window.windowTitle(), own=window.parentWidget().window() is win,
                     name=next(e for e in window.findChildren(QLineEdit) if e.objectName() == "fileNameEdit").text(),
                     folder=Path(window.directory().absolutePath()).resolve(),
                     types=[types.itemText(n) for n in range(types.count())])

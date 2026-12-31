@@ -344,6 +344,35 @@ def test_a_file_name_typed_for_a_field_is_not_that_of_another_field_or_block(win
     assert seen == [[""] * 5, ["", *TYPED[::-1], ""]]
 
 
+@UN1
+@pytest.mark.parametrize("begins, block, press", [
+    ("flow.yaml", "ask", lambda win: menu(win, "Save as…").trigger()),
+    ("", "ask", lambda win: fields_in(win.properties)["File to send"].widget.parentWidget().findChild(
+        QToolButton).click()),
+    ("", "look", lambda win: click_button(win.properties, "Import look from file…")),
+], ids=["Save as", "a field's", "Import look"])
+@pytest.mark.usefixtures(file_windows.__name__)
+def test_a_file_name_typed_for_a_flow_is_not_that_of_another_flow(win, tmp_path, begins, block, press):
+    """Two flows, each the file flow.yaml of its own folder. Type three names in a window to choose a file opened for
+    one, then Cancel: in the same one opened for the other there is nothing to undo; in the first one's again, Undo
+    goes back through what was typed."""
+    tabs = []
+    for folder in ("one", "two"):
+        (tmp_path / folder).mkdir()
+        tabs.append(win.open_flow(flow_file(tmp_path / folder / "flow.yaml", {
+            "ask": {"type": "servers.api_request", "config": {"body": "file"}},
+            "look": {"type": "reports.table_stylizer"}})))
+
+    def open_it(tab):
+        win.tabs.setCurrentWidget(tab)
+        settle()
+        select_only(tab, block)
+        press(win)
+
+    seen = typed_in_the_first(win, [lambda tab=tab: open_it(tab) for tab in (tabs[0], tabs[1], tabs[0])])
+    assert seen == [[begins] * 5, [begins, *TYPED[::-1], begins]]
+
+
 def more_of(win, column):
     more_for(win, column, column)
     return more(win)
