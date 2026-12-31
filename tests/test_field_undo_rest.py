@@ -1537,3 +1537,26 @@ def test_the_room_is_looked_at_after_undo_too_as_the_text_it_brings_back_is_held
 
     WINDOWS["ReusableBlockDialog"](win, do)
     assert seen == [True, True, True]
+
+
+@UN1
+def test_past_32_mb_a_field_whose_oldest_step_went_keeps_the_rest_while_you_type_in_another(win, monkeypatch):
+    """With room for a million letters: paste 300,000 in a field and another 300,000 over them. The first step goes, and
+    what is left takes 900,000. Type in a line: there is room for it, so the field's last step is still there."""
+    monkeypatch.setattr("taskloom.editor.field_undo.ROOM", 1_000_000)
+    first, second = ((letter * 99 + "\n") * 3000 for letter in "xy")
+    seen = []
+
+    def do(window):
+        line, long, _ = fields_in(window)
+        go_into(lambda: [window], long)
+        paste(first)
+        key(Qt.Key_A, CTRL)
+        paste(second)
+        go_into(lambda: [window], line)
+        replace(TYPED[0])
+        go_into(lambda: [window], long)
+        seen.extend(["", first, second].index(text) for text in steps(undo, 2) + steps(redo, 1))
+
+    WINDOWS["ReusableBlockDialog"](win, do)
+    assert seen == [1, 1, 2]

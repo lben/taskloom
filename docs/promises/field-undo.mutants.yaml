@@ -38,6 +38,9 @@
 # not compared each with each (_as_key, _numbered:
 # test_each_row_of_a_long_list_keeps_its_number_with_few_comparisons and
 # test_a_row_keeps_its_number_whatever_it_holds).
+# The fifth run caught 93.2 of 100, and let one through that had no reason: a field from which a step had gone for want of
+# room counted as larger than it was, once you were in another (_make_room 29:
+# test_past_32_mb_a_field_whose_oldest_step_went_keeps_the_rest_while_you_type_in_another).
 # parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). The second run's 20 parts of 76
 # mutants took 16 to 30 minutes, 5 of them before the first bug was tried. Now 1,470 mutants count, in 30 parts, to stay
 # under 20 minutes each.
