@@ -5,10 +5,11 @@ its state. And it is not another's that has the same words.
 In the editor's window and its windows, with keys and clicks."""
 
 import sys
+from pathlib import Path
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFileDialog, QLineEdit
+from PySide6.QtWidgets import QDialog, QFileDialog, QLineEdit
 
 import test_field_undo as field_undo
 from test_editor import add_from_palette, drag_port_to_port
@@ -252,3 +253,29 @@ def test_the_python_to_create_an_environment_from_keeps_its_steps_once_there_is_
 
     windows_opened(win, lambda: menu(win, "Python environment…").trigger(), do)
     assert seen == [*TYPED[::-1], ""]
+
+
+@UN1
+def test_the_file_name_typed_in_open_flow_is_not_that_of_save_flow(win, tmp_path, monkeypatch):
+    """Where Taskloom shows Qt's own windows to choose a file (a Linux desktop without its own), the one of Open… and
+    the one of Save as… are of one kind, and only their titles differ. Type three names in that of Open…, then Cancel:
+    in that of Save as… there is nothing to undo; in that of Open… again, Undo goes back through what was typed. (Two
+    windows made here stand for them, as Qt's write the last folder in the computer's own settings of Qt.)"""
+    def ask(parent, title, path, _):
+        window = QDialog(parent, windowTitle=title)
+        QLineEdit(Path(path).name if title == "Save flow" else "", window)
+        window.exec()
+        return "", ""
+
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", staticmethod(ask))
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", staticmethod(ask))
+    win.open_flow(flow_file(tmp_path / "flow.yaml", {"start": START}))
+    seen = []
+
+    def do(window):
+        go_into(lambda: [window], next(iter(fields_in(window))))
+        seen.append((window.windowTitle(), [shown(), *steps(undo, 4)] if seen else [replace(text) for text in TYPED]))
+
+    for name in ("Open…", "Save as…", "Open…"):
+        assert len(windows_opened(win, menu(win, name).trigger, do)) == 1
+    assert seen[1:] == [("Save flow", ["flow.yaml"] * 5), ("Open flow", ["", *TYPED[::-1], ""])]

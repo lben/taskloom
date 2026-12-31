@@ -56,8 +56,8 @@ def test_the_search_of_commit_history_is_not_that_of_a_flow_with_the_same_file_n
 @needs_git
 def test_the_find_bar_of_a_source_diff_keeps_its_steps_once_the_flow_is_saved(win, qtbot, tmp_path):
     """The source diff of a version against the flow as it is now, with a change not saved: Ctrl+F and type out, close
-    it. Save the flow and open the source diff again: Undo in its find bar takes back what was typed. In the source diff
-    of another version there is nothing to undo."""
+    it. Save the flow: in the find bar of the source diff of another version there is nothing to undo. Open the first
+    one again: Undo in its find bar takes back what was typed."""
     _, _, history, tab = source_diff.flow_history(win, qtbot, tmp_path / "flows", versions_of("flows", 3, 4))
     tab.doc.rename_block(next(iter(tab.doc.blocks)), "renamed")
     seen = []
@@ -73,10 +73,10 @@ def test_the_find_bar_of_a_source_diff_keeps_its_steps_once_the_flow_is_saved(wi
     replace("out")
     first.window.close()
     assert win.save(tab)
-    for place in (1, 0):
+    for place in (0, 1):  # (the other version's first, while there are steps that could be taken for its own)
         diff = find_in(place)
         seen.append([shown(), *steps(undo, 2)])
         assert "not saved" not in diff.title
         diff.window.close()
     settle()
-    assert seen == [["", "out", ""], ["", "", ""]]
+    assert seen == [["", "", ""], ["", "out", ""]]

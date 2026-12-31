@@ -44,6 +44,10 @@
 # The sixth run let none through that had no reason. Since then a box is known by its objectName, if it has one, in
 # place of the words of the label before it, which can change (_called: tests/test_field_undo_renamed.py); and a
 # totals cell's list says which cell it is of, so that no box is known by its accessible name any more.
+# The seventh run caught 93 of 100, and let five through that had no reason. Two are caught now: the window a field is
+# in, by its kind and its title, which only Commit History had checked before it said which flow it is of (_place 35
+# and 38: test_the_file_name_typed_in_open_flow_is_not_that_of_save_flow). Three are explained below: the inner word of
+# a box with no words (_called 5), and the kind of a table cell's box (_cell 4, _place 47).
 # parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). The second run's 20 parts of 76
 # mutants took 16 to 30 minutes, 5 of them before the first bug was tried. Now 1,464 mutants count, in 30 parts, to stay
 # under 20 minutes each.
@@ -635,12 +639,23 @@ kinds:
   - kind: Another word for the same field
     why: >-
       It is compared only with itself, and no two fields get the same one: the inner name of the empty last line of a
-      card (typing_row), of Table settings' box (_in_order), and of the editor's window (_place 39).
+      card (typing_row), of Table settings' box (_in_order), of a box with no name and no words before it (_called 5),
+      and of the editor's window (_place 39).
     mutants:
       - taskloom.editor.credentials_window.xǁRowLineǁtyping_row__mutmut_3
       - taskloom.editor.credentials_window.xǁRowLineǁtyping_row__mutmut_8
       - taskloom.editor.field_undo.x__in_order__mutmut_5
+      - taskloom.editor.field_undo.x__called__mutmut_5
       - taskloom.editor.field_undo.xǁFieldUndoǁ_place__mutmut_39
+  - kind: The only box a table's cell can have
+    why: >-
+      A cell is known by its table, its row and its column. The kind and the title of the box it is typed in are told
+      beside them, but that box is always Qt's box of one line, with no title: the lists in the totals cells of the
+      Table Stylizer say themselves which cell they are of, and those in the cells of Parameters take no typing. So what
+      is said in place of that kind is the same for every cell (_cell 4, _place 47).
+    mutants:
+      - taskloom.editor.field_undo.x__cell__mutmut_4
+      - taskloom.editor.field_undo.xǁFieldUndoǁ_place__mutmut_47
   - kind: The same place, said in another way
     why: >-
       No two windows or panels with one title are of two kinds; a table in a cell's way up is never the outermost box;
