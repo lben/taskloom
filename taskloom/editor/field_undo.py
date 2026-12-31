@@ -10,7 +10,8 @@ rows' numbers (document.numbers). A window's own rows are known by their names, 
 (`added` and `removed` tell what its buttons do); a box that is one of several rows has a method `typing_row`: what
 gives the rows' names, which of them it is, and which box of the row. A text that is no password box and still a secret
 says so with `typing_secret = True`. A box whose text does not say all that is set (it shows a number where none is, or
-"mixed") has `held()`, which gives what is set, and `hold(it)`, which sets that again: its steps keep it.
+"mixed") has `held()`, which gives what is set, and `hold(it)`, which sets that again: its steps keep it. A box whose
+label can come to say something else (a block's name, a question) has an objectName, which stands for the label.
 
 Of Qt's objects only the field you are in is held, with its row, until you leave it (PySide tells when one of them ends:
 there), and never a window: whoever asked something in a window lets go of it once it is answered, and with the last who
@@ -312,13 +313,10 @@ def _in_order(layout, widgets: list, at: tuple = ()) -> dict:
 
 
 def _called(widget, before) -> tuple[str, str]:
-    """What tells a widget from those beside it, or in its place later (a totals row's list, once a column is hidden):
-    its title, else the label before it, else the name a screen reader says."""
-    for text in ("title", None, "accessibleName"):
-        said = (before.text() if isinstance(before, QLabel) else "") if text is None else getattr(widget, text, str)()
-        if said:
-            return type(widget).__name__, said
-    return type(widget).__name__, ""
+    """What tells a widget from those beside it, or in its place later: its title, else the label before it (or its own
+    objectName, where it has one: the label's words may change), else the name a screen reader says."""
+    label = (widget.objectName() or before.text()) if isinstance(before, QLabel) else ""
+    return type(widget).__name__, getattr(widget, "title", str)() or label or widget.accessibleName()
 
 
 def _name(widget) -> tuple:

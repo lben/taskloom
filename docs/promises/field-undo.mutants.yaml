@@ -41,8 +41,10 @@
 # The fifth run caught 93.2 of 100, and let one through that had no reason: a field from which a step had gone for want of
 # room counted as larger than it was, once you were in another (_make_room 29:
 # test_past_32_mb_a_field_whose_oldest_step_went_keeps_the_rest_while_you_type_in_another).
+# The sixth run let none through that had no reason. Since then a box is known by its objectName, if it has one, in
+# place of the words of the label before it, which can change (_called: tests/test_field_undo_renamed.py).
 # parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). The second run's 20 parts of 76
-# mutants took 16 to 30 minutes, 5 of them before the first bug was tried. Now 1,470 mutants count, in 30 parts, to stay
+# mutants took 16 to 30 minutes, 5 of them before the first bug was tried. Now 1,465 mutants count, in 30 parts, to stay
 # under 20 minutes each.
 parts: 30
 scope:
@@ -153,6 +155,7 @@ scope:
         - *short
         - *whose
         - &hidden tests/test_field_undo_hidden_column.py
+        - tests/test_field_undo_renamed.py
         - &rows tests/test_field_undo_rest.py -k "(row_added_after or the_other_row or tables_row) and not Stylizer"
         - *flows
         - &renamed tests/test_field_undo_rest.py -k "renamed_card or that_was_there_before or took_the_name"
@@ -615,13 +618,10 @@ kinds:
   - kind: Another word for the same field
     why: >-
       It is compared only with itself, and no two fields get the same one: the inner name of the empty last line of a
-      card (typing_row), of a box with no name or by its words without its kind (_called), of Table settings' box
-      (_in_order), and of the editor's window (_place 39).
+      card (typing_row), of Table settings' box (_in_order), and of the editor's window (_place 39).
     mutants:
       - taskloom.editor.credentials_window.xǁRowLineǁtyping_row__mutmut_3
       - taskloom.editor.credentials_window.xǁRowLineǁtyping_row__mutmut_8
-      - taskloom.editor.field_undo.x__called__mutmut_19
-      - taskloom.editor.field_undo.x__called__mutmut_21
       - taskloom.editor.field_undo.x__in_order__mutmut_5
       - taskloom.editor.field_undo.xǁFieldUndoǁ_place__mutmut_39
   - kind: The same place, said in another way
