@@ -19,6 +19,11 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtGui import QKeySequence  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QApplication  # noqa: E402
+
 import test_credentials_window as W  # noqa: E402
 from test_credentials_store import card_entries  # noqa: E402
 from test_credentials_window_actions import typing  # noqa: E402
@@ -149,3 +154,33 @@ def test_the_last_card_deleted_while_one_of_its_keys_is_typed_over_goes_with_no_
     assert W.cards_of(win) == [("UAT", None, [("host", None), ("password", None)])]
     assert card_entries(credential_store) == {"UAT.host": UAT_HOST, "UAT.password": UAT_PASSWORD}
     assert not any(W.unsaved(win, tab) for tab in tabs.values())
+
+
+@pytest.mark.invariant("UN-1")
+def test_a_new_card_with_the_name_of_a_deleted_one_has_nothing_to_undo_in_its_empty_row(
+        win, monkeypatch, credential_store):
+    """Add a card UAT, type a key in its empty row and take it back before you leave it; delete the card and add one
+    called UAT again. In the key of its empty row, Undo and Redo bring back nothing: that was typed in the other."""
+    W.asked_names(monkeypatch, "UAT", "UAT")
+    held = []
+
+    def steps(window):
+        W.press(window, "Add…")
+        typing(W.key_box(W.rows(window)[-1]), "token")
+        for _ in "token":
+            QTest.keyClick(QApplication.focusWidget(), Qt.Key_Backspace)
+        QTest.mouseClick(W.card_list(window).viewport(), Qt.LeftButton)
+        W.settle()
+        W.press(window, "Delete")
+        assert W.card_names(window) == []
+        W.press(window, "Add…")
+        assert (W.card_names(window), W.keys(window)) == (["UAT"], [""])
+        key = W.key_box(W.rows(window)[-1])
+        QTest.mouseClick(key, Qt.LeftButton)
+        for step in (QKeySequence.Undo, QKeySequence.Undo, QKeySequence.Redo):
+            QTest.keySequence(QApplication.focusWidget(), QKeySequence(step))
+            W.settle()
+            held.append(key.text())
+
+    W.open_credentials(win, steps)
+    assert held == ["", "", ""]

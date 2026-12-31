@@ -18,8 +18,8 @@ from PySide6.QtWidgets import QAbstractButton, QApplication  # noqa: E402
 from taskloom.editor.panels import status_icon  # noqa: E402
 from tests.test_history_selection import click_run, show_history  # noqa: E402
 from tests.test_lines import run_elsewhere  # noqa: E402
-from tests.test_log_in_context import one_job, recorded, under  # noqa: E402
-from tests.test_paths_editor_running import eventually, printing, write_blocks  # noqa: E402
+from tests.test_log_in_context import one_job, recorded, run_now, under  # noqa: E402
+from tests.test_paths_editor_running import MANUAL, eventually, printing, write_blocks  # noqa: E402
 
 
 def row_of(win, run_id: int) -> dict[str, str]:
@@ -124,6 +124,23 @@ def settings(win) -> dict:
             "calendar": panel.calendar.currentText(),
             "time zone": panel.timezone.text(), "overlap": panel.overlap.currentText(),
             "calendars": [panel.calendar.itemText(i) for i in range(panel.calendar.count())]}
+
+
+@pytest.mark.invariant("CX-2")
+def test_a_row_of_a_blocks_runs_is_as_high_as_all_the_values_it_lists(win, qtbot, tmp_path):
+    """`work` gives five values, each a line under Outputs in its row of Run history. With work selected, its run's row
+    is as high as those five lines: none is cut off."""
+    names = ["north", "south", "east", "west", "total"]
+    flow = write_blocks(tmp_path / "five.yaml", {"manual": MANUAL, "work": {"type": "logic.python", "config": {
+        "inputs": [], "outputs": names, "code": f"{' = '.join(names)} = 1"}}}, ["manual.start -> work.after"])
+    tab = win.open_flow(flow)
+    run_id = run_now(win, qtbot, tab)
+    show_history(win)
+    under(win, qtbot, tab, "work")
+
+    table = win.history_panel.table
+    assert row_of(win, run_id)["Outputs"].splitlines() == [f"{name}: 1" for name in names]
+    assert table.rowHeight(0) >= len(names) * table.fontMetrics().height()
 
 
 @pytest.mark.invariant("CX-3")

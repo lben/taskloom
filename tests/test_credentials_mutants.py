@@ -17,13 +17,14 @@ SIGNS = "?!%~-+"  # no letter and no digit
 ENDED = "Tern-5521\n"  # a value stored with its line break
 WINDOWS = "Xerus-1\r\nXerus-2"  # of two lines, as Windows ends them
 START, LONGER = "plover-31", "plover-31-Dune"  # one begins with the other
+CROSSED = "X-4410-Lynx-X\n"  # begins and ends with an X, and is stored with its line break
 INNER, OUTER = "stork-77", "a-stork-77-Reed"  # one holds the other
 
 
 @pytest.fixture
 def values(env, credential_store):
     rows = {"signs": SIGNS, "ended": ENDED, "windows": WINDOWS, "start": START, "longer": LONGER,
-            "inner": INNER, "outer": OUTER}
+            "inner": INNER, "outer": OUTER, "crossed": CROSSED}
     write_cards(env, {"ODD": {"rows": dict.fromkeys(rows)}})
     plant(credential_store, {f"ODD.{key}": value for key, value in rows.items()})
 
@@ -56,6 +57,19 @@ def test_a_value_of_signs_only_and_one_that_ends_a_line_show_as_stars_and_the_li
         assert first in lines, said
         assert then is None or lines[lines.index(first) + 1] == then, said
     assert stored_with(env, SIGNS, ENDED.strip()) == []
+
+
+@pytest.mark.invariant("CR-5")
+def test_a_value_stored_with_its_line_break_that_begins_and_ends_with_an_x_shows_as_stars_whole(env, values):
+    """Python Code prints a value that begins and ends with an X, stored with a line break at its end: the Log shows
+    ***, with no letter of it beside."""
+    path = write_flow(env, {"show": code('print("card", secret("ODD.crossed"))')})
+
+    result = run(env, path)
+
+    said = told(env, result)
+    assert result.returncode == 0, said
+    assert "card ***" in log_of(env, "show").splitlines(), said
 
 
 @pytest.mark.invariant("CR-5")

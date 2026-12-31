@@ -33,6 +33,7 @@ scope:
         - tests/test_rows.py -k "not same_name and not note_under_connection"
         - tests/test_api_request.py -k params_and_the_urls_query_stay_in_step
         - tests/test_field_undo_rest.py -k "(row_added_after or the_other_row or tables_row or rows_have_their_own) and not Stylizer"
+        - tests/test_rows_undo.py
 not_tested:
   taskloom/blocks/servers.py _call: >-
     The API Request's request as it is built, about 60 lines, in which this change replaced the lines that built the

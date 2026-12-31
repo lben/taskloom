@@ -22,7 +22,8 @@ from tests.test_canvas_hand_and_view import (assert_view, assert_whole_flow, han
                                              view_of)
 from tests.test_paths_editor_editing import flow_file  # noqa: E402
 from tests.test_shapes import box  # noqa: E402
-from tests.test_typed_values_editor import SET, at, hole_point, open_box, python, settle, the_box, zoom  # noqa: E402
+from tests.test_typed_values_editor import (SET, at, fill_in, hole_point, open_box, python, settle,  # noqa: E402
+                                            the_box, zoom)
 from tests.test_value_box_stays import click_spot, open_flow, typed_text, typing  # noqa: E402
 from tests.test_zoom import assert_shows, wheel  # noqa: E402
 from tests.test_zoom_panes import closed  # noqa: E402
@@ -190,8 +191,10 @@ def test_a_click_that_trembles_closes_the_box_and_a_drag_does_not(win, qtbot, tm
 def test_the_box_stays_as_the_button_of_the_double_click_comes_up(win, qtbot, tmp_path):
     """Double-click a hole and keep the button down until its box shows: the box stays as you let it go."""
     tab = open_flow(win, tmp_path)
-    typing(qtbot, win, tab)  # (its double-click has no release yet)
-    QTest.mouseRelease(tab.view.viewport(), Qt.LeftButton, Qt.NoModifier, hole_point(tab, "filter", "threshold", False))
+    canvas, spot = tab.view.viewport(), hole_point(tab, "filter", "threshold")
+    QTest.mouseDClick(canvas, Qt.LeftButton, Qt.NoModifier, spot)  # (this leaves the button down)
+    fill_in(the_box(qtbot, win, "a double-click"), "int", "25")
+    QTest.mouseRelease(canvas, Qt.LeftButton, Qt.NoModifier, spot)
     settle()
     assert typed_text(win) == "25"
 

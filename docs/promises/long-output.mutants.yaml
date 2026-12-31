@@ -91,6 +91,7 @@ scope:
         - tests/test_inspect_log.py -k "charts_picture_shows_under or markdown_entry_draws or readable_in_the_light"
         - tests/test_run_output_and_tables.py -k "library_prints or own_errors"
         - tests/test_theme.py -k painted_red
+        - tests/test_long_output_levels.py
 not_tested:
   taskloom/editor/panels.py LogPanel.__init__: >-
     The Log panel as it is built, to which this change added two lines (the list of each show all's message, and

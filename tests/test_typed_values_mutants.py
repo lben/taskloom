@@ -23,7 +23,8 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QGroupBox, QLabel, QLineEdit, QListWidget  # noqa: E402
 
 from taskloom.editor.canvas import NODE_W, PORT_R  # noqa: E402
-from tests.test_paths_editor_editing import field  # noqa: E402
+from tests.test_editor import add_from_palette  # noqa: E402
+from tests.test_paths_editor_editing import field, select_only  # noqa: E402
 from tests.test_theme import as_found, choose  # noqa: E402
 from tests.test_typed_values import (as_recorded, flow_file, python, recorded, recorder,  # noqa: E402
                                      runs_recorded, said, typed)
@@ -741,3 +742,32 @@ def test_undo_in_the_box_takes_back_nothing_typed_for_another_block(win, qtbot, 
         key(win, box, Qt.Key_Escape)
 
     assert shown == {"two": ("", ""), "one": ("1", "")}
+
+
+@pytest.mark.invariant("UN-1")
+def test_undo_in_the_box_of_a_new_block_takes_back_nothing_typed_in_a_deleted_one_of_that_name(win, qtbot, tmp_path):
+    """Type 1 for the Value of the Inspect block inspect and keep it; delete the block and put a new Inspect on the
+    canvas, which gets the name inspect again. In the box of its Value, Undo leaves the field empty."""
+    flow = flow_file(tmp_path / "again.yaml", {"inspect": {"type": "logic.inspect", **at(0, 0)}})
+    tab = open_in(win, flow)
+    box = box_for(qtbot, win, tab, "inspect", "value")
+    fill_in(box, "text", "1")
+    key(win, box, Qt.Key_Return)
+    assert saved_values(win, tab, "inspect") == {"value": typed("text", "1")}
+
+    select_only(tab, "inspect")
+    QTest.keyClick(tab.view, Qt.Key_Delete)
+    settle()
+    assert list(tab.doc.blocks) == []
+    add_from_palette(win, "Inspect")
+    settle()
+    assert list(tab.doc.blocks) == ["inspect"]
+    box = box_for(qtbot, win, tab, "inspect", "value")
+    value = part(box, QLineEdit, VALUE_FIELD)
+    held = [value.text()]
+    QTest.keySequence(value, QKeySequence(QKeySequence.Undo))
+    settle()
+    held.append(value.text())
+    key(win, box, Qt.Key_Escape)
+    assert held == ["", ""]
+    assert win.save(tab)

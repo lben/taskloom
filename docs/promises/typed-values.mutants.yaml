@@ -63,7 +63,7 @@ scope:
         - taskloom/editor/canvas.py TypedValueBox.keyPressEvent
       tests:
         - tests/test_typed_values_editor.py -k "double_clicking or esc_closes or does_not_fit or beside_the_hole_inside or drawn_again or holes_menu_opens or properties_input_values or with_a_line_offers_no"
-        - tests/test_typed_values_mutants.py -k "starts_as_text or every_type_whole or explained_in_red or where_the_canvas_has_room or taller_than_the_canvas or no_use_for or leaves_you_in_the_value or typed_for_another_block"
+        - tests/test_typed_values_mutants.py -k "starts_as_text or every_type_whole or explained_in_red or where_the_canvas_has_room or taller_than_the_canvas or no_use_for or leaves_you_in_the_value or typed_for_another_block or deleted_one_of_that_name"
         - tests/test_canvas_faults.py -k click_on_a_type
         - tests/test_field_undo_rest.py -k "canvas and code and (added_after_one or the_other_row_keeps)"
     - mutate:
