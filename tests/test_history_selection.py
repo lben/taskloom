@@ -30,10 +30,14 @@ def click_run(win, run_id) -> None:
     """Click the run's row in Run history, as you would to select it."""
     show_history(win)
     table = win.history_panel.table
-    (row,) = [r for r in range(table.rowCount()) if table.item(r, 0).text() == str(run_id)]
-    table.scrollToItem(table.item(row, 0))
-    QApplication.processEvents()
-    click_row(table, row)
+
+    def row() -> int:
+        (found,) = [r for r in range(table.rowCount()) if table.item(r, 0).text() == str(run_id)]
+        return found
+
+    table.scrollToItem(table.item(row(), 0))
+    QApplication.processEvents()  # (the list may be filled again meanwhile, with a new run above)
+    click_row(table, row())
 
 
 def selected(win) -> list[str]:
