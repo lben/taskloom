@@ -22,9 +22,9 @@ TS-2:
     case and keeps a value on one line, and _styled_cell writes a column's width. Validate's tables _LOOK, _LEVELS and
     _COLUMN (taskloom/blocks/stylizer.py) take exactly these settings and ranges. In the form,
     StylizerEditor._look (taskloom/editor/stylizer.py) shows TABLE_LOOK's value where a setting is unset;
-    form_settings and _maps_in read a map or list written as something else, and a rule's value Validate's _RULE
-    refuses, as unset, and _spin, _tick, _combo and
-    colour_button show a value of another type as unset, the flow left as written and its error line naming it.
+    form_settings and _maps_in read a map or list written as something else as unset (a rule's other values stay as
+    written), _tick, _combo and colour_button show a value of another type as unset, and _spin names a number or value
+    its box cannot hold as the file has it (FX-5), the flow left as written and its error line naming it.
   not_green: >-
     Each setting is tried alone and against the scope over it, with values the tests pick; not every value of each
     range nor every pair of settings. How Outlook draws the cells rests on TS-5.
