@@ -2189,7 +2189,7 @@ class MainWindow(QMainWindow):
         dialog = AskDialog(e.get("block", ""), e.get("prompt", ""), e.get("kind", "text"),
                            e.get("options") or [], e.get("default"), self)
         dialog.setObjectName("ask-dialog")
-        dialog.typing_of = tab.doc, e.get("block", "")
+        dialog.typing_of = tab.doc, run.ids.get(dialog.block, dialog.block)
         dialog.finished.connect(lambda result: run.answer(e["ask_id"], dialog.value if result else None))
         run.asking[e["ask_id"]] = dialog
         dialog.show()  # not modal: Stop can be clicked while it waits (and closes it); it is above the editor

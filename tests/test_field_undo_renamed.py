@@ -1,17 +1,21 @@
 """Undo in a field once what it is of is called otherwise (docs/promises/field-undo.yaml, UN-1): a field is the same one
-whatever the words beside it say now: a block's name, an input's, a column's header. And it is not another's that
-has the same words.
+whatever the words beside it say now: a block's name, an input's, a column's header, a question, what a window says of
+its state. And it is not another's that has the same words.
 
-In the editor's window, with keys and clicks."""
+In the editor's window and its windows, with keys and clicks."""
+
+import sys
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLineEdit
+from PySide6.QtWidgets import QFileDialog, QLineEdit
 
 import test_field_undo as field_undo
-from test_field_undo import fields_in, go_into, key, leave_for_another, replace, shown, steps, undo
-from test_field_undo_rest import bar_list, in_form, into_it
-from test_paths_editor_editing import clean, flow_file, select_only, settle
+from test_editor import add_from_palette, drag_port_to_port
+from test_field_undo import TYPED, Field, fields_in, go_into, key, leave_for_another, replace, shown, steps, undo
+from test_field_undo_rest import START, bar_list, click_button, in_form, into_it, pick, run_until_it_ends, two_of_them
+from test_paths_editor_editing import clean, flow_file, menu, select_only, settle
+from test_save_and_commit import windows_opened
 from test_table_stylizer_clicks import click_sample, on_text, ran
 from test_table_stylizer_editor import set_header_text, table_code, untick_show
 from test_typed_values_editor import VALUE_FIELD, box_for, fill_in, part
@@ -97,6 +101,59 @@ def test_the_box_for_a_value_has_no_steps_of_another_hole_or_block(win, qtbot, t
     assert [undone_in_box(win, qtbot, tab, "it", hole, 2) for hole in "nm"] == [["4", "", ""], ["", "", ""]]
 
 
+# --- a question of a run ---------------------------------------------------------------------------------------------
+
+def asks(prompt: str, **more) -> dict:
+    return {"type": "logic.ask_user", "config": {"prompt": prompt, "kind": "text"}, **more}
+
+
+def answer(win, qtbot, tab, do):
+    """Run now, do() in the question, then Don't answer."""
+    def in_it(window):
+        go_into(lambda: [window], next(iter(fields_in(window))))
+        do()
+
+    assert len(windows_opened(win, lambda: run_until_it_ends(win, qtbot, tab, None), in_it)) == 1
+
+
+@UN1
+@pytest.mark.parametrize("what, more", [("the block", {}), ("the block", {"id": "b-1"}), ("the question", {})],
+                         ids=["a block written by hand", "a block made in the editor", "the question"])
+def test_a_questions_answer_keeps_its_steps_once_what_it_is_of_is_called_otherwise(win, qtbot, tmp_path, what, more):
+    """Run a flow that asks which day, type three answers; give the Ask User block another name, or change what it
+    asks; run it again: Undo in the answer goes back through what was typed."""
+    tab = win.open_flow(flow_file(tmp_path / "flow.yaml", {
+        "start": START, "ask": asks("Which day?", **more)}, ["start.start -> ask.after"]))
+    answer(win, qtbot, tab, lambda: [replace(text) for text in TYPED])
+    if what == "the block":
+        rename(win, tab, "ask", "renamed")
+    else:
+        set_in_properties(win, tab, "ask", "Prompt", "Which day of the week?")
+    seen = []
+    answer(win, qtbot, tab, lambda: seen.extend([shown(), *steps(undo, 4)]))
+    assert seen == ["", *TYPED[::-1], ""]
+
+
+@UN1
+def test_a_new_blocks_question_has_no_steps_of_a_deleted_one_with_its_name(win, qtbot, tmp_path):
+    """Run a flow that asks which day, type three answers; delete the Ask User block, add another, which gets its name
+    and asks the same. Run it: there is nothing to undo in the answer."""
+    tab = win.open_flow(flow_file(tmp_path / "flow.yaml", {"start": START, "ask_user": asks("Which day?")},
+                                  ["start.start -> ask_user.after"]))
+    answer(win, qtbot, tab, lambda: [replace(text) for text in TYPED])
+    select_only(tab, "ask_user")
+    menu(win, "Delete").trigger()
+    assert "ask_user" not in tab.doc.blocks
+    add_from_palette(win, "Ask User")
+    settle()
+    assert set(tab.doc.blocks) == {"start", "ask_user"}
+    drag_port_to_port(tab, "start", "start", "ask_user", "after")
+    set_in_properties(win, tab, "ask_user", "Prompt", "Which day?")
+    seen = []
+    answer(win, qtbot, tab, lambda: seen.extend([shown(), *steps(undo, 1)]))
+    assert seen == ["", ""]
+
+
 # --- a column of the Table Stylizer ----------------------------------------------------------------------------------
 
 @UN1
@@ -143,3 +200,55 @@ def test_a_totals_cell_keeps_its_steps_once_the_column_before_it_is_hidden(win, 
     into_it(lambda: in_form(win, 1, "town"))
     assert [shown(), *steps(undo, 3)] == ["In all", "All", "Total", "Total"]
     clean(win)
+
+
+# --- the words of a window -------------------------------------------------------------------------------------------
+
+@UN1
+def test_the_login_time_limit_keeps_its_steps_once_a_password_is_saved(win):
+    """Type three login time limits for a connection to a database that has no password, then a password, and Save. Open
+    Connections again: over the time limit it says now that a password is saved. Undo in the time limit goes back
+    through what was typed."""
+    two_of_them(win)
+    said, seen = [], []
+
+    def do(window):
+        pick(window, "base")
+        said.append(window.password_status.text())
+        Field(window.login_limit).click()
+        if seen:
+            seen.extend(steps(undo, 3))
+            return
+        for text in ("10", "20", "30"):
+            replace(text)
+        seen.append(shown())
+        Field(window.password).click()
+        replace("made-up")
+        click_button(window, "Save")
+
+    for _ in range(2):
+        windows_opened(win, lambda: menu(win, "Connections…").trigger(), do)
+        win.message_boxes.clear()
+    assert ("No password" in said[0], "is saved" in said[1], seen) == (True, True, ["30", "20", "10", ""])
+
+
+@UN1
+def test_the_python_to_create_an_environment_from_keeps_its_steps_once_there_is_one(win, qtbot, monkeypatch):
+    """Type three Pythons to create an environment from, then choose an environment there is: the line over the field
+    says now which one is in use. Undo in the field goes back through what was typed."""
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory", staticmethod(lambda *a, **k: sys.prefix))
+    seen = []
+
+    def do(window):
+        name = next(iter(fields_in(window)))
+        go_into(lambda: [window], name)
+        for text in TYPED:
+            replace(text)
+        click_button(window, "Use an existing environment…")
+        qtbot.waitUntil(lambda: window.proc is None, timeout=60_000)
+        assert "In use:" in window.status.text()
+        go_into(lambda: [window], next(iter(fields_in(window))))
+        seen.extend([shown(), *steps(undo, 3)])
+
+    windows_opened(win, lambda: menu(win, "Python environment…").trigger(), do)
+    assert seen == [*TYPED[::-1], ""]

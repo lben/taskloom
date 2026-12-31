@@ -296,9 +296,11 @@ scope:
         - taskloom/editor/credentials_window.py CredentialsDialog._add
         - taskloom/editor/credentials_window.py CredentialsDialog._rename
         - taskloom/editor/credentials_window.py CredentialsDialog._save
+        - taskloom/editor/dialogs.py AskDialog.__init__
         - taskloom/editor/dialogs.py ConnectionsDialog.__init__
         - taskloom/editor/dialogs.py ConnectionsDialog._add
         - taskloom/editor/dialogs.py ConnectionsDialog._write
+        - taskloom/editor/dialogs.py PythonEnvDialog.__init__
         - taskloom/editor/dialogs.py SettingsDialog.__init__
         - taskloom/editor/dialogs.py SettingsDialog._save
         - taskloom/editor/document.py FlowDocument.__init__
@@ -364,9 +366,14 @@ not_tested:
   taskloom/editor/credentials_window.py CredentialsDialog._save: >-
     The change added one line, which tells the undo that the names stay, checked by
     test_a_renamed_card_or_connection_keeps_the_steps_of_its_fields. The rest is as credentials.mutants.yaml tests it.
+  taskloom/editor/dialogs.py AskDialog.__init__: >-
+    The change touched one line: the answer's field is known by its objectName, not by the question over it, checked by
+    test_a_questions_answer_keeps_its_steps_once_what_it_is_of_is_called_otherwise. The rest was there before.
   taskloom/editor/dialogs.py ConnectionsDialog.__init__: >-
-    The change touched two lines: Add setting and Remove setting tell the undo which row is new and which goes (added
-    and removed, tested above), checked by test_a_row_added_after_one_was_removed_has_no_steps,
+    The change touched three lines: the login time limit's row is known by its objectName, not by what the line over it
+    says of the password, checked by test_the_login_time_limit_keeps_its_steps_once_a_password_is_saved; and Add
+    setting and Remove setting tell the undo which row is new and which goes (added and removed, tested above), checked
+    by test_a_row_added_after_one_was_removed_has_no_steps,
     test_the_other_row_keeps_its_steps_and_a_removed_one_that_comes_back_too and
     test_rows_have_their_own_steps_after_closing_too. The rest was there before.
   taskloom/editor/dialogs.py ConnectionsDialog._add: >-
@@ -376,6 +383,10 @@ not_tested:
     The change added one line, which tells the undo that the names stay, checked by
     test_a_renamed_card_or_connection_keeps_the_steps_of_its_fields and
     test_rows_have_their_own_steps_after_closing_too. The rest was there before.
+  taskloom/editor/dialogs.py PythonEnvDialog.__init__: >-
+    The change touched one line: the field for a Python is known by its objectName, not by what the line over it says of
+    the environment, checked by
+    test_the_python_to_create_an_environment_from_keeps_its_steps_once_there_is_one. The rest was there before.
   taskloom/editor/dialogs.py SettingsDialog.__init__: >-
     The change touched two lines: Add server and Remove server tell the undo which row is new and which goes (added and
     removed, tested above), checked by test_a_row_added_after_one_was_removed_has_no_steps,
@@ -500,8 +511,10 @@ not_tested:
     test_typing_is_taken_back_after_going_elsewhere.
   taskloom/editor/window.py MainWindow._ask: >-
     The change touched two lines: the question of a running flow says which flow and block ask, so that what you typed
-    comes back when the same block asks again and not when another does, checked by
-    test_a_window_opened_for_two_flows_keeps_the_steps_of_each_apart.
+    comes back when the same block asks again, also renamed, and not when another does, checked by
+    test_a_window_opened_for_two_flows_keeps_the_steps_of_each_apart,
+    test_a_questions_answer_keeps_its_steps_once_what_it_is_of_is_called_otherwise and
+    test_a_new_blocks_question_has_no_steps_of_a_deleted_one_with_its_name.
   taskloom/editor/window.py MainWindow._make_actions: >-
     The editor's menus, in which the change touched one line: Redo has the same keys on the canvas as in a field,
     checked by test_each_redo_key_redoes_in_fields_and_on_the_canvas.

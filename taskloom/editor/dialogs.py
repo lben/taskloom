@@ -149,7 +149,7 @@ class AskDialog(QDialog):
                 if default is not None:
                     self.input.setCurrentText(str(default))
             else:
-                self.input = QLineEdit()
+                self.input = QLineEdit(objectName="answer")
                 if kind == "password":
                     self.input.setEchoMode(QLineEdit.Password)
             layout.addWidget(self.input)
@@ -297,7 +297,7 @@ class ConnectionsDialog(QDialog):
         self.form.addRow("", self.password_status)
         right.addLayout(self.form)
         # A database's: the seconds it gets to log in (jdbc.login_limit), empty meaning 30.
-        self.login_row = QWidget()
+        self.login_row = QWidget(objectName="login-row")
         login_layout = QHBoxLayout(self.login_row)
         login_layout.setContentsMargins(0, 0, 0, 0)
         self.login_limit = QLineEdit(placeholderText="30")
@@ -1372,7 +1372,7 @@ class PythonEnvDialog(QDialog):
         self.status.setTextInteractionFlags(Qt.TextSelectableByMouse)
         layout.addWidget(self.status)
         create_row = QHBoxLayout()
-        self.python = QLineEdit(home.settings().get("python") or "",
+        self.python = QLineEdit(home.settings().get("python") or "", objectName="python",
                                 placeholderText="Python to create a new one from (empty: find one on this computer)")
         browse, self.create_button = QToolButton(text="…"), QPushButton("Create environment")
         self.existing_button = QPushButton("Use an existing environment…")
