@@ -29,6 +29,15 @@ def history(folder: Path, run_id: int) -> dict:
         kept.close()
 
 
+def came_into(folder: Path, flow: Path, block: str) -> str | None:
+    """What Run history shows as having come into the block in the flow's latest run, a line for each input."""
+    kept = History(home_of(folder).history_db)
+    try:
+        return kept.block_runs(str(flow), block)[0]["inputs"]
+    finally:
+        kept.close()
+
+
 def told(events: list, block: str) -> list[tuple[str, str]]:
     """The block's Log lines among the events: (level, message)."""
     return [(e.get("level"), e.get("message")) for e in events if e.get("event") == "log" and e.get("block") == block]
@@ -216,8 +225,9 @@ def test_running_only_the_merger_joining_the_runs_takes_what_the_runs_left_in_th
 @pytest.mark.parametrize("case", ["every line failed", "no line delivered"])
 def test_a_merger_whose_lines_all_failed_fails_naming_them_and_one_with_no_line_delivered_is_skipped(tmp_path, case):
     """RL-2, as when it joins: every line failed: the Merger fails (one attempt) naming each line's failure, and the
-    blocks it runs once per line are skipped as something before them failed. No line delivered (two Ifs sent theirs
-    nowhere): it is skipped saying nothing arrived from them, and so are the blocks after it; nothing failed."""
+    blocks it runs once per line are skipped as something before them failed; Run history shows that nothing came into
+    its lines. No line delivered (two Ifs sent theirs nowhere): it is skipped saying nothing arrived from them, and so
+    are the blocks after it; nothing failed."""
     if case == "every line failed":
         flow = each_line_flow(tmp_path, 2, lines_run="at the same time")
         plan(tmp_path, {"l1/None": ["sleepfail:1"], "l2/None": ["fail"]})
@@ -238,6 +248,7 @@ def test_a_merger_whose_lines_all_failed_fails_naming_them_and_one_with_no_line_
         assert (status, attempts) == ("failed", 1)
         assert history(tmp_path, ran.run_id)["merge"]["error"] == \
             "l1 failed: RuntimeError: l1/None failed on run 1; l2 failed: RuntimeError: l2/None failed on run 1"
+        assert came_into(tmp_path, flow, "merge") == "lines: nothing"
         assert finished(ran, "work") == [("skipped", "something before it failed", None)]
     else:
         assert ran.status == "success"
@@ -377,6 +388,39 @@ def test_running_again_from_the_merger_says_which_runs_keep_what_they_gave_and_f
                     f"time; kept from run #{first.run_id}, where they succeeded: the runs for l1, l3") \
         in lines(again, "merge"), lines(again, "merge")
     assert again.status == "success"
+
+
+@pytest.mark.invariant("RL-18")
+def test_running_again_from_the_merger_says_of_the_runs_it_keeps_only_how_many_are_old(tmp_path):
+    """RL-18: the run for each line takes what l1 and l2 give, and the rate rates gives. Then l2 runs on its own and
+    gives something else, and so does rates. Run from the Merger, l2's run is done again, as its line is another now;
+    l1's is kept, and the Log says that one was made with the old rate: 1, not l2's too."""
+    gives = {name: tmp_path / f"{name}.txt" for name in ("l1", "l2", "rates")}
+    for name, file in gives.items():
+        file.write_text(f"{name} old", encoding="utf-8")
+    flow = write_flow(tmp_path, {
+        "manual": MANUAL, "split": splitter(),
+        **{name: python(f"output = open({str(file)!r}, encoding='utf-8').read()", inputs=(), x=300, y=150 * k)
+           for k, (name, file) in enumerate(gives.items())},
+        "merge": merger(passes_on=EACH_LINE), "mail": python("output = input", inputs=("input", "rate"), x=1200),
+        "work": step("work", x=1500)},
+        ["manual.start -> split.after", "manual.start -> rates.after", "split.lines -> l1.after",
+         "split.lines -> l2.after", "l1.output -> merge.lines", "l2.output -> merge.lines",
+         "merge.value -> mail.input", "rates.output -> mail.rate", "mail.output -> work.input"])
+    ran = run(tmp_path, flow)
+    assert ran.status == "success" and sorted(worked(tmp_path)) == ["work/l1 old", "work/l2 old"]
+    for name in ("l2", "rates"):
+        gives[name].write_text(f"{name} new", encoding="utf-8")
+        ran = run(tmp_path, flow, only=name, inputs_from=ran.run_id)
+        assert ran.status == "success"
+
+    again = run(tmp_path, flow, run_from="merge", inputs_from=ran.run_id)
+
+    assert again.status == "success" and worked(tmp_path, since=2) == ["work/l2 new"]
+    assert lines(again, "merge")[1][1].endswith(
+        f"; kept from run #{ran.run_id}, where they succeeded: the runs for l1; 1 of them keeps results made with what "
+        f"rates gave before it ran again in run #{ran.run_id}: run from rates to make them with the new"), \
+        lines(again, "merge")
 
 
 @pytest.mark.invariant("RL-18")

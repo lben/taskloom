@@ -919,6 +919,7 @@ kinds:
       keeps is old and the Log says no more; and an item nothing gave anew is the same one when asked again.
     mutants:
       - taskloom.engine.xǁ_Runnerǁ_run_per_line__mutmut_163
+      - taskloom.engine.xǁ_Runnerǁ_saved_tries__mutmut_7
       - taskloom.engine.xǁ_Runnerǁ_saved_tries__mutmut_30
   - kind: An item with nothing kept of it
     why: >-
@@ -928,3 +929,13 @@ kinds:
     mutants:
       - taskloom.engine.xǁ_Runnerǁ_saved_tries__mutmut_19
       - taskloom.engine.xǁ_Runnerǁ_saved_tries__mutmut_22
+  - kind: A folder that is never there before it is made
+    why: >-
+      A run that carries on from an earlier one copies its records into its own new folder before any block runs, and
+      nothing else writes there before that (a run's number is never used again). Each folder of the earlier run comes
+      once, a group's own before those inside it, so the folder to make is never there yet, and what making it does
+      when it is there never comes into play.
+    mutants:
+      - taskloom.engine.x__carry_over__mutmut_22
+      - taskloom.engine.x__carry_over__mutmut_24
+      - taskloom.engine.x__carry_over__mutmut_26

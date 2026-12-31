@@ -363,6 +363,43 @@ def test_after_running_all_items_again_was_stopped_carrying_on_runs_the_items_no
     assert again.status == "success" and again.output("each", "results") == ["i1", "i2", "i3"]
 
 
+@pytest.mark.invariant("RL-17")
+def test_an_item_that_worked_when_carried_on_is_said_to_be_old_once_a_block_it_took_from_gives_something_else(
+        tmp_path):
+    """RL-17 (and the guide: the Log says how many of the items kept were made with what a block outside gave before
+    it ran again): each item is fetched, with the rate the block rates gives (10), then saved. Run 1 (go on with the
+    others): items 2 and 3 fail in save. Run 2 carries the Loop on: item 2's save works, with what its fetch made in
+    run 1; item 3's fails again. Then rates runs on its own and gives 20. Carrying the Loop on from there keeps items
+    1 and 2, both made with the 10, and its Log says so of both."""
+    rate = tmp_path / "rate.txt"
+    flow = write_flow(tmp_path, {
+        "manual": MANUAL, "make": python("output = ['i1', 'i2', 'i3']", inputs=(), x=-600),
+        "rates": python(f"output = open({str(rate)!r}, encoding='utf-8').read()", inputs=(), x=-600, y=300),
+        "each": {"type": LOOP, "config": {"at_the_same_time": 1, **rounds("G")}, "ui": {"x": -300, "y": 0}},
+        "fetch": python("output = input", inputs=("input", "rate"), x=0, y=100, inside="each"),
+        "save": step("save", x=300, y=100, inside="each"),
+    }, ["manual.start -> make.after", "manual.start -> rates.after", "make.output -> each.items",
+        "each.item -> fetch.input", "rates.output -> fetch.rate", "fetch.output -> save.input",
+        "save.output -> each.result"])
+    rate.write_text("10", encoding="utf-8")
+    plan(tmp_path, {"save/i2": ["fail"], "save/i3": ["fail", "fail"]})
+    first = run(tmp_path, flow)
+    second = run(tmp_path, flow, run_from="each", inputs_from=first.run_id)
+    assert starts(tmp_path) == ["save/i1", "save/i2", "save/i3", "save/i2", "save/i3"]
+    rate.write_text("20", encoding="utf-8")
+    rates_alone = run(tmp_path, flow, only="rates", inputs_from=second.run_id)
+    assert rates_alone.status == "success"
+
+    again = run(tmp_path, flow, run_from="each", inputs_from=rates_alone.run_id)
+
+    assert again.status == "success" and starts(tmp_path)[5:] == ["save/i3"]
+    ran_in = f"run #{rates_alone.run_id}"
+    assert lines(again, "each")[1] == (
+        "INFO", f"3 items, 1 at the same time; items 1 and 2 keep their results from {ran_in}, where they succeeded; 2 "
+                f"of them keep results made with what rates gave before it ran again in {ran_in}: run all again "
+                "(--all-items) to make them with the new"), lines(again, "each")
+
+
 # --- what a carried-on item takes from the run it carries on from -----------------------------------------------------
 
 @pytest.mark.invariant("RL-17")

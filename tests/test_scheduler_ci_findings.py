@@ -2,7 +2,9 @@
 Windows, a run whose recorded process is not the one the service started, as when a venv's python.exe is a launcher
 (SCH-12), and scheduled.yaml held open for a moment as the editor replaces it, which Windows does not let a reader
 read (SCH-14, SCH-16; the file held open is a stand-in: its reads raise PermissionError, as on Windows); and a service
-that holds the lock before it says which process and Taskloom it is (SCH-1).
+that holds the lock before it says which process and Taskloom it is (SCH-1). And two that mutation testing on CI found:
+a waiting run starts only after a time of its flow due again that came before it (SCH-11, SCH-16), and one whose
+schedule you took out of the flow file while its program loaded does not keep the service from turning off (SCH-4).
 
 The times use the service's checks (Scheduler.tick) at chosen clock times, the service made as `taskloom scheduler`
 makes it (FakeRuns.service), with each run's process replaced at the process boundary by a stand-in that claims as the
@@ -25,10 +27,12 @@ from taskloom import __version__, cli
 from taskloom.config import Home
 from taskloom.flow import load_flow, real_path
 from taskloom.history import History
-from taskloom.scheduler import LIST_UNREADABLE, _unlock, acquire_lock, running_scheduler_version, set_paused
-from tests.test_scheduler_held_times import Runs, check, clock, for_time
+from taskloom.scheduler import (LIST_UNREADABLE, _unlock, acquire_lock, request_turn_off, running_scheduler_version,
+                                set_paused)
+from tests.test_scheduler_held_times import Runs, check, clock, for_time, one_off
+from tests.test_scheduler_mutants_times import a_service_before
 from tests.test_scheduler_new_promises import (REAL_POPEN, FakeRun, begins, clock_shows, flow_yaml, run_command_line,
-                                               schedule, utc)
+                                               schedule, utc, write)
 
 
 @pytest.fixture
@@ -234,3 +238,58 @@ def test_an_on_time_run_beside_a_catch_up_whose_runs_wait_for_one_another_is_not
     check(service, fake_runs, clock("07:03:00"))
     ran = begins(for_time(fake_runs.of("beta"), clock("07:00:00")))
     assert ran == [], f"beta (Misfire Skip) began for 07:00 at 07:03, 3 minutes late (limit {limit}): {ran}; {told}"
+
+
+@pytest.mark.invariant("SCH-11")
+@pytest.mark.invariant("SCH-16")
+def test_a_saved_run_starts_after_a_time_of_its_flow_due_again_that_came_before_it_also_with_slots_free(env, fake_runs):
+    """nightly (Overlap queue) has two Schedule blocks at 07:00:00, and report (listed first) one at 07:00:10. A
+    service started nightly's s1 run at 07:00 (s2's waits behind it) and report's at 07:00:10, and stopped without
+    warning before either had begun. Back at 07:00:30, with no limit on how many go at once, the next service sees to
+    report's time first: s2's saved run does not start then, before nightly's s1, whose time came first and is due
+    again; each of nightly's runs starts once, s1's first and s2's when it has ended."""
+    schedule(env.home, env.root, {"report": flow_yaml(one_off(clock("07:00:10"))),
+                                  "nightly": flow_yaml(one_off(clock("07:00:00")), one_off(clock("07:00:00")),
+                                                       overlap="queue")})
+    a_service_before(env.home, clock("06:59:30"), clock("07:00:00"), clock("07:00:10"))
+
+    check(fake_runs.service(env.home), fake_runs, clock("07:00:30"))
+
+    assert sorted(r.flow for r in fake_runs.started) == ["nightly", "nightly", "report"]
+    assert [r.block for r in fake_runs.of("nightly")] == ["s1", "s2"]
+    assert all(r.reached and r.not_begun is None for r in fake_runs.started)
+
+
+@pytest.mark.invariant("SCH-4")
+@pytest.mark.invariant("SCH-8")
+def test_the_service_turns_off_though_a_run_let_finish_lost_its_schedule_in_the_flow_file_as_its_program_loaded(
+        env, fake_runs):
+    """nightly (Overlap queue) has two schedules at 07:00: s1's run goes, s2's waits behind it. You turn the service
+    off with Let it finish for nightly; s1's run ends and s2's starts, and while its program loads you change s2's
+    time in the flow file itself (in a text editor: nothing tells the service). s2's run does not begin (SCH-8), and
+    it was the last one let finish: the check that finds it ended turns the service off, and does not start it
+    again."""
+    seven = clock("07:00:00")
+    paths = schedule(env.home, env.root, {"nightly": flow_yaml(one_off(seven), one_off(seven), overlap="queue")})
+    fake_runs.holding.add("nightly")
+    service = fake_runs.service(env.home)
+
+    def one_check(after: float):
+        fake_runs.clock = moment = seven + dt.timedelta(seconds=after)
+        with clock_shows(moment):
+            service.tick(moment)
+
+    one_check(-10)
+    one_check(0)
+    request_turn_off(Home(env.home), {str(paths["nightly"]): "finish"})
+    fake_runs.holding.discard("nightly")
+    fake_runs.loading.add("nightly")
+    one_check(1)
+    assert [r.block for r in fake_runs.of("nightly")] == ["s1", "s2"] and not service.off
+    write(paths["nightly"], flow_yaml(one_off(seven), one_off(clock("08:00:00")), overlap="queue"))
+    assert not fake_runs.of("nightly")[1].reach_its_time(), "s2's run began though its schedule was changed"
+    fake_runs.holding.discard("nightly")
+
+    one_check(2)
+
+    assert service.off and len(fake_runs.of("nightly")) == 2

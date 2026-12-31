@@ -136,13 +136,9 @@ taskloom.scheduler.xǁSchedulerǁwait_for_runs__mutmut_5: "Only tests call Sched
 taskloom.scheduler.xǁSchedulerǁwait_for_runs__mutmut_8: "Only tests call Scheduler.wait_for_runs (no Taskloom code does): nothing a user runs changes."
 taskloom.scheduler.xǁSchedulerǁwait_for_runs__mutmut_10: "Only tests call Scheduler.wait_for_runs (no Taskloom code does): nothing a user runs changes."
 taskloom.scheduler.xǁ_Adoptedǁpoll__mutmut_9: "A run from before a restart has its run id, so it is never taken for one that did not begin (exit code NOT_DUE), and its crash is told as 'the run process stopped unexpectedly', without the code: its exit code is never used or shown."
-
-# The service's outer shell is not mutation-tested (the maintainer's decision, 2026-11-08): it starts processes, Qt's
-# tray and SSH sessions on servers, waits beside an older Taskloom's service and stops it to take it over, and waits in
-# real time, which no test forked from mutmut's process does in about a second. The 90% bar is for the code that
-# decides what runs and when. packaging/mutants.py lists each function below with its number of mutants and leaves
-# them out of the score; these are the slow tests and proofs (tests/proofs, on screen in the proof PDF) that cover it
-# instead.
+taskloom.scheduler.xǁSchedulerǁ_adopt__mutmut_7: >-
+  Each run of this service whose id is not known yet was started after its flow's file was read, so the file read is
+  always there: what the search gives when it is not there is never used.
 taskloom.scheduler.xǁSchedulerǁ_adopt__mutmut_8: >-
   Each run of this service whose id is not known yet was started after its flow's file was read, so the file read is
   always there: what the search gives when it is not there is never used.
@@ -163,6 +159,16 @@ taskloom.scheduler.xǁSchedulerǁ_adopt__mutmut_17: >-
   of it is looked up by the path the run recorded, which is what is taken when none is listed: the same flow.
 taskloom.scheduler.x__stop_runs_going__mutmut_5: >-
   Only when no flow is to be stopped: the runs going are read all the same, and none of them is of a flow to stop.
+taskloom.scheduler.xǁSchedulerǁ_start__mutmut_7: >-
+  A run is started only right after its flow was read at this same check (its line's turn, or its time come), and a
+  check reads each flow once: a flow that could not be read never gets here, so there is always one.
+
+# The service's outer shell is not mutation-tested (the maintainer's decision, 2026-11-08): it starts processes, Qt's
+# tray and SSH sessions on servers, waits beside an older Taskloom's service and stops it to take it over, and waits in
+# real time, which no test forked from mutmut's process does in about a second. The 90% bar is for the code that
+# decides what runs and when. packaging/mutants.py lists each function below with its number of mutants and leaves
+# them out of the score; these are the slow tests and proofs (tests/proofs, on screen in the proof PDF) that cover it
+# instead.
 not_tested:
   taskloom.scheduler.x__lock__mutmut_11: "Windows only: it changes the msvcrt branch of the file lock (or the test that picks it), which runs only on Windows, where no mutation run is made; on macOS and Linux it changes nothing. The SCH-1 tests run this branch on the Windows test job."
   taskloom.scheduler.x__lock__mutmut_12: "Windows only: it changes the msvcrt branch of the file lock (or the test that picks it), which runs only on Windows, where no mutation run is made; on macOS and Linux it changes nothing. The SCH-1 tests run this branch on the Windows test job."

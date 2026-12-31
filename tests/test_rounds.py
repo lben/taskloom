@@ -300,6 +300,9 @@ ASK_FITS = {"mode": TRY_AGAIN, "at_once": 2, "tries": 3, "wait": 5.0, "give_up":
                                       ("start", 0, 0), ("wait over", 0, 0), ("start", 0, 0), ("finish", 0, 0)]}
 # The same, but round 1 ends at once: the wait would end after the give-up time (60 s), so item 0 is given up then.
 ASK_FALLS_AFTER = {**ASK_FITS, "steps": [("start", 0, 0), ("fail", 0, 0), ("finish", 0, 0), ("start", 0, 0)]}
+# And the same, but the server asks for 60 s: that wait would end just as the give-up time comes, not after it, so
+# item 0 is not given up at once.
+ASK_ENDS_AT_THE_GIVE_UP_TIME = {**ASK_FALLS_AFTER, "asks": [60.0]}
 # Item 0's second try, after round 1, fails and its server asks for 10 minutes: given up at once.
 ASK_AFTER_ROUND_1 = {**ASK_FITS, "asks": [0.0, 600.0],
                      "steps": [("start", 0, 0), ("fail", 0, 0), ("finish", 0, 0), ("wait over", 0, 0),
@@ -699,6 +702,7 @@ def test_f1_never_more_than_n_at_once_never_one_item_twice_and_waiting_items_tak
 @given(scenario=scenarios())
 @example(scenario=EIGHT_ITEMS)
 @example(scenario=OWN_WAITS_IN_ORDER)
+@example(scenario=ASK_ENDS_AT_THE_GIVE_UP_TIME)
 def test_f1_rounds_keep_their_order_waits_and_tries_and_the_group_always_ends(scenario):
     drive(scenario, "RL-3", "RL-7")
 

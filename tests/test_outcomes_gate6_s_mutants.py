@@ -7,7 +7,8 @@ whatever the order of the connections in the flow file; on a flow with a connect
 is refused naming that connection (the guide: a run is refused "for a problem with the flow's connections"). Carrying
 a Loop on runs each item that did not finish from the block where it stopped (RL-17). A Loop going on with the others
 lists its failed items on its error output (RL-2): an item's pair (or set, frozenset) holding a password as it was,
-the password as ***.
+the password as ***. How a block inside a Loop ended over its items is told with what came into it and what it gave for
+the last item to end (docs/promises/run-values.yaml RH-1).
 
 Through the engine's run (engine.run_flow, as tests/test_group_modes.py calls it, on its fake clock), with the test
 blocks of tests/test_group_modes.py (test.step, its plan per key "<block>/<what it got>": "fail" or "ok") and of
@@ -116,3 +117,15 @@ def test_a_loop_lists_a_failed_item_holding_a_password_in_a_set_on_its_error_out
 
     assert [(e["index"], e["item"]) for e in listed] == [(2, {"to": "b", "login": kind({"app", "***"})})], listed
     assert type(listed[0]["item"]["login"]) is kind, listed
+
+
+@pytest.mark.invariant("RH-1")
+def test_how_a_block_in_a_loop_ended_over_its_items_is_told_with_what_came_in_and_went_out_for_the_last_item(tmp_path):
+    """RH-1 ("In a Loop: the last item to end, and it says so"): a Loop over i1 and i2; inside it work gives on what it
+    gets. Once both ended, whoever follows the run (its record, the editor) is told how work ended over the items, with
+    what came into it and what it gave for i2, the last to end."""
+    ran = run(tmp_path, loop_flow(tmp_path, ["i1", "i2"]))
+
+    [told] = [e for e in ran.events if e["event"] == "block_finished" and e["block"] == "work" and "items" in e]
+    assert told["items"]["last"] == "[item 2/2]", told
+    assert (told.get("inputs"), told.get("outputs")) == ("input: i2", "output: i2"), told
