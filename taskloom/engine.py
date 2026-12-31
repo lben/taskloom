@@ -611,8 +611,6 @@ def run_flow(flow: Flow, registry, home, overrides: dict | None = None, sinks=()
                     runner.outputs, runner.blocked, runner.before_unhandled, runner.outside = _from_before(
                         flow, registry, home, part, source, start)
             status = runner.run()
-            if only:
-                runner.pass_cookies_on()
         except BaseException:
             # Never leave the run, or a block of it, recorded as "running" (e.g. a forced second Ctrl+C).
             status = "cancelled" if cancel.is_set() else "failed"
@@ -1009,6 +1007,8 @@ class _Runner:
         # needs you), their error output handled (_ending).
         self.kept_out: set[str] = set()
         self.jars: dict = {}  # the cookie jar of each Session at its level (see _session_cookies)
+        self.sent: set[str] = set()  # the requests whose cookies its folder has, from before they (or their group) began
+        self.cookies_now: set[Path] = set()  # the KEPT_COOKIES written in this run, whichever of its runners did
 
     only: str | None = None  # run just this block, with only_inputs
     only_inputs: dict = {}
@@ -1079,6 +1079,7 @@ class _Runner:
                 self.watch.over.set()
         if self.crashed:
             raise self.crashed[0]
+        self.pass_cookies_on()
         if self.cancel.is_set():
             return "cancelled"
         # One that could not go on fails, even with the failures of the blocks that waited handled.
@@ -1365,6 +1366,8 @@ class _Runner:
         source = next((e for e in self.flow.edges if e.dst == loop and e.dst_port == RESULT), None)
         group = _Group(self, loop, config, config[AT_ONCE], "item", n, records)
         group.other, group.part = len(kept), {b for b in self.taking_part if loop in containers(self.flow, b)}
+        if kept:
+            self._sent_before(group)
         group.given = lambda k: {(loop, ITEM): items[k], (loop, INDEX): k + 1}
         nothing: set = set()  # the items whose result nothing reached
 
@@ -1588,6 +1591,7 @@ class _Runner:
         runner.loop = block if loop else self.loop
         runner.item, runner.ordered, runner.sections, runner.watch = tag, self.ordered, self.sections, self.watch
         runner.run_id, runner.clock, runner.place = self.run_id, self.clock, place
+        runner.inputs_from, runner.cookies_now = self.inputs_from, self.cookies_now
         runner.taking_part, runner.outside, runner.blocked, runner.parent = part, self.outside, set(self.blocked), self
         runner.outputs = {**self.outputs, **given}
         if last is not None:
@@ -1636,8 +1640,15 @@ class _Runner:
             there = self._there(group, k)
             if (made_again or there.get(RAN_IN) != self.run_id) and not _began_with(there, group.given(k)):
                 _begin_anew(folder)
-            elif resuming or loop:
-                group.tried[j], group.began[k] = self._saved_try(group, j, folder), there.get(MADE)
+            else:
+                self._sent_before(group)
+                if resuming or loop:
+                    group.tried[j], group.began[k] = self._saved_try(group, j, folder), there.get(MADE)
+
+    def _sent_before(self, group: _Group):
+        """Some of `group`'s items keep what they did in the run this one carries on from (or in the try before): the
+        first of its requests were sent then, not now, so what their Session held just before them stays kept."""
+        self.sent.update(b for b in group.part if (self.workspace / b / KEPT_COOKIES).exists())
 
     def _saved_try(self, group: _Group, j: int, folder: Path) -> "_Runner":
         """Item j's try in the run this one carries on from, as its saved results in `folder` tell it: a runner (not
@@ -1725,6 +1736,8 @@ class _Runner:
         self.emit({"event": "log", "block": merger, "level": "INFO", "message": said})
         group = _Group(self, merger, config, config[AT_ONCE], "run", n, records)
         group.other, group.part = len(kept), part
+        if kept:
+            self._sent_before(group)
         group.given = lambda k: {(merger, "value"): values[k]}
         group.take = lambda k, runner: (values[k], {source: runner.outputs[source] for source in leaving
                                                     if source in runner.outputs})
@@ -2283,44 +2296,70 @@ class _Runner:
                    "message": f"waiting {round(delay, 3):g} s before attempt {attempt + 1}/{retry.max_attempts}"})
         return delay
 
+    def _sharing(self, spec) -> list["_Runner"]:
+        """This runner, then those around it, up to the one whose cookies the Session of the API Request `spec` holds:
+        the run's own, or, the Session being inside a Loop, the one of the item of that Loop."""
+        level, runners = self.flow.sessions.get(spec.session), [self]
+        while (last := runners[-1]).parent is not None and (last.loop != level or last.parent.loop == last.loop):
+            runners.append(last.parent)  # (a line's: the runner's whose line it is)
+        return runners
+
     def _session_cookies(self, spec) -> http.cookiejar.CookieJar:
         """The cookie jar of the Session the API Request `spec` is inside: one for the run (for each item of a Loop the
         Session is inside), which the lines running at the same time share (it has a lock of its own). What it holds
-        just before the block runs is kept with the block's outputs (KEPT_COOKIES), for running again from it: a run
-        that carries on from another starts it with the cookies the Session held just before the first of its blocks
-        to send a request did there (or, that run being of only a block before it, as that run left them: see
-        pass_cookies_on), and the Log says so."""
-        level, owner = self.flow.sessions.get(spec.session), self
-        while owner.parent is not None and (owner.loop != level or owner.parent.loop == owner.loop):
-            owner = owner.parent  # (a line's: the runner's whose line it is)
+        just before the block runs is kept with the block's outputs (KEPT_COOKIES), for running again from it. The run,
+        and each item (or line) around the block's own, keep for all the group's requests what it held just before the
+        first of them was sent there: for an item that has none of its own. A run that carries on from another (or an
+        item's try after another) starts it with the cookies the Session held just before the first of its blocks to
+        send a request did there, or as the newest run (or try) without that request left them (see pass_cookies_on),
+        and the Log says so."""
+        runners = self._sharing(spec)
+        jars = runners[-1].jars
         with _SESSIONS:
-            jar = owner.jars.get(spec.session)
+            jar = jars.get(spec.session)
             if jar is None:
-                jar = owner.jars[spec.session] = http.cookiejar.CookieJar()
-                if owner.inputs_from is not None:
-                    kept, run = owner.workspace / spec.id / KEPT_COOKIES, f"run #{owner.inputs_from}"  # (carried over)
-                    if (data := _read_record(kept)) is not None:
-                        for cookie in pickle.loads(data):
-                            jar.set_cookie(cookie)
-                        said = (f"session {spec.session}'s cookies come from {run}, as they were after the newest run "
-                                f"of the blocks before {spec.id}: {_cookie_names(_held(jar))}")
-                    else:
-                        said = f"session {spec.session} starts with no cookies: {run} kept none for {spec.id}"
+                jar = jars[spec.session] = http.cookiejar.CookieJar()
+                files = [r.workspace / spec.id / KEPT_COOKIES for r in runners]
+                kept = next((file for file in files if _kept_cookies(file) is not None), None)
+                run, said = f"run #{self.inputs_from}", None
+                for cookie in _kept_cookies(kept) if kept else ():
+                    jar.set_cookie(cookie)
+                if kept and kept not in self.cookies_now:  # (carried over)
+                    said = (f"session {spec.session}'s cookies come from {run}, as they were after the newest run "
+                            f"of the blocks before {spec.id}: {_cookie_names(_held(jar))}")
+                elif not kept and self.inputs_from is not None and runners[-1].parent is None:
+                    said = f"session {spec.session} starts with no cookies: {run} kept none for {spec.id}"
+                if said:
                     self.emit({"event": "log", "block": spec.id, "level": "INFO", "message": said})
             held = _held(jar)
-        self._keep_cookies(spec.id, held)
+            keeping = [(self, spec.id), *(
+                (around, b) for inner, around in zip(runners, runners[1:]) for b in inner.taking_part - around.sent
+                if self.flow.blocks[b].type == API_REQUEST and self.flow.blocks[b].session == spec.session)]
+            for runner, block in keeping:
+                runner.sent.add(block)
+        for runner, block in keeping:
+            runner._keep_cookies(block, held)
         return jar
 
     def _keep_cookies(self, block: str, held: list):
-        _write_record(self.workspace / block / KEPT_COOKIES, pickle.dumps(held))
+        path = self.workspace / block / KEPT_COOKIES
+        _write_record(path, pickle.dumps(held))
+        self.cookies_now.add(path)
 
     def pass_cookies_on(self):
-        """After a run of only one block: the requests after it in a Session it sent requests in, which did not run,
-        keep the Session's cookies as they are now, in place of those from before the block ran again. Run on its own
-        from this run, each sends these (e.g. the new login's, not the one it sent last time)."""
-        for session, jar in self.jars.items():
-            for block in _after(self.flow, self.registry, self.only) - self.taking_part:
-                if self.flow.blocks[block].session == session and self.flow.blocks[block].type == API_REQUEST:
+        """As the run (or an item's or a line's try) ends: the requests in a Session with cookies by now that it did
+        not send (a block before one failed, say; or it ran only one block: those after that) keep the Session's cookies
+        as they are now, in place of those from before. Run again from this run, each sends these (e.g. the new
+        login's, not the one it sent last time)."""
+        waiting = self.taking_part
+        if self.only:  # (a Loop after it with the blocks inside it)
+            after = _after(self.flow, self.registry, self.only)
+            waiting = after | {b for b in self.flow.blocks if after.intersection(containers(self.flow, b))}
+        for block in waiting - self.sent:
+            spec = self.flow.blocks[block]
+            if spec.type == API_REQUEST:  # (one in no Session: there is no jar)
+                jar = self._sharing(spec)[-1].jars.get(spec.session)
+                if jar is not None:
                     self._keep_cookies(block, _held(jar))
 
     def _fail(self, spec, attempts, error, inputs, outcome: dict | None = None,
@@ -2454,9 +2493,11 @@ MADE = "__made__"  # beside them: what the items' results were made of (_made_of
 GAVE_SAME = "__gave_same__"  # {(run, output)}: the earlier runs in which the block gave the same by it (_gives_same)
 RAN_IN = "__ran_in__"  # the run (its number) that gave a block's kept outputs, which later runs carry over
 KEPT_INPUTS = "inputs.pickle"  # what a block run on its own got: its inputs then, not what came before it
-KEPT_COOKIES = "cookies.pickle"  # an API Request inside a Session: the cookies it starts with when run on its own
+KEPT_COOKIES = "cookies.pickle"  # an API Request inside a Session: the cookies it starts with when run from again
+# (the Session's just before it was sent, in its item or line; for the run, and for each item or line around its own:
+# just before the first request of its group was sent; one never sent: as its run, or item, left them.
+# _session_cookies)
 RECORD_SECONDS = 10.0  # how long the writing of one of these waits for a program that has it open (Windows)
-# (the Session's just before it ran, or as a request before it left them when that one ran on its own since)
 STATUS = "__status__"  # how the block ended: success | failed | BLOCKED
 BLOCKED = "blocked"  # skipped because something before it failed
 SKIPPED = "skipped"  # skipped for another reason (e.g. a path not taken)
@@ -2812,6 +2853,12 @@ def not_kept(run_dir: Path, block: str) -> dict[str, str]:
     return {port: f"it {_why_not_kept(saved, port)}" for port in saved.get(WITHHELD, ())}
 
 
+def _kept_cookies(file: Path) -> list | None:
+    """The cookies kept in `file` (KEPT_COOKIES); None: none were kept, or they were another item's (_begin_anew)."""
+    data = _read_record(file)
+    return None if data is None else pickle.loads(data)
+
+
 def _kept_outcome(folder: Path) -> dict | None:
     """The outcome kept in a block's folder (KEPT_OUTCOME); None: none, also when it was emptied (_forget). One that
     cannot be read (damaged, or another program lets nobody read it) is "may have happened", saying so, as of the last
@@ -2889,10 +2936,11 @@ def _as_earlier(folder: Path):
 
 
 def _begin_anew(folder: Path):
-    """An item that is another one than there was in its `folder` begins: no result kept there is its own, nor what the
-    blocks did there, but as earlier steps (_as_earlier)."""
-    for path in list(folder.rglob(KEPT_OUTPUTS)):
-        _write_record(path, pickle.dumps({}))
+    """An item that is another one than there was in its `folder` begins: no result kept there is its own, nor any
+    cookie, nor what the blocks did there, but as earlier steps (_as_earlier)."""
+    for name, nothing in ((KEPT_OUTPUTS, {}), (KEPT_COOKIES, None)):
+        for path in list(folder.rglob(name)):
+            _write_record(path, pickle.dumps(nothing))
     for parts in _outcome_folders(folder):
         _as_earlier(folder.joinpath(*parts))
 
@@ -3535,12 +3583,12 @@ def _carry_over(old: Path | RunFolder, new: Path, start: str, after_only: set[st
     Saved inputs of blocks after the one that runs (`start`) are left behind: its new outputs replace them. Its saved
     outputs, and theirs, are marked stale: its own until it ends, when what it saves takes their place. The outputs
     the blocks inside a Loop (or after a Merger set to each line as it finishes) saved for each item (or line) come
-    too, for a Loop to carry on from (_saved_tries): not those of the blocks after `start`, nor, with `all_items`
-    (every item runs again), those of `start`. The kept outcomes and steps come too: what may have happened outside
-    stays so until a try of its block says otherwise (RL-15); what was done, where its block goes on from there (P2,
-    P17); for one that runs anew, whose inputs may differ, only as earlier steps (P16): done again, over its own.
-    All of it under the names the blocks have now (RunFolder); what a block not in the flow any more held stays behind
-    when another block has its name."""
+    too (and a Session's cookies there), for a Loop to carry on from (_saved_tries): not those of the blocks after
+    `start`, nor, with `all_items` (every item runs again), those of `start`. The kept outcomes and steps come too:
+    what may have happened outside stays so until a try of its block says otherwise (RL-15); what was done, where its
+    block goes on from there (P2, P17); for one that runs anew, whose inputs may differ, only as earlier steps (P16):
+    done again, over its own. All of it under the names the blocks have now (RunFolder); what a block not in the flow
+    any more held stays behind when another block has its name."""
     anew = after_only | ({start} if all_items else set())
     old, name_now = _then_and_now(old)
 
@@ -3562,8 +3610,8 @@ def _carry_over(old: Path | RunFolder, new: Path, start: str, after_only: set[st
             _as_earlier(now)
     kept_files = [*old.glob(f"*/{KEPT_OUTPUTS}"), *old.glob(f"*/{KEPT_COOKIES}"),
                   *(f for f in old.glob(f"*/{KEPT_INPUTS}") if name_now(f.parent.name) not in after_only),
-                  *(f for f in [*old.glob(f"*/items/**/{KEPT_OUTPUTS}"), *old.glob(f"*/lines/**/{KEPT_OUTPUTS}")]
-                    if name_now(f.relative_to(old).parts[0]) not in anew)]
+                  *(f for f in [*old.glob("*/items/**/*.pickle"), *old.glob("*/lines/**/*.pickle")]
+                    if f.name in (KEPT_OUTPUTS, KEPT_COOKIES) and name_now(f.relative_to(old).parts[0]) not in anew)]
     for kept_file in sorted(kept_files):
         if None in (parts := today(kept_file.parent.relative_to(old).parts)):
             continue

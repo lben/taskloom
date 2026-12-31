@@ -2515,8 +2515,11 @@ edges:
   was run again on its own, the new login's), kept with the results of the run they carry on
   from (as its outputs are, in the Taskloom folder's runs, never in a file next to the
   flow): a later call runs again without logging in again, and the Log says the cookies come
-  from run #12. If the server has ended the session since, that call fails with what the
-  server answered (e.g. 401): run the flow again from the login.
+  from run #12. A Loop, a Splitter or a Merger whose requests are inside the session starts,
+  run again, with the cookies the session held before the first of them, and an item that goes
+  on from the block where it stopped with those the session held there. If the server has
+  ended the session since, that call fails with what the server answered (e.g. 401): run the
+  flow again from the login.
 - A Session shares cookies only: the base URL and the authentication belong to an API
   connection.
 

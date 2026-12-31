@@ -373,8 +373,14 @@ scope:
         - taskloom/engine.py _Runner._run_per_line
         - taskloom/engine.py _Runner._keep_outputs
         - taskloom/engine.py _Runner._keep_outcome
+        - taskloom/engine.py _Runner.__init__
+        - taskloom/engine.py _Runner.run
+        - taskloom/engine.py _Runner._item_runner
+        - taskloom/engine.py _Runner._sharing
         - taskloom/engine.py _Runner._keep_cookies
         - taskloom/engine.py _Runner._session_cookies
+        - taskloom/engine.py _Runner._sent_before
+        - taskloom/engine.py _kept_cookies
         - taskloom/engine.py _Runner._worked
         - taskloom/engine.py _Runner._try
         - taskloom/engine.py _Runner._saved_tries
@@ -580,13 +586,14 @@ not_tested:
     The stage changed three lines: _earlier_items is called as the function it now is, items typed or chosen go on
     from where they stopped too (_saved_tries), and the Log's first line also says what is kept though it is old
     (_older, tested here), checked by
-    test_carrying_on_says_in_the_log_what_it_keeps_that_is_old_and_how_to_make_it_new. All is as
-    reliable-io.mutants.yaml tests it.
+    test_carrying_on_says_in_the_log_what_it_keeps_that_is_old_and_how_to_make_it_new. It added two, on the cookies
+    kept for a Loop's requests (_sent_before): see reruns.mutants.yaml. All is as reliable-io.mutants.yaml tests it.
   taskloom/engine.py _Runner._run_per_line: >-
     The stage changed four lines: _earlier_items is called as the function it now is, which line brought what is read
     by _line_values, moved out of it, what a run did for another value of its line is put aside (_saved_tries), and the
     Log also says what is kept though it is old (_older, tested here), checked by
-    test_carrying_on_says_in_the_log_what_it_keeps_that_is_old_and_how_to_make_it_new. All, _line_values too, is as
+    test_carrying_on_says_in_the_log_what_it_keeps_that_is_old_and_how_to_make_it_new. It added two, on the cookies
+    kept for the requests it runs (_sent_before): see reruns.mutants.yaml. All, _line_values too, is as
     reliable-io.mutants.yaml tests it.
   taskloom/engine.py _Runner._keep_outputs: >-
     The stage added four lines and changed two: the run that gave a block's outputs is kept with them, checked by
@@ -598,11 +605,26 @@ not_tested:
   taskloom/engine.py _Runner._keep_outcome: >-
     The stage changed two lines: it writes by _write_record, tested here, and removes by _forget. All is as
     outcomes.mutants.yaml tests it.
+  taskloom/engine.py _Runner.__init__: >-
+    The stage added two lines, on the cookies kept for running again: see reruns.mutants.yaml. The rest is as
+    reliable-io.mutants.yaml and outcomes.mutants.yaml say.
+  taskloom/engine.py _Runner.run: >-
+    The stage added one call, of pass_cookies_on: see reruns.mutants.yaml. The rest is as reliable-io.mutants.yaml says.
+  taskloom/engine.py _Runner._item_runner: >-
+    The stage added one line, on the cookies kept for running again: see reruns.mutants.yaml. All is as
+    reliable-io.mutants.yaml tests it.
+  taskloom/engine.py _Runner._sharing: >-
+    New in the stage, which took it out of _session_cookies. All is as reruns.mutants.yaml tests it.
   taskloom/engine.py _Runner._keep_cookies: >-
-    The stage changed what writes the file, now _write_record, tested here. All is as reruns.mutants.yaml tests it.
+    The stage changed what writes the file, now _write_record, tested here, and notes the file as one of this run. All
+    is as reruns.mutants.yaml tests it.
   taskloom/engine.py _Runner._session_cookies: >-
-    The stage changed two lines: the cookies kept are read by _read_record, tested here. The rest is as
-    reruns.mutants.yaml says.
+    The stage rewrote it: a Loop, a Splitter or a Merger run again starts with the cookies its Session held before it.
+    All is as reruns.mutants.yaml tests it.
+  taskloom/engine.py _Runner._sent_before: >-
+    New in the stage. All is as reruns.mutants.yaml tests it.
+  taskloom/engine.py _kept_cookies: >-
+    New in the stage. All is as reruns.mutants.yaml tests it.
   taskloom/engine.py _Runner._worked: >-
     The stage moved two lines out of it, to _run_one: see there. All is as outcomes.mutants.yaml tests it.
   taskloom/engine.py _Runner._try: >-
@@ -615,8 +637,9 @@ not_tested:
     The stage added the question whether the item is the same (_began_with and _begin_anew, tested here), checked by
     test_carrying_a_loop_on_keeps_what_was_done_for_an_item_only_for_that_item and tests/test_rerun_same_item.py, and
     what such an item was made of there, for its record (_keep, tested here), checked by
-    test_an_item_carried_on_after_a_typed_value_changed_is_still_made_with_the_old_one. All is as
-    reliable-io.mutants.yaml tests it.
+    test_an_item_carried_on_after_a_typed_value_changed_is_still_made_with_the_old_one. It added one call, on the
+    cookies kept for a Loop's requests (_sent_before): see reruns.mutants.yaml. All is as reliable-io.mutants.yaml tests
+    it.
   taskloom/engine.py _Runner._lines_arriving: >-
     The stage added one line: a line that failed in the run this one carries on from fails this one too, checked by
     test_running_from_a_block_that_feeds_the_runs_of_a_merger_runs_them_once_per_line. All is
@@ -625,11 +648,12 @@ not_tested:
     The stage changed two lines: where an item left as it was is now is asked of _left_now, tested here. All is as
     outcomes.mutants.yaml tests it.
   taskloom/engine.py _Runner.pass_cookies_on: >-
-    The stage changed one call: _after takes the registry. All is as reruns.mutants.yaml tests it.
+    The stage rewrote it: every run, item and line keeps the cookies for the requests it did not send. All is as
+    reruns.mutants.yaml tests it.
   taskloom/engine.py run_flow: >-
-    The stage changed one call, _after takes the registry, and added one line: running only a Loop that finished runs
-    every item again (runs_all_again, tested here), checked by
-    test_running_only_a_loop_that_finished_runs_every_item_again. The rest is as reliable-io.mutants.yaml,
+    The stage changed one call, _after takes the registry, took out one, of pass_cookies_on (_Runner.run calls it now),
+    and added one line: running only a Loop that finished runs every item again (runs_all_again, tested here), checked
+    by test_running_only_a_loop_that_finished_runs_every_item_again. The rest is as reliable-io.mutants.yaml,
     outcomes.mutants.yaml and typed-values.mutants.yaml say.
   taskloom/engine.py may_repeat: >-
     The stage added one line: running only a Loop that finished asks about every item, as every one runs again
@@ -657,8 +681,8 @@ not_tested:
     as outcomes.mutants.yaml tests it.
   taskloom/engine.py _carry_over: >-
     The stage moved what is done with the steps of a block that runs anew out of it, to _as_earlier, tested here, and
-    what it reads and writes goes by _read_record and _write_record, tested here. All is as reliable-io.mutants.yaml
-    tests it.
+    what it reads and writes goes by _read_record and _write_record, tested here. The cookies kept for an item come with
+    its results: see reruns.mutants.yaml. All is as reliable-io.mutants.yaml tests it.
   taskloom/engine.py _block_inputs: >-
     The stage changed two lines: the inputs kept are read by _read_record, tested here. The rest is as
     reruns.mutants.yaml, load-state.mutants.yaml and panels-in-context.mutants.yaml say.

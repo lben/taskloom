@@ -293,6 +293,7 @@ scope:
         - tests/test_carry_over_renamed.py
         - tests/test_rerun_same_item.py
         - tests/test_everyday_mutants_engine.py -k "carrying_a_loop or made_again_that"
+        - tests/test_rerun_old_and_kept.py -k "run_for_a_line_run_again or item_carried_on"
     # Carrying on from a Loop in the editor: the question, and a run a crash ended (RL-17).
     - mutate:
         - taskloom/editor/window.py MainWindow.rerun_block
@@ -515,7 +516,7 @@ kinds:
       The copies of the tables of one saved file are numbered 0, 1, 2...; a limit of 1,000,001 instead of 1,000,000
       differs only for a block that gave over a million tables in one output, far beyond any run (each is a file).
     mutants:
-      - taskloom.engine.x__carry_over__mutmut_69
+      - taskloom.engine.x__carry_over__mutmut_75
   - kind: The name of the folder the carried tables are linked into
     why: >-
       A carried-over table is hard-linked (or copied) to <run>/<block>/kept/<file>/<n>.parquet, and the path is written
@@ -523,8 +524,8 @@ kinds:
       "XXkeptXX" or "KEPT" is no block's folder nor clashes with one (a block's own folder holds attempt-N, items and
       lines).
     mutants:
-      - taskloom.engine.x__carry_over__mutmut_79
-      - taskloom.engine.x__carry_over__mutmut_80
+      - taskloom.engine.x__carry_over__mutmut_85
+      - taskloom.engine.x__carry_over__mutmut_86
   - kind: The path written for a table already gone when carried over
     why: >-
       A table whose file was cleaned up before the carry-over is marked with its old path so that using it is refused;
@@ -532,7 +533,7 @@ kinds:
       (_earlier_items, _saved_try look only at whether the file is there), and a refusal names the run whose files were
       cleaned up, never the path.
     mutants:
-      - taskloom.engine.x__carry_over__mutmut_73
+      - taskloom.engine.x__carry_over__mutmut_79
   - kind: Making Carry on the carry-on question's default button
     why: >-
       Without setDefaultButton, Qt picks the same one itself: as the question shows, its button box makes its first

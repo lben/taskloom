@@ -289,8 +289,8 @@ def test_a_login_rerun_alone_passes_its_cookie_on_to_the_requests_of_its_own_ses
 
     assert [run.returncode for run in runs] == [0, 0, 0, 0], [run.stderr for run in runs]
     assert site.seen[-2] == ("/data", {"sessionid": site.issued[1]}) and len(site.issued) == 2, site.seen
-    assert ("session sess's cookies come from run #2, as they were after the newest run of the blocks before data: "
-            "sessionid") in runs[2].stderr, runs[2].stderr
+    assert ("[data] INFO: session sess's cookies come from run #2, as they were after the newest run of the blocks "
+            "before data: sessionid") in runs[2].stderr, runs[2].stderr
     assert all("sessionid" not in cookies for path, cookies in site.seen if path == "/prefs"), site.seen
 
 

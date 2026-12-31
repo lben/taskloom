@@ -219,6 +219,18 @@ def says_from_run(message: str, run_id: int) -> bool:
     return "cookie" in message.lower() and re.search(rf"run #{run_id}\b", message) is not None
 
 
+def written_in_plain_text(env, values, run_ids) -> list[str]:
+    """Where one of the cookies' `values` can be read: a file outside the runs' kept results (the flow's folder, the
+    Taskloom folder; the history database aside), or a Log line of one of the runs."""
+    kept_results, found = env.home / "runs", []
+    for path in env.root.rglob("*"):
+        if path.is_file() and kept_results not in path.parents and not path.name.startswith("history.db"):
+            data = path.read_bytes()
+            found += [f"{path.relative_to(env.root)}: {v}" for v in values if v.encode("utf-8") in data]
+    return found + [f"run {run_id}: {m}" for run_id in run_ids for _, m in logs(env, run_id)
+                    if any(v in m for v in values)]
+
+
 # --- 2: the API Request blocks inside share one cookie jar; those outside keep none -----------------------------------
 
 def test_requests_inside_a_session_share_its_cookies_other_blocks_run_as_usual_and_those_outside_keep_none(env):
@@ -443,15 +455,7 @@ def test_the_cookies_kept_for_running_again_are_in_no_plain_text_file_nor_in_the
         assert site.seen[4:] == [("/data", {"sessionid": site.issued[0], "theme": site.theme})], site.seen[4:]
         values = [*site.issued, site.theme]
 
-    kept_results, written = env.home / "runs", []
-    for path in env.root.rglob("*"):
-        if not path.is_file() or kept_results in path.parents or path.name.startswith("history.db"):
-            continue
-        data = path.read_bytes()
-        written += [(str(path.relative_to(env.root)), v) for v in values if v.encode("utf-8") in data]
-    assert written == [], f"a cookie's value is written in plain text: {written}"
-    for run_id in (first_id, rerun_id):
-        assert [(b, m) for b, m in logs(env, run_id) if any(v in m for v in values)] == [], run_id
+    assert written_in_plain_text(env, values, (first_id, rerun_id)) == []
 
 
 # --- 5: a Session inside a Loop; a Splitter's lines inside a Session ------------------------------------------------------

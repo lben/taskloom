@@ -47,12 +47,18 @@ RR-4:
 RR-5:
   enforced: >-
     The new run's folder begins as a copy of the newest run's (_carry_over), and from it _earlier_items
-    takes a Loop's items and a Merger's lines that succeeded, and _Runner._session_cookies the Session's cookies.
-    After a request run alone, _Runner.pass_cookies_on keeps the Session's cookies as they are now for the requests
-    after it; after a Merger set to each line, _Runner._run_per_line keeps each block's results over the lines.
+    takes a Loop's items and a Merger's lines that succeeded, and _Runner._session_cookies the Session's cookies: those
+    kept in the folder of the item or the line, or, with none there, those from before the first request of its group.
+    As a run, an item or a line ends, _Runner.pass_cookies_on keeps the Session's cookies as they are then for the
+    requests it did not send, those after a request run alone too; where a group keeps items, those from before its
+    first request stay (_Runner._sent_before). After a Merger set to each line, _Runner._run_per_line keeps each
+    block's results over the lines.
   not_green: >-
-    Tests re-run a Loop over 5 items, a Loop inside a Loop, a Merger of 3 lines and a login request in a Session; no
-    check tries a Session inside a Loop, run again.
+    Tests re-run a Loop over 5 items, a Loop inside a Loop, a Merger of 3 lines, a login request in a Session, a Loop,
+    a Splitter and a Merger inside a Session, and a Session inside a Loop. No check tries two cases. Two items that each
+    log in inside one Session around their Loop share its cookies: carried on together, one may send the other's login.
+    Of a Splitter's lines that run at the same time, another line's request may be the first one this time: it starts
+    with what the Session held before it then, an earlier line's new cookies too.
 RR-6:
   enforced: >-
     MainWindow.inputs_run names run #6 also when load_orders failed in it; in its folder load_orders is kept as
