@@ -57,7 +57,7 @@ from .document import NOTE_KEYS, THICKNESS, read_note
 from .field_undo import _units
 from .log_lines import LINES_AHEAD, LINES_AT_ONCE, about
 from .page import PreviewPage, is_page, is_slow
-from .stylizer import COLOURS, StylizerEditor, colour_button
+from .stylizer import COLOURS, StylizerEditor, colour_button, window_over
 from .zoom import mark
 
 # A fixed-width font, so a table's columns line up. "monospace" names no font on Windows or macOS, and it is also what
@@ -937,6 +937,8 @@ class PropertiesPanel(QScrollArea):
         self.block_info = {}  # the runs' results the canvas shows, by block (window.FlowTab.block_info)
         self.stylizer = None  # the Table Stylizer's editor shown (None: none)
         self.stylizer_state = {}  # what is open in it, kept as Properties is built again (StylizerEditor)
+        self._results_later = QTimer(self, singleShot=True, interval=50)  # (see show_results)
+        self._results_later.timeout.connect(lambda: self.show_results(self.block_info))
         self.card = HelpCard(self)
         self.refresh()
 
@@ -996,9 +998,12 @@ class PropertiesPanel(QScrollArea):
         self.refresh()
 
     def show_results(self, block_info: dict):
-        """A block's result shows on the canvas: the Table Stylizer's sample shows the table it gets."""
+        """A block's result shows on the canvas: the Table Stylizer's sample shows the table it gets (once no window is
+        open over it: see window_over)."""
         self.block_info = block_info
-        if self.stylizer is not None and self.stylizer.show_sample(only_new=True):
+        if self.stylizer is not None and window_over(self):
+            self._results_later.start()
+        elif self.stylizer is not None and self.stylizer.show_sample(only_new=True):
             self.refresh()  # (the table's columns changed: its Columns and Rules lists too)
 
     def on_doc_changed(self):

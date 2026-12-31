@@ -556,6 +556,7 @@ scope:
         - tests/test_table_look.py
         - tests/test_table_stylizer_editor_8b.py -k "leaves_unset or typed_by_hand or a_scale_after_a_run"
         - tests/test_table_stylizer_fixes.py -k "sample or one_line"
+        - tests/test_table_stylizer_colour_window.py -k a_run_ends
     # Clicks on the sample: the columns selected, the style bar, More… and the right-click menu; a totals cell, and in
     # the Table look window the header row or the body (TS-11, with TS-2, TS-3, TS-13 to TS-15, TS-17 as clicks reach
     # them).
@@ -789,6 +790,7 @@ scope:
         - taskloom/look_import.py _beneath
         - taskloom/look_import.py _said
         - taskloom/look_import.py _in_words
+        - taskloom/editor/stylizer.py window_over
         - taskloom/editor/stylizer.py _in_background
         - taskloom/editor/stylizer.py _which_table
         - taskloom/editor/stylizer.py _import_said
@@ -810,6 +812,7 @@ scope:
         - tests/test_table_import_faults.py
         - tests/test_table_import_faults_more.py -k "not padding_written_50"
         - tests/test_table_import_inherited.py
+        - tests/test_table_stylizer_colour_window.py -k an_import_ends
         - tests/test_table_import_rounding.py
         - tests/test_table_stylizer_editor_8b.py -k "import_in_properties or import_in_the_table_look_window or says_which_file_it_imports or still_reading or cancel_while or scrolled_down or ok_under or wraps_in_properties"
     # The Table look in Settings: read and checked (a refused value fails Validate only where a table may be written),
@@ -970,7 +973,9 @@ not_tested:
     Properties as it is made, to which this change added three lines (the runs' results shown, the Table Stylizer's
     form shown and what is open in it): without them, every test of tests/test_table_stylizer_editor.py and of
     tests/test_table_stylizer_invalid.py fails; and changed one, its error line showing text as written: without that,
-    test_the_error_line_shows_a_column_name_like_markup_as_written fails.
+    test_the_error_line_shows_a_column_name_like_markup_as_written fails. Stage 8d added two lines, the timer that
+    shows a run's result once the window open over the form is answered (window_over, tested whole): without them,
+    test_the_window_for_a_colour_stays_open_when_a_run_ends_with_another_column fails.
   taskloom/editor/panels.py PropertiesPanel.show_block: >-
     A block shown in Properties, in which this change touched two lines. It is given the runs' results of the tab
     shown and keeps them: no test fails without the line that keeps them, as show_results (tested whole) keeps them
@@ -1449,8 +1454,8 @@ kinds:
       change). That file is not cleaned up while it is shown: Keep runs deletes a run's files at the end of a later run,
       after the block feeding the Stylizer has given its new table, which the sample shows either way.
     mutants:
-      - taskloom.editor.panels.xǁPropertiesPanelǁshow_results__mutmut_4
-      - taskloom.editor.panels.xǁPropertiesPanelǁshow_results__mutmut_5
+      - taskloom.editor.panels.xǁPropertiesPanelǁshow_results__mutmut_7
+      - taskloom.editor.panels.xǁPropertiesPanelǁshow_results__mutmut_8
   - kind: The colspan put on every "<td " of the empty-table cell, or on the first two
     why: >-
       The one cell of a table with no rows is written by _styled_cell as a single <td ...> whose text is escaped (a "<td
@@ -2104,7 +2109,7 @@ kinds:
       - taskloom.editor.stylizer.x__in_background__mutmut_4
       - taskloom.editor.stylizer.x__in_background__mutmut_6
       - taskloom.editor.stylizer.x__in_background__mutmut_10
-      - taskloom.editor.stylizer.x__in_background__mutmut_17
+      - taskloom.editor.stylizer.x__in_background__mutmut_20
   - kind: Properties' import waiting with a timer of no parent
     why: >-
       The timer is kept by its own connection and fires on the editor's thread as the panel's would; Properties, its

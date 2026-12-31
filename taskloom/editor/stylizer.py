@@ -672,15 +672,21 @@ def _outcome(work):
         return e
 
 
+def window_over(widget: QWidget) -> bool:
+    """Whether a window is open over the one `widget` is in: it may have been opened from one of the form's buttons
+    (Other colour…, a file's), and would go with it if the form was built again before you answer it."""
+    return QApplication.activeModalWidget() not in (None, widget.window())
+
+
 def _in_background(parent: QWidget, work, then):
-    """work() run off the GUI thread, the editor working on; then(its result, or what it raised) back on it. The timer
-    that waits is the panel's: Properties may be built again meanwhile."""
+    """work() run off the GUI thread, the editor working on; then(its result, or what it raised) back on it, once no
+    window is open over the form. The timer that waits is the panel's: Properties may be built again meanwhile."""
     done = []
     thread = threading.Thread(target=lambda: done.append(_outcome(work)), daemon=True)
     timer = QTimer(parent)
 
     def look():
-        if done:
+        if done and not window_over(parent):
             timer.stop()
             timer.deleteLater()
             then(done[0])
