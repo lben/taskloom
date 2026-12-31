@@ -58,6 +58,8 @@ def file_window(win, act) -> dict:
 
 @pytest.mark.invariant("SA-1")
 @pytest.mark.invariant("SA-2")
+@pytest.mark.skipif(sys.platform == "darwin", reason="on a Mac, Qt's own file window writes in the settings of the "
+                                                         "person whose Mac it is (the folders visited last)")
 @pytest.mark.parametrize("which", ["a flow with a file", "a new flow", "a new flow whose name was emptied"])
 def test_the_file_window_begins_at_the_flows_own_file_or_at_a_new_flows_name(win, tmp_path, monkeypatch, which):
     """File → Save as… opens a file window titled Save flow, in front of the editor, that lists flow files. It is in
