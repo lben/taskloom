@@ -546,10 +546,18 @@ def test_the_controls_over_the_canvas_are_in_one_row_again_once_it_is_wide_enoug
         assert controls(tab)[name].hasFocus(), f"Tab goes to {QApplication.focusWidget()}, not to {name}"
 
 
+def free_spot(tab) -> QPoint:
+    """A place of the visible canvas, for a hole, that the hand, the zoom and Fit leave free: halfway between its left
+    edge and them, if there is room for a hole there, else close under them."""
+    canvas = tab.view.viewport().geometry()
+    bar = rect_in(tab.view.zoom_bar, tab.view).translated(-canvas.topLeft())
+    return QPoint(bar.left() // 2, 20) if bar.left() >= 30 else QPoint(canvas.width() // 2, bar.bottom() + 15)
+
+
 @pytest.mark.invariant("VB-1")
-@pytest.mark.parametrize("size, spot", [((1093, 614), (60, 20)), ((1, 1), (75, 75))],
+@pytest.mark.parametrize("size", [(1093, 614), (1, 1)],
                          ids=["a screen of 1366 x 768 at 125 %", "the smallest window"])
-def test_the_value_box_is_over_the_zoom_where_a_small_canvas_has_no_room_beside_it(win, qtbot, tmp_path, size, spot):
+def test_the_value_box_is_over_the_zoom_where_a_small_canvas_has_no_room_beside_it(win, qtbot, tmp_path, size):
     """Double-click a hole beside or under the zoom: its box has room only where the zoom is. The field for the value,
     as much of it as the canvas is wide, is over the zoom, also once the canvas was scrolled a little (the smallest
     one: the box covers all of the zoom then) or until the box hid, and back. With the box hidden, and once Enter has
@@ -559,17 +567,19 @@ def test_the_value_box_is_over_the_zoom_where_a_small_canvas_has_no_room_beside_
     win.resize(*size)
     settle()
     zoom(tab, 100)
-    put_hole_at(tab, "filter", "threshold", *spot)
-    assert win.childAt(tab.view.viewport().mapTo(win, QPoint(*spot))) is tab.view.viewport(), "the hole is covered"
+    spot = free_spot(tab)
+    put_hole_at(tab, "filter", "threshold", spot.x(), spot.y())
+    assert win.childAt(tab.view.viewport().mapTo(win, spot)) is tab.view.viewport(), "the hole is covered"
     field = part(box_for(qtbot, win, tab, "filter", "threshold", centre=False), QLineEdit, VALUE_FIELD)
 
     def field_is_on_top(when: str):
         canvas = tab.view.viewport().geometry()
         shown = rect_in(field, tab.view) & canvas
-        assert shown.height() == field.height() and shown.width() >= 100, f"{when}: {shown} in {canvas}"
+        assert shown.height() == field.height(), f"{when}: {shown} in {canvas}"
+        assert shown.width() >= min(field.width(), canvas.width() - 30), f"{when}: {shown} in {canvas}"
         assert rect_in(tab.view.zoom_bar, tab.view).intersects(shown), f"{when}: the zoom is elsewhere"
-        for spot in (shown.topLeft(), shown.topRight(), shown.center(), shown.bottomLeft(), shown.bottomRight()):
-            there = win.childAt(tab.view.mapTo(win, spot))
+        for at in (shown.topLeft(), shown.topRight(), shown.center(), shown.bottomLeft(), shown.bottomRight()):
+            there = win.childAt(tab.view.mapTo(win, at))
             assert there is field, f"{when}: {there} is over the field"
 
     field_is_on_top("opened")
@@ -578,7 +588,7 @@ def test_the_value_box_is_over_the_zoom_where_a_small_canvas_has_no_room_beside_
     down.setValue(top + 15)
     settle()
     field_is_on_top("scrolled a little")
-    down.setValue(top + 120)
+    down.setValue(top + spot.y() + 45)
     settle()
     assert open_box(win) is None
     seen_whole(win, tab, "the box hidden with its hole")
