@@ -489,7 +489,7 @@ SEND = "Send to server…"
 SEND_TIPS = ("Send the table look saved on this computer to Taskloom on your servers",
              "It sends the table look saved on this computer: press OK, then Save in Settings, first")
 NOT_A_LOOK_FILE = "Nothing imported from notes.txt: only a .css, .html, .eml or .msg file can be imported."
-NOT_RIGHT = "The sample shows once the settings above are right"
+NOT_RIGHT = "The sample shows once the settings are right"
 NOT_A_FONT = ("is not a font from the list (Arial, Verdana, Tahoma, Trebuchet MS, Georgia, Times New Roman, Courier "
               "New) nor a name of up to 40 letters, digits, spaces and hyphens (not system-ui nor ui-...)")
 

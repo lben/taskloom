@@ -39,7 +39,7 @@ from .page import Page
 SAMPLE_ROWS = 50  # the first rows the sample shows (a run's table may have millions)
 EMAIL_WIDTH = 900  # px: the sample lays the email out as wide as a reading pane, and scrolls sideways
 NO_RUN = "Run the flow once to see your data here"
-NOT_RIGHT = "The sample shows once the settings above are right"
+NOT_RIGHT = "The sample shows once the settings are right"
 OTHER_ROWS = "A rule that reads other rows is worked out on the rows shown here: the email may mark other rows."
 NOT_HERE = "not in this table"
 INPUTS = (QLineEdit, QComboBox, QAbstractSpinBox, QCheckBox, QRadioButton)  # what a row's card shows on, its label too

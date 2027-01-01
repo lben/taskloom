@@ -43,7 +43,7 @@ from tests.test_table_stylizer_editor import (AMBER, GREEN, NO_COLOUR, NO_RUN, Q
 COLUMNS = ["Show", "Column", "Header text", "Align", "Format", "Wrap", "Width"]  # picture 14
 HELP = ("Columns are found by the data's name (Column); the table shows Header text (double-click to type it). Untick "
         "Show to leave a column out: its rules still see it.")  # picture 14
-NOT_RIGHT = "The sample shows once the settings above are right"
+NOT_RIGHT = "The sample shows once the settings are right"
 CANNOT = "Cannot show the sample: "
 OUTLINE = (0x2f, 0x6f, 0xde)  # the blue of the selection's outline (pictures 2 to 4)
 LINE = 16  # px: the outline's sides are this long at least (a header row's height), a letter's strokes shorter
@@ -255,7 +255,7 @@ def test_before_the_first_run_the_sample_shows_only_the_header_row_or_says_why_i
     """Before any run: the block before not knowing its columns, no sample, only "Run the flow once to see your data
     here"; knowing them (a Check Table's results), the sample shows the header row and nothing more, and a click on a
     header outlines its column's header; the stripes' look (the body) outlines no header; with Only the first 0 rows,
-    which Validate refuses, no sample, "The sample shows once the settings above are right"."""
+    which Validate refuses, no sample, "The sample shows once the settings are right"."""
     opened(win, flow(tmp_path / "unknown.yaml", table_code({"n": [1]})))
     assert not shows_sample(win) and under_sample(win) == NO_RUN, (shows_sample(win), under_sample(win))
 
