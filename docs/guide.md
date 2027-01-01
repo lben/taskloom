@@ -293,8 +293,8 @@ taskloom editor examples/daily-sales-report.yaml
   with one that HTML never closes, e.g. `<br>`. Source stays pressed while you
   look at that same output, also as you run the flow again. A page over 200 KB opens as
   Source and says so with its size: Page still draws it, which can take several seconds in
-  which Taskloom does not answer. So does a smaller page that is slow to draw, which says
-  why: it has very many table cells, or many of them in tables inside tables, where each
+  which Taskloom does not answer. So does a smaller page that is slow to draw, which can take
+  minutes and says why: it has very many table cells, or many of them in tables inside tables, where each
   table around another doubles the time (100 rows of 4 cells in the innermost of 8 tables
   take about 3 seconds). Ordinary emails, which are laid out in tables too, open as pages.
   Showing a page never fetches anything from the internet, opens no file and runs no script,
@@ -1046,8 +1046,8 @@ edges:
   connect them to the blocks inside like any port. What reaches **result** is what the item
   gives back, and **results** is every item's result in the items' order (not the order they
   finished): above, `['NORTH', 'SOUTH', 'EAST']`. Its `done` fires once every item has run.
-- Right-click anywhere inside the box, not on a block, line or text in it, for the Loop's menu;
-  **Add text here** and **Paste** are at its end.
+- Right-click anywhere inside the box, not on a block, line, text, Arrow or Box in it, for the
+  Loop's menu; **Add text here** and **Paste** are at its end.
 - **At the same time** (a whole number, 1 or more; 1 as the Loop is added) is how many items
   run at once: the next item starts as soon as one ends, in item order.
 - Blocks outside may connect into blocks inside: the Loop starts once they are done, and each
@@ -2231,7 +2231,8 @@ characters) and for a folder's path: you are told why, and what to write, e.g.
 `- C:\flows\nightly.yaml`, without double quotes.
 
 **A drive that does not answer.** A scheduled flow whose file is on a drive that does not
-answer (e.g. a network share while the network is down) cannot be read now: you are told once
+answer (e.g. a network share while the network is down) cannot be read now. The editor goes on
+meanwhile, unless that flow is open in a tab: then it can wait for the drive too. You are told once
 it has not answered for 30 seconds, and the other scheduled flows start at their times. The
 flow's times that come meanwhile are due when the drive answers again (over 2 minutes late,
 they count as missed), and its runs waiting their turn keep their place. Turning the service

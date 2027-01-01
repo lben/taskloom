@@ -32,7 +32,8 @@ HTML in Data preview. What HTML Template and Table Stylizer give, and any other 
 with an HTML tag, shows as a page, on white as in an email. **Source**, at the right of its name,
 shows its code, and **Page** goes back. A page over 200 KB, or one slow to draw (very many table
 cells, or tables inside tables), opens as Source and says why: Page still draws it, which can take
-several seconds in which Taskloom does not answer. Ordinary emails open as pages. Showing a page
+several seconds, for a slow one even minutes, in which Taskloom does not answer. Ordinary emails
+open as pages. Showing a page
 fetches nothing from the internet, opens no file, runs no script and follows no link: a grey box
 stands where a picture or a chart would be (the email has them). An email program or a browser can
 place things a little differently.
