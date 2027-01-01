@@ -164,41 +164,46 @@ class Proof:
         image = base.grab().toImage()
         if over is not None:
             painter = QPainter(image)
-            painter.drawImage(widget.mapToGlobal(QPoint(0, 0)) - over.mapToGlobal(QPoint(0, 0)),
-                              widget.grab().toImage())
-            painter.end()
+            try:
+                painter.drawImage(widget.mapToGlobal(QPoint(0, 0)) - over.mapToGlobal(QPoint(0, 0)),
+                                  widget.grab().toImage())
+            finally:
+                painter.end()
         assert image.width() > 1 and image.height() > 1, f"empty screenshot: {caption}"
         number = sum(e["kind"] == "shot" for e in self.record["entries"]) + 1
         entry = {"file": f"{number:02}.png", "caption": caption}
 
         painter = QPainter(image)
-        painter.setRenderHint(QPainter.Antialiasing)
-        # An outline at the edge stays whole, clear of the frame the PDF draws around each picture.
-        inside = QRectF(image.rect()).adjusted(5, 5, -5, -5)
-        glow = QColor(MARK.red(), MARK.green(), MARK.blue(), 70)
-        places = []  # of the badges
-        for target in highlight:
-            area, tight = _area(target, base)
-            margin, radius = (1, 6) if tight else (6, 9)  # tight: on the border it shares with the next row
-            outline = QRectF(area).adjusted(-margin, -margin, margin, margin) & inside
-            for color, width in ((MARK, 3.5),) if tight else ((glow, 10), (MARK, 3.5)):
-                painter.setPen(QPen(color, width))
-                painter.drawRoundedRect(outline, radius, radius)
-            # Its badge on its top right corner (text starts on the left); beside it when it hugs text.
-            places.append(outline.topRight() + QPointF(10 if tight else 0, 0))
-        numbers = range(1, len(places) + 1) if badges is True else badges or []
-        assert len(numbers) in (0, len(places)), "a badge for each outline"
-        for n, at in zip(numbers, places):
-            _badge(painter, min(max(at.x(), 14), image.width() - 14), min(max(at.y(), 14), image.height() - 14), n)
-        zoomed = None
-        if zoom is not None:
-            part = _area(zoom, base)[0].adjusted(-ZOOM_MARGIN, -ZOOM_MARGIN, ZOOM_MARGIN, ZOOM_MARGIN) & image.rect()
-            assert not part.isEmpty(), f"the zoom is outside the screenshot: {caption}"
-            zoomed = image.copy(part)
-            entry["zoom"] = f"{number:02}-zoom.png"
-            painter.setPen(QPen(QColor("#24292f"), 4, Qt.DashLine))  # where the zoom is from: seen when shown small
-            painter.drawRect(QRectF(part).adjusted(1, 1, -1, -1))
-        painter.end()
+        try:
+            painter.setRenderHint(QPainter.Antialiasing)
+            # An outline at the edge stays whole, clear of the frame the PDF draws around each picture.
+            inside = QRectF(image.rect()).adjusted(5, 5, -5, -5)
+            glow = QColor(MARK.red(), MARK.green(), MARK.blue(), 70)
+            places = []  # of the badges
+            for target in highlight:
+                area, tight = _area(target, base)
+                margin, radius = (1, 6) if tight else (6, 9)  # tight: on the border it shares with the next row
+                outline = QRectF(area).adjusted(-margin, -margin, margin, margin) & inside
+                for color, width in ((MARK, 3.5),) if tight else ((glow, 10), (MARK, 3.5)):
+                    painter.setPen(QPen(color, width))
+                    painter.drawRoundedRect(outline, radius, radius)
+                # Its badge on its top right corner (text starts on the left); beside it when it hugs text.
+                places.append(outline.topRight() + QPointF(10 if tight else 0, 0))
+            numbers = range(1, len(places) + 1) if badges is True else badges or []
+            assert len(numbers) in (0, len(places)), "a badge for each outline"
+            for n, at in zip(numbers, places):
+                _badge(painter, min(max(at.x(), 14), image.width() - 14), min(max(at.y(), 14), image.height() - 14), n)
+            zoomed = None
+            if zoom is not None:
+                around = _area(zoom, base)[0].adjusted(-ZOOM_MARGIN, -ZOOM_MARGIN, ZOOM_MARGIN, ZOOM_MARGIN)
+                part = around & image.rect()
+                assert not part.isEmpty(), f"the zoom is outside the screenshot: {caption}"
+                zoomed = image.copy(part)
+                entry["zoom"] = f"{number:02}-zoom.png"
+                painter.setPen(QPen(QColor("#24292f"), 4, Qt.DashLine))  # where the zoom is from: seen when shown small
+                painter.drawRect(QRectF(part).adjusted(1, 1, -1, -1))
+        finally:
+            painter.end()
 
         if self.folder is not None:
             assert image.save(str(self.folder / entry["file"])), f"cannot save {entry['file']}"

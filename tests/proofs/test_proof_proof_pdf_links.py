@@ -50,8 +50,10 @@ def picture(doc: QPdfDocument, page: int) -> tuple[QLabel, float]:
     paper = QImage(image.size(), QImage.Format_RGB32)  # the page is drawn on white paper, as a viewer shows it
     paper.fill(Qt.white)
     painter = QPainter(paper)
-    painter.drawImage(0, 0, image)
-    painter.end()
+    try:
+        painter.drawImage(0, 0, image)
+    finally:
+        painter.end()
     label = QLabel()
     label.setPixmap(QPixmap.fromImage(paper))
     label.resize(image.size())

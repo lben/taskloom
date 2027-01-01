@@ -141,10 +141,12 @@ def picture(widget, name: str) -> dict:
     image.setDevicePixelRatio(ratio)
     image.fill(Qt.white)
     painter = QPainter(image)
-    painter.drawImage(-area.topLeft(), under)
-    if widget is not window:
-        painter.drawImage(at - area.topLeft(), widget.grab().toImage())
-    painter.end()
+    try:
+        painter.drawImage(-area.topLeft(), under)
+        if widget is not window:
+            painter.drawImage(at - area.topLeft(), widget.grab().toImage())
+    finally:
+        painter.end()
     image.save(str(PICTURES / f"{name}.png"))
     where = QRect(at - area.topLeft(), widget.size())
     return {"file": f"{name}.png", "rect": [round(v * ratio) for v in (where.x(), where.y(), where.width(),

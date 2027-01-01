@@ -173,9 +173,11 @@ def painted(tab, block: str, scale: float) -> QImage:
     image.setDevicePixelRatio(scale)
     image.fill(QApplication.palette().color(QPalette.Base))
     painter = QPainter(image)
-    painter.setRenderHints(tab.view.renderHints())
-    tab.scene.render(painter, QRectF(0, 0, NODE_W, HEADER_H), QRectF(node.scenePos(), QSizeF(NODE_W, HEADER_H)))
-    painter.end()
+    try:
+        painter.setRenderHints(tab.view.renderHints())
+        tab.scene.render(painter, QRectF(0, 0, NODE_W, HEADER_H), QRectF(node.scenePos(), QSizeF(NODE_W, HEADER_H)))
+    finally:
+        painter.end()
     return image
 
 
@@ -230,14 +232,16 @@ def text_drawing(text: str, size: int = 96) -> np.ndarray:
     image = QImage(size * 2, size, QImage.Format_ARGB32_Premultiplied)
     image.fill(QColor("black"))
     painter = QPainter(image)
-    painter.setRenderHint(QPainter.Antialiasing)
-    font = QFont(QApplication.font())
-    font.setPixelSize(size * 5 // 8)
-    font.setBold(True)
-    painter.setFont(font)
-    painter.setPen(QColor("white"))
-    painter.drawText(QRectF(0, 0, size * 2, size), Qt.AlignCenter, text)
-    painter.end()
+    try:
+        painter.setRenderHint(QPainter.Antialiasing)
+        font = QFont(QApplication.font())
+        font.setPixelSize(size * 5 // 8)
+        font.setBold(True)
+        painter.setFont(font)
+        painter.setPen(QColor("white"))
+        painter.drawText(QRectF(0, 0, size * 2, size), Qt.AlignCenter, text)
+    finally:
+        painter.end()
     return pixels(image)[:, :, 0] / 255
 
 

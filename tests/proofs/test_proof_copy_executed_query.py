@@ -187,8 +187,11 @@ class WithMenu:
     def grab(self):
         picture = self.win.grab()
         painter = QPainter(picture)
-        painter.drawPixmap(self.menu.mapToGlobal(QPoint(0, 0)) - self.win.mapToGlobal(QPoint(0, 0)), self.menu.grab())
-        painter.end()
+        try:
+            painter.drawPixmap(self.menu.mapToGlobal(QPoint(0, 0)) - self.win.mapToGlobal(QPoint(0, 0)),
+                               self.menu.grab())
+        finally:
+            painter.end()
         return picture
 
     def mapToGlobal(self, point):

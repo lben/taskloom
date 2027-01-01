@@ -207,9 +207,11 @@ def with_popup(under: QWidget, popup: QWidget) -> QImage:
     image = QImage(area.size(), QImage.Format_ARGB32)
     image.fill(under.palette().window().color())
     painter = QPainter(image)
-    painter.drawImage(origin - area.topLeft(), under.grab().toImage())
-    painter.drawImage(popup.mapToGlobal(QPoint(0, 0)) - area.topLeft(), popup.grab().toImage())
-    painter.end()
+    try:
+        painter.drawImage(origin - area.topLeft(), under.grab().toImage())
+        painter.drawImage(popup.mapToGlobal(QPoint(0, 0)) - area.topLeft(), popup.grab().toImage())
+    finally:
+        painter.end()
     return image
 
 
@@ -227,10 +229,12 @@ def whole_sample(win) -> QImage:
     image = QImage(math.ceil(document.size().width()), math.ceil(document.size().height()), QImage.Format_ARGB32)
     image.fill(view.palette().base().color())
     painter = QPainter(image)
-    context = QAbstractTextDocumentLayout.PaintContext()
-    context.palette = view.palette()
-    document.documentLayout().draw(painter, context)
-    painter.end()
+    try:
+        context = QAbstractTextDocumentLayout.PaintContext()
+        context.palette = view.palette()
+        document.documentLayout().draw(painter, context)
+    finally:
+        painter.end()
     return image
 
 

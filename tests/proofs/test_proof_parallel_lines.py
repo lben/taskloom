@@ -143,10 +143,12 @@ def number_contrasts(tab) -> dict[int, float]:
         image = QImage(round(8 * s), round(8 * s), QImage.Format_ARGB32_Premultiplied)
         image.fill(Qt.transparent)
         painter = QPainter(image)
-        painter.setRenderHint(QPainter.Antialiasing)
-        tab.scene.render(painter, QRectF(0, 0, image.width(), image.height()), QRectF(cx - 2 * s, cy - 2 * s, 4 * s,
-                                                                                       4 * s))
-        painter.end()
+        try:
+            painter.setRenderHint(QPainter.Antialiasing)
+            tab.scene.render(painter, QRectF(0, 0, image.width(), image.height()),
+                             QRectF(cx - 2 * s, cy - 2 * s, 4 * s, 4 * s))
+        finally:
+            painter.end()
         behind, ink, alpha = most_common(image), QColor(label["fill"]), label["opacity"]
         shown = QColor(*(round(alpha * f + (1 - alpha) * b) for f, b in zip(ink.getRgb()[:3], behind.getRgb()[:3])))
         found[n] = contrast(shown, behind)

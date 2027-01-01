@@ -103,8 +103,10 @@ def cookie_drawing():
     image = QImage(96, 96, QImage.Format_ARGB32_Premultiplied)
     image.fill(QColor("white"))
     painter = QPainter(image)
-    paint_icon(painter, QRectF(0, 0, 96, 96), ("cookie",), QColor(SERVERS))
-    painter.end()
+    try:
+        paint_icon(painter, QRectF(0, 0, 96, 96), ("cookie",), QColor(SERVERS))
+    finally:
+        painter.end()
     return ink(pixels(image), SERVERS)
 
 
