@@ -459,7 +459,7 @@ def test_run_only_this_block_says_from_where_to_run(proof, win, qtbot, tmp_path)
     win.bottom_tabs.setCurrentWidget(win.log)
     QTest.qWait(300)
     log, lines, panel = win.log.text, win.log.text.toPlainText(), bottom(win, win.log, 4)
-    how = ' ("Run from this block on" in its menu, or --from clean);'  # the line is longer than the window: two pictures
+    how = ' ("Run from this block on" in its menu, or --from clean);'  # the line is wider than the window: two pictures
 
     def part(words: str) -> QRect:
         """Where the Log shows these words of the line, in the window's pixels."""
