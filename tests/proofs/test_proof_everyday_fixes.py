@@ -4,6 +4,7 @@ and two refusals say what to do. See README.md here."""
 
 import json
 import re
+import sqlite3
 import time
 from contextlib import closing
 from pathlib import Path
@@ -92,6 +93,13 @@ def ended_as(win, run: int) -> str:
         return history.run(run)["status"]
 
 
+def journal_mode(win) -> str:
+    """How Run history's file takes what is written, read without changing it ("wal": no wait for the disk at each
+    line)."""
+    with closing(sqlite3.connect(f"{win.home.history_db.as_uri()}?mode=ro", uri=True)) as db:
+        return db.execute("PRAGMA journal_mode").fetchone()[0]
+
+
 def within(promised: str, took: float, fails: float) -> str:
     """How a time that was promised is said beside the one measured."""
     return (f"promised: {promised}; measured here: {took:.1f} s; the test fails above {fails:.1f} s only, because a "
@@ -120,15 +128,28 @@ def test_a_run_keeps_every_line_it_printed(proof, win, qtbot, tmp_path):
     many = prints(tmp_path, "many_orders", 9_000)
     tab = win.open_flow(many)
     press_run_now(win)
-    began = many.parent / "began.txt"
-    qtbot.waitUntil(lambda: began.exists() and began.read_text() != "", timeout=60_000)
+    began, wal = many.parent / "began.txt", win.home.history_db.with_name(win.home.history_db.name + "-wal")
+    wal_seen = []  # when that file was first there: SQLite has it only while the history file is in WAL mode
+
+    def printed():
+        if not wal_seen and wal.exists():
+            wal_seen.append(time.time())
+        return began.exists() and began.read_text() != ""
+
+    qtbot.waitUntil(printed, timeout=60_000)
+    mode = journal_mode(win)  # (before running(win): opening Run history puts the file in WAL mode)
     run = running(win)
     there = eventually(qtbot, lambda: len(kept(win, run)) == 9_000, 30_000)
-    took = time.time() - float(began.read_text())
+    start = float(began.read_text())
+    took = time.time() - start
     p.text("How long it took", f"9,000 lines printed at once: all in Run history {took:.1f} s after the block began to "
                                "print, while the run went on")
-    p.check(f"All 9,000 are there, in order. From the first on: {within('10 s', took, 10 + 0.9)} (FX-1)",
-            there and took < 10 + 0.9 and kept(win, run) == [f"order {i} loaded" for i in range(1, 9_001)])
+    kept_all = there and took < 10 + 0.9 and kept(win, run) == [f"order {i} loaded" for i in range(1, 9_001)]
+    why = (f". Printing ended {began.stat().st_mtime - start:.1f} s after it began; the history file's journal mode "
+           f"was then {mode}, and its -wal file was "
+           + (f"first seen {wal_seen[0] - start:+.1f} s from that beginning" if wal_seen else "never seen until then"))
+    p.check(f"All 9,000 are there, in order. From the first on: {within('10 s', took, 10 + 0.9)} (FX-1)"
+            + ("" if kept_all else why), kept_all)
     (many.parent / "done").write_text("")
     finished(qtbot, tab, 1)
 
