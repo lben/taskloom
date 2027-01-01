@@ -212,8 +212,8 @@ def test_documentation_inside_the_app(proof, win, qtbot, tmp_path, monkeypatch):
            "guide pages are the sections of Taskloom's README; its reference pages are made from the blocks "
            "installed, so every block and every setting is there, your own blocks too, as they are in the version "
            "you run. Nothing is fetched from the internet: the column works offline.")
-    p.idea("The documentation website you asked for comes in a later change (on GitHub Pages, as you chose). Learn "
-           "more never depends on it: it opens the column, which works offline either way.")
+    p.idea("The documentation website you asked for has the same pages (on GitHub Pages, as you chose). Learn more "
+           "never depends on it: it opens the column, which works offline either way.")
     p.why_simplest("Each setting is described once, where the block defines it: its help (what it is for) and its "
                    "examples. The card, the setting's tooltip and its reference entry all read those, so they cannot "
                    "disagree. The rows that are not a block's settings (Name, Retry and timeout, the When and Keep "

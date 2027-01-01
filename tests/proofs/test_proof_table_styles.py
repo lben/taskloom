@@ -100,8 +100,8 @@ def test_a_td_rule_in_the_templates_style_changes_the_tables_cells(proof, smtp, 
                   "It worked before for some properties, but it is one more thing to know, and it is not how a "
                   "style sheet normally behaves: your own rule should simply win.")
     p.alternative("Settings on the block for padding, borders and text size",
-                  "That is the Table Stylizer block planned for later. A <style> rule is what people who know HTML "
-                  "write first, and it already had a place in the template.")
+                  "That is what the Table Stylizer block is for. A <style> rule is what people who know HTML write "
+                  "first, and it already had a place in the template.")
     p.fits("In a template single braces are plain text, as everywhere: you type td { … }, and the email gets td { … }.")
     p.fits("The email's own frame around your text takes none of your rules: a td rule changes the cells of your "
            "tables, and puts no border around the whole email.")

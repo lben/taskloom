@@ -245,8 +245,8 @@ def test_a_splitters_lines_run_at_the_same_time_or_one_after_another_and_the_mer
            "line 2.")
     p.idea("The Merger joins: it waits until every line connected to it has delivered, then sends on one value, "
            "{line name: that line's output}, named as Python Code names what it receives from several blocks. Its "
-           "other mode, which you also asked for, “as each finishes” (the blocks after it run once for each line, "
-           "as soon as that line ends), comes in the next release.")
+           "other mode, which you also asked for, “each line as it finishes” (the blocks after it run once for each "
+           "line, as soon as that line ends), has a proof of its own.")
     p.idea("The Log says once how the lines run (“3 lines at the same time: load_sales, load_costs, load_stock”). "
            "Validate (F7) refuses, before any run, a layout that could never finish, and names the connection: for "
            "example, one after another, a connection from line 3 into line 1's first block, which would wait for a "

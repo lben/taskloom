@@ -200,8 +200,11 @@ class Proof:
                 assert not part.isEmpty(), f"the zoom is outside the screenshot: {caption}"
                 zoomed = image.copy(part)
                 entry["zoom"] = f"{number:02}-zoom.png"
-                painter.setPen(QPen(QColor("#24292f"), 4, Qt.DashLine))  # where the zoom is from: seen when shown small
-                painter.drawRect(QRectF(part).adjusted(1, 1, -1, -1))
+                # Where the zoom is from: seen when shown small, its dashes in the light theme, the line under them in
+                # the dark one.
+                for pen in (QPen(QColor("white"), 6), QPen(QColor("#24292f"), 4, Qt.DashLine)):
+                    painter.setPen(pen)
+                    painter.drawRect(QRectF(part).adjusted(1, 1, -1, -1))
         finally:
             painter.end()
 

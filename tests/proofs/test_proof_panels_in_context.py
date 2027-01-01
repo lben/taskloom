@@ -189,12 +189,12 @@ def test_the_panels_show_the_block_you_selected_and_a_new_block_is_new(proof, wi
     type_in(field(win, "Name"), "read_sales")
     QApplication.processEvents()
     click_block(north, "read_sales")
+    menu(win, "Save").trigger()
     p.shot(win, "① load_sales is now read_sales, and still has its result. ② Run history lists the runs it had under "
                 "its old name.", highlight=["read_sales", table], badges=True, zoom=bottom(win, win.history_panel))
     p.check("The renamed block keeps its result, its Log lines and its four runs (NB-3)",
             north.scene.nodes["read_sales"].status == "success" and messages(win)
             and runs_listed(win) == [last, skipped, failed, first] and "north_seller" in preview_data(win))
-    menu(win, "Save").trigger()
     path = tmp_path / "north.yaml"
     p.text("The two blocks in the flow file: each has a line id, the new one its own, the renamed one its old name",
            file_lines(path, added) + file_lines(path, "read_sales"))

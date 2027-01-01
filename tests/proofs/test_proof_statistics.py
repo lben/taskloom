@@ -904,8 +904,8 @@ def test_statistics_of_a_table_as_numbers_and_charts(proof, env, smtp, win, qtbo
         p.check("The Theme is System again, and the editor light",
                 theme.chosen(win.settings) == "System"
                 and QApplication.palette().window().color().lightness() >= 128)
-        p.note("Not part of this change: comparing a table's statistics with those of earlier runs, to warn when they "
-               "change a lot. That is Detect Anomalies, a later release.")
+        p.note("Not part of this block: saying whether a number is unusual next to the earlier ones. That is another "
+               "block, Detect Anomalies.")
     finally:  # no run left going; the Theme and the application's look as the proof found them
         for t in win.tabs_list():
             for r in t.runs:

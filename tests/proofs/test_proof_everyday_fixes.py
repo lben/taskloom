@@ -25,6 +25,7 @@ from tests.flow_list import rows, the_row
 from tests.test_everyday_fixes import (HEAD, REST, SOON, chain, let_end, on_the_parameters_panel, received,
                                        running_run, sells, shows_running, soon_shows_ended, soon_shows_running,
                                        told_to_run_from, validated, waiting_flow)
+from tests.test_find_bar import where
 from tests.test_lines import tab_icon_is
 from tests.test_log_in_context import all_blocks
 from tests.test_log_runs_from_elsewhere import going
@@ -457,9 +458,25 @@ def test_run_only_this_block_says_from_where_to_run(proof, win, qtbot, tmp_path)
     (said,) = [line.message for line in all_blocks(win)[before:] if line.level == "ERROR"]
     win.bottom_tabs.setCurrentWidget(win.log)
     QTest.qWait(300)
-    p.shot(win, "① The Log says why report cannot run by itself: clean still has what it made of the old number. It "
-                "says to run from clean.", highlight=[(win.log.text, "run from clean")], badges=True,
-           zoom=bottom(win, win.log, 5, 1200))
+    log, lines, panel = win.log.text, win.log.text.toPlainText(), bottom(win, win.log, 4)
+    how = ' ("Run from this block on" in its menu, or --from clean);'  # the line is longer than the window: two pictures
+
+    def part(words: str) -> QRect:
+        """Where the Log shows these words of the line, in the window's pixels."""
+        place = where(log, lines.index(words), len(words))
+        return place.translated(log.viewport().mapTo(win, QPoint(0, 0)))
+
+    def close_up(words: str) -> QRect:
+        """As wide as these words, from the Log's top."""
+        return QRect(part(words).left(), panel.top(), part(words).width(), panel.height())
+
+    p.shot(win, "The Log says why report cannot run by itself: clean still has what it made of the old number. It says "
+                "what to do: run from clean.", highlight=[part("run from clean")],
+           zoom=close_up(lines[lines.rindex("\n", 0, lines.index(said)) + 1:lines.index(how)]))
+    log.horizontalScrollBar().setValue(log.horizontalScrollBar().maximum())
+    p.shot(win, "The rest of that line, with the Log scrolled sideways to its end: how to run from clean, in its menu "
+                "or in a terminal, and what else you can do.",
+           highlight=[part(how.strip())], zoom=close_up(said[said.index(how) + 1:]))
     p.check("It names clean, the block to run from, and report did not run (FX-9)",
             told_to_run_from(tab, said) == "clean" and received(tmp_path, "report") == ["10"])
 

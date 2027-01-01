@@ -26,7 +26,8 @@ from tests.test_zoom_panes import (EQUALS, IN, NORMAL, OUT, bigger, canvas_pane,
 
 REPO = Path(__file__).resolve().parents[2]
 ASKED = "Ctrl + / Ctrl - zooms the pane under the mouse pointer"
-WORD = "late"  # what the find bar looks for in the Log
+WORD = "late"  # what the find bar looks for in Data preview
+FIND_HEIGHT = 283  # Data preview, with the find bar under it
 CODE = """\
 lines = []
 for number in range(1, 121):
@@ -209,7 +210,8 @@ def test_ctrl_plus_and_minus_zoom_the_pane_under_the_pointer_wherever_the_focus_
     p.idea("The panes are the code boxes, the Log, Data preview, Run history, the Blocks list, the documentation and "
            "the canvas. The canvas zooms by its zoom bar's step, and each flow keeps its own zoom for the next time.")
     p.idea("Only the size changes: the text, the selection, the top line in view and the find bar's highlights stay "
-           "as they were.")
+           "as they were. A Log scrolled to its end stays at its end instead, so that it goes on showing the newest "
+           "lines: its top line changes.")
     p.why_simplest("One watcher, on the whole editor, sees each Ctrl +, -, = and 0 and each turn of the wheel with "
                    "Ctrl before any box does. It finds the pane the pointer is over and sets that pane's text one "
                    "point bigger or smaller. The key never reaches the box you are typing in, so nothing is typed. A "
@@ -359,14 +361,18 @@ def test_ctrl_plus_and_minus_zoom_the_pane_under_the_pointer_wherever_the_focus_
     p.check("The code box, with the keyboard focus, and the other panes keep their sizes (ZM-1)",
             sizes() == before and box.hasFocus())
 
-    p.step(f"Click into Data preview's text, press Ctrl+F and type {WORD}.")
+    p.step(f"Click into Data preview's text, press Ctrl+F and type {WORD}. (For this picture and the next, the window "
+           "is made narrower and Data preview lower, so that all of it can be shown large.)")
+    win.resize(940, WINDOW[1])
+    win.resizeDocks([win.output], [FIND_HEIGHT], Qt.Vertical)
     find = open_find(win, qtbot, preview)
     find.type(WORD)
     count, text, first_line = find.count(), preview.toPlainText(), top_line(preview)
+    pane = in_window(win, win.preview).adjusted(0, -10, 0, -16)  # with its tab, without the words under it
     seen_before = shown_whole(preview, WORD)
     p.shot(win, f"① Each “{WORD}” in view is highlighted. ② The find bar, under Data preview's text, says {count}.",
            highlight=[around(win, preview, WORD, seen_before), find.count_label()], badges=True,
-           zoom=[top(win, preview, 360)])
+           zoom=[pane])
     p.check(f"Before the zoom, each of the {len(seen_before)} “{WORD}” in view is highlighted (as ZM-5 starts from)",
             seen_before and not_highlighted(preview, WORD, seen_before) == [])
 
@@ -381,7 +387,7 @@ def test_ctrl_plus_and_minus_zoom_the_pane_under_the_pointer_wherever_the_focus_
                 f"more lines from the same top line. ① The “{WORD}” that came into view are highlighted like the "
                 f"others. ② The find bar still says {find.count()}.",
            highlight=[around(win, preview, WORD, came or seen_after), find.count_label()], badges=True,
-           zoom=[top(win, preview, 400)])
+           zoom=[pane])
     p.check(f"Data preview's text is smaller: it went from {preview_pts:g} to {pts(preview):g} points, two under its "
             f"normal {preview_normal_pts:g} (ZM-1)",
             bigger(preview_before, shown.size()) and bigger(preview_normal, shown.size())
@@ -397,7 +403,8 @@ def test_ctrl_plus_and_minus_zoom_the_pane_under_the_pointer_wherever_the_focus_
     kept_pts = {"Log": pts(log), "code box": pts(box), "Blocks list": pts(tree), "Data preview": pts(preview)}
     zoomed_canvas = canvas.size()
 
-    p.step("Close the editor.")
+    p.step("Make the window as wide as before, and close the editor.")
+    win.resize(*WINDOW)
     clean(win)
     win.close()
     QTest.qWait(200)

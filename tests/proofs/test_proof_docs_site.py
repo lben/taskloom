@@ -359,9 +359,8 @@ def test_the_documentation_website(proof, win, qtbot, tmp_path, monkeypatch):
            "those with more of them in their heading first; Enter opens the first. It searches the website's pages, "
            "not the app.")
     p.idea("After each release (a v tag), a job of the build on GitHub, pages, makes the website the same way and "
-           "publishes it on GitHub Pages. Nothing waits for that job, so it can never hold up a release. The website "
-           "first goes live at the next release, once you have switched the repository's Settings > Pages > Source "
-           "to GitHub Actions (once); until then that job fails on its own, and the release is made all the same.")
+           "publishes it on GitHub Pages. Nothing waits for that job, so it can never hold up a release: when it "
+           "fails, the release is made all the same.")
     p.why_simplest("The website is the app's documentation in a frame: each page is the column's page, unchanged, "
                    "inside one page layout written in the script itself. So the website, the column and the cards' "
                    "Learn more cannot disagree, and there is nothing more to keep up to date: change the README or a "
@@ -429,10 +428,10 @@ def test_the_documentation_website(proof, win, qtbot, tmp_path, monkeypatch):
             column.source().toString() == "index.html")
 
     # --- the layout at a desktop's width -----------------------------------------------------------------
-    p.step(f"Serve the folder under /taskloom/, as GitHub Pages will, and open it in Chrome, {DESKTOP[0]} by "
+    p.step(f"Serve the folder under /taskloom/, as GitHub Pages does, and open it in Chrome, {DESKTOP[0]} by "
            f"{DESKTOP[1]} pixels.")
     p.note("The proof uses the headless Chrome that GitHub's Windows and Linux runners come with, and a plain file "
-           "server on this computer, at http://127.0.0.1:<port>/taskloom/ as the website will be at "
+           "server on this computer, at http://127.0.0.1:<port>/taskloom/ as the website is at "
            "https://lben.github.io/taskloom/. For each picture a fresh Chrome opens the step's page, in light colours "
            "(the website also follows dark mode), in a page of the proof's own as big as Chrome's window; a small "
            "script there clicks a link as the mouse would, scrolls, and puts words in the search box with the event "
@@ -675,8 +674,7 @@ def test_the_documentation_website(proof, win, qtbot, tmp_path, monkeypatch):
             job.get("needs") == "release" and waiting == [])
     p.check("It makes the website with the command of the first step, and publishes that folder, site",
             "uv run python packaging/docs_site.py site" in runs and upload["with"]["path"] == "site")
-    p.note("This proof cannot show the website on GitHub Pages: the pages job runs only when a version is released, "
-           f"so its first real run is at the next release; the website will then be at {SITE_URL}. Before it, switch "
-           "the repository's Settings > Pages > Source to GitHub Actions, once. Until then the pages job fails on its "
-           "own, and the release is made all the same, since nothing waits for it. (If GitHub then refuses to publish "
-           "from a tag, also add the tag rule v* once, under Settings > Environments > github-pages.)")
+    p.note("This proof does not show the website on GitHub Pages: the pages job publishes this version's only once the "
+           f"version is released. Until then {SITE_URL} has the last release's. (In a copy of the repository of your "
+           "own, first set Settings > Pages > Source to GitHub Actions, once. If GitHub then refuses to publish from a "
+           "tag, also add the tag rule v* once, under Settings > Environments > github-pages.)")

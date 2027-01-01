@@ -83,9 +83,9 @@ def test_runs_are_kept_for_a_time_you_choose(proof, win, qtbot, tmp_path, monkey
     p.idea("Each time a run ends, Taskloom deletes the runs that started longer ago than that: all of each one, its "
            "line in Run history, its messages and the files it made. Every newer run stays. A run still going is "
            "never deleted, however long ago it started.")
-    p.idea("This is one setting for all of Taskloom, and it is what this proof shows. Choosing it for each start "
-           "block (keep all runs, the last few, for a time, or always keep the failed ones) comes in the next batch, "
-           "as you asked after this one was built.")
+    p.idea("This is one setting for all of Taskloom, and it is what this proof shows. Each start block also has a Keep "
+           "runs of its own, as you asked after this one was built: as in Settings, all of them, the last few or for a "
+           "time, and always the failed ones if you tick it.")
     p.why_simplest("One rule, by age, in one place: as a run ends, it deletes the finished runs that started before "
                    "the cut-off. There is no clean-up job to keep running or to schedule: runs end wherever runs "
                    "happen (the editor, the scheduler service, the command line), and the cleaning happens there too.")
@@ -188,8 +188,8 @@ def test_runs_are_kept_for_a_time_you_choose(proof, win, qtbot, tmp_path, monkey
         row = keep_runs_row(dialog)
         number, unit = row.findChild(QSpinBox), row.findChild(QComboBox)
         said = " ".join(w.text() for w in row.findChildren(QLabel))
-        p.note("Keep runs for, here, is for all of Taskloom. Choosing it for each start block comes in the next "
-               "batch.")
+        p.note("Keep runs for, here, is for all of Taskloom. A start block can say otherwise for the runs it starts: "
+               "Keep runs, in its Properties.")
         p.shot(dialog, f"① Keep runs for: 5 years, the default. Next to it, the disk space the {RUNS} runs take "
                        f"now: {space}.", highlight=[row], badges=True)
         p.check("① Settings showed Keep runs for 5 years", (number.value(), unit.currentText()) == (5, "years"))
