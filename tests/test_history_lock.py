@@ -54,3 +54,28 @@ def test_the_editor_polls_while_a_run_writes_a_new_history_file(win, tmp_path):
     history.close()
     win._refresh_statuses()
     assert win.running_flows.text() == "1 running"
+
+
+def test_a_new_history_file_opened_by_several_at_once_is_always_in_wal(tmp_path):
+    """In a new Taskloom folder a run, the editor and the scheduler service open the history file at the same moment:
+    each gets it, without an error, and in WAL mode. In the mode before it, each line that a block prints waits for the
+    disk."""
+    found, errors = [], []
+
+    def opens(path, gate):
+        gate.wait()
+        try:
+            with closing(History(path)):
+                found.append((path.name, journal_mode(path)))
+        except sqlite3.Error as e:
+            errors.append((path.name, str(e)))
+
+    for n in range(40):
+        path, gate = tmp_path / f"{n}.db", threading.Barrier(3)
+        openers = [threading.Thread(target=opens, args=(path, gate)) for _ in range(3)]
+        for opener in openers:
+            opener.start()
+        for opener in openers:
+            opener.join()
+    assert errors == []
+    assert len(found) == 120 and [each for each in found if each[1] != "wal"] == []
