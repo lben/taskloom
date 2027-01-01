@@ -19,6 +19,8 @@ from proofs.test_proof_handled_error import click_bottom_tab, open_flow, press_r
 from taskloom.blocks.logic import PythonCode
 from taskloom.editor.canvas import HEADER_H, NODE_W
 from taskloom.editor.panels import CodeEdit
+from tests.test_data_preview_html import SOURCE
+from tests.test_data_preview_html import press as press_button
 from tests.test_editor import drag_port_to_port
 from tests.test_paths_editor_editing import drag_over_and_drop, dragged_from_the_tree, settle
 from tests.test_starter_comments import examples
@@ -620,8 +622,10 @@ def see_it_working(p, env, win, qtbot, monkeypatch):
     p.note("Run Query sends everything in its box to the database, the comments too. Databases skip comments, so the "
            "query runs as written: H2 did here.")
 
-    p.step("Click html_template, whose Template is still only its note.")
+    p.step("Click html_template, whose Template is still only its note. The HTML it made shows as a page: click "
+           "Source, over it, for its code.")
     click(tab, "html_template")
+    press_button(win, SOURCE)
     shown = win.preview.text.toPlainText()
     p.shot(win, "Data preview: html_template's html, the email body it made, is load_sales' table, as an empty "
                 "Template gives. The note is not in it.",
