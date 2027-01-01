@@ -14,6 +14,8 @@ from proofs.test_proof_placeholders import run_now
 from proofs.test_proof_run_output import click, type_into
 from proofs.test_proof_run_scope import box_text, press
 from tests.test_api_request import json_body, request, rows, serving
+from tests.test_data_preview_html import SOURCE
+from tests.test_data_preview_html import press as press_button
 from tests.test_paths_editor_editing import field, flow_file
 
 # Taken as this file is imported, before the win fixture answers message boxes itself: the box that says what is
@@ -221,9 +223,10 @@ def test_double_braces_are_filled_in_every_setting_and_single_braces_stay_as_typ
         p.check("In a path: the file written is sales_North.csv, next to the flow, and the Log says so (BR-1)",
                 (tmp_path / "sales_North.csv").is_file() and "wrote 1 rows to sales_North.csv" in log_text(win))
 
-        p.step("Click page, then the Data preview tab.")
+        p.step("Click page, then the Data preview tab. The HTML shows as a page: click Source, over it, for its code.")
         click(tab, "page")
         click_bottom_tab(win, win.preview)
+        press_button(win, SOURCE)
         html = win.preview.text.toPlainText()
         p.shot(win, "① The Template, as typed: <h2>Sales of {{region}}</h2>. ② The HTML it made: <h2>Sales of "
                     "North</h2>.",
