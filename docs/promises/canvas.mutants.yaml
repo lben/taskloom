@@ -13,18 +13,20 @@
 #   canvas.py TypedValueBox.place, where the box goes beside its hole, or that it hides (at each change of the canvas):
 #     checked by test_the_box_stays_beside_its_hole_when_the_canvas_zooms_or_scrolls_and_its_block_moves,
 #     test_the_box_stays_beside_its_hole_and_in_view_when_the_canvas_changes_size,
-#     test_the_box_hides_with_its_hole_and_comes_back_with_it, test_the_box_closes_when_undo_takes_its_block_away and
-#     test_the_box_opens_where_the_canvas_has_room.
+#     test_the_box_hides_with_its_hole_and_comes_back_with_it, test_the_box_closes_when_undo_takes_its_block_away,
+#     test_the_box_opens_where_the_canvas_has_room and, that the box lies over the zoom and the zoom is whole again once
+#     the box hides, test_the_value_box_is_over_the_zoom_where_a_small_canvas_has_no_room_beside_it.
 #   canvas.py FlowView._show_hand, the mouse pointer as an open or a closed hand (as the hand button is pressed):
 #     checked by test_the_mouse_pointer_over_the_canvas_is_a_hand_while_the_hand_is_on,
 #     test_the_mouse_pointer_is_a_closed_hand_while_the_middle_button_drags,
 #     test_the_closed_hand_stays_for_the_whole_drag and
 #     test_with_the_hand_on_the_pointer_is_the_hand_whatever_moves_the_canvas.
 # FlowView.center_on_flow is called so too, but only by a click on Fit: it is tested by the flows that open showing all
-# of it, and the four tests that click Fit are in no line of tests: below
+# of it, and the five tests that click Fit are in no line of tests: below
 # (test_fit_shows_the_whole_flow_at_100_percent_at_most_and_changes_nothing,
-# test_fit_shows_all_of_a_flow_of_only_shapes, test_the_value_box_moves_with_its_hole_while_the_hand_moves_the_canvas
-# and test_with_the_hand_on_the_pointer_is_the_hand_whatever_moves_the_canvas).
+# test_fit_shows_all_of_a_flow_of_only_shapes, test_the_value_box_moves_with_its_hole_while_the_hand_moves_the_canvas,
+# test_with_the_hand_on_the_pointer_is_the_hand_whatever_moves_the_canvas and
+# test_every_control_over_the_smallest_canvas_works).
 # The change's other lines are in no function that mutmut plants bugs in: FlowScene's mouse events (each under @_mouse),
 # checked by the tests that drag a shape, a handle, a Loop or a line, and, that nothing on the canvas hears of the mouse
 # while the pointer is a hand, by those of _show_hand above; the properties FlowDocument.notes and takes_notes;
@@ -85,6 +87,14 @@ scope:
         - tests/test_zoom.py -k hand_magnifier
         - tests/test_theme.py -k the_zoom_bar_and_scheduler
         - tests/test_canvas_mutants_view.py -k magnifier
+    # the hand, the zoom and Fit over a canvas too narrow for their row, and under the box of a value
+    - mutate:
+        - taskloom/editor/canvas.py ZoomBar.place
+        - taskloom/editor/canvas.py ZoomBar.lie_under
+        - taskloom/editor/canvas.py FlowView.minimumSizeHint
+      tests:
+        - tests/test_zoom.py -k top_right_corner
+        - tests/test_canvas_faults.py -k "small_canvas or one_row_again"
     # the canvas moved with the hand button or the middle button
     - mutate:
         - taskloom/editor/canvas.py FlowView._start_pan
@@ -243,7 +253,10 @@ not_tested:
     The row of the zoom controls, to which the change added the hand button and Fit, checked by
     test_the_hand_button_is_left_of_the_zoom_controls_and_off_in_each_flow_that_opens,
     test_the_fit_button_is_right_beside_the_zoom_controls and
-    test_fit_shows_the_whole_flow_at_100_percent_at_most_and_changes_nothing. The tests of the zoom check the rest.
+    test_fit_shows_the_whole_flow_at_100_percent_at_most_and_changes_nothing. It is made of two halves, which
+    ZoomBar.place puts beside or under each other: test_every_control_over_a_small_canvas_is_seen_whole and
+    test_the_controls_over_the_canvas_are_in_one_row_again_once_it_is_wide_enough, also where the Tab key goes. The
+    tests of the zoom check the rest.
   taskloom/editor/canvas.py ZoomBar.changeEvent: >-
     The change renamed one call: the icons are drawn again when the colours change. The magnifier is checked by
     test_the_zoom_bar_and_scheduler_button_icons_are_drawn_in_the_theme_chosen; no test looks at the hand's colour.
@@ -266,7 +279,8 @@ not_tested:
     test_each_flow_opens_with_the_zoom_and_at_the_place_you_left_it and
     test_a_double_click_on_another_hole_opens_that_holes_box_and_closes_the_first.
   taskloom/editor/canvas.py FlowView.resizeEvent: >-
-    The change added one line: the box goes along when the canvas changes its size, checked by
+    The change touched two lines: the zoom's controls are placed by ZoomBar.place, tested above, and the box goes along
+    when the canvas changes its size, checked by
     test_the_box_stays_beside_its_hole_and_in_view_when_the_canvas_changes_size.
   taskloom/editor/canvas.py FlowView._show_zoom: >-
     The change added one line: the box goes along when the canvas is zoomed, checked by

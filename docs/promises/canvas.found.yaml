@@ -65,6 +65,14 @@ found:
     found_by: the main session's test writers
     fixed_in: bdc990b (and 2abc54f)
     guarded_by: tests/test_canvas_faults.py::test_blocks_without_a_place_go_where_opening_the_file_puts_them
+  - what: "Over a canvas narrower than about 280 px the hand was out of sight, in the smallest window the zoom too: so with the panels as they open in any window up to about 1,100 px wide, e.g. full screen on 1366 x 768 at 125 %. In code new since v0.48.0, never released: the hand and Fit had made that row wider. (In v0.48.0 the zoom's row, without them, was cut off only under about 210 px.)"
+    found_by: the main session
+    fixed_in: 5ba7bf2
+    guarded_by: tests/test_canvas_faults.py::test_every_control_over_a_small_canvas_is_seen_whole
+  - what: "In a small canvas the zoom covered the box in which you type an input's value, its field too where the hole was high up: you did not see what you typed. Not a regression: v0.48.0 does it too, over the upper half of the field."
+    found_by: the main session, on a screenshot
+    fixed_in: 5ba7bf2
+    guarded_by: tests/test_canvas_faults.py::test_the_value_box_is_over_the_zoom_where_a_small_canvas_has_no_room_beside_it
 lighter:
   - "A touch screen, a trackpad's two fingers and a window moved to a screen of another scale while the value box is open are not tried."
   - "An editor that is killed keeps the place and the zoom of the time before; no test tries it."
