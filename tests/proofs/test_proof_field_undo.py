@@ -1,6 +1,10 @@
 """Proof: Undo in a text field takes back what you typed there, step by step, also after you went elsewhere and after
 the flow or the window was closed; a password's typing is forgotten as you leave its field. See README.md here."""
 
+import tempfile
+from pathlib import Path
+
+import pytest
 import yaml
 from PySide6.QtCore import QRect, Qt
 from PySide6.QtTest import QTest
@@ -13,11 +17,18 @@ from tests.test_field_undo import (CODE_FIELD, enter_code, fields_in, leave_for_
                                    shown, steps, the_field, undo)
 from tests.test_paths_editor_editing import clean, menu, settle
 
-ASKED = ("“It works on any escenario, the only reason why it may forget the previous states is because taskloom was "
-         "removed from memory” — of Ctrl+Z in the text fields")
+ASKED = ("It works on any escenario, the only reason why it may forget the previous states is because taskloom was "
+         "removed from memory")
 CODES = ["output = 1200", "output = 1350", "output = 1500"]  # typed one after the other
 SETTING = "Email notifications to"
 MAILS = ["ana@example.com", "ana@example.com, ben@example.com"]
+
+
+@pytest.fixture
+def tmp_path():
+    """A new folder for the flows and Taskloom's own files, whose path tells nobody's name: windows show it."""
+    with tempfile.TemporaryDirectory(prefix="tl-", ignore_cleanup_errors=True) as folder:
+        yield Path(folder).resolve()
 
 
 def python(code: str, x: int) -> dict:

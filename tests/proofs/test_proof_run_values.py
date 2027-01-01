@@ -22,10 +22,10 @@ from tests.test_panels_in_context import preview_data, runs_listed
 as_found = test_theme.as_found
 assert as_found  # (a fixture this proof uses: it leaves the application's theme as it was)
 
-COLUMNS_ASKED = "“Let's include input(s) and output(s) columns to the ‘Run history’ tab for all relevant blocks.”"
-PAGE_ASKED = ("“The data preview of html text should ideally be the rendered html.” Of a page over 200 KB, which opens "
-              "as Source: “A but give the option to open the page and wait anyway … a user can switch between Page and "
-              "Source tabs at will.”")
+COLUMNS_ASKED = "Let's include input(s) and output(s) columns to the ‘Run history’ tab for all relevant blocks."
+PAGE_ASKED = ("The data preview of html text should ideally be the rendered html. — [Of a page over 200 KB, which "
+              "opens as Source:] A but give the option to open the page and wait anyway … a user can switch between "
+              "Page and Source tabs at will.")
 
 
 def python(code: str, x: int, takes=(), gives=(), y: int = 0) -> dict:
@@ -95,11 +95,10 @@ def test_run_history_says_what_came_in_and_what_went_out(proof, win, qtbot, tmp_
     under(win, qtbot, tab, "clean")
     table = win.history_panel.table
     qtbot.waitUntil(lambda: runs_listed(win) == [latest, first, old], timeout=10_000)
-    rows = [(table, n) for n in range(3)]
     p.shot(win, f"The runs of clean. ① In the latest, run {latest}, a table of 4 rows came in; a table of 3 rows, the "
                 f"number left out and a text went out. The key in that text is ***. ② Run {first} got 2 rows. ③ Run "
                 f"{old} is from before the update: what came in was not kept then, and it says so.",
-           highlight=rows, badges=True, zoom=bottom(win, win.history_panel, lines=9, width=1150))
+           highlight=[cells(table, n) for n in range(3)], badges=True, zoom=runs_close_up(win, 9))
     p.check(f"Run {latest}: 4 rows came in, 3 went out, 1 was left out, and the key is *** (RH-1, RH-2)",
             (came(win, latest), went(win, latest)) == (
                 ["rows: table, 4 rows × 2 columns"],
@@ -115,9 +114,11 @@ def test_run_history_says_what_came_in_and_what_went_out(proof, win, qtbot, tmp_
     p.check("You are still on Run history (RH-3)", win.bottom_tabs.currentWidget() is win.history_panel)
     click_tab(win.bottom_tabs, win.preview)
     back = way_back(win)
+    shown = in_window(win, win.preview)
+    shown.setRight(in_window(win, back).right() + 60)  # (the rest of the panel is empty)
     p.shot(win, f"Data preview after that click: ① it shows what clean gave in run {first}, says so with the run's "
                 "time, and ② has a button back to the latest run.",
-           highlight=[win.preview, back], badges=True, zoom=bottom(win, win.preview, lines=7))
+           highlight=[shown, back], badges=True, zoom=bottom(win, win.preview, lines=7))
     p.check(f"① Data preview names run {first} with its time and shows its table, without West; ② the button is there "
             "(RH-3)", previewed_run(win) == first and "West" not in preview_data(win) and "South" in preview_data(win)
             and back is not None)
@@ -133,13 +134,26 @@ def test_run_history_says_what_came_in_and_what_went_out(proof, win, qtbot, tmp_
     qtbot.waitUntil(lambda: latest in runs_listed(win), timeout=10_000)
     p.shot(win, f"A block inside a Loop runs once for each item. ① In run {latest} it says what came in and went out "
                 "for the last item to end, West, and that this was the last of 3.",
-           highlight=[(table, 0)], badges=True, zoom=bottom(win, win.history_panel, lines=7, width=1150))
+           highlight=[cells(table, 0)], badges=True, zoom=runs_close_up(win, 7))
     said = "\n".join(came(win, latest) + went(win, latest))
     p.check("It shows West's, and says “last of 3 items” (RH-1)",
             "region: West" in said and "mail: Good morning, West" in said and "last of 3 items" in said)
     under(win, qtbot, tab, "load_orders")
     qtbot.waitUntil(lambda: latest in runs_listed(win), timeout=10_000)
     p.check("load_orders, which nothing came into, has a dash there (RH-1)", came(win, latest) == NONE)
+
+
+def cells(table, row: int) -> list:
+    """The cells of a run, from Run to Outputs (after them comes Error, which takes the rest of the window)."""
+    titles = [table.horizontalHeaderItem(column).text() for column in range(table.columnCount())]
+    return [table.item(row, column) for column in range(titles.index("Outputs") + 1)]
+
+
+def runs_close_up(win, lines: int) -> QRect:
+    """The start of Run history, as wide as its columns, for a close-up."""
+    table = win.history_panel.table
+    last = table.visualItemRect(cells(table, 0)[-1])
+    return bottom(win, win.history_panel, lines, table.viewport().mapTo(win.history_panel, last.topRight()).x())
 
 
 REPORT = """<h2 style="color: #1f4e79">Orders of 29 December</h2>
@@ -195,7 +209,9 @@ def test_a_text_that_is_html_shows_as_the_page_it_is(proof, win, qtbot, tmp_path
     (tmp_path / "stock.html").write_text(tables_in_tables(), encoding="utf-8")
     with serving() as api:
         p.step("Run the flow, whose HTML Template names a picture on a web server and holds a script, and click its "
-               "block daily_report.")
+               "block daily_report. (For these pictures the window is made narrower and Data preview higher, so that "
+               "all of it can be shown large.)")
+        win.resize(940, 1000)
         tab = open_flow(win, monkeypatch, tmp_path / "report.yaml", pages_flow(f"{api.base}/sign.png"))
         press_run_now(win)
         finished(qtbot, tab, 1)
@@ -205,7 +221,7 @@ def test_a_text_that_is_html_shows_as_the_page_it_is(proof, win, qtbot, tmp_path
         switch = [buttons(win)[PAGE], buttons(win)[SOURCE]]
         p.shot(win, "① What daily_report gave, as a page: its heading, its words and its table. The grey box stands "
                     "for the picture. ② The switch, on Page.",
-               highlight=[page_of(win), switch], badges=True, zoom=page_close_up(win))
+               highlight=[beside_switch(win, page_of(win)), switch], badges=True, zoom=page_close_up(win))
         p.check("① It opens as a page, with the heading, the words and the table (HP-1)",
                 shows(win) == PAGE and all(words in reads(win) for words in (
                     "Orders of 29 December", "one is late", "North", "312")) and "<h2" not in reads(win))
@@ -217,7 +233,7 @@ def test_a_text_that_is_html_shows_as_the_page_it_is(proof, win, qtbot, tmp_path
         p.step("Click Source.")
         press(win, SOURCE)
         p.shot(win, "The same text as ① the code that the block gave. ② The switch, on Source.",
-               highlight=[win.preview.text, switch], badges=True, zoom=page_close_up(win))
+               highlight=[beside_switch(win, win.preview.text), switch], badges=True, zoom=page_close_up(win))
         p.check("① Source shows the code, with the picture's address and the script in it (HP-1)",
                 shows(win) == SOURCE and all(code in reads(win) for code in (
                     '<h2 style="color: #1f4e79">', f'<img src="{api.base}/sign.png"', "<script>")))
@@ -226,25 +242,27 @@ def test_a_text_that_is_html_shows_as_the_page_it_is(proof, win, qtbot, tmp_path
         test_theme.choose(win, "Dark")
         look_at(win, qtbot, tab, "daily_report")
         press(win, PAGE)
-        p.shot(win, "In the dark theme ① the page stays white with dark words.", highlight=[page_of(win)], badges=True,
-               zoom=page_close_up(win))
+        p.shot(win, "In the dark theme ① the page stays white with dark words.",
+               highlight=[beside_switch(win, page_of(win))], badges=True, zoom=page_close_up(win))
         points = picture(page_of(win)).reshape(-1, 3)
         p.check("① Most of the page is white, and there are dark words on it (HP-1)", shows(win) == PAGE
                 and np.all(points == 255, axis=1).mean() > 0.5 and bool((points.max(axis=1) < 96).any()))
         test_theme.choose(win, "Light")
 
         size = f"{len(large_page().encode()) / KB:.0f} KB"
-        p.step(f"Click the block price_list, whose page is {size} large.")
+        p.step(f"Choose the theme Light again, and click the block price_list, whose page is {size} large.")
         look_at(win, qtbot, tab, "price_list")
         qtbot.wait(500)
         p.shot(win, "A large page opens as its code. ① Over it stands why, with the page's size, and that Page can "
-                    "take several seconds.", highlight=[win.preview.large], badges=True, zoom=page_close_up(win))
+                    "take several seconds.", highlight=[[win.preview.large, *switch]], badges=True,
+               zoom=page_close_up(win))
         p.check(f"① It opens on Source and says that the page is large, {size}, and what Page can take (HP-1)",
                 shows(win) == SOURCE and all(words in says(win) for words in ("large", size, "several seconds")))
         p.step("Click Page all the same, and wait.")
         press(win, PAGE)
         drawn = eventually(qtbot, lambda: shows(win) == PAGE, 60_000)
-        p.shot(win, "And Page draws it: ① the whole list is there as a page.", highlight=[page_of(win)], badges=True)
+        p.shot(win, "And Page draws it: ① the whole list is there as a page.",
+               highlight=[beside_switch(win, page_of(win))], badges=True, zoom=page_close_up(win))
         p.check("The page is there from its first article to its last (HP-1)",
                 drawn and "Article 00000" in reads(win) and "Article 06499" in reads(win))
 
@@ -254,8 +272,8 @@ def test_a_text_that_is_html_shows_as_the_page_it_is(proof, win, qtbot, tmp_path
         look_at(win, qtbot, tab, "stock_list")
         qtbot.wait(500)
         p.shot(win, "It opens as its code too. ① Over it stands why: the page is slow to draw, for its tables inside "
-                    "tables, and what Page can take.", highlight=[win.preview.large], badges=True,
-               zoom=page_close_up(win, 1150, 160))
+                    "tables, and what Page can take.", highlight=[[win.preview.large, *switch]], badges=True,
+               zoom=page_close_up(win, 160))
         p.check("① It opens on Source and says that the page is slow to draw, why, and what Page can take (HP-1)",
                 shows(win) == SOURCE and "<h2>Stock of the week</h2>" in reads(win) and all(
                     words in says(win) for words in ("slow to draw", "tables inside tables", "several seconds")))
@@ -263,16 +281,24 @@ def test_a_text_that_is_html_shows_as_the_page_it_is(proof, win, qtbot, tmp_path
         test_theme.choose(win, "Dark")
         look_at(win, qtbot, tab, "stock_list")
         qtbot.wait(500)
-        p.shot(win, "The same in the dark theme.", highlight=[win.preview.large], badges=True,
-               zoom=page_close_up(win, 1150, 160))
+        p.shot(win, "The same in the dark theme.", highlight=[[win.preview.large, *switch]], badges=True,
+               zoom=page_close_up(win, 160))
         p.check("① It says the same there (HP-1)", shows(win) == SOURCE and "slow to draw" in says(win))
         test_theme.choose(win, "Light")
         qtbot.wait(1000)  # (time for a request, if one were made)
         p.check("The web server that has the picture was asked for nothing in all this (HP-2)", api.requests == [])
 
 
-def page_close_up(win, wide: int = 740, high: int = 400) -> QRect:
-    """The start of Data preview, for a close-up."""
+def beside_switch(win, widget) -> QRect:
+    """The page or its code, as far as the switch over its right end, so that no number covers Page or Source."""
+    area = in_window(win, widget)
+    area.setRight(in_window(win, buttons(win)[PAGE]).left() - 30)
+    return area
+
+
+def page_close_up(win, high: int = 400) -> QRect:
+    """The top of Data preview, for a close-up."""
     area = in_window(win, win.preview)
-    return QRect(area.topLeft(), area.topLeft()).adjusted(0, 0, wide, min(area.height(), high) - 1)
+    area.setHeight(min(area.height(), high))
+    return area
 

@@ -15,14 +15,15 @@ from PySide6.QtWidgets import QAbstractButton, QAbstractSpinBox, QLabel, QMessag
 from proofs.conftest import choose, right_click
 from proofs.test_proof_editor_runs import tab_rect
 from proofs.test_proof_failure_inputs import finished, press_run_now
+from proofs.test_proof_field_undo import tmp_path
 from proofs.test_proof_panels_in_context import bottom
 from proofs.test_proof_preview_long_error import in_window
 from taskloom.history import History
 from tests import test_scheduled_files_out_of_reach
 from tests.flow_list import rows, the_row
-from tests.test_everyday_fixes import (HEAD, REST, chain, let_end, on_the_parameters_panel, received, sells,
-                                       shows_running, soon_shows_ended, soon_shows_running, told_to_run_from,
-                                       validated, waiting_flow)
+from tests.test_everyday_fixes import (HEAD, REST, SOON, chain, let_end, on_the_parameters_panel, received,
+                                       running_run, sells, shows_running, soon_shows_ended, soon_shows_running,
+                                       told_to_run_from, validated, waiting_flow)
 from tests.test_lines import tab_icon_is
 from tests.test_log_in_context import all_blocks
 from tests.test_log_runs_from_elsewhere import going
@@ -37,11 +38,11 @@ from tests.test_stylizer_form_any_number import (CHECKED, NO_COLOUR, OWN, colour
 from tests.test_table_stylizer_editor import flow, open_rule, opened, pick_colour, rule_box, table_settings
 
 drive = test_scheduled_files_out_of_reach.drive
-assert drive  # (a fixture this proof uses: a drive that can stop answering)
+assert drive, tmp_path  # (fixtures these proofs use: a drive that can stop answering, and a folder that names nobody)
 
 REAL_WARNING = QMessageBox.warning  # (the win fixture answers message boxes itself: here you see them)
-ASKED = ("“Add them to 8d”: what was found wrong while the last release was built, beside its own work. Of the "
-         "questions on it: “A for all the rest”.")
+ASKED = ("Add them to 8d [what was found wrong while the last release was built, beside its own work]. — A for all the "
+         "rest [of the questions on it].")
 
 # Prints `lines` lines at once (without end, when that is no number), and notes outside Taskloom when it began and what
 # it printed; it goes on until the file `done` is there.
@@ -91,12 +92,20 @@ def ended_as(win, run: int) -> str:
         return history.run(run)["status"]
 
 
+def within(promised: str, took: float, fails: float) -> str:
+    """How a time that was promised is said beside the one measured."""
+    return (f"promised: {promised}; measured here: {took:.1f} s; the test fails above {fails:.1f} s only, because a "
+            "test computer can pause")
+
+
 def test_a_run_keeps_every_line_it_printed(proof, win, qtbot, tmp_path):
     p = proof("A run keeps every line it printed, also when it is stopped or killed", ASKED)
     p.idea("What a block prints is in Run history within a second of being printed, in order, however much it prints "
            "at once.")
     p.idea("A run that ends, is stopped or is killed keeps all it printed until then. Only a power cut may lose the "
            "last lines.")
+    p.idea("Before, 9,000 lines printed at once took 40 to 60 seconds on Windows to be there; and with your own Python "
+           "environment, the lines that still waited were lost when the run was stopped or killed.")
     p.why_simplest("Each line is in Run history before the code that printed it goes on, one after the other, as "
                    "before. It only does not wait any more until the disk itself has it; the end of the block does "
                    "that for all its lines at once.")
@@ -118,7 +127,7 @@ def test_a_run_keeps_every_line_it_printed(proof, win, qtbot, tmp_path):
     took = time.time() - float(began.read_text())
     p.text("How long it took", f"9,000 lines printed at once: all in Run history {took:.1f} s after the block began to "
                                "print, while the run went on")
-    p.check("All 9,000 are there within 10 seconds of the first (10.9 on a busy test computer), in order (FX-1)",
+    p.check(f"All 9,000 are there, in order. From the first on: {within('10 s', took, 10 + 0.9)} (FX-1)",
             there and took < 10 + 0.9 and kept(win, run) == [f"order {i} loaded" for i in range(1, 9_001)])
     (many.parent / "done").write_text("")
     finished(qtbot, tab, 1)
@@ -180,6 +189,8 @@ def test_a_scheduled_flow_out_of_reach_holds_up_nothing(proof, win, qtbot, tmp_p
            "is there again.")
     p.idea("A flow scheduled at a path that no file can have is listed as cannot be read, with why. The other "
            "scheduled flows run as if it were not there.")
+    p.idea("Before, the window froze for as long as the drive did not answer, and one flow with such a path kept every "
+           "other scheduled flow from starting.")
     p.why_simplest("Each file is read beside the window, not by it. Where the window waits for what the files say, it "
                    "waits a short time, once for all of them.")
     p.alternative("Read one file after the other, and wait a short time for each", "With ten flows on that drive, ten "
@@ -210,14 +221,14 @@ def test_a_scheduled_flow_out_of_reach_holds_up_nothing(proof, win, qtbot, tmp_p
             p.check("It says so of the two, and the third has its next run (FX-3, FX-4)",
                     CANNOT in by["stock_report"].says and "cannot be read" in by["bad"].says
                     and "correct its path" in by["bad"].says and "next run" in by["daily_orders"].says)
-            why = shown_text(by["bad"].tips).replace(str(bad), "…/dri\\0ve/bad.yaml")
-            p.text("The mouse on the row of bad says why", why)
+            why = shown_text(by["bad"].tips)
+            p.text("The mouse on the row of bad says why (the character that no path can have may show as a small box)",
+                   why)
             p.check("It says what is wrong with that path (FX-4)", re.search("(?i)null", why))
 
         list_open(p, win, out_of_reach)
-        p.check("From when the drive stopped answering until the list said so, the window was never busy for longer "
-                f"than {ANSWERS:.1f} s: the promised half second, and what a busy test computer pauses (FX-3)",
-                longest[0] <= ANSWERS)
+        p.check("The longest time that the window did not answer, from when the drive stopped answering until the list "
+                f"said so: {within('0.5 s', longest[0], ANSWERS)} (FX-3)", longest[0] <= ANSWERS)
 
         p.step("Tools → Check flows…")
         p.while_open(menu(win, "Check flows…").trigger, lambda dialog: checked(p, win, qtbot, dialog))
@@ -236,7 +247,9 @@ def checked(p, win, qtbot, dialog):
     qtbot.wait(500)
     p.shot(dialog, "Check flows… says the same: ① daily_orders is OK, ② the drive of stock_report does not answer, and "
                    "③ what is wrong with the path of bad, and what to do.", over=win, badges=True, zoom=[dialog],
-           highlight=[(text, words) for words in ("daily_orders.yaml: OK", "does not answer", "null character")])
+           highlight=[[(text, words) for words in lines] for lines in (
+               ["daily_orders.yaml: OK"], ["stock_report.yaml", "does not answer"],
+               ["bad.yaml", "null character", "Take its line out", "nightly.yaml"])])
     said = text.toPlainText()
     p.check("It says all this, and of the two that they cannot be read (FX-3, FX-4)",
             said.count("cannot be read") == 2 and all(words in said for words in (
@@ -248,6 +261,8 @@ def test_the_stylizer_shows_what_the_file_holds_and_gives_its_own_colour_back(pr
     p.idea("Whatever a flow file written by hand holds, the Table Stylizer's form opens. A value that a box cannot "
            "show stays in the file as you wrote it, and the box says so until you type another.")
     p.idea("“Back to Taskloom's own look” on a colour of a colour scale puts Taskloom's own colour back there.")
+    p.idea("Before, the form did not open when a number in the file was larger than a box can hold, a padding written "
+           "true showed as “0 px, every side”, and “Back to Taskloom's own look” did nothing on a colour scale.")
     p.why_simplest("The box keeps its place in the form and shows the value as the file has it. Nothing in the file "
                    "changes before you type a number.")
     p.alternative("Put the nearest number that the box can show", "The form would look right, and the next save would "
@@ -314,6 +329,7 @@ def test_a_tab_shows_a_run_started_in_a_terminal(proof, win, qtbot, tmp_path):
     p = proof("A tab shows a run of its flow, whoever started it", ASKED)
     p.idea("The icon of a flow's tab turns while a run of that flow goes: one of yours, of the scheduler service, of "
            "a terminal or of another editor window. Within 3 seconds of its end the icon says how it ended.")
+    p.idea("Before, the icon turned only for a run that you started in that window.")
     p.why_simplest("The editor already looks at Run history every two seconds, for the bar at the bottom left, the "
                    "Log and the canvas. The tabs' icons now go by what it finds there too.")
     p.alternative("Let each run tell the editors that are open", "A run would have to find every editor window; one "
@@ -326,24 +342,32 @@ def test_a_tab_shows_a_run_started_in_a_terminal(proof, win, qtbot, tmp_path):
     with going(win, orders, gates=("first",)):
         qtbot.waitUntil((tmp_path / "first.here").exists, timeout=60_000)
         soon_shows_running(win, qtbot, tab, "a run started in a terminal")
+        took = time.time() - (tmp_path / "first.here").stat().st_mtime
         row = tab_rect(win, win.tabs.indexOf(tab))
         near = QRect(row.left(), row.top() - 8, 420, row.height() + 60)
         p.shot(win, "① The tab of orders has the turning circle: a run goes, though you started none here. The tab of "
                     "stock keeps the grey ring of a flow that has not run.", highlight=[row], badges=True, zoom=near)
-        p.check("The icon shows the run within 3 seconds (3.9 on a busy test computer), on that tab only (FX-7)",
+        p.check("The icon shows the run, on that tab only. From the run's first block on: "
+                f"{within('3 s', took, SOON)} (FX-7)",
                 shows_running(win, tab) and not shows_running(win, win.current))
         p.step("The run ends.")
         let_end(orders)
+        qtbot.waitUntil(lambda: running_run(win, orders) is None, timeout=60_000)
+        ended = time.time()
         soon_shows_ended(win, qtbot, tab, orders, "success")
+        took = time.time() - ended
         p.shot(win, "① Within 3 seconds the icon says that it went well.",
                highlight=[tab_rect(win, win.tabs.indexOf(tab))], badges=True, zoom=near)
-        p.check("The icon says how it ended, within the same time (FX-7)", tab_icon_is(win, tab, "success"))
+        p.check(f"The icon says how it ended. From the run's end on: {within('3 s', took, SOON)} (FX-7)",
+                tab_icon_is(win, tab, "success"))
 
 
 def test_parameters_written_wrongly_say_the_line_and_how_to_write_it(proof, win, tmp_path, monkeypatch):
     p = proof("A parameter written wrongly by hand says on which line, and how to write it", ASKED)
     p.idea("A flow file whose params: is written wrongly opens. The Parameters panel and Validate say on which line "
            "it is wrong and show an example that you can paste. What the file holds there stays in it.")
+    p.idea("Before, opening such a flow ended in “Something went wrong”, and Validate said neither on which line the "
+           "parameter is nor how to write it.")
     p.why_simplest("One check gives the line, the reason and the example, and the panel, Validate and the terminal "
                    "all show it.")
     p.alternative("Guess what was meant and mend the file", "A wrong guess would change your file without a word.")
@@ -353,12 +377,15 @@ def test_parameters_written_wrongly_say_the_line_and_how_to_write_it(proof, win,
     wrong = HEAD + "params:\n  folder: {type: text, value: inbox}\n  rows: 5\n" + REST
     path.write_text(wrong, encoding="utf-8")
     p.text("The flow file: rows has a value, but not how it is meant", wrong)
-    p.step("Open the flow file, and look at the Parameters panel.")
+    p.step("Open the flow file, and look at the Parameters panel. (The Log under it is made higher here, so that the "
+           "table and the words below it fit in one picture.)")
     win.open_flow(path)
+    win.resizeDocks([win.output], [430], Qt.Vertical)
     said = on_the_parameters_panel(win)
     message = next(label for label in win.parameters.findChildren(QLabel) if "line 6" in label.text())
     p.shot(win, "① The panel names the line and shows how to write it. ② The value 5 is kept, and folder, which is "
-                "right, is as always.", highlight=[message, win.parameters.table], badges=True, zoom=[message])
+                "right, is as always.", highlight=[message, win.parameters.table], badges=True,
+           zoom=[message, win.parameters.table])
     p.check("① The panel says line 6 and gives an example with rows (FX-8)",
             "line 6" in said and "rows: {type: int, value: 5}" in said)
     table = win.parameters.table
@@ -386,6 +413,8 @@ def test_run_only_this_block_says_from_where_to_run(proof, win, qtbot, tmp_path)
     p.idea("Run only this block needs the results of the blocks before it. When one is old or missing, the refusal "
            "says so and names the block to run from. Where no one block can bring it all, it says to run the whole "
            "flow.")
+    p.idea("Before, the refusal said only that nothing reached the input, and to run the whole flow or choose its "
+           "inputs: not which block to run from.")
     p.why_simplest("Taskloom follows the connections back from the block to the nearest one from which running gives "
                    "it all it needs. So one more run is enough.")
     p.alternative("Run the blocks before it by itself", "They may send an email or change a table: you asked for one "

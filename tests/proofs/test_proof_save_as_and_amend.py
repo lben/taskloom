@@ -96,10 +96,10 @@ def test_save_as_opens_the_copy_beside_the_original(proof, win, qtbot, base, mon
     copy = win.current
     said = win.statusBar().currentMessage()
     p.shot(win, "① The copy, orders-test.yaml, has a tab of its own, and it is the one shown. ② The original's tab is "
-                "still beside it, with its unsaved change (*). ③ The bar at the bottom says that the copy does not run "
-                "by itself.",
+                "still beside it, with its unsaved change (*). ③ The bar at the bottom says of the copy: "
+                "“orders-test.yaml does not run by itself: Active is unticked in its Schedule blocks.”",
            highlight=[tab_rect(win, 1), tab_rect(win, 0), status_message(win)], badges=True,
-           zoom=[status_message(win)])
+           zoom=[tab_rect(win, 0), tab_rect(win, 1)])
     p.check("① ② Two tabs: the original with its unsaved change, and the copy, which is shown",
             tabs_named(win) == ["orders.yaml *", "orders-test.yaml"] and copy is not tab
             and copy.doc.path == (base / "orders-test.yaml").resolve())

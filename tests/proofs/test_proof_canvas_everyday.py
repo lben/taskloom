@@ -1,6 +1,8 @@
 """Proofs: the box in which you type an input's value stays beside it and closes with Esc or a click; the hand button,
 Fit, each flow's own zoom and place, and a Loop's menu; and the shapes under Annotations. See README.md here."""
 
+import json
+
 import pytest
 import yaml
 from PySide6.QtCore import QPoint, QPointF, QRect, Qt
@@ -14,7 +16,7 @@ from proofs.test_proof_preview_long_error import in_window
 from tests.test_canvas_hand_and_view import (ADD_TEXT, PASTE, assert_view, click_fit, drag, fit_button, hand,
                                              hand_button, look_at, on_canvas, started_again, view_of)
 from tests.test_paths_editor_editing import clean, menu
-from tests.test_shapes import grab, handle, pull, put, row, select, set_look
+from tests.test_shapes import grab, handle, press_key, pull, put, row, select, set_look
 from tests.test_theme import as_found
 from tests.test_theme import choose as choose_theme
 from tests.test_typed_values_editor import VALUE_FIELD, box_for, check_beside, fill_in, open_box, settle, zoom
@@ -93,7 +95,7 @@ def test_the_value_box_stays_beside_its_input_and_closes(proof, win, qtbot, tmp_
     fill_in(box, "int", "25")
     held = {"days": {"type": "int", "value": 10}}
     p.shot(win, "① The box is beside the hole days of ② late_orders, with 25 typed in it.",
-           highlight=[box, "late_orders"], badges=True)
+           highlight=[box, "late_orders"], badges=True, zoom=[box, "late_orders"])
     check_beside(tab, box, "late_orders", "days")
 
     p.step("Drag the canvas with the middle mouse button, zoom to 140%, and drag the block down.")
@@ -106,7 +108,8 @@ def test_the_value_box_stays_beside_its_input_and_closes(proof, win, qtbot, tmp_
     drag(tab, title, title + QPoint(-40, 60))
     box = open_box(win)
     p.shot(win, "The canvas and the block are elsewhere now, and larger: ① the box is still beside the hole of ② "
-                "late_orders, with what you typed.", highlight=[box, "late_orders"], badges=True)
+                "late_orders, with what you typed.", highlight=[box, "late_orders"], badges=True,
+           zoom=[box, "late_orders"])
     check_beside(tab, box, "late_orders", "days")
     p.check("① The box is beside its hole and still holds 25", box.findChild(QLineEdit, VALUE_FIELD).text() == "25")
 
@@ -129,7 +132,7 @@ def test_the_value_box_stays_beside_its_input_and_closes(proof, win, qtbot, tmp_
     QTest.keyClick(search, Qt.Key_Escape)
     settle()
     p.shot(win, "① Esc closed the box, though the keyboard was in ② the search box: late_orders shows no box, and its "
-                "input days still holds 10.", highlight=["late_orders", search], badges=True)
+                "input days still holds 10.", highlight=["late_orders", search], badges=True, zoom=["late_orders"])
     p.check("① The box is closed and the value is the one before, 10",
             open_box(win) is None and tab.doc.blocks["late_orders"]["inputs"] == held)
 
@@ -169,7 +172,8 @@ def test_move_the_canvas_with_a_hand_and_find_it_as_you_left_it(proof, win, qtbo
     look_at(tab, 100, middle(tab, "load_orders") + QPointF(160, 120))
     kept = tab.doc.path.read_bytes()
 
-    p.step("Open late.yaml, click the hand, and drag from the block load_orders to the left and up.")
+    p.step("Open late.yaml, set its zoom to 100%, click the hand, and drag from the block load_orders to the left and "
+           "up.")
     was, seen = places(tab), on_screen(win, tab)
     p.check("The hand is off as the flow opens", not hand_button(tab).isChecked())
     hand(tab, True)
@@ -193,7 +197,7 @@ def test_move_the_canvas_with_a_hand_and_find_it_as_you_left_it(proof, win, qtbo
     p.check("① Every block is in view", all(
         canvas.contains(tab.view.mapFromScene(node.drawn_rect()).boundingRect()) for node in tab.scene.nodes.values()))
 
-    p.step("Right-click an empty part inside the Loop each_order, far from its title.")
+    p.step("Set the zoom to 100% again, and right-click an empty part inside the Loop each_order, far from its title.")
     look_at(tab, 100, middle(tab, "ask_for_it"))
     spot = QPointF(420, 560)
 
@@ -261,8 +265,9 @@ def test_an_arrow_and_a_box_explain_a_flow(proof, win, qtbot, tmp_path, monkeypa
     look_at(tab, 75, QPointF(480, 100))
     was = places(tab)
 
-    p.step("Open shop.yaml. Drag Box, at the end of the Blocks list, under Annotations, onto the canvas. Then drag its "
-           "corners until it is around load_orders and clean, and choose blue as its Colour in Properties.")
+    p.step("Open shop.yaml, set its zoom to 75%, and drag Box, at the end of the Blocks list, under Annotations, onto "
+           "the canvas. Then drag its corners until it is around load_orders and clean, and choose blue as its Colour "
+           "in Properties.")
     put(win, tab, "Box", QPointF(480, 160))
     (box,) = tab.doc.notes
     select(win, tab, tab.doc.notes[box])
@@ -271,26 +276,27 @@ def test_an_arrow_and_a_box_explain_a_flow(proof, win, qtbot, tmp_path, monkeypa
         pull(tab, a, (QPointF(x, y) - a).toPoint() * 0.75)  # (the canvas is at 75%)
     select(win, tab, tab.doc.notes[box])
     set_look(win, "Colour", BLUE)
-    p.step("Drag Arrow onto the canvas, under report.")
-    put(win, tab, "Arrow", QPointF(860, 200))
     win.palette_panel.tree.scrollToBottom()
     settle()
-    tree, (arrow,) = win.palette_panel.tree, set(tab.doc.notes) - {box}
-    listed = QRect()
-    for title in ("Text", "Arrow", "Box"):
-        listed |= tree.visualItemRect(row(win, title))
-    listed.moveTopLeft(in_window(win, tree.viewport()).topLeft() + listed.topLeft())
-    p.shot(win, "① Arrow and Box, beside Text under Annotations. ② The Box is around load_orders and clean, in blue, "
-                "and behind them. ③ The arrow, just put on the canvas, is selected, and ④ Properties shows what you "
-                "can set of it.",
-           highlight=[listed, shown_at(win, tab, box), shown_at(win, tab, arrow), win.properties], badges=True,
-           zoom=[listed])
+    p.shot(win, "① The group Annotations of the Blocks list, with Text, Arrow and Box. ② The Box is around load_orders "
+                "and clean, in blue, and behind them.",
+           highlight=[annotations(win), shown_at(win, tab, box)], badges=True, zoom=[shown_at(win, tab, box)])
     p.check("② The Box has your colour, lies behind the blocks, and those are where they were",
             tab.doc.notes[box]["color"] == BLUE and places(tab) == was
             and tab.scene.note_items[box].zValue() < tab.scene.nodes["clean"].zValue())
-    rows = {part.text() for kind in (QLabel, QCheckBox) for part in win.properties.findChildren(kind)}
-    p.check("③ The arrow is selected; ④ Properties has its heads, colour, thickness and Dashed",
-            tab.scene.note_items[arrow].isSelected() and {"Heads", "Colour", "Thickness", "Dashed"} <= rows)
+
+    p.step("Drag Arrow onto the canvas, under report.")
+    put(win, tab, "Arrow", QPointF(860, 200))
+    settle()
+    (arrow,) = set(tab.doc.notes) - {box}
+    parts = {part.text(): part for kind in (QLabel, QCheckBox) for part in win.properties.findChildren(kind)}
+    panel = in_window(win, win.properties)
+    panel.setBottom(in_window(win, parts["Dashed"]).bottom())
+    p.shot(win, "① The arrow, just put on the canvas, is selected, and ② Properties shows what you can set of it: its "
+                "heads, its colour, its thickness and Dashed.",
+           highlight=[shown_at(win, tab, arrow), panel], badges=True, zoom=[shown_at(win, tab, arrow), panel])
+    p.check("① The arrow is selected; ② Properties has its heads, colour, thickness and Dashed",
+            tab.scene.note_items[arrow].isSelected() and {"Heads", "Colour", "Thickness", "Dashed"} <= set(parts))
 
     p.step("Click clean, inside the Box. Then drag the Box by the top of its frame, down.")
     QTest.mouseClick(tab.view.viewport(), Qt.LeftButton, Qt.NoModifier, tab.view.mapFromScene(middle(tab, "clean")))
@@ -305,16 +311,8 @@ def test_an_arrow_and_a_box_explain_a_flow(proof, win, qtbot, tmp_path, monkeypa
             and {now[b][1] - was[b][1] for b in ("load_orders", "clean")} == {100}
             and all(now[b][0] == was[b][0] for b in ("load_orders", "clean")))
 
-    p.step("Save the flow, and press ▶ Run now.")
+    p.step("Save the flow, choose Tools > Settings…, and Dark as the Theme.")
     menu(win, "Save").trigger()
-    press_run_now(win)
-    finished(qtbot, tab, 1)
-    notes = yaml.safe_load(tab.doc.path.read_text(encoding="utf-8"))["notes"]
-    p.text("The shapes in the flow file", yaml.safe_dump({"notes": notes}, sort_keys=False))
-    p.check("The run knows only the blocks: all four succeeded, and the shapes are not in it",
-            {name: info["status"] for name, info in tab.block_info.items()} == dict.fromkeys(was, "success"))
-
-    p.step("Choose Tools > Settings…, and Dark as the Theme.")
     tab.scene.clearSelection()
     settle()
     light = tones(win, shown_at(win, tab, arrow))
@@ -322,12 +320,59 @@ def test_an_arrow_and_a_box_explain_a_flow(proof, win, qtbot, tmp_path, monkeypa
     settle()
     p.shot(win, "The dark theme: ① the Box keeps the blue you chose; ② the arrow, which has no colour of its own, is "
                 "drawn lighter, so it reads on the dark canvas.",
-           highlight=[shown_at(win, tab, box), shown_at(win, tab, arrow)], badges=True)
+           highlight=[shown_at(win, tab, box), shown_at(win, tab, arrow)], badges=True,
+           zoom=[shown_at(win, tab, box), shown_at(win, tab, arrow)])
     dark = tones(win, shown_at(win, tab, arrow))
     p.check("② The arrow was dark on a light canvas, and is light on the dark one",
             light[0] > 160 and light[1] < 96 and dark[0] < 96 and dark[1] > 160)
     p.check("Neither shape changed in the flow", tab.doc.notes[box]["color"] == BLUE
             and "color" not in tab.doc.notes[arrow] and not tab.doc.dirty)
+    choose_theme(win, "Light")
+
+    p.step("Choose the theme Light again, and press ▶ Run now. Then click the Box and the arrow, delete each with Del, "
+           "save, and press ▶ Run now again.")
+    held = yaml.safe_load(tab.doc.path.read_text(encoding="utf-8"))
+    press_run_now(win)
+    runs = [finished(qtbot, tab, 1)]
+    results = [gave(tab, runs[0])]
+    win.activateWindow()  # (Del is a shortcut: it works in the active window)
+    qtbot.waitUntil(lambda: QApplication.activeWindow() is win, timeout=5_000)
+    for note in (box, arrow):
+        select(win, tab, tab.doc.notes[note])
+        press_key(tab, Qt.Key_Delete)
+    menu(win, "Save").trigger()
+    press_run_now(win)
+    runs.append(finished(qtbot, tab, 2))
+    results.append(gave(tab, runs[1]))
+    p.text("The shapes in the flow file, before you deleted them", yaml.safe_dump({"notes": held["notes"]},
+                                                                                 sort_keys=False))
+    p.text("What each block gave, with the two shapes and without them", "\n".join(
+        f"{name:<14}{with_them:<36}{without}" for name, with_them, without in [
+            ("", f"run {runs[0]}, with them", f"run {runs[1]}, without them"),
+            *((name, results[0].get(name, "-"), results[1].get(name, "-")) for name in was)]))
+    without = yaml.safe_load(tab.doc.path.read_text(encoding="utf-8"))
+    p.check("The second flow file is the first one without the shapes",
+            len(held["notes"]) == 2 and not without.pop("notes", None)
+            and without == {key: value for key, value in held.items() if key != "notes"})
+    p.check("The run with the shapes knows only the blocks: all four succeeded, and the shapes are not in it",
+            {name: said.split(":")[0] for name, said in results[0].items()} == dict.fromkeys(was, "success"))
+    p.check("Each block ended the same in both runs and gave the same", runs[0] != runs[1] and results[0] == results[1]
+            and results[0]["report"] == "success: 4")
+
+
+def gave(tab, run: int) -> dict[str, str]:
+    """How each block ended in the run, and what it gave (not of the start block: it gives the time)."""
+    return {name: ": ".join([info["status"], *(json.dumps(json.loads(given)) for given in info["previews"].values()
+                                               if name != "start")])
+            for name, info in tab.block_info.items() if info["run_id"] == run}
+
+
+def annotations(win) -> QRect:
+    """The group Annotations of the list of blocks, with its heading, in the window's pixels."""
+    tree, rect = win.palette_panel.tree, QRect()
+    for item in (row(win, "Text").parent(), *(row(win, title) for title in ("Text", "Arrow", "Box"))):
+        rect |= tree.visualItemRect(item)
+    return rect.adjusted(-rect.left(), 7, 0, 0).translated(in_window(win, tree.viewport()).topLeft())
 
 
 def tones(win, place: QRect) -> tuple[int, int]:
