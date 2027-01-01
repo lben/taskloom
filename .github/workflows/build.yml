@@ -90,8 +90,8 @@ jobs:
           name: "test-results-${{ runner.os }}-${{ matrix.shard }}"
           path: "results-${{ runner.os }}-${{ matrix.shard }}.json"
 
-  # The scheduler's model check (about 2 h), and each feature's mutation testing (the scheduler's in 3 parts of about
-  # 1 h), are not run again when every file they read is byte for byte as in an earlier run of this repository whose
+  # The scheduler's model check (about 2 h), and each feature's mutation testing (the scheduler's in 9 parts), are
+  # not run again when every file they read is byte for byte as in an earlier run of this repository whose
   # result is less than 30 days old: that result is used instead, and the proof PDF names its run. A check's key is a
   # hash of those files and of the tools' versions (packaging/ci_reuse.py key); a run whose check passed keeps its
   # result under that key (reuse-model-<key>, reuse-feature-<feature>-<key>, or each part of a feature in parts:
@@ -565,7 +565,7 @@ jobs:
     # also when a Linux proof, a test or a checker failed: the PDF shows what failed
     if: ${{ !cancelled() && !inputs.tests && !inputs.features }}
     runs-on: windows-latest
-    timeout-minutes: 45  # the proofs alone take about 28 minutes on Windows
+    timeout-minutes: 90  # the proofs alone take about 40 minutes on Windows, and the PDF 4 more
     permissions: {contents: read}  # (the code, and which versions were released)
     env:
       PROOF_DIR: ${{ github.workspace }}/proofs
