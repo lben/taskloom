@@ -23,8 +23,9 @@ from PySide6.QtCore import (QAbstractTableModel, QEvent, QItemSelectionModel, QO
                             QPoint, QPointF, QRectF, QSignalBlocker, QSize, QSizeF, Qt, QTime, QTimer, Signal)
 from PySide6.QtGui import (QAction, QColor, QDrag, QFont, QFontDatabase, QFontMetricsF, QGuiApplication, QIcon,
                            QIconEngine, QImage, QImageIOHandler, QImageReader, QKeySequence, QPainter, QPalette, QPen,
-                           QPixmap, QShortcut, QSyntaxHighlighter, QTextBlockFormat, QTextCharFormat, QTextCursor,
-                           QTextDocument, QTextDocumentFragment, QTextFormat, QTextFrameFormat, QTextImageFormat)
+                           QPixmap, QShortcut, QStaticText, QSyntaxHighlighter, QTextBlockFormat, QTextCharFormat,
+                           QTextCursor, QTextDocument, QTextDocumentFragment, QTextFormat, QTextFrameFormat,
+                           QTextImageFormat)
 from PySide6.QtGui import Qt as GuiQt  # (Qt's functions for text, e.g. mightBeRichText)
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QAbstractSpinBox, QApplication, QCheckBox,
                                QComboBox, QDateEdit, QDateTimeEdit, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame,
@@ -2604,6 +2605,10 @@ class FindBar(QWidget):
                 QItemSelectionModel.NoUpdate
             view.selectionModel().setCurrentIndex(index, QItemSelectionModel.ClearAndSelect | rows)  # (not Shift's)
             view.scrollTo(index)
+            if isinstance(view, _RunsTable):
+                pattern, _ = find_pattern(self.field.text(), self.toggles)
+                start = next(m.start() for m in pattern.finditer(index.data()) if m.end() > m.start())
+                view.show_line(index, index.data().count("\n", 0, start))
             return
         if go and self.at >= 0:
             cursor = QTextCursor(view.document())
@@ -2665,6 +2670,49 @@ class _FoundHeader(QHeaderView):
             tint = QColor((CURRENT if current else FOUND)[is_dark()])
             tint.setAlpha(110)
             painter.fillRect(rect, tint)
+
+
+# --- A line that names a block --------------------------------------------------------
+
+class _NameLabel(QLabel):
+    """A line with a block's name in it. Where there is no room for all of a long name it ends in "…" there, and the
+    tooltip has it whole: the window cannot be narrower than a plain label's text. What is cut is the line's longest
+    word; its first LEAST letters always show."""
+
+    LEAST = 12
+
+    def _name(self) -> tuple[str, QFontMetricsF]:
+        """The line's longest word, and the font it is in."""
+        font = QFont(self.font())
+        font.setBold("<b>" in self.text())
+        return max(re.findall(r"[\w-]+", self.text()), key=len, default=""), QFontMetricsF(font)
+
+    def _over(self) -> int:
+        """How many pixels wider than the label its text is."""
+        return self.sizeHint().width() - self.width()
+
+    def minimumSizeHint(self) -> QSize:
+        name, font = self._name()
+        size = self.sizeHint()
+        if len(name) > self.LEAST:
+            size -= QSize(int(font.horizontalAdvance(name) - font.horizontalAdvance(name[:self.LEAST] + "…")), 0)
+        return size
+
+    def paintEvent(self, event):
+        if self._over() <= 0:
+            super().paintEvent(event)
+            return
+        name, font = self._name()
+        cut = font.elidedText(name, Qt.ElideRight, font.horizontalAdvance(name) - self._over())
+        line = QStaticText(self.text().replace(name, cut, 1))
+        line.setTextWidth(self.sizeHint().width())  # (else it is put on two lines)
+        line.prepare(font=self.font())
+        QPainter(self).drawStaticText(QPointF(0, (self.height() - line.size().height()) / 2), line)
+
+    def event(self, event):
+        if event.type() == QEvent.ToolTip:
+            self.setToolTip(self._name()[0] if self._over() > 0 else "")
+        return super().event(event)
 
 
 # --- Log ----------------------------------------------------------------------------
@@ -2847,7 +2895,7 @@ class LogPanel(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         bar = QHBoxLayout()
         bar.setContentsMargins(6, 2, 6, 0)
-        self.showing = QLabel("All blocks")
+        self.showing = _NameLabel("All blocks")
         self.clear_filter = QToolButton(text="Show all")
         bar.addWidget(self.showing)
         bar.addWidget(self.clear_filter)
@@ -3252,7 +3300,7 @@ class PreviewPanel(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         bar = QHBoxLayout()
         bar.setContentsMargins(6, 2, 6, 0)
-        self.label = QLabel(self.HINT)
+        self.label = _NameLabel(self.HINT)
         self.ports = QComboBox()
         self.ports.hide()
         self.of_run = QLabel(objectName="of-run")  # the earlier run it is of
@@ -3440,6 +3488,57 @@ def _last_to_end(tag: str) -> str:
     return f"(last of {items[1]} item{'' if items[1] == '1' else 's'})"
 
 
+class _RunsTable(QTableWidget):
+    """Run history's table. A block's run has a line for each of its values, so its row can be higher than the table:
+    it scrolls by pixels, and wheel, scroll bar and keys go through such a row without leaving out a line."""
+
+    def __init__(self):
+        super().__init__()
+        self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+
+    def _line(self) -> int:
+        """How high a line of a cell is."""
+        return math.ceil(QFontMetricsF(self.font()).height())
+
+    def updateGeometries(self):
+        super().updateGeometries()
+        bar, line = self.verticalScrollBar(), self._line()
+        bar.setPageStep(max(self.viewport().height() - line, line))  # (the wheel turns no further than a page either)
+        bar.setSingleStep(min(self.verticalHeader().defaultSectionSize(), bar.pageStep()))
+
+    def scrollTo(self, index, hint=QAbstractItemView.EnsureVisible):
+        """A row higher than the table comes into view by the shortest way, and stays as it is while it fills the table
+        (Qt's own way is back to its first line, e.g. when Right goes to its next cell)."""
+        bar, room, height = self.verticalScrollBar(), self.viewport().height(), self.rowHeight(index.row())
+        top = self.rowViewportPosition(index.row())
+        value = bar.value() + (top if top > 0 else min(top + height - room, 0))
+        super().scrollTo(index, hint)
+        if height > room and hint == QAbstractItemView.EnsureVisible:
+            bar.setValue(value)
+
+    def show_line(self, index, line: int):
+        """Scroll to this line (from 0) of a cell, where it is out of view: its lines are in the middle of its row."""
+        bar, height, lines = self.verticalScrollBar(), self._line(), index.data().count("\n") + 1
+        top = (self.rowViewportPosition(index.row()) + (self.rowHeight(index.row()) - lines * height) // 2
+               + line * height)
+        bar.setValue(bar.value() + (min(top, 0) or max(top + height - self.viewport().height(), 0)))
+
+    def keyPressEvent(self, event):
+        """Down, Up, Page Down and Page Up show the rest of a row higher than the table, then go to the next run (Qt's
+        own Down leaves it at once, its Page Down never does)."""
+        bar, room, row = self.verticalScrollBar(), self.viewport().height(), self.currentRow()
+        top, bottom = self.rowViewportPosition(row), self.rowViewportPosition(row) + self.rowHeight(row)
+        by = {Qt.Key_Down: bar.singleStep(), Qt.Key_Up: -bar.singleStep(),
+              Qt.Key_PageDown: bar.pageStep(), Qt.Key_PageUp: -bar.pageStep()}.get(event.key(), 0)
+        rest = min(by, bottom - room) if by > 0 else max(by, top)  # (the other way: nothing more to see)
+        if not by or bottom - top <= room or top >= room or bottom <= 0:
+            super().keyPressEvent(event)
+        elif by * rest > 0:
+            bar.setValue(bar.value() + rest)
+        elif 0 <= (other := row + (1 if by > 0 else -1)) < self.rowCount():
+            self.setCurrentCell(other, self.currentColumn())
+
+
 class HistoryPanel(QWidget):
     """The flow's runs; with one block selected, the runs that block took part in, with its own status, duration, tries,
     what came into it, what went out of it, and its error."""
@@ -3456,7 +3555,7 @@ class HistoryPanel(QWidget):
         super().__init__()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        self.table = QTableWidget()
+        self.table = _RunsTable()
         self._set_columns(self.COLUMNS)
         self.table.verticalHeader().hide()
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -3468,7 +3567,7 @@ class HistoryPanel(QWidget):
         self.block: str | None = None  # the block whose runs they are; None: the flow's
         bar = QHBoxLayout()
         bar.setContentsMargins(6, 2, 6, 0)
-        self.showing = QLabel()
+        self.showing = _NameLabel()
         self.clear_filter = QToolButton(text="Show all")
         self.clear_filter.clicked.connect(self.filter_cleared)
         self.hint = QLabel(self.HINT)
