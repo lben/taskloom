@@ -739,10 +739,13 @@ def test_the_next_editor_start_has_regex_on_and_match_case_off_again(win, qtbot,
 
     started_editor = subprocess.run(
         [sys.executable, "-c", NEXT_START], cwd=tmp_path, capture_output=True, text=True, timeout=120,
-        env={**os.environ, "TASKLOOM_HOME": str(win.home.root), "QT_QPA_PLATFORM": "offscreen",
+        env={**os.environ, "TASKLOOM_HOME": str(win.home.root), "QT_QPA_PLATFORM": "offscreen", "TRY_NO_MEND": "1",
              "PYTHON_KEYRING_BACKEND": "keyring.backends.fail.Keyring"})
     lines = [line for line in started_editor.stdout.splitlines() if line.startswith("{")]
-    assert started_editor.returncode == 0 and lines, started_editor.stdout + started_editor.stderr
+    crash = win.home.root / "crash.log"
+    kept = crash.read_text(encoding="utf-8", errors="replace")[-9000:] if crash.exists() else "(none)"
+    assert started_editor.returncode == 0 and lines, (
+        f"EXIT {started_editor.returncode:#x}\n{started_editor.stdout}{started_editor.stderr}\nCRASH.LOG\n{kept}")
     result = json.loads(lines[-1])
     assert result["boxes"] == [], result
     assert result["field"], "Ctrl+F in the Log of the editor started again opened no find bar"
