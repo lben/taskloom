@@ -38,6 +38,14 @@ found:
     found_by: the review of this stage
     fixed_in: ce08706
     guarded_by: tests/test_data_preview_html.py::test_a_page_slow_to_draw_opens_as_source_says_why_and_page_still_draws_it
+  - what: "A block's run with more inputs or outputs than Run history has room for could not be read to its end: the list went from run to run, each from its first line, so what was under the first lines of each but the last was never seen, by wheel, scroll bar or keys (30 outputs in a large window, 10 on 1366 x 768 at 125 %); the find bar went to the run and left the line it had found out of view. In code new since v0.48.0 (3fb956c), never released."
+    found_by: the main session, on a small window
+    fixed_in: cb4fff2
+    guarded_by: tests/test_run_history_small_window.py::test_a_row_higher_than_the_table_is_read_to_its_end
+  - what: "A long block name kept the window wide: with a block of 70 letters selected it could not be made narrower than about 1,200 px, with one of 120 than about 1,500, instead of 823 or 853, for the lines that name the block over Run history, the Log and Data preview. Not a regression: v0.48.0 does it too, by less (909 and 1,255 px, instead of 823)."
+    found_by: the main session, on a small window
+    fixed_in: cb4fff2
+    guarded_by: tests/test_run_history_small_window.py::test_a_long_block_name_does_not_keep_the_window_wide
 
 lighter:
   - "What came into a block that needs a server is tried without one: only what came in is read there, not what goes out."

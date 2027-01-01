@@ -24,7 +24,8 @@
 # those no user could notice are: the others stay without a reason until a test catches them.
 # parts: the CI jobs its mutants run in at once (packaging/mutants.py --part K/N). About 750
 # mutants, most with 20 to 100 seconds of editor tests, many of which start a run: about 180 a part, so one to one and
-# a half hours each in 4 parts. To be set again from the first run's minutes.
+# a half hours each in 4 parts. The rows higher than the list and the long names, added later, are some 250 more with up
+# to a minute each (an estimate: not counted yet). To be set again from the next run's minutes.
 parts: 4
 scope:
   mutate:
@@ -109,6 +110,27 @@ scope:
         - tests/test_table_stylizer_sample.py
         - tests/test_data_preview_html.py -k copying_from
         - tests/test_run_values_mutants_page.py
+    # a row of Run history higher than the list, read to its end
+    - mutate:
+        - taskloom/editor/panels.py _RunsTable.__init__
+        - taskloom/editor/panels.py _RunsTable._line
+        - taskloom/editor/panels.py _RunsTable.updateGeometries
+        - taskloom/editor/panels.py _RunsTable.scrollTo
+        - taskloom/editor/panels.py _RunsTable.show_line
+        - taskloom/editor/panels.py _RunsTable.keyPressEvent
+      tests:
+        - tests/test_run_history_small_window.py -k find_bar
+        - tests/test_run_history_small_window.py -k "what_you_read or higher_than"
+        - tests/test_history_selection.py
+    # a long block name over Run history, the Log and Data preview, cut where it has no room
+    - mutate:
+        - taskloom/editor/panels.py _NameLabel._name
+        - taskloom/editor/panels.py _NameLabel._over
+        - taskloom/editor/panels.py _NameLabel.minimumSizeHint
+        - taskloom/editor/panels.py _NameLabel.paintEvent
+        - taskloom/editor/panels.py _NameLabel.event
+      tests:
+        - tests/test_run_history_small_window.py -k "log_message or block_name"
     # counted, not run: not_tested
     - mutate:
         - taskloom/editor/panels.py PreviewPanel.__init__
@@ -117,6 +139,8 @@ scope:
         - taskloom/editor/panels.py HistoryPanel.__init__
         - taskloom/editor/panels.py HistoryPanel._row
         - taskloom/editor/panels.py HistoryPanel.show_runs
+        - taskloom/editor/panels.py LogPanel.__init__
+        - taskloom/editor/panels.py FindBar._show
         - taskloom/editor/window.py FlowTab.__init__
         - taskloom/editor/window.py MainWindow.__init__
         - taskloom/editor/window.py MainWindow._run_begun
@@ -143,7 +167,8 @@ not_tested:
     Data preview as it is made. The change added the line that names an earlier run with "Back to the latest", the
     switch between Page and Source, the page and the line over a large one's code, checked by
     test_a_click_on_an_older_run_shows_its_outputs_and_a_way_back_and_you_stay_on_run_history and
-    test_a_page_over_200_kb_opens_as_source_says_why_and_page_still_draws_it.
+    test_a_page_over_200_kb_opens_as_source_says_why_and_page_still_draws_it. Its line with the block's name is a
+    _NameLabel (tested here).
   taskloom/editor/panels.py PreviewPanel.show_message: >-
     The change added one line: a message names no earlier run, checked by
     test_a_new_run_empties_the_preview_of_an_older_run_and_then_shows_its_own. The rest is as
@@ -154,7 +179,8 @@ not_tested:
   taskloom/editor/panels.py HistoryPanel.__init__: >-
     Run history as it is made. The change added what a click on a row does, checked by
     test_a_click_on_an_older_run_shows_its_outputs_and_a_way_back_and_you_stay_on_run_history, and the hint over a
-    block's runs, whose words no test reads.
+    block's runs, whose words no test reads. Its list is a _RunsTable and its line with the block's name a _NameLabel
+    (both tested here).
   taskloom/editor/panels.py HistoryPanel._row: >-
     The change added the cells Inputs and Outputs, checked by
     test_a_table_a_text_a_number_a_dictionary_and_nothing_have_a_line_each,
@@ -165,6 +191,12 @@ not_tested:
     The change added five lines: a block's runs have their own columns, checked by
     test_a_blocks_run_history_has_inputs_and_outputs_before_the_error, and rows as high as their lines. The rest is as
     panels-in-context.mutants.yaml tests it.
+  taskloom/editor/panels.py LogPanel.__init__: >-
+    The Log as it is made. The change touched one line: the line that names the block whose lines show is a _NameLabel
+    (tested here).
+  taskloom/editor/panels.py FindBar._show: >-
+    The change added four lines: in Run history the list goes on to the line found in a row higher than it, checked by
+    test_the_find_bar_goes_to_the_line_it_found_in_a_high_row.
   taskloom/editor/window.py FlowTab.__init__: >-
     The change added one line, the run clicked in Run history: none as a flow opens, checked by
     test_a_click_on_an_older_run_shows_its_outputs_and_a_way_back_and_you_stay_on_run_history.
