@@ -1,5 +1,155 @@
 # Release notes
 
+## 0.49.0
+
+Everyday editing: Undo in every text field, a canvas that opens where you left it, HTML shown as a
+page, and what came into a block and went out of it in each run. Save as… now opens the copy in a
+tab of its own.
+
+Undo while you type. **Ctrl+Z** in a text field (Cmd+Z on macOS) takes back what you typed in it,
+step by step, and **Ctrl+Y** or **Ctrl+Shift+Z** brings it back, in every field of every block,
+flow and window. Each field keeps its own steps until you close Taskloom: also after you go to
+another field, block or tab, and after you close the flow or the window and open it again. Letters
+typed one after another are one step; a paste, and what a button or a list writes in the field,
+is a step of its own. On the canvas the same keys undo and redo changes of the flow, where all you
+typed in one visit to a field is one step. What you type in a password's field is forgotten once
+you leave it. A field keeps up to 1,000 steps, and all fields together 32 MB: the oldest go first.
+
+The canvas. Each flow opens with the zoom and at the place you left it, also after Taskloom is
+restarted or updated (for the 200 flows you closed last, on this computer). A flow you never
+opened, or whose place shows nothing of it now, opens showing the whole flow. **Fit**, beside the
+zoom, shows the whole flow at any time. With the hand left of the zoom pressed, dragging with the
+left button moves the canvas and changes nothing in the flow; click the hand again to select and
+move blocks. It is off when a flow opens, and the middle button moves the canvas either way.
+Right-click in the empty middle of a Loop for the Loop's menu, with **Add text here** and
+**Paste** at its end.
+
+A value typed on an input. Its box stays beside the input while you zoom, or move the canvas or
+the block, and hides while the input is out of view. Esc, wherever the keyboard is in the window,
+or a click on the canvas closes it and drops what you did not keep with Enter.
+
+HTML in Data preview. What HTML Template and Table Stylizer give, and any other text that begins
+with an HTML tag, shows as a page, on white as in an email. **Source**, at the right of its name,
+shows its code, and **Page** goes back. A page over 200 KB, or one slow to draw (very many table
+cells, or tables inside tables), opens as Source and says why: Page still draws it, which can take
+several seconds in which Taskloom does not answer. Ordinary emails open as pages. Showing a page
+fetches nothing from the internet, opens no file, runs no script and follows no link: a grey box
+stands where a picture or a chart would be (the email has them). An email program or a browser can
+place things a little differently.
+
+Run history. With a block selected, each run has the columns **Inputs** and **Outputs**, with a
+line for each hole: a table's size (`rows: table, 1,204 rows × 8 columns`), or the first 60
+characters of any other value. A dash says that nothing came in or went out, and a password shows
+as `***`. A block in a Loop shows its last item to end and says so, e.g. `(last of 12 items)`. A
+run from before 0.49.0 says `not kept` for its inputs. Click a run to see in Data preview what the
+block gave in it, marked with the run; **Back to the latest**, or a new run, ends that.
+
+Save as…. File → **Save as…** writes the copy, opens it in a tab of its own and shows it. The
+original's tab keeps its file, its unsaved changes (the copy has them too), its undo steps, its
+results and a run still going. The copy does not run by itself: **Active** is unticked in its
+Schedule blocks, a `triggers:` list in the file is left out, and the status bar says so. Tick
+Active and save to schedule it. A new flow that has no file yet gets its first one in the same
+tab. A file open in another tab is never saved over: choose another file, or close that tab first.
+
+Amend. File → **Save & Commit…** has the box **Amend the last commit**, to correct its message or
+add what you forgot. Ticked, that commit's message comes into Message to edit, and the window names
+the commit and what changes in it; unticked, what you had typed comes back. Its author, its other
+files and what you staged in Git stay as they are; a signed commit loses its signature. The box is
+grey, with the reason, when there is no commit yet, or when the last one is already in a remote
+branch this computer knows of.
+
+Arrows and Boxes. The blocks tree's group **Annotations** has **Arrow** and **Box** beside
+**Text**: drag one onto the canvas, or double-click it. They never run, take no line and change
+nothing in what the flow does. A Box lies behind the blocks and you grab it by its frame: a click
+inside it reaches what is there, and moving it moves what lies wholly inside. Properties has the
+arrow's heads, and the colour, the thickness and **Dashed** of both. The flow file keeps them.
+
+Runs you did not start here. A flow's tab shows a turning circle while the flow runs, whoever
+started it: you, the scheduler service, a terminal or another window.
+
+What code prints is in the Log and in Run history as it is printed, also from your own Python
+environment. It stays there when the run is stopped or killed; only a power cut may lose the last
+lines.
+
+Running again. When **Run only this block** is refused because nothing reached an input, the
+message now names the block to run from, or says to run the whole flow. When some items of a Loop
+keep results made with what a block gave before it ran again, the question with **Carry on** says
+how many; carried on, the Loop and what follows it stay marked **old ·**.
+
+Scheduled flows. While the drive of a scheduled flow that is not open in a tab does not answer,
+the editor and the other scheduled flows go on; the flow shows as cannot be read now, and you are
+told once after 30 seconds. A flow whose path no file can have is listed with the reason.
+
+Flow files written by hand. Parameters written wrongly are named with their line and how to write
+them, on the Parameters tab and by Validate, and stay in the file as written. The Table Stylizer's
+form opens whatever number the file holds: a box that cannot show it says what the file has, e.g.
+`true: not 0 to 50`, and the file keeps it until you type another.
+
+Different from 0.48.0:
+
+- After Save as… you have two tabs, with the copy in front. Before, the tab went on as the copy,
+  and a copy with a Schedule was scheduled at once.
+- A flow opens where you left it, no longer always whole.
+- HTML opens as a page, no longer as text; a large or slow one still opens as Source.
+- A click on a run in Run history, with a block selected, changes what Data preview shows.
+- A click on the canvas closes an input's box and drops what you typed: press Enter to keep it.
+- The empty middle of a Loop has the Loop's menu, no longer the canvas's.
+- The blocks tree's group Notes is now Annotations.
+- Run only this block on a Loop whose items all finished runs every item again. Before, it ran
+  none.
+
+Fixed, each in 0.48.0 too, and since the version named where there is one:
+
+- Secrets. A password with `&`, `<`, `>`, a quote or a line break, put into a page by HTML
+  Template, could be read in Data preview, the Log and Run history. So could, in the Log, one that
+  code printed and that ended in spaces or a line end or began with an empty line, and a part of a
+  very long one when code failed.
+- What you had just typed in Parameters or Flow settings was lost if you changed tab, closed, saved
+  or pressed F5 before leaving the field.
+- Save as… onto a file open in another tab wrote over it without a word (since 0.5.0), and after
+  Save as… a crash brought back only the copy (since 0.7.0).
+- Parameters written wrongly by hand were lost at the next save.
+- In Credentials, a letter typed in a stored value's box and taken back emptied the value.
+- Code in your own Python environment: what it printed came late and was partly lost at a stop,
+  and `os._exit(0)` failed with a file not found.
+- On Windows, many lines printed at once took up to a minute to reach Run history.
+- A line that was only a number, e.g. `100`, could take the lines read with it out of the Log.
+- While a scheduled flow's drive did not answer, the window froze, the first start after an update
+  hung, and the scheduler service could not be turned off.
+- One scheduled flow with a path no file can have kept all the others from starting, and kept the
+  older versions of Taskloom on the disk.
+- Running from a block that feeds only the blocks behind a Merger set to each line as it finishes
+  ran them once with all lines together, not once for each line, and showed it as a success.
+- Carrying on a Loop connected to another list since went on with what the earlier item in that
+  place had made, and showed it as a success.
+- A Loop or a Merger inside a Session, run again, sent its requests without the Session's cookies.
+- With the disk full, a run hung until you pressed Stop, and running from there could send again
+  what had been sent, without asking.
+- The box of an input's value stayed behind when the canvas or its block moved, and Esc did not
+  always close it (since 0.41.0); Enter kept nothing after you chose a type; in a small canvas the
+  zoom covered it.
+- A text on the canvas whose place was written as `.inf` froze the editor (since 0.13.0).
+- Blocks without a place lay on each other after Restore in Commit History, after Check flows fixed
+  an open flow, or after a crash.
+- In the dark theme, what is selected on the canvas and what is said in red could hardly be seen
+  (since 0.28.0).
+- The right-click menu of a field you had just typed in, and the calendar of a date, closed as they
+  opened.
+- Behind an emoji in a code box, the colours were one letter off, and Enter and Tab indented
+  wrongly (since 0.24.0).
+- A long block name kept the window wide.
+- In Settings, the heading **Taskloom command on the server** was cut.
+- Table Stylizer: the form did not open when a number in the file was too large for its box; **Back
+  to Taskloom's own look** did nothing on a colour scale's colours; a padding of `true` showed as
+  0 px; changing one rule took `true` out of the others; a font, a currency's sign or a totals
+  row's text that is not in the list was dropped unless you pressed Enter; a Font box you only went
+  through wrote a font; and the window of **Other colour…** closed by itself when a run or an
+  import ended meanwhile.
+- Validate stopped with a Python error at a number of hundreds of digits in a Table Stylizer, and
+  named some values as Python writes them (`True`, `None`), not as the file has them.
+- A block with an empty `config:` in a flow file written by hand could not be set in Properties.
+- `git reflog` left out the commits Taskloom made (since 0.24.0).
+
 ## 0.48.0
 
 Fixes only: what you reported, and panels that show only where you are.
