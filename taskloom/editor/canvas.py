@@ -10,9 +10,9 @@ from pathlib import Path
 
 from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, QSizeF, Qt, QTimer, Signal
 from PySide6.QtGui import (QColor, QCursor, QFont, QFontMetricsF, QIcon, QPainter, QPainterPath, QPainterPathStroker,
-                           QPalette, QPen, QPixmap, QTransform)
+                           QPalette, QPen, QPixmap, QRegion, QTransform)
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import (QApplication, QFrame, QGraphicsItem, QGraphicsPathItem, QGraphicsRectItem,
+from PySide6.QtWidgets import (QApplication, QBoxLayout, QFrame, QGraphicsItem, QGraphicsPathItem, QGraphicsRectItem,
                                QGraphicsScene, QGraphicsTextItem, QGraphicsView, QHBoxLayout, QLabel, QLineEdit,
                                QListWidget, QSpinBox, QStyle, QStyleFactory, QToolButton, QVBoxLayout)
 
@@ -1619,7 +1619,8 @@ class ZoomField(QLineEdit):
 
 class ZoomBar(QFrame):
     """Floats over the top-right corner of a canvas: the hand button (while it is on, the left button drags the canvas),
-    a magnifier, the zoom (type one there), + and − by the step between them, and Fit, which shows the whole flow."""
+    a magnifier, the zoom (type one there), + and − by the step between them, and Fit, which shows the whole flow. In
+    one row or, over a canvas too narrow for it, in two: +, the step and − under the others."""
 
     def __init__(self, view: "FlowView"):
         super().__init__(view)
@@ -1651,15 +1652,37 @@ class ZoomBar(QFrame):
         self.step.setStyle(fusion)
         self.fit = QToolButton(text="Fit", autoRaise=True, toolTip="Show the whole flow")
         self.fit.clicked.connect(view.center_on_flow)
-        layout = QHBoxLayout(self)
+        layout = QBoxLayout(QBoxLayout.LeftToRight, self)
         layout.setContentsMargins(2, 2, 2, 2)
         layout.setSpacing(2)
-        for widget in (self.hand, line, self.magnifier, self.percent, self.plus, self.step, self.minus, self.fit):
-            layout.addWidget(widget)
-        layout.insertSpacing(2, 3)
+        self._first, self._second = QHBoxLayout(), QHBoxLayout()
+        for part, widgets in ((self._first, (self.hand, line, self.magnifier, self.percent)),
+                              (self._second, (self.plus, self.step, self.minus, self.fit))):
+            part.setSpacing(2)
+            for widget in widgets:
+                part.addWidget(widget)
+            layout.addLayout(part)
+        self._first.insertSpacing(2, 3)
+        self.place(QRect())
+        self.smallest = self.size()  # (in two rows)
         self.plus.clicked.connect(lambda: view.zoom_to(view.zoom_percent() + self.step.value()))
         self.minus.clicked.connect(lambda: view.zoom_to(view.zoom_percent() - self.step.value()))
-        self.adjustSize()
+
+    def place(self, canvas: QRect):
+        """In the top-right corner of the canvas, in two rows where one is too wide for it."""
+        for direction, fit_in in ((QBoxLayout.LeftToRight, self._second), (QBoxLayout.TopToBottom, self._first)):
+            self.layout().setDirection(direction)
+            fit_in.addWidget(self.fit)  # (out of the other one)
+            self.adjustSize()
+            left = canvas.right() - 8 - self.width()
+            if left >= canvas.left():
+                break
+        self.move(max(left, canvas.left()), canvas.top() + min(8, canvas.height() - self.height()))
+
+    def lie_under(self, box: QRect):
+        """The value box, at `box` of the view, lies over the bar: by a mask, as the box is the canvas's child, which
+        Qt draws under the bar. (A point outside the bar stays in the mask: Qt takes an empty one for none.)"""
+        self.setMask(QRegion(self.rect()).subtracted(QRegion(box.translated(-self.pos()))).united(QRect(-1, -1, 1, 1)))
 
     def _draw_icons(self):
         """In the palette's text colour: drawn again when the colours change (e.g. the theme)."""
@@ -1760,6 +1783,7 @@ class TypedValueBox(QFrame):
                 if self._typing:
                     self.view.setFocus()  # (else Qt gives the focus to the next field, e.g. the zoom)
                 self.hide()
+                self.view.zoom_bar.clearMask()
             return
         w, h = self.width(), self.height()
         level = min(max(at.y() - h // 2, 0), canvas.height() - h)
@@ -1772,6 +1796,7 @@ class TypedValueBox(QFrame):
             x, y = max(at.x() - gap - w, 0), level
         self.move(x, y)
         self.show()
+        self.view.zoom_bar.lie_under(self.geometry().translated(self.view.viewport().pos()))
         if self._typing and self.view.hasFocus():  # (back in view: you go on typing)
             self.field.setFocus()
         self._typing = False
@@ -1827,10 +1852,18 @@ class FlowView(QGraphicsView):
         self._show_zoom()
         self.center_on_flow()
 
+    def minimumSizeHint(self) -> QSize:
+        """Room for the zoom's bar between the scroll bars, however small the window and large what is beside it. Of
+        the height twice that, less 30: the line over the canvas that names a loaded run wraps to more height than a
+        small window has, and Qt then gives it (30 high at the least) and the canvas half each."""
+        edges, bar = 2 * self.frameWidth(), self.zoom_bar.smallest
+        width = bar.width() + self.verticalScrollBar().sizeHint().width() + edges
+        height = bar.height() + self.horizontalScrollBar().sizeHint().height() + edges
+        return super().minimumSizeHint().expandedTo(QSize(width, 2 * height - 30))
+
     def resizeEvent(self, event):  # also when only the visible canvas (the viewport) changes size
         super().resizeEvent(event)
-        canvas = self.viewport().geometry()
-        self.zoom_bar.move(canvas.right() - 8 - self.zoom_bar.width(), canvas.top() + 8)
+        self.zoom_bar.place(self.viewport().geometry())
         self._place_value_box()
 
     def scrollContentsBy(self, dx, dy):
@@ -1897,6 +1930,7 @@ class FlowView(QGraphicsView):
             self.scene().changed.disconnect(box.place)
             self.window().removeEventFilter(box)
             box.close()
+            self.zoom_bar.clearMask()
 
     def _place_value_box(self):
         if self.value_box is not None:

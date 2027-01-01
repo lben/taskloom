@@ -72,7 +72,8 @@ taskloom editor examples/daily-sales-report.yaml
   zoom, and **+** and **−** zoom in and out by the step between them (5% by default, change
   it with its arrows), from 20% to 300%. Or click the zoom, type one (`150` or `150%`) and
   press Enter. **Fit**, right of them, shows the whole flow: at 100%, or smaller where it does
-  not fit.
+  not fit. Over a narrow canvas the control has two rows: **+**, the step and **−** are under
+  the others.
 - **Move the canvas:** click the **hand** left of the zoom and drag with the left mouse
   button, from anywhere: the canvas moves and nothing in the flow changes. Click the hand
   again to select and move blocks as before; it is off when a flow opens. Dragging with the

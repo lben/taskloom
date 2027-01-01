@@ -1,7 +1,7 @@
-"""Five faults of the canvas (docs/promises/canvas.yaml), each seen in the real editor window with mouse and key events:
+"""Six faults of the canvas (docs/promises/canvas.yaml), each seen in the real editor window with mouse and key events:
 the keyboard after a click on a type in the box for a value, the mouse pointer while the canvas is dragged (and the
-wheel with the hand on), a kept zoom at which nothing can be seen, the two messages of one paste, and blocks without a
-place that come into an open flow."""
+wheel with the hand on), a kept zoom at which nothing can be seen, the two messages of one paste, blocks without a
+place that come into an open flow, and the hand, the zoom and Fit over a small canvas."""
 
 import copy
 import os
@@ -16,24 +16,29 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, Qt  # noqa: E402
 from PySide6.QtGui import QCursor  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QAbstractSlider, QApplication, QLineEdit, QListWidget  # noqa: E402
+from PySide6.QtWidgets import QAbstractSlider, QApplication, QLineEdit, QListWidget, QStyle  # noqa: E402
 
 from tests.test_canvas_hand_and_view import (GRABS, AsItWas, assert_view, assert_whole_flow,  # noqa: E402
-                                             click_fit, grab_point, hand, large_flow, look_at, near, nightly, on_canvas,
-                                             open_wide, pointer, started_again, tab_of, view_of)
+                                             click_fit, fit_button, grab_point, hand, hand_button, large_flow, look_at,
+                                             near, nightly, on_canvas, one_block, open_wide, pointer, started_again,
+                                             tab_of, view_of)
 from tests.test_commit_history import dates, flow_bytes, make_history, needs_git, open_history, python  # noqa: E402
+from tests.test_load_state import bars, load_state  # noqa: E402
 from tests.test_local_blocks import SHOUT  # noqa: E402
 from tests.test_local_blocks_editor import RENAMED, greetings, own_git, status_bar  # noqa: E402
 from tests.test_paste_at_cursor import ctrl_v  # noqa: E402
 from tests.test_paths_editor_editing import clean, menu, saved, when_dialog_shows  # noqa: E402
+from tests.test_rerun_carries_on import full_run  # noqa: E402
 from tests.test_shapes import PLAIN, grab, handle  # noqa: E402
+from tests.test_theme import as_found  # noqa: E402
+from tests.test_theme import choose as choose_theme  # noqa: E402
 from tests.test_typed_values import typed  # noqa: E402
 from tests.test_typed_values_editor import (TYPE_LIST, VALUE_FIELD, box_for, filter_flow, open_box,  # noqa: E402
-                                            open_in, part, settle, zoom)
-from tests.test_zoom import wheel  # noqa: E402
+                                            open_in, part, put_hole_at, settle, zoom)
+from tests.test_zoom import assert_shows, click, click_arrow, rect_in, wheel  # noqa: E402
 from tests.test_zoom_panes import closed  # noqa: E402
 
-assert own_git  # (a fixture these tests use)
+assert own_git and as_found  # (fixtures these tests use)
 
 # --- the box for a value: a click on a type ---------------------------------------------------------------------------
 
@@ -408,3 +413,181 @@ def test_blocks_without_a_place_go_where_opening_the_file_puts_them(win, qtbot, 
         clean(window)
         if window is not win:
             closed(window)
+
+
+# --- the hand, the zoom and Fit over a small canvas -------------------------------------------------------------------
+
+def controls(tab) -> dict:
+    """What you can use over the canvas, by its name."""
+    bar = tab.view.zoom_bar
+    return {"the hand": hand_button(tab), "the zoom": bar.percent, "+": bar.plus, "the step": bar.step,
+            "\N{MINUS SIGN}": bar.minus, "Fit": fit_button(tab)}
+
+
+def seen_whole(win, tab, when: str) -> dict:
+    """Each control lies wholly in the visible canvas and is what a click there reaches; the hand is left of the zoom,
+    on its row. Where each is, from the canvas's top-right corner."""
+    canvas, places = tab.view.viewport().geometry(), {}
+    for name, control in controls(tab).items():
+        place = places[name] = rect_in(control, tab.view)
+        assert canvas.contains(place), f"{when}: {name} is cut off: it is at {place}, the canvas at {canvas}"
+        for spot in (place.topLeft(), place.center(), place.bottomRight()):
+            there = win.childAt(tab.view.mapTo(win, spot))
+            assert there is control or control.isAncestorOf(there), f"{when}: {there} is over {name}"
+    hand_, zoom_ = places["the hand"], places["the zoom"]
+    assert hand_.right() < zoom_.left() and hand_.top() <= zoom_.center().y() <= hand_.bottom(), (when, places)
+    return {name: place.translated(-canvas.topRight()) for name, place in places.items()}
+
+
+def type_zoom(tab, text: str):
+    percent = tab.view.zoom_bar.percent
+    QTest.mouseClick(percent, Qt.LeftButton)
+    QTest.keyClicks(percent, text)
+
+
+def smallest_loaded(win, qtbot, folder):
+    """The window as small as it goes, with a run's state loaded, whose bar takes from the canvas's height."""
+    tab, run = full_run(win, qtbot, folder)
+    load_state(win, qtbot, run.run)
+    assert bars(tab)
+    win.resize(1, 1)
+    settle()
+    return tab
+
+
+@pytest.mark.usefixtures(own_git.__name__)
+@pytest.mark.invariant("PN-1")
+@pytest.mark.invariant("PN-4")
+@pytest.mark.parametrize("size, look", [((1093, 614), None), ((1, 1), None), (None, None), (None, "Windows")],
+                         ids=["a screen of 1366 x 768 at 125 %", "the smallest window",
+                              "the smallest window, a run's state loaded", "the same in Qt's classic Windows look"])
+def test_every_control_over_a_small_canvas_is_seen_whole(win, qtbot, tmp_path, size, look):
+    """With the panels as they open, make the window as large as a laptop's screen of 1366 x 768 at 125 %, or as small
+    as it goes, also with a run's state loaded, and then with Properties taken out of the window and Blocks dragged as
+    wide as it goes (the canvas is lowest then). The hand, the zoom, +, the step, − and Fit are each seen whole, also
+    after Dark and after Light again."""
+    if look:
+        QApplication.setStyle(look)  # (as_found puts the former one back)
+    if size:
+        tab = win.open_flow(one_block(tmp_path / "one.yaml"))
+        win.resize(*size)
+        settle()
+    else:
+        tab = smallest_loaded(win, qtbot, tmp_path)
+    seen_whole(win, tab, f"{win.size()}")
+    for theme in ("Dark", "Light"):
+        choose_theme(win, theme)
+        settle()
+        seen_whole(win, tab, f"{win.size()}, {theme}")
+    if not size:
+        win.inspector.setFloating(True)
+        settle()
+        win.resize(1, 1)
+        settle()
+        win.resizeDocks([win.blocks_dock], [2000], Qt.Horizontal)
+        settle()
+        seen_whole(win, tab, f"{win.size()}, Properties elsewhere")
+
+
+@pytest.mark.usefixtures(own_git.__name__)
+@pytest.mark.invariant("PN-1")
+@pytest.mark.invariant("PN-4")
+def test_every_control_over_the_smallest_canvas_works(win, qtbot, tmp_path):
+    """In the smallest window, with a run's state loaded, press the hand on and off, type 150 in the zoom, click +, the
+    step's upper arrow, − and Fit: each does what it does over a large canvas, and all are still seen whole."""
+    tab = smallest_loaded(win, qtbot, tmp_path)
+    view, bar = tab.view, tab.view.zoom_bar
+    hand(tab, True)
+    assert pointer(tab) == Qt.OpenHandCursor
+    hand(tab, False)
+    type_zoom(tab, "150")
+    QTest.keyClick(bar.percent, Qt.Key_Return)
+    assert_shows(view, 150)
+    click(bar.plus)
+    assert_shows(view, 155)
+    click_arrow(bar.step, QStyle.SC_SpinBoxUp)
+    click(bar.minus)
+    assert_shows(view, 149)
+    click_fit(tab)
+    assert_whole_flow(tab, "Fit")
+    seen_whole(win, tab, "once used")
+
+
+@pytest.mark.invariant("PN-1")
+@pytest.mark.invariant("PN-4")
+def test_the_controls_over_the_canvas_are_in_one_row_again_once_it_is_wide_enough(win, tmp_path):
+    """Click the zoom and type 15, then make the window narrower in steps, down to the smallest, and wider again. At
+    each step every control is seen whole; where the canvas has the width for their row, each is where it was in the
+    wide window. You are still typing: 0 and Enter zoom to 150 %; Tab then goes along the row."""
+    win.resize(1400, 900)
+    tab = win.open_flow(one_block(tmp_path / "one.yaml"))
+    settle()
+    percent, viewport = tab.view.zoom_bar.percent, tab.view.viewport()
+    row = seen_whole(win, tab, "the wide window")
+    need = -min(place.left() for place in row.values()) + 20
+    assert max(place.top() for place in row.values()) < min(place.bottom() for place in row.values()), row
+    assert need < viewport.width(), row
+    type_zoom(tab, "15")
+
+    widths, seen = range(1400, 760, -40), set()
+    for width in (*widths, *reversed(widths)):
+        win.resize(width, 900)
+        settle()
+        now = seen_whole(win, tab, f"a canvas of {viewport.size()}")
+        assert viewport.width() < need or now == row, f"a canvas of {viewport.size()}: {now}"
+        assert (percent.text(), percent.hasFocus()) == ("15", True), f"a canvas of {viewport.size()}"
+        seen.add(viewport.width() < need)
+    assert seen == {True, False}, "the canvas was never narrower than the row"
+    QTest.keyClicks(percent, "0")
+    QTest.keyClick(percent, Qt.Key_Return)
+    assert_shows(tab.view, 150)
+    for name in ("+", "the step", "\N{MINUS SIGN}", "Fit"):
+        QTest.keyClick(QApplication.focusWidget(), Qt.Key_Tab)
+        assert controls(tab)[name].hasFocus(), f"Tab goes to {QApplication.focusWidget()}, not to {name}"
+
+
+@pytest.mark.invariant("VB-1")
+@pytest.mark.parametrize("size, spot", [((1093, 614), (60, 20)), ((1, 1), (75, 75))],
+                         ids=["a screen of 1366 x 768 at 125 %", "the smallest window"])
+def test_the_value_box_is_over_the_zoom_where_a_small_canvas_has_no_room_beside_it(win, qtbot, tmp_path, size, spot):
+    """Double-click a hole beside or under the zoom: its box has room only where the zoom is. The field for the value,
+    as much of it as the canvas is wide, is over the zoom, also once the canvas was scrolled a little (the smallest
+    one: the box covers all of the zoom then) or until the box hid, and back. With the box hidden, and once Enter has
+    kept the value, the hand, the zoom and Fit are all seen whole."""
+    flow, _ = filter_flow(tmp_path)
+    tab = open_in(win, flow)
+    win.resize(*size)
+    settle()
+    zoom(tab, 100)
+    put_hole_at(tab, "filter", "threshold", *spot)
+    assert win.childAt(tab.view.viewport().mapTo(win, QPoint(*spot))) is tab.view.viewport(), "the hole is covered"
+    field = part(box_for(qtbot, win, tab, "filter", "threshold", centre=False), QLineEdit, VALUE_FIELD)
+
+    def field_is_on_top(when: str):
+        canvas = tab.view.viewport().geometry()
+        shown = rect_in(field, tab.view) & canvas
+        assert shown.height() == field.height() and shown.width() >= 100, f"{when}: {shown} in {canvas}"
+        assert rect_in(tab.view.zoom_bar, tab.view).intersects(shown), f"{when}: the zoom is elsewhere"
+        for spot in (shown.topLeft(), shown.topRight(), shown.center(), shown.bottomLeft(), shown.bottomRight()):
+            there = win.childAt(tab.view.mapTo(win, spot))
+            assert there is field, f"{when}: {there} is over the field"
+
+    field_is_on_top("opened")
+    down = tab.view.verticalScrollBar()
+    top = down.value()
+    down.setValue(top + 15)
+    settle()
+    field_is_on_top("scrolled a little")
+    down.setValue(top + 120)
+    settle()
+    assert open_box(win) is None
+    seen_whole(win, tab, "the box hidden with its hole")
+    down.setValue(top)
+    settle()
+    field_is_on_top("back in view")
+    QTest.keyClicks(QApplication.focusWidget(), "25")
+    QTest.keyClick(QApplication.focusWidget(), Qt.Key_Return)
+    settle()
+    assert open_box(win) is None and tab.doc.blocks["filter"]["inputs"] == {"threshold": typed("text", "25")}
+    seen_whole(win, tab, "the value kept")
+    clean(win)
