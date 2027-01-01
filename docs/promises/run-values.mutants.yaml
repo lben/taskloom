@@ -122,6 +122,7 @@ scope:
         - tests/test_run_history_small_window.py -k find_bar
         - tests/test_run_history_small_window.py -k "what_you_read or higher_than"
         - tests/test_history_selection.py
+        - tests/test_run_history_missed_lines.py -k "down_and_up or down_goes"
     # a long block name over Run history, the Log and Data preview, cut where it has no room
     - mutate:
         - taskloom/editor/panels.py _NameLabel._name
@@ -131,6 +132,7 @@ scope:
         - taskloom/editor/panels.py _NameLabel.event
       tests:
         - tests/test_run_history_small_window.py -k "log_message or block_name"
+        - tests/test_run_history_missed_lines.py -k "not down_and_up and not down_goes"
     # counted, not run: not_tested
     - mutate:
         - taskloom/editor/panels.py PreviewPanel.__init__
@@ -371,3 +373,41 @@ kinds:
       - taskloom.editor.page.x_is_slow__mutmut_27
       - taskloom.editor.page.x_is_slow__mutmut_32
       - taskloom.editor.page.x_is_slow__mutmut_33
+  - kind: A step of a key is never nothing, nor one pixel
+    why: >-
+      Down, Up, Page Down and Page Up move a row higher than the list by a line of text at least; any other key goes
+      Qt's own way, whatever is reckoned from its step of 0.
+    mutants:
+      - taskloom.editor.panels.xǁ_RunsTableǁkeyPressEvent__mutmut_23
+      - taskloom.editor.panels.xǁ_RunsTableǁkeyPressEvent__mutmut_24
+      - taskloom.editor.panels.xǁ_RunsTableǁkeyPressEvent__mutmut_41
+      - taskloom.editor.panels.xǁ_RunsTableǁkeyPressEvent__mutmut_50
+      - taskloom.editor.panels.xǁ_RunsTableǁkeyPressEvent__mutmut_51
+  - kind: The list stays where it is, or one pixel from there
+    why: >-
+      A row higher than the list that begins just at its upper edge needs no move, counted either way; one that begins a
+      pixel under the edge stays there, its lines all the same. A row exactly as high as the list fills it by Qt's own
+      way too. And half a pixel in where a found line stands is cut off, for the list scrolls by whole ones.
+    mutants:
+      - taskloom.editor.panels.xǁ_RunsTableǁscrollTo__mutmut_9
+      - taskloom.editor.panels.xǁ_RunsTableǁscrollTo__mutmut_10
+      - taskloom.editor.panels.xǁ_RunsTableǁscrollTo__mutmut_23
+      - taskloom.editor.panels.xǁ_RunsTableǁshow_line__mutmut_10
+  - kind: The name in a line that has none
+    why: >-
+      What stands for the longest word of a line without a word. The one such line is Run history's while no block is
+      clicked, and it is hidden then; the Log's and Data preview's always have words.
+    mutants:
+      - taskloom.editor.panels.xǁ_NameLabelǁ_name__mutmut_9
+      - taskloom.editor.panels.xǁ_NameLabelǁ_name__mutmut_12
+      - taskloom.editor.panels.xǁ_NameLabelǁ_name__mutmut_18
+  - kind: The same line over Run history, the Log and Data preview
+    why: >-
+      A line with just the room it needs is painted whole by the way for a cut one too, at most half a pixel higher or
+      lower; Qt paints a whole line without reading the event; and a line may be a pixel less high than its text, but
+      the row it is in is never lower than that text. Each was compared with the line as it is, pixel by pixel, with
+      text of 6, 9 and 19 points in Qt's Fusion and classic Windows looks.
+    mutants:
+      - taskloom.editor.panels.xǁ_NameLabelǁpaintEvent__mutmut_1
+      - taskloom.editor.panels.xǁ_NameLabelǁpaintEvent__mutmut_3
+      - taskloom.editor.panels.xǁ_NameLabelǁminimumSizeHint__mutmut_16

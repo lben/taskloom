@@ -95,6 +95,7 @@ scope:
       tests:
         - tests/test_zoom.py -k top_right_corner
         - tests/test_canvas_faults.py -k "small_canvas or one_row_again"
+        - tests/test_canvas_missed_bar.py
     # the canvas moved with the hand button or the middle button
     - mutate:
         - taskloom/editor/canvas.py FlowView._start_pan
@@ -549,3 +550,32 @@ kinds:
     mutants:
       - taskloom.editor.panels.xǁPropertiesPanelǁ_shape_rows__mutmut_148
       - taskloom.editor.panels.xǁPropertiesPanelǁ_shape_rows__mutmut_156
+  - kind: The point of the mask that is not on the zoom's bar
+    why: >-
+      Where a value box hides all of the zoom's bar, the mask keeps one point just outside the bar, for Qt takes an
+      empty mask for none. That point is not the bar's: it shows as a single pixel on the box, in nearly the box's own
+      shade (#f6f6f6 on white, #27292c on #1e1f22 in the dark theme). Here it is one or two pixels further, or two
+      pixels. All of the bar is hidden as before, and every click goes where it went (each compared on the screen).
+    mutants:
+      - taskloom.editor.canvas.xǁZoomBarǁlie_under__mutmut_16
+      - taskloom.editor.canvas.xǁZoomBarǁlie_under__mutmut_17
+      - taskloom.editor.canvas.xǁZoomBarǁlie_under__mutmut_18
+      - taskloom.editor.canvas.xǁZoomBarǁlie_under__mutmut_19
+      - taskloom.editor.canvas.xǁZoomBarǁlie_under__mutmut_20
+      - taskloom.editor.canvas.xǁZoomBarǁlie_under__mutmut_21
+  - kind: One pixel more of white beside the zoom's bar
+    why: >-
+      9 pixels instead of 8 between the bar and the right or the upper edge of the canvas: nobody sees that one pixel,
+      and the bar becomes two rows in a canvas one pixel wider than before, where it is as whole.
+    mutants:
+      - taskloom.editor.canvas.xǁZoomBarǁplace__mutmut_6
+      - taskloom.editor.canvas.xǁZoomBarǁplace__mutmut_22
+  - kind: The smallest window a few pixels smaller or larger
+    why: >-
+      How narrow and low the window gets, with the canvas's frame of 1 or 2 pixels counted otherwise, or with a pixel
+      less: 4 pixels larger at most, or 6 smaller. The hand, the zoom and Fit are whole in it as before, compared with
+      text of 6, 9, 13 and 19 points, with and without a run's state loaded, in Qt's Fusion and classic Windows looks.
+    mutants:
+      - taskloom.editor.canvas.xǁFlowViewǁminimumSizeHint__mutmut_2
+      - taskloom.editor.canvas.xǁFlowViewǁminimumSizeHint__mutmut_3
+      - taskloom.editor.canvas.xǁFlowViewǁminimumSizeHint__mutmut_18
