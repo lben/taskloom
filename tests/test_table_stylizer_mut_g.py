@@ -224,6 +224,8 @@ REFUSED = {
         "stylize: Table: font: 'Arial;' is not a font from the list (Arial, Verdana, Tahoma, Trebuchet MS, Georgia, "
         "Times New Roman, Courier New) nor a name of up to 40 letters, digits, spaces and hyphens (not system-ui nor "
         "ui-...)"]),
+    "a column named by a year": (
+        {"columns": {"2024": {"size": 200}}}, ["stylize: Columns: 2024: size: 200 is not a whole number from 6 to 72"]),
     "a letter spacing of two decimals": (
         {"body": {"letter_spacing": 1.25}},
         ["stylize: Body: letter_spacing: 1.25 is not a number from 0 to 20 with at most one decimal"]),
@@ -247,8 +249,8 @@ def test_validate_refuses_a_wrong_value_saying_what_is_wrong(env, settings, expe
     """TS-6 (Validate refuses any other value and names the setting) and TS-13 (a custom format: one field with no
     name, of type f, e, g, % or d, capitals too, or none, at most 10 decimals and a width of at most 40, d with none;
     a custom date's codes only those that give the same text on Windows, Linux and macOS; refused saying why): each
-    error line, in the contract's shape, says what is wrong in plain words, a list of names joined by commas; the
-    value refused shows as typed (a line break as \\n)."""
+    error line, in the contract's shape, says what is wrong in plain words, a list of names joined by commas, a
+    column's name as it is (2024, with no quotes); the value refused shows as typed (a line break as \\n)."""
     errors = problems(env, settings)
 
     for want in expected:

@@ -523,7 +523,7 @@ scope:
         - tests/test_table_stylizer_odd_numbers.py
         - tests/test_table_stylizer_editor_8b.py -k "a_scale_before_a_run or a_scale_after_a_run"
         - tests/test_everyday_mutants_stylizer.py
-        - tests/test_table_stylizer_mutants_8d.py -k "check_table_line or true_written_by_hand"
+        - tests/test_table_stylizer_mutants_8d.py -k "check_table_line or true_written_by_hand or not_typed_again"
         - tests/test_field_undo_rest.py -k "number_format or shown_by_a_choice or borders_width or totals_cell or from_a_currency"
         - tests/test_field_undo_rest.py -k "(row_added_after or the_other_row) and Stylizer"
         - tests/test_field_undo.py -k stylizers_form

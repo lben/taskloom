@@ -1,8 +1,8 @@
 """The Table Stylizer's form where the everyday fixes and Undo in the text fields changed it, as a user sees it (gate 6,
 planted bugs of taskloom/editor/stylizer.py that no other test sees): what the file holds in place of the number of
-rows (FX-5), a rule or a colour scale Validate refuses (TS-3, TS-16), and whose the steps of a box are that is shown
-for one thing after another: More… for each column and for the header row, and the style bar for each totals cell
-(UN-1)."""
+rows (FX-5), that number kept (TS-7), a rule or a colour scale Validate refuses and a rule's values kept (TS-3, TS-16),
+and whose the steps of a box are that is shown for one thing after another: More… for each column and for the header
+row, and the style bar for each totals cell (UN-1)."""
 
 import os
 
@@ -12,16 +12,16 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QComboBox, QLabel, QLineEdit,  # noqa: E402
-                               QTableView)
+                               QSpinBox, QTableView)
 
 from tests.test_field_undo import leave_for_another, redo, replace, shown, steps, undo  # noqa: E402
 from tests.test_field_undo_rest import into_it, set_at  # noqa: E402
 from tests.test_load_state import TODAY, load_state  # noqa: E402
 from tests.test_paths_editor_editing import clean, settle  # noqa: E402
 from tests.test_table_stylizer_clicks import bar, click_sample, in_more, more, on_text, ran, set_scope  # noqa: E402
-from tests.test_table_stylizer_editor import (body, choose, click, config_of, flow, group, lines_shown,  # noqa: E402
-                                              more_for, one, open_rule, opened, plain, row, rule_box, rule_items,
-                                              run_now, table_code, table_settings, visible)
+from tests.test_table_stylizer_editor import (body, choose, click, config_of, enter, flow, group,  # noqa: E402
+                                              lines_shown, more_for, one, open_rule, opened, plain, row, rule_box,
+                                              rule_items, run_now, table_code, table_settings, values_row, visible)
 from tests.test_table_stylizer_editor_8b import not_sideways  # noqa: E402
 from tests.test_table_stylizer_totals import bar_list, in_form  # noqa: E402
 
@@ -61,6 +61,16 @@ def test_what_the_file_has_for_the_first_rows_is_shown_as_written_in_the_room_be
     room = said.parentWidget().width() - said.x()
     assert room > needs + 20, f"the test's Properties: {room} px beside the box, the text is {needs} px long"
     assert said.width() >= needs, f"the text is wrapped in {said.width()} px; one line takes {needs} px"
+
+
+@pytest.mark.invariant("TS-7")
+def test_only_the_first_picked_again_keeps_the_number_of_first_rows(win, tmp_path):
+    """The first 20 rows are shown. You open the list Rows: and pick Only the first, which it says already: still 20, in
+    the box and in the flow."""
+    tab = opened(win, flow(tmp_path / "flow.yaml", TEAMS, {"first_rows": 20}))
+    choose(one(row(group(win, "Rows"), "Rows:"), QComboBox), "Only the first")
+    assert (config_of(tab), one(row(group(win, "Rows"), "Rows:"), QSpinBox).value()) == ({"first_rows": 20}, 20)
+    clean(win)
 
 
 # --- what the file holds in place of a text ---------------------------------------------------------------------------
@@ -116,21 +126,51 @@ def test_a_true_written_by_hand_where_the_form_shows_a_text_reads_true_as_in_the
     assert not as_python, f"shown as Python has it: {as_python}"
 
 
-# --- a rule Validate refuses ------------------------------------------------------------------------------------------
+# --- a rule written by hand -------------------------------------------------------------------------------------------
+
+def lines_to_edit(win, tmp_path, *rules: dict) -> list[tuple[bool, list[str]]]:
+    """For each rule on n, in a flow file of its own: whether its editor has Edit SQL to press, and its Check Table
+    line."""
+    lines = []
+    for i, rule in enumerate(rules):
+        opened(win, flow(tmp_path / f"rule{i}.yaml", TEAMS, {
+            "columns": {"n": {}}, "rules": [{"columns": ["n"], **rule, "fill": "#ffc7ce"}]}))
+        open_rule(win, 0)
+        edit = one(rule_box(win).findChildren(QAbstractButton), QAbstractButton, "Edit SQL")
+        lines.append((edit.isEnabled(), [line for line in lines_shown(rule_box(win)) if line.startswith('"n"')]))
+        clean(win)
+    return lines
+
 
 @pytest.mark.invariant("TS-3")
 def test_a_rule_above_true_has_no_check_table_line_to_edit(win, tmp_path):
     """A rule typed by hand in the flow file as above true, which Validate refuses: its editor shows no Check Table line
     and no Edit SQL to press; the same rule above 3 has both."""
-    lines = []
-    for a in (True, 3):
-        opened(win, flow(tmp_path / f"{a}.yaml", TEAMS, {
-            "columns": {"n": {}}, "rules": [{"columns": ["n"], "kind": "above", "a": a, "fill": "#ffc7ce"}]}))
-        open_rule(win, 0)
-        edit = one(rule_box(win).findChildren(QAbstractButton), QAbstractButton, "Edit SQL")
-        lines.append((edit.isEnabled(), [line for line in lines_shown(rule_box(win)) if line.startswith('"n"')]))
-        clean(win)
+    lines = lines_to_edit(win, tmp_path, {"kind": "above", "a": True}, {"kind": "above", "a": 3})
     assert lines == [(False, []), (True, ['"n" > 3'])]
+
+
+@pytest.mark.invariant("TS-3")
+def test_a_rule_between_1_and_a_text_has_no_check_table_line_and_an_unknown_setting_is_left_out_of_it(win, tmp_path):
+    """Typed by hand in the flow file: a rule between 1 and ten, which Validate refuses, has no Check Table line and no
+    Edit SQL to press; one above 3 with a setting no rule has (colour) opens, with its line."""
+    lines = lines_to_edit(win, tmp_path, {"kind": "between", "a": 1, "b": "ten"},
+                          {"kind": "above", "a": 3, "colour": "#ff0000"})
+    assert lines == [(False, []), (True, ['"n" > 3'])]
+
+
+@pytest.mark.invariant("TS-3")
+def test_a_rules_values_not_typed_again_stay_the_texts_the_file_has(win, tmp_path):
+    """A rule is one of the codes "007" and "012", texts in the flow file. You add n/a to its values: the flow has
+    "007", "012" and n/a, not the numbers 7 and 12."""
+    codes = table_code({"code": ["007", "012", "n/a"]})
+    tab = opened(win, flow(tmp_path / "flow.yaml", codes, {
+        "rules": [{"columns": ["code"], "kind": "is_one_of", "values": ["007", "012"], "bold": True}]}))
+    box = one(values_row(open_rule(win, 0)), QLineEdit)
+    assert box.text() == "007, 012"
+    enter(box, "007, 012, n/a")
+    assert config_of(tab)["rules"][0]["values"] == ["007", "012", "n/a"]
+    clean(win)
 
 
 @pytest.mark.invariant("TS-16")
