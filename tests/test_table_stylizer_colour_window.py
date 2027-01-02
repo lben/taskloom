@@ -59,6 +59,14 @@ def answered(where, end, ok: bool = True) -> bool:
     return there == [True]
 
 
+def columns_listed(win) -> int:
+    """How many columns the Columns list shows; 0 while it is not there (a form built again shows a turn later)."""
+    try:
+        return columns_view(win).model().rowCount()
+    except AssertionError:
+        return 0
+
+
 @pytest.mark.invariant("TS-11")
 @pytest.mark.parametrize("of, ok, fills", [
     ("the form", True, {"header": {"fill": MINE}}),
@@ -88,7 +96,7 @@ def test_the_window_for_a_colour_stays_open_when_a_run_ends_with_another_column(
 
     stayed = answered(bar(win) if of == "the bar" else group(win, "Table settings"), end, ok)
 
-    wait_for(lambda: columns_view(win).model().rowCount() == 2, WAIT, "the Columns list does not show the new column")
+    wait_for(lambda: columns_listed(win) == 2, WAIT, lambda: f"the Columns list shows {columns_listed(win)}, not 2")
     now = config_of(tab)
     clean(win)
     assert (stayed, now) == (True, fills)
